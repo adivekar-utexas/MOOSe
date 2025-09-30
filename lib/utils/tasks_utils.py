@@ -1,4 +1,4 @@
-from typing import Dict, Union
+from typing import Dict
 
 class Task:
   """Represents an evaluation task with a name and description."""

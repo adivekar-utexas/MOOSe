@@ -4,6 +4,9 @@ from dotenv import load_dotenv
 from litellm import check_valid_key
 from morphic import  Registry, AutoEnum
 from abc import ABC, abstractmethod
+from typing import Dict, Any
+from lib.utils.prompt_template_utils import PromptTemplate
+from lib.utils.tasks_utils import Task
 
 load_dotenv()
 
@@ -65,13 +68,81 @@ class OpenRouterLLM(LLM):
 
     return ""
 
+class PromptPrediction(Registry, ABC):
+  def __init__(self, prompt_template: PromptTemplate, input: Dict[str, str], llm: LLM):
+    self.llm = llm
+    self.prompt_template = prompt_template
+    self.input = input
+
+    ## prompt is the string format of PromptTemplate instance
+    self.prompt = self.prompt_template.to_str() + "\n\n"
+
+    # Currently just ignoring keys with type(v) = int||float
+    self.prompt += "".join([f"{k} : {v}\n" for k, v in self.input.items() if not isinstance(v, (int, float))])
+    self.prompt = self.prompt.strip()
+
+    ## get the output
+    self.output = self.llm.call_llm(self.prompt)
+
+  def to_dict(self) -> Dict[str, Any]:
+    return {
+      "input": self.input,
+      "output": self.output,
+      "prompt": self.prompt,
+      "llm": self.llm,
+    }
+
+  def to_str(self) -> str:
+    return (
+      f"Input: {self.input}\n"
+      f"Output: {self.output}\n"
+      f"Prompt: {self.prompt}\n"
+      # f"LLM: {self.llm}\n"
+    )
 
 if __name__ == "__main__":
 
   # openrouter_api_key = os.getenv("OPENROUTER_API_KEY")
   # repsonse = check_valid_key(model="openrouter/openai/gpt-3.5-turbo", api_key=openrouter_api_key)
   # print(repsonse)
-  prompt = "What is the point of life?"
+
+  evaluation_skeleton = """
+Evaluation Prompt for LLM Summary Quality
+
+Evaluates a summary based on multiple criteria with 1–5 scoring.
+Your output must be strictly a JSON format like this ->
+
+{{
+  "scores": {{
+    "Relevance" : 1|2|3|4|5,
+    "Consistency" : 1|2|3|4|5,
+    "Fluency" : 1|2|3|4|5,
+    "Coherence" : 1|2|3|4|5,
+  }}
+}}
+  """
+
+  tasks = [
+    Task("Relevance", "1–5, capturing all key points."),
+    Task("Consistency", "1–5, accuracy and factual truth."),
+    Task("Coherence", "1–5, clarity and narrative flow."),
+    Task("Fluency", "1–5, grammar and readability.")
+  ]
+
+  instructions = {
+    "Relevance": "Focus on capturing all key points and essential information.",
+    "Consistency": "Evaluate the factual correctness of the summary.",
+    "Coherence": "Assess the logical flow and connectedness of sentences.",
+    "Fluency": "Check grammar, clarity, and readability."
+  }
+
+  prompt = PromptTemplate.of(
+    "multi",
+    skeleton=evaluation_skeleton,
+    instruction=instructions,
+    tasks=tasks,
+  )
+
   api_key = os.getenv("OPENROUTER_API_KEY")
   llm = LLM.of(
     "openrouter",
@@ -79,5 +150,14 @@ if __name__ == "__main__":
     api_key=api_key
   )
 
-  response = llm.call_llm(prompt)
-  print(response)
+  input = {
+    "Text" : "Liverpool lost to Galatasaray 1-0 with a goal to Osimhen.",
+    "Machine-Summary" : "Liverpool lost to Galatasaray.",
+    "Fluency" : 3,
+    "Coherence" : 1,
+    "Relevance" : 5,
+    "Consistency" : 1,
+  }
+
+  prediction = PromptPrediction(prompt, input, llm)
+  print(prediction.to_str())
