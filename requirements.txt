@@ -1,3 +1,5 @@
+dotenv
+litellm
 morphic
 numpy
 pandas

@@ -13,6 +13,7 @@ class PromptTemplate(Registry, ABC):
   def build(self) -> Dict:
     pass
 
+  @abstractmethod
   def to_str(self) -> str:
     pass
 
