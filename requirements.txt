@@ -3,4 +3,5 @@ litellm
 morphic
 numpy
 pandas
+pyarrow
 pydantic
