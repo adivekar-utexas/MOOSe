@@ -7,6 +7,7 @@ from abc import ABC, abstractmethod
 from typing import Dict, Any
 from lib.utils.prompt_template_utils import PromptTemplate
 from lib.utils.tasks_utils import Task
+from lib.utils.data_input import Dataset
 
 load_dotenv()
 
@@ -77,8 +78,9 @@ class PromptPrediction(Registry, ABC):
     ## prompt is the string format of PromptTemplate instance
     self.prompt = self.prompt_template.to_str() + "\n\n"
 
-    # Currently just ignoring keys with type(v) = int||float
-    self.prompt += "".join([f"{k} : {v}\n" for k, v in self.input.items() if not isinstance(v, (int, float))])
+    dependent_vars = self.input.get("dependent_variables", {})
+    self.prompt += "## Sample Point\n"
+    self.prompt += "".join([f"{k} : {v}\n" for k, v in dependent_vars.items()])
     self.prompt = self.prompt.strip()
 
     ## get the output
@@ -150,14 +152,17 @@ Your output must be strictly a JSON format like this ->
     api_key=api_key
   )
 
-  input = {
-    "Text" : "Liverpool lost to Galatasaray 1-0 with a goal to Osimhen.",
-    "Machine-Summary" : "Liverpool lost to Galatasaray.",
-    "Fluency" : 3,
-    "Coherence" : 1,
-    "Relevance" : 5,
-    "Consistency" : 1,
-  }
+  file_path = "../Data/cleaned_test_df.parquet"
+  dataset = Dataset.of(
+    "parquet",
+    file_path=file_path,
+    dependent_variables=['machine_summary', 'text'],
+    target_variables=['fluency', 'coherence'],
+  )
 
-  prediction = PromptPrediction(prompt, input, llm)
-  print(prediction.to_str())
+  head = dataset.get_data()[:1]
+
+  for input in head:
+    prediction = PromptPrediction(prompt, input, llm)
+    print(prediction.to_str())
+    print("\n\n")
