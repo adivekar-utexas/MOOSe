@@ -17,6 +17,9 @@ class Dataset(Registry, ABC):
   def get_data(self) -> list[dict]:
     pass
 
+  def head(self, limit: int = 5):
+    pass
+
 
 class ParquetDataset(Dataset):
   aliases = ["parquet", "par"]
@@ -39,6 +42,9 @@ class ParquetDataset(Dataset):
       data.append(sample)
     return data
 
+  def head(self, limit: int = 5):
+    return self.get_data()[:limit]
+
 class CSVDataset(Dataset):
   aliases = ["csv", "comma"]
   def __init__(self, file_path: str, target_variables: list[str], dependent_variables: list[str]):
@@ -60,6 +66,9 @@ class CSVDataset(Dataset):
       data.append(sample)
     return data
 
+  def head(self, limit: int = 5):
+    return self.get_data()[:limit]
+
 if __name__ == "__main__":
   file_path_parquet = r"../Data/test_df.csv"
 
@@ -73,7 +82,7 @@ if __name__ == "__main__":
     dependent_variables=['machine_summary', 'text']
   )
 
-  data = dataset.get_data()[:5]
+  data = dataset.head()
 
   i = 0
   for data_point in data:

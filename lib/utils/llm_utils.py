@@ -1,7 +1,6 @@
-import os, litellm, time
+import os, litellm, time, json
 import numpy as np
 from dotenv import load_dotenv
-from litellm import check_valid_key
 from morphic import  Registry, AutoEnum
 from abc import ABC, abstractmethod
 from typing import Dict, Any
@@ -33,7 +32,7 @@ class OpenRouterLLM(LLM):
     self.jitter = jitter
 
   def call_llm(self, prompt: str):
-    if not api_key:
+    if not self.api_key:
       raise ValueError("OPENROUTER_API_KEY environment variable not set.")
 
     model = "openrouter/" + self.model_name
@@ -84,12 +83,12 @@ class PromptPrediction(Registry, ABC):
     self.prompt = self.prompt.strip()
 
     ## get the output
-    self.output = self.llm.call_llm(self.prompt)
+    self.output : str = self.llm.call_llm(self.prompt)
 
   def to_dict(self) -> Dict[str, Any]:
     return {
       "input": self.input,
-      "output": self.output,
+      "output": json.loads(self.output),
       "prompt": self.prompt,
       "llm": self.llm,
     }
@@ -122,13 +121,15 @@ Your output must be strictly a JSON format like this ->
     "Coherence" : 1|2|3|4|5,
   }}
 }}
+
+Do NOT include any other component other than the JSON format, no explanation.
   """
 
   tasks = [
-    Task("Relevance", "1–5, capturing all key points."),
-    Task("Consistency", "1–5, accuracy and factual truth."),
-    Task("Coherence", "1–5, clarity and narrative flow."),
-    Task("Fluency", "1–5, grammar and readability.")
+    Task("relevance", "1–5, capturing all key points."),
+    Task("consistency", "1–5, accuracy and factual truth."),
+    Task("coherence", "1–5, clarity and narrative flow."),
+    Task("fluency", "1–5, grammar and readability.")
   ]
 
   instructions = {
@@ -160,7 +161,7 @@ Your output must be strictly a JSON format like this ->
     target_variables=['fluency', 'coherence'],
   )
 
-  head = dataset.get_data()[:1]
+  head = dataset.get_data()[:5]
 
   for input in head:
     prediction = PromptPrediction(prompt, input, llm)
