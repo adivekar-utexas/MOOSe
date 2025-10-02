@@ -1,4 +1,5 @@
-import os
+import os, json
+from json import JSONDecodeError
 from typing import List, Dict, Union, Literal
 from abc import ABC, abstractmethod
 from dotenv import load_dotenv
@@ -16,11 +17,14 @@ Loss Function: A class that handles the reflection of the predictions, gotten fr
 """
 
 class LossFunction(Registry):
-  def __init__(self, type: Literal['max', 'min'], llm: LLM, ):
-    self.llm = llm
-    self.type = type
+  def __init__(self, type: Literal['max', 'min'], llm: LLM, predictions: List[PromptPrediction], reflection_prompt_template: PromptTemplate):
+    self.llm : LLM = llm
+    self.type : Literal['max', 'min'] = type
+    self.predictions : list[PromptPrediction] = predictions
+    self.evals : Dict[str, float] = self.compute_eval_metric()
+    self.reflection : Dict[str, str] = self.compute_reflection(reflection_prompt_template)
 
-  def compute_eval_metric(self, predictions: List[PromptPrediction]) -> Dict[str, float]:
+  def compute_eval_metric(self) -> Dict[str, float]:
     """
     If self.type == "max", then calculate Accuracy else calculate Cross-Entropy Loss.
     """
@@ -28,10 +32,10 @@ class LossFunction(Registry):
     results = {}
 
     ## Initialize per-variable lists
-    variables = list(predictions[0].to_dict()["input"]["target_variables"])
+    variables = list(self.predictions[0].to_dict()["input"]["target_variables"])
     for var in variables: results[var] = []
 
-    for preds in predictions:
+    for preds in self.predictions:
       pred_dict = preds.to_dict()
       target_vars = pred_dict["input"]["target_variables"]
       scores = pred_dict["output"]["scores"]
@@ -53,17 +57,41 @@ class LossFunction(Registry):
     final = {var: float(np.mean(vals)) for var, vals in results.items()}
     return final
 
+  def compute_reflection(self, prompt_template : PromptTemplate) -> Dict[str, str]:
+    evals_text = [f"{k} : {v}\n" for k, v in self.evals.items()]
+
+    prompt = prompt_template.to_str() + "\n" + "##EVAL METRICS TEXT\n" + "\n".join(evals_text)
+    print("\n\n", prompt, "\n\n")
+
+    response = self.llm.call_llm(prompt)
+
+    try:
+      start = response.find("{")
+      end = response.rfind("}") + 1
+      if start == -1 or end == 0:
+        raise ValueError("No JSON object detected in LLM response.")
+
+      json_str = response[start:end]
+      loads = json.loads(json_str)
+
+    except json.JSONDecodeError as e:
+      raise ValueError(
+        f"Invalid JSON from LLM: {e}\nExtracted string:\n{json_str}")
+
+    return loads
+
+
 if __name__ == "__main__":
   data_file_path = "../Data/cleaned_test_df.parquet"
 
   df = Dataset.of(
     "par",
     file_path=data_file_path,
-    target_variables=["fluency", "coherence"],
+    target_variables=["fluency", "coherence", "consistency", "relevance"],
     dependent_variables=["machine_summary", "text"]
   )
 
-  samples = df.head(30)
+  samples = df.head(10)
 
   evaluation_skeleton = """
   Evaluation Prompt for LLM Summary Quality
@@ -120,7 +148,29 @@ if __name__ == "__main__":
   # for k, v in pred_sample.items():
   #   print(f"{k}: {v}\n")
 
-  loss_fn = LossFunction("max", llm)
+  reflection_skeleton = """
+You are given a dictionary with their accuracy scores between 0 to 1 which were prompted on their said instruction that are mentioned below, your task is to reflect upon their performance on each metric.
+Your reflection should be accurate to show whether the instruction underperformed for the said instruction or not.
+Your output should be a JSON format like this ->
 
-  eval_metrics = loss_fn.compute_eval_metric(predictions)
-  print(eval_metrics)
+{{
+  reflections: {{
+    "metric_1_from_dict" : reflection,
+    "metric_2_from_dict" : reflection,
+    ... 
+  }}
+}}
+"""
+  reflection_prompt_template = PromptTemplate.of(
+    "multi",
+    skeleton=reflection_skeleton,
+    instruction=instructions,
+    tasks=tasks,
+  )
+
+  loss_fn = LossFunction("max", llm, predictions, reflection_prompt_template)
+  print(loss_fn.evals)
+
+  print(loss_fn.reflection)
+  for k, v in loss_fn.reflection["reflections"].items():
+    print(f"{k}: {v}\n")
