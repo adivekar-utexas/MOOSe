@@ -69,13 +69,17 @@ class OpenRouterLLM(LLM):
     return ""
 
 class PromptPrediction(Registry, ABC):
-  def __init__(self, prompt_template: PromptTemplate, input: Dict[str, str], llm: LLM):
-    self.llm = llm
-    self.prompt_template = prompt_template
-    self.input = input
+  def __init__(self, prompt_template: PromptTemplate, input: Dataset, llm: LLM, idx: int):
+    self.llm : LLM = llm
+    self.prompt_template : PromptTemplate = prompt_template
 
+    raw_sample = input[idx]
+    self.input : Dict[str, str] = {
+      "dependent_variables": raw_sample["dependent_variables"],
+      "target_variables": raw_sample["target_variables"],
+    }
     ## prompt is the string format of PromptTemplate instance
-    self.prompt = self.prompt_template.to_str() + "\n\n"
+    self.prompt : str = self.prompt_template.to_str() + "\n\n"
 
     dependent_vars = self.input.get("dependent_variables", {})
     self.prompt += "## Sample Point\n"
@@ -115,10 +119,9 @@ Your output must be strictly a JSON format like this ->
 
 {{
   "scores": {{
-    "Relevance" : 1|2|3|4|5,
-    "Consistency" : 1|2|3|4|5,
-    "Fluency" : 1|2|3|4|5,
-    "Coherence" : 1|2|3|4|5,
+    "task1" : 1|2|3|4|5,
+    "task2" : 1|2|3|4|5,
+    ...
   }}
 }}
 
@@ -161,9 +164,7 @@ Do NOT include any other component other than the JSON format, no explanation.
     target_variables=['fluency', 'coherence'],
   )
 
-  head = dataset.get_data()[:5]
-
-  for input in head:
-    prediction = PromptPrediction(prompt, input, llm)
+  for i in range(5):
+    prediction = PromptPrediction(prompt, dataset, llm, idx=i)
     print(prediction.to_str())
     print("\n\n")

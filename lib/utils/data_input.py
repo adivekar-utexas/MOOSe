@@ -20,6 +20,9 @@ class Dataset(Registry, ABC):
   def head(self, limit: int = 5):
     pass
 
+  def __getitem__(self, index: int):
+    pass
+
 
 class ParquetDataset(Dataset):
   aliases = ["parquet", "par"]
@@ -45,6 +48,9 @@ class ParquetDataset(Dataset):
   def head(self, limit: int = 5):
     return self.get_data()[:limit]
 
+  def __getitem__(self, idx : int):
+    return self.get_data()[idx]
+
 class CSVDataset(Dataset):
   aliases = ["csv", "comma"]
   def __init__(self, file_path: str, target_variables: list[str], dependent_variables: list[str]):
@@ -68,6 +74,9 @@ class CSVDataset(Dataset):
 
   def head(self, limit: int = 5):
     return self.get_data()[:limit]
+
+  def __getitem__(self, idx : int):
+    return self.get_data()[idx]
 
 if __name__ == "__main__":
   file_path_parquet = r"../Data/test_df.csv"
