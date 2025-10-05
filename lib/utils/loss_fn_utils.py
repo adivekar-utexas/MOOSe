@@ -1,7 +1,5 @@
-import os, json
-from json import JSONDecodeError
+import os
 from typing import List, Dict, Union, Literal
-from abc import ABC, abstractmethod
 from dotenv import load_dotenv
 from morphic.registry import Registry
 from lib.utils.llm_utils import LLM, PromptPrediction
@@ -12,73 +10,79 @@ import numpy as np
 
 load_dotenv()
 """
-Metric: Cross-entropy loss or Accuracy or any metric to compare between 2 prompts.
-Loss Function: A class that handles the reflection of the predictions, gotten from the sample.
+Loss Function: A class that handles the reflection of the predictions, gotten from the sample. It is at Task Level.
 """
 
 class LossFunction(Registry):
-  def __init__(self, type: Literal['max', 'min'], llm: LLM, predictions: List[PromptPrediction], reflection_prompt_template: PromptTemplate):
+  def __init__(self, type: Literal['max', 'min'], llm : LLM, predictions: List[PromptPrediction], reflection_prompt_template: PromptTemplate, task: Task) -> None:
     self.llm : LLM = llm
-    self.type : Literal['max', 'min'] = type
-    self.predictions : list[PromptPrediction] = predictions
-    self.evals : Dict[str, float] = self.compute_eval_metric()
-    self.reflection : Dict[str, str] = self.compute_reflection(reflection_prompt_template)
+    self.type : Literal['min', 'max'] = type
+    self.predictions : List[PromptPrediction] = predictions
+    self.reflection_prompt_template : PromptTemplate = reflection_prompt_template
+    self.task : Task = task
 
-  def compute_eval_metric(self) -> Dict[str, float]:
-    """
-    If self.type == "max", then calculate Accuracy else calculate Cross-Entropy Loss.
-    """
-    ## Collect ground_truths and predicted_scores per variable
-    results = {}
+    self.evals : float = self.compute_eval_metric()
+    reflection_resp = self.compute_reflection()
+    self.reflection : Dict[str, str] = {self.task.task_name : reflection_resp}
 
-    ## Initialize per-variable lists
-    variables = list(self.predictions[0].to_dict()["input"]["target_variables"])
-    for var in variables: results[var] = []
+  def compute_eval_metric(self) -> float:
+    """
+      Compute Accuracy (max) or Cross-Entropy Loss (min) for a single Task.
+      The task corresponds to one target variable (e.g., 'fluency').
+    """
+    var_name = self.task.task_name
+    scores_list: List[float] = []
 
     for preds in self.predictions:
       pred_dict = preds.to_dict()
-      target_vars = pred_dict["input"]["target_variables"]
-      scores = pred_dict["output"]["scores"]
+      target_vars = pred_dict['input']['target_variables']
+      scores = pred_dict['output']['scores']
 
-      for var, true_label in target_vars.items():
-        if var not in scores:
-          raise KeyError(f"Variable {var} not found in scores output. Available variables: {list(scores.keys())}")
+      if var_name not in target_vars or var_name not in scores:
+        raise KeyError(
+          f"Variable {var_name} not found in prediction. "
+          f"Targets: {list(target_vars.keys())}, Scores: {list(scores.keys())}"
+        )
 
-        if self.type == "max":
-          pred_label = scores[var]
-          acc = 1.0 if pred_label == true_label else 0.0
-          results[var].append(acc)
+      true_label = target_vars[var_name]
+      predicted_label = scores[var_name]
 
-        else:
-          prob = scores[var] / 5.0
-          loss = -np.log(prob + 1e-12)
-          results[var].append(loss)
-    ## Aggregate per variable
-    final = {var: float(np.mean(vals)) for var, vals in results.items()}
-    return final
+      if self.type == 'max':
+        acc = 1.0 if predicted_label == true_label else 0.0
+        scores_list.append(acc)
+      else:
+        prob = predicted_label / 5.0
+        loss = -np.log(prob + 1e-12)
+        scores_list.append(loss)
 
-  def compute_reflection(self, prompt_template : PromptTemplate) -> Dict[str, str]:
-    evals_text = [f"{k} : {v}\n" for k, v in self.evals.items()]
+    return float(np.mean(scores_list) if len(scores_list) > 0 else 0.0)
 
-    prompt = prompt_template.to_str() + "\n" + "##EVAL METRICS TEXT\n" + "\n".join(evals_text)
-    print("\n\n", prompt, "\n\n")
+  def compute_reflection(self) -> str:
+    '''
+    Reflect on this single task's evaluation metric using the LLM.
+    '''
+    eval_text = (
+      f"Task: {self.task.task_name} \n"
+      # f"Task Description: {self.task.task_description} \n"
+      f"Task Type: {self.type} \n"
+      f"Task Evaluation: {self.evals} \n"
+    )
+    prompt = self.reflection_prompt_template.to_str() + "\n##EVAL METRICS TEXT\n" + eval_text
 
     response = self.llm.call_llm(prompt)
 
-    try:
-      start = response.find("{")
-      end = response.rfind("}") + 1
-      if start == -1 or end == 0:
-        raise ValueError("No JSON object detected in LLM response.")
+    # try:
+    #   start = response.find('{')
+    #   end = response.rfind('}') + 1
+    #   if start == -1 or end == 0:
+    #     raise ValueError("No JSON object detected in response.")
+    #
+    #   json_str = response[start:end]
+    #   loads = json.loads(json_str)
+    # except json.JSONDecodeError:
+    #   raise ValueError(f"Invalid JSON from LLM: {e}\nExtracted string:\n{json_str}")
 
-      json_str = response[start:end]
-      loads = json.loads(json_str)
-
-    except json.JSONDecodeError as e:
-      raise ValueError(
-        f"Invalid JSON from LLM: {e}\nExtracted string:\n{json_str}")
-
-    return loads
+    return response
 
 
 if __name__ == "__main__":
@@ -101,10 +105,8 @@ if __name__ == "__main__":
 
   {{
     "scores": {{
-      "relevance" : 1|2|3|4|5,
-      "consistency" : 1|2|3|4|5,
-      "fluency" : 1|2|3|4|5,
-      "coherence" : 1|2|3|4|5,
+      "task1" : 1|2|3|4|5,
+      "task2" : 1|2|3|4|5,
     }}
   }}
 
@@ -140,8 +142,8 @@ if __name__ == "__main__":
   )
 
   predictions : List[PromptPrediction] = []
-  for sample in samples:
-    prediction = PromptPrediction(prompt, sample, llm)
+  for i in range(10):
+    prediction = PromptPrediction(prompt, df, llm, idx=i)
     predictions.append(prediction)
 
   # pred_sample = predictions[0].to_dict()
@@ -150,27 +152,19 @@ if __name__ == "__main__":
 
   reflection_skeleton = """
 You are given a dictionary with their accuracy scores between 0 to 1 which were prompted on their said instruction that are mentioned below, your task is to reflect upon their performance on each metric.
-Your reflection should be accurate to show whether the instruction underperformed for the said instruction or not.
-Your output should be a JSON format like this ->
-
-{{
-  reflections: {{
-    "metric_1_from_dict" : reflection,
-    "metric_2_from_dict" : reflection,
-    ... 
-  }}
-}}
+Your reflection should be accurate to show whether the instruction underperformed for the said instruction or not. 
+Just include your reflection in 2-3 sentences and do not include anything else.
 """
+
+  task_flu = Task("fluency", "1–5, grammar and readability.")
   reflection_prompt_template = PromptTemplate.of(
-    "multi",
+    "single",
     skeleton=reflection_skeleton,
     instruction=instructions,
-    tasks=tasks,
+    task=task_flu,
   )
 
-  loss_fn = LossFunction("max", llm, predictions, reflection_prompt_template)
-  print(loss_fn.evals)
+  loss_fn = LossFunction("max", llm, predictions, reflection_prompt_template, task=task_flu)
+  print(f"{loss_fn.task.task_name} -> {loss_fn.evals}")
 
-  print(loss_fn.reflection)
-  for k, v in loss_fn.reflection["reflections"].items():
-    print(f"{k}: {v}\n")
+  print(f"{loss_fn.task.task_name} -> {loss_fn.reflection}")

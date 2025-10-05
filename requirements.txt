@@ -2,6 +2,8 @@ dotenv
 litellm
 morphic
 numpy
+openai
+openai-cli
 pandas
 pyarrow
 pydantic
