@@ -34,7 +34,7 @@ class UniObjectivePromptTemplate(PromptTemplate):
 
   def to_str(self) -> str:
     return (
-      f"{self.skeleton.strip()}\n\n"
+      f"{self.skeleton}\n\n"
       f"## Task:\n {self.task}\n\n"
       f"## Instruction:\n {self.instruction}\n"
     )
