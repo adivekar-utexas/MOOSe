@@ -157,14 +157,25 @@ Just include your reflection in 2-3 sentences and do not include anything else.
 """
 
   task_flu = Task("fluency", "1–5, grammar and readability.")
+  task_coh = Task("coherence", "1–5, clarity and narrative flow.")
   reflection_prompt_template = PromptTemplate.of(
     "single",
     skeleton=reflection_skeleton,
-    instruction=instructions,
+    instruction=instructions["fluency"],
     task=task_flu,
   )
 
-  loss_fn = LossFunction("max", llm, predictions, reflection_prompt_template, task=task_flu)
-  print(f"{loss_fn.task.task_name} -> {loss_fn.evals}")
+  reflection_prompt_template_coh = PromptTemplate.of(
+    "single",
+    skeleton=reflection_prompt_template,
+    instruction=instructions["coherence"],
+    task=task_coh,
+  )
 
-  print(f"{loss_fn.task.task_name} -> {loss_fn.reflection}")
+  flu_loss_fn = LossFunction("max", llm, predictions, reflection_prompt_template, task=task_flu)
+  coh_loss_fn = LossFunction("max", llm, predictions, reflection_prompt_template_coh, task=task_coh)
+  print(f"{flu_loss_fn.task.task_name} -> {flu_loss_fn.evals}")
+  print(f"Coherence: {coh_loss_fn.task.task_name} -> {coh_loss_fn.evals}")
+
+  print(f"{flu_loss_fn.task.task_name} -> {flu_loss_fn.reflection}")
+  print(f"{coh_loss_fn.task.task_name} -> {coh_loss_fn.reflection}")
