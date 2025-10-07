@@ -10,11 +10,13 @@ class TopKHeapElement(Registry):
     self,
     loss_fns: Dict[Task, LossFunction],
     scores: Dict[str, float],
+    grads: Dict[str, str],
     instructions: Union[str, Dict[str, str]],
   ):
     self.loss_fns: Dict[Task, LossFunction] = loss_fns
     self.scores: Dict[str, float] = scores
     self.instructions: Union[str, Dict[str, str]] = instructions
+    self.grads: Dict[str, str] = grads
 
   def average_score(self) -> float:
     """Compute the average of all scores."""
@@ -27,7 +29,7 @@ class TopKHeap(Registry):
   def __init__(self, k: int = 10):
     self.k: int = k
     self._heap: List = []  # will store tuples (metric, TopKHeapElement)
-    self._mode: str = None  # 'max' or 'min' determined by first element pushed
+    self._mode: str | None = None  # 'max' or 'min' determined by first element pushed
 
   def _determine_mode(self, element: TopKHeapElement) -> str:
     """Check all loss function types and determine ranking mode."""
