@@ -1,13 +1,15 @@
 ## Textual Gradient computer should contain a list of PromptPredictions as a parameter
 import json, os
 from morphic import Registry, Typed
-from typing import List, Dict
+from typing import List, Dict, Union
 from lib.utils.llm_utils import LLM, PromptPrediction
 from lib.utils.tasks_utils import Task
 from lib.utils.textual_loss_utils import TextualFeedback
 from lib.utils.data_input import Dataset
-from lib.utils.prompt_template_utils import PromptTemplate
+from lib.utils.prompt_template_utils import PromptTemplate, UniObjectivePromptTemplate, MultiObjectivePromptTemplate
 from lib.utils.loss_fn_utils import LossFunction
+from lib.utils.helper.top_k_heap import TopKHeap, TopKHeapElement
+
 
 class TextGradsComputer(Registry):
   aliases = ["grad-c", "tg-c"]
@@ -64,10 +66,62 @@ class TextGradsComputer(Registry):
 
 class TextGradients(Registry):
   aliases = ["grad", "tg"]
-  def __init__(self, textual_feedbacks: List[TextualFeedback], history: List[Dict[Task, str]], text_grad_computer: TextGradsComputer): # top_k_prev_prompts: TopKHeap):
+  def __init__(self, textual_feedbacks: List[TextualFeedback], history: List[Dict[Task, str]], k: Union[int, None]): # top_k_prev_prompts: TopKHeap):
     self.history : List[Dict[Task, str]] = history                      ## History of all the instructions across epochs
-    self.text_grad_computer : TextGradsComputer = text_grad_computer    ## Recommendation generated for all the textualFeedbacks
-    pass
+    self.k : Union[int, None] = k if k is not None else 10
+    self.top_k : TopKHeap = TopKHeap(k)
+
+  def push_element(self, text_grad_computer: TextGradsComputer) -> None:
+    prompt_template = text_grad_computer.prompt_template
+
+    if isinstance(prompt_template, UniObjectivePromptTemplate):
+      instruction : str = prompt_template.instruction
+
+    elif isinstance(prompt_template, MultiObjectivePromptTemplate):
+      instruction : Dict[str, str] = prompt_template.instruction
+
+    else:
+      raise TypeError(f"Unknown prompt template type: {type(prompt_template)}")
+
+    element = TopKHeapElement(
+      instructions=instruction,
+      grads=text_grad_computer.grads,
+      scores=text_grad_computer.scores,
+      loss_fns=text_grad_computer.textual_feedbacks[0].loss_fns,
+    )
+
+    self.top_k.push(element)
+    return
+
+  def get_top_k_list(self) -> List[TopKHeapElement]:
+    return self.top_k.get_topk()
+
+  def get_top_k_str(self) -> str:
+    """
+    Returns a formatted string of the top k elements.
+    """
+    elements = self.get_top_k_list()
+    formatted_elements = []
+
+    for idx, ele in enumerate(elements, start=1):
+      # Format instruction can be str or dict
+      if isinstance(ele.instructions, dict):
+        instr_str = "\n".join(f"{k} : {v}" for k, v, in ele.instructions.items())
+      else: instr_str = str(ele.instructions)
+
+      grads_str = "\n".join(f"{k} : {v}" for k, v in ele.grads.items())
+      scores_str = "\n".join(f"{k} : {v}" for k, v in ele.scores.items())
+
+      formatted_element = (
+        f"Ele {idx}:\n"
+        f"## Instruction\n {instr_str}\n\n"
+        f"## Grads\n {grads_str}\n\n"
+        f"## Scores\n {scores_str}\n\n"
+      )
+
+      formatted_elements.append(formatted_element)
+
+    return "\n" + "\n".join(formatted_elements)
 
 if __name__ == "__main__":
   data_file_path = "../Data/cleaned_test_df.parquet"
@@ -224,8 +278,17 @@ DO NOT add explanations or prose outside the JSON.
     llm=llm
   )
 
-  # gradients = tg.compute_gradients()
-
   print("\n================= GRADIENT RECOMMENDATIONS =================")
   for task_name, reco in tg.grads.items():
     print(f"{task_name}: {reco}")
+
+  text_grads = TextGradients.of(
+    "tg",
+    textual_feedbacks=textual_feedbacks,
+    history=[],
+    k=3
+  )
+
+  text_grads.push_element(tg)
+
+  print(text_grads.get_top_k_str())
