@@ -9,8 +9,8 @@ from lib.utils.data_input import Dataset
 from lib.utils.prompt_template_utils import PromptTemplate
 from lib.utils.loss_fn_utils import LossFunction
 
-class TextGrads(Registry):
-  aliases = ["grad", "tg"]
+class TextGradsComputer(Registry):
+  aliases = ["grad-c", "tg-c"]
 
   def __init__(self, prompt_template: PromptTemplate, textual_feedbacks: List[TextualFeedback], llm: LLM):
     self.prompt_template : PromptTemplate = prompt_template
@@ -20,6 +20,7 @@ class TextGrads(Registry):
     self.tasks : List[Task] = self._get_tasks()
     self.reflections : Dict[str, str] = self.textual_feedbacks[0].reflections
     self.scores : Dict[str, float] = self.textual_feedbacks[0].scores
+    self.grads : Dict[str, str] = self.compute_gradients()
 
   def _get_tasks(self) -> List[Task]:
     tasks: List[Task] = []
@@ -61,6 +62,13 @@ class TextGrads(Registry):
 
     return gradients
 
+class TextGradients(Registry):
+  aliases = ["grad", "tg"]
+  def __init__(self, textual_feedbacks: List[TextualFeedback], history: List[Dict[Task, str]], text_grad_computer: TextGradsComputer): # top_k_prev_prompts: TopKHeap):
+    self.history : List[Dict[Task, str]] = history                      ## History of all the instructions across epochs
+    self.text_grad_computer : TextGradsComputer = text_grad_computer    ## Recommendation generated for all the textualFeedbacks
+    pass
+
 if __name__ == "__main__":
   data_file_path = "../Data/cleaned_test_df.parquet"
 
@@ -70,8 +78,6 @@ if __name__ == "__main__":
     target_variables=["fluency", "coherence", "consistency", "relevance"],
     dependent_variables=["machine_summary", "text"]
   )
-
-  samples = df.head(10)
 
   evaluation_skeleton = """
 Evaluation Prompt for LLM Summary Quality
@@ -121,7 +127,7 @@ Do NOT include any other component other than the JSON format, no explanation.
 
   # === Predictions ===
   predictions: List[PromptPrediction] = []
-  for i in range(10):
+  for i in range(25):
     pred = PromptPrediction(eval_prompt_template, df, llm, idx=i)
     predictions.append(pred)
 
@@ -134,6 +140,8 @@ Just include your reflection in 2-3 sentences and do not include anything else.
 
   task_flu = Task("fluency", "1–5, grammar and readability.")
   task_coh = Task("coherence", "1–5, clarity and narrative flow.")
+  task_rel = Task("relevance", "1–5, capturing all key points.")
+  task_cons = Task("consistency", "1–5, accuracy and factual truth.")
 
   reflection_prompt_template_flu = PromptTemplate.of(
     "single",
@@ -149,12 +157,30 @@ Just include your reflection in 2-3 sentences and do not include anything else.
     task=task_coh,
   )
 
+  reflection_prompt_template_rel = PromptTemplate.of(
+    "single",
+    skeleton=reflection_skeleton,
+    instruction=instructions["relevance"],
+    task=task_rel,
+  )
+
+  reflection_prompt_template_cons = PromptTemplate.of(
+    "single",
+    skeleton=reflection_skeleton,
+    instruction=instructions["consistency"],
+    task=task_cons,
+  )
+
   flu_loss_fn = LossFunction("max", llm, predictions, reflection_prompt_template_flu, task=task_flu)
   coh_loss_fn = LossFunction("max", llm, predictions, reflection_prompt_template_coh, task=task_coh)
+  rel_loss_fn = LossFunction("max", llm, predictions, reflection_prompt_template_rel, task=task_rel)
+  cons_loss_fn = LossFunction("max", llm, predictions, reflection_prompt_template_cons, task=task_cons)
 
   loss_fns: Dict[Task, LossFunction] = {
     task_flu: flu_loss_fn,
     task_coh: coh_loss_fn,
+    task_rel: rel_loss_fn,
+    task_cons: cons_loss_fn,
   }
 
   # === Textual Feedback objects ===
@@ -191,14 +217,15 @@ DO NOT add explanations or prose outside the JSON.
   )
 
   # === Textual Gradient Computation ===
-  tg = TextGrads(
+  tg = TextGradsComputer.of(
+    "tg-c",
     prompt_template=gradient_prompt_template,
     textual_feedbacks=textual_feedbacks,
     llm=llm
   )
 
-  gradients = tg.compute_gradients()
+  # gradients = tg.compute_gradients()
 
   print("\n================= GRADIENT RECOMMENDATIONS =================")
-  for task_name, reco in gradients.items():
+  for task_name, reco in tg.grads.items():
     print(f"{task_name}: {reco}")
