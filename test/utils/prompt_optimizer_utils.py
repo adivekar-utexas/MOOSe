@@ -171,15 +171,16 @@ if __name__ == "__main__":
 
   # === 🧪 Prompt Optimizer Test ===
   print("\n================= PROMPT OPTIMIZER TEST =================")
-  meta_prompt_instruction = '''
+  meta_prompt_instruction = f'''
 Generate improved instructions in JSON format.
-{
-  "instructions" : {
-    "relevance" : "instruction of relevance",
-    "consistency" : "instruction of consistency",
+Use the exact task names from this list: {', '.join([t.task_name for t in tasks])}
+{{
+  "instructions" : {{
+    "task1_from_tasks" : "improved instruction",
+    "task2_from_tasks" : "improved instruction"
     ...  
-  }
-}
+  }}
+}}
   '''
 
   meta_prompt_template = UniObjectivePromptTemplate(

@@ -19,8 +19,11 @@ class PromptOptimizer(Registry):
     ## Tasks
     tasks: List[Task] = list(text_grads.history[0].keys()) if text_grads.history else []
 
-    meta_prompt = self.meta_prompt_template.to_str() + f"\nTasks: {tasks}\n" + text_grads.get_top_k_str()
-
+    meta_prompt = (
+      self.meta_prompt_template.to_str()
+      + f"\nTasks: {", ".join(task.task_name for task in tasks)}\n"
+      + text_grads.get_top_k_str()
+    )
     resp = self.llm.call_llm(meta_prompt)
 
     start = resp.find('{')
