@@ -1,16 +1,16 @@
 import os
 from typing import List, Dict
-from lib.utils.data_input import Dataset
-from lib.utils.llm_utils import PromptPrediction, LLM
-from lib.utils.loss_fn_utils import LossFunction
-from lib.utils.textual_loss_utils import TextualFeedback
-from lib.utils.textgrad_utils import TextGradsComputer, TextGradients
-from lib.utils.prompt_optimizer_utils import PromptOptimizer
-from lib.utils.prompt_template_utils import PromptTemplate, UniObjectivePromptTemplate
-from lib.utils.tasks_utils import Task
+from src.data_input import Dataset
+from src.llm_utils import PromptPrediction, LLM
+from src.loss_fn_utils import LossFunction
+from src.textual_loss_utils import TextualFeedback
+from src.textgrad_utils import TextGradsComputer, TextGradients
+from src.prompt_optimizer_utils import PromptOptimizer
+from src.prompt_template_utils import PromptTemplate, UniObjectivePromptTemplate
+from src.tasks_utils import Task
 
 if __name__ == "__main__":
-  data_file_path = "../../lib/Data/cleaned_test_df.parquet"
+  data_file_path = "../expt/cleaned_test_df.parquet"
 
   df = Dataset.of(
     "par",
@@ -68,7 +68,7 @@ if __name__ == "__main__":
 
   # === Predictions ===
   predictions: List[PromptPrediction] = []
-  for i in range(5):  # fewer for test speed
+  for i in range(20):  # fewer for test speed
     pred = PromptPrediction(eval_prompt_template, df, llm, idx=i)
     predictions.append(pred)
 
@@ -78,7 +78,7 @@ if __name__ == "__main__":
   task_rel = Task("relevance", "1–5, capturing all key points.")
   task_cons = Task("consistency", "1–5, accuracy and factual truth.")
 
-  reflection_skeleton = """
+  reflection_skeleton : str = """
   You are given a dictionary with their accuracy scores between 0 to 1 which were prompted on their said instruction that are mentioned below, your task is to reflect upon their performance on each metric.
   Your reflection should be accurate to show whether the instruction underperformed for the said instruction or not. 
   Just include your reflection in 2-3 sentences and do not include anything else.
@@ -129,7 +129,7 @@ if __name__ == "__main__":
     textual_feedbacks.append(feedback)
 
   # === Gradient Computation ===
-  gradient_skeleton = """
+  gradient_skeleton : str = """
   You are given task-level reflections and scores for a prompt's performance across multiple tasks.
   Your job is to recommend **how to improve the instructions** for each task, given the issues reflected.
 
@@ -171,13 +171,13 @@ if __name__ == "__main__":
 
   # === 🧪 Prompt Optimizer Test ===
   print("\n================= PROMPT OPTIMIZER TEST =================")
-  meta_prompt_instruction = f'''
+  meta_prompt_instruction : str = f'''
 Generate improved instructions in JSON format.
 Use the exact task names from this list: {', '.join([t.task_name for t in tasks])}
 {{
   "instructions" : {{
-    "task1_from_tasks" : "improved instruction",
-    "task2_from_tasks" : "improved instruction"
+    "task1" : "improved instruction",
+    "task2" : "improved instruction"
     ...  
   }}
 }}

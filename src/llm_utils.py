@@ -1,18 +1,16 @@
 import litellm, time, json
 import numpy as np
 from dotenv import load_dotenv
-from morphic import  Registry, AutoEnum
+from morphic import  Registry, Typed
 from abc import ABC, abstractmethod
 from typing import Dict, Any
-from lib.utils.prompt_template_utils import PromptTemplate
-from lib.utils.data_input import Dataset
+from src.prompt_template_utils import PromptTemplate
 
 load_dotenv()
 
-class LLM(Registry, ABC):
-  def __init__(self, model_name: str, api_key: str):
-    self.model_name = model_name
-    self.api_key = api_key
+class LLM(Typed, Registry, ABC):
+  model_name : str
+  api_key : str
 
   @abstractmethod
   def call_llm(self, prompt: str):
@@ -21,14 +19,11 @@ class LLM(Registry, ABC):
 
 class OpenRouterLLM(LLM):
   aliases = ["openrouter", "OPEN-R"]
-
-  def __init__(self, model_name: str, api_key: str,  temperature: float = 0.3, top_p: float = 0.95, retries: int = 10, backoff: float = 1.0, jitter: float = 0.25):
-    super().__init__(model_name, api_key)
-    self.temperature = temperature
-    self.top_p = top_p
-    self.retries = retries
-    self.backoff = backoff
-    self.jitter = jitter
+  temperature : float
+  top_p : float = 0.95
+  retries : int = 10
+  backoff : float = 1.0
+  jitter : float = 0.25
 
   def call_llm(self, prompt: str):
     if not self.api_key:
@@ -67,39 +62,51 @@ class OpenRouterLLM(LLM):
 
     return ""
 
-class PromptPrediction(Registry, ABC):
-  def __init__(self, prompt_template: PromptTemplate, input: Dataset, llm: LLM, idx: int):
-    self.llm : LLM = llm
-    self.prompt_template : PromptTemplate = prompt_template
+class PromptPrediction(Typed):
+  aliases = ["prompt-preds", "preds"]
+  llm : LLM
+  prompt_template : PromptTemplate
+  input : Dict[str, Any]
+  _cached_output : Dict[str, Any] | None = None     ## private cache, not using this greatly increases #LLM calls
 
-    raw_sample = input[idx]
-    self.input : Dict[str, str] = {
-      "dependent_variables": raw_sample["dependent_variables"],
-      "target_variables": raw_sample["target_variables"],
-    }
-    ## prompt is the string format of PromptTemplate instance
-    self.prompt : str = self.prompt_template.to_str() + "\n\n"
+  def _get_prompt(self) -> str:
+    prompt : str = self.prompt_template.to_str() + "\n\n"
 
     dependent_vars = self.input.get("dependent_variables", {})
-    self.prompt += "## Sample Point\n"
-    self.prompt += "".join([f"{k} : {v}\n" for k, v in dependent_vars.items()])
-    self.prompt = self.prompt.strip()
 
-    ## get the output
-    self.output : str = self.llm.call_llm(self.prompt)
+    prompt += "## Sample Point\n"
+    prompt += "".join([f"{k} : {v}\n" for k, v in dependent_vars.items()])
+    prompt = prompt.strip()
+    return prompt
+
+  def _get_output(self) -> Dict[str, Any]:
+
+    if self._cached_output is not None:
+      return self._cached_output
+
+    prompt = self._get_prompt()
+    # print(f"Calling llm from pred._get_output().")
+    resp = self.llm.call_llm(prompt)
+
+    start = resp.find('{')
+    end = resp.rfind('}') + 1
+
+    response = resp[start:end]
+    self._cached_output = json.loads(response)
+    return self._cached_output
 
   def to_dict(self) -> Dict[str, Any]:
     return {
       "input": self.input,
-      "output": json.loads(self.output),
-      "prompt": self.prompt,
+      "output": self._get_output(),
+      "prompt": self._get_prompt(),
       "llm": self.llm,
     }
 
   def to_str(self) -> str:
     return (
       f"Input: {self.input}\n"
-      f"Output: {self.output}\n"
-      f"Prompt: {self.prompt}\n"
+      f"Output: {self._get_output()}\n"
+      f"Prompt: {self._get_prompt()}\n"
       # f"LLM: {self.llm}\n"
     )

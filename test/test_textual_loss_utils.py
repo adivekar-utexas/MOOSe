@@ -1,14 +1,17 @@
 import os
-from typing import List, Dict
-from lib.utils.data_input import Dataset
-from lib.utils.tasks_utils import Task
-from lib.utils.prompt_template_utils import PromptTemplate
-from lib.utils.llm_utils import LLM, PromptPrediction
-from lib.utils.loss_fn_utils import LossFunction
-from lib.utils.textual_loss_utils import TextualFeedback
+from typing import List, Dict, Any
+
+from sympy.physics.units import temperature
+
+from src.data_input import Dataset
+from src.tasks_utils import Task
+from src.prompt_template_utils import PromptTemplate
+from src.llm_utils import LLM, PromptPrediction
+from src.loss_fn_utils import LossFunction
+from src.textual_loss_utils import TextualFeedback
 
 if __name__ == "__main__":
-  data_file_path = "../../lib/Data/cleaned_test_df.parquet"
+  data_file_path = "../expt/cleaned_test_df.parquet"
 
   df = Dataset.of(
     "par",
@@ -36,10 +39,10 @@ if __name__ == "__main__":
       """
 
   tasks = [
-    Task("relevance", "1–5, capturing all key points."),
-    Task("consistency", "1–5, accuracy and factual truth."),
-    Task("coherence", "1–5, clarity and narrative flow."),
-    Task("fluency", "1–5, grammar and readability.")
+    Task(task_name="relevance", task_description="1–5, capturing all key points."),
+    Task(task_name="consistency", task_description="1–5, accuracy and factual truth."),
+    Task(task_name="coherence", task_description="1–5, clarity and narrative flow."),
+    Task(task_name="fluency", task_description="1–5, grammar and readability.")
   ]
 
   instructions = {
@@ -60,12 +63,15 @@ if __name__ == "__main__":
   llm = LLM.of(
     "openrouter",
     model_name="meta-llama/llama-3.1-8b-instruct",
-    api_key=api_key
+    api_key=api_key,
+    temperature=0.3,
+    top_p=1.0
   )
 
   predictions: List[PromptPrediction] = []
   for i in range(20):
-    prediction = PromptPrediction(prompt, df, llm, idx=i)
+    input = df[i]
+    prediction = PromptPrediction(prompt_template=prompt, input=input, llm=llm)
     predictions.append(prediction)
 
   # pred_sample = predictions[0].to_dict()
@@ -78,26 +84,26 @@ if __name__ == "__main__":
   Just include your reflection in 2-3 sentences and do not include anything else.
   """
 
-  task_flu = Task("fluency", "1–5, grammar and readability.")
-  task_coh = Task("coherence", "1–5, clarity and narrative flow.")
+  task_flu = Task(task_name="fluency", task_description="1–5, grammar and readability.")
+  task_coh = Task(task_name="coherence", task_description="1–5, clarity and narrative flow.")
   reflection_prompt_template = PromptTemplate.of(
     "single",
     skeleton=reflection_skeleton,
     instruction=instructions["fluency"],
-    task=task_flu,
+    task=str(task_flu),
   )
 
   reflection_prompt_template_coh = PromptTemplate.of(
     "single",
-    skeleton=reflection_prompt_template,
+    skeleton=reflection_skeleton,
     instruction=instructions["coherence"],
-    task=task_coh,
+    task=str(task_coh),
   )
 
-  flu_loss_fn = LossFunction("max", llm, predictions,
-                             reflection_prompt_template, task=task_flu)
-  coh_loss_fn = LossFunction("max", llm, predictions,
-                             reflection_prompt_template_coh, task=task_coh)
+  flu_loss_fn = LossFunction(type='max', llm=llm, predictions=predictions,
+                             reflection_prompt_template=reflection_prompt_template, task=task_flu, reflection=None)
+  coh_loss_fn = LossFunction(type="max", llm=llm, predictions=predictions,
+                             reflection_prompt_template=reflection_prompt_template_coh, task=task_coh)
   # print(f"{flu_loss_fn.task.task_name} -> {flu_loss_fn.evals}")
   # print(f"Coherence: {coh_loss_fn.task.task_name} -> {coh_loss_fn.evals}")
   #
@@ -113,7 +119,6 @@ if __name__ == "__main__":
   textual_feedbacks : List[TextualFeedback] = []
   for prediction in predictions:
     feedback = TextualFeedback.of(
-      "text-f",
       prompt_template=prompt,
       prediction=prediction,
       loss_fns=loss_fns,
@@ -122,6 +127,6 @@ if __name__ == "__main__":
     print(f"==================== Sample {i + 1} ======================\n")
     i += 1
     print(f"Prediction -> {prediction.to_str()}")
-    print(f"evals -> {feedback.scores}")
-    print(f"Reflections -> {feedback.reflections}")
+    print(f"evals -> {feedback.get_scores()}")
+    print(f"Reflections -> {feedback.get_reflections()}")
     print("\n\n")

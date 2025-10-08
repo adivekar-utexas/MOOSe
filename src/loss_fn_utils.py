@@ -1,9 +1,10 @@
+import json
 from typing import List, Dict, Literal
 from dotenv import load_dotenv
-from morphic.registry import Registry
-from lib.utils.llm_utils import LLM, PromptPrediction
-from lib.utils.tasks_utils import Task
-from lib.utils.prompt_template_utils import PromptTemplate
+from morphic import Typed
+from src.llm_utils import LLM, PromptPrediction
+from src.tasks_utils import Task
+from src.prompt_template_utils import PromptTemplate
 import numpy as np
 
 load_dotenv()
@@ -11,17 +12,18 @@ load_dotenv()
 Loss Function: A class that handles the reflection of the predictions, gotten from the sample. It is at Task Level.
 """
 
-class LossFunction(Registry):
-  def __init__(self, type: Literal['max', 'min'], llm : LLM, predictions: List[PromptPrediction], reflection_prompt_template: PromptTemplate, task: Task) -> None:
-    self.llm : LLM = llm
-    self.type : Literal['min', 'max'] = type
-    self.predictions : List[PromptPrediction] = predictions
-    self.reflection_prompt_template : PromptTemplate = reflection_prompt_template
-    self.task : Task = task
+class LossFunction(Typed):
+  llm : LLM
+  type : Literal['min', 'max']
+  predictions : List[PromptPrediction]
+  reflection_prompt_template : PromptTemplate
+  task : Task
+  reflection : Dict[str, str] | None = None
 
-    self.evals : float = self.compute_eval_metric()
-    reflection_resp = self.compute_reflection()
-    self.reflection : Dict[str, str] = {self.task.task_name : reflection_resp}
+  def compute_reflection(self) -> Dict[str, str]:
+    if self.reflection is not None:
+      return self.reflection
+    return {self.task.task_name : self._compute_reflection()}
 
   def compute_eval_metric(self) -> float:
     """
@@ -55,7 +57,7 @@ class LossFunction(Registry):
 
     return float(np.mean(scores_list) if len(scores_list) > 0 else 0.0)
 
-  def compute_reflection(self) -> str:
+  def _compute_reflection(self) -> str:
     '''
     Reflect on this single task's evaluation metric using the LLM.
     '''
@@ -63,21 +65,10 @@ class LossFunction(Registry):
       f"Task: {self.task.task_name} \n"
       # f"Task Description: {self.task.task_description} \n"
       f"Task Type: {self.type} \n"
-      f"Task Evaluation: {self.evals} \n"
+      f"Task Evaluation: {self.compute_eval_metric()} \n"
     )
     prompt = self.reflection_prompt_template.to_str() + "\n##EVAL METRICS TEXT\n" + eval_text
 
+    # print(f"Calling LLM from pred._compute_reflection(), metric: {self.task.task_name}")
     response = self.llm.call_llm(prompt)
-
-    # try:
-    #   start = response.find('{')
-    #   end = response.rfind('}') + 1
-    #   if start == -1 or end == 0:
-    #     raise ValueError("No JSON object detected in response.")
-    #
-    #   json_str = response[start:end]
-    #   loads = json.loads(json_str)
-    # except json.JSONDecodeError:
-    #   raise ValueError(f"Invalid JSON from LLM: {e}\nExtracted string:\n{json_str}")
-
     return response

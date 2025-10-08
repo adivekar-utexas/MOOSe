@@ -1,5 +1,6 @@
-from lib.utils.prompt_template_utils import PromptTemplate
-from lib.utils.tasks_utils import Task
+from src.prompt_template_utils import PromptTemplate
+from src.tasks_utils import Task
+from typing import List
 
 if __name__ == "__main__":
   evaluation_skeleton = """
@@ -21,11 +22,11 @@ Evaluates a summary based on multiple criteria with 1–5 scoring.
 
 
   # ---- Multi-objective ----
-  tasks = [
-    Task("Relevance", "1–5, capturing all key points."),
-    Task("Consistency", "1–5, accuracy and factual truth."),
-    Task("Coherence", "1–5, clarity and narrative flow."),
-    Task("Fluency", "1–5, grammar and readability.")
+  tasks : List[Task] = [
+    Task(task_name="Relevance", task_description="1–5, capturing all key points."),
+    Task(task_name="Consistency", task_description="1–5, accuracy and factual truth."),
+    Task(task_name="Coherence", task_description="1–5, clarity and narrative flow."),
+    Task(task_name="Fluency", task_description="1–5, grammar and readability.")
   ]
 
   instructions = {

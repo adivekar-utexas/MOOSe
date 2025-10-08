@@ -1,15 +1,15 @@
 import os
-from typing import List, Dict, Union
-from lib.utils.llm_utils import LLM, PromptPrediction
-from lib.utils.tasks_utils import Task
-from lib.utils.textual_loss_utils import TextualFeedback
-from lib.utils.prompt_template_utils import PromptTemplate
-from lib.utils.data_input import Dataset
-from lib.utils.loss_fn_utils import LossFunction
-from lib.utils.textgrad_utils import TextGradsComputer, TextGradients
+from typing import List, Dict
+from src.llm_utils import LLM, PromptPrediction
+from src.tasks_utils import Task
+from src.textual_loss_utils import TextualFeedback
+from src.prompt_template_utils import PromptTemplate
+from src.data_input import Dataset
+from src.loss_fn_utils import LossFunction
+from src.textgrad_utils import TextGradsComputer, TextGradients
 
 if __name__ == "__main__":
-  data_file_path = "../../lib/Data/cleaned_test_df.parquet"
+  data_file_path = "../expt/cleaned_test_df.parquet"
 
   df = Dataset.of(
     "par",
