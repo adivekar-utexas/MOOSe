@@ -1,6 +1,6 @@
 ## Textual Gradient computer should contain a list of PromptPredictions as a parameter
-import json, os
-from morphic import Registry, Typed
+import json
+from morphic import Registry
 from typing import List, Dict, Union
 from lib.utils.llm_utils import LLM, PromptPrediction
 from lib.utils.tasks_utils import Task

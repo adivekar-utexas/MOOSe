@@ -1,11 +1,10 @@
-import os, litellm, time, json
+import litellm, time, json
 import numpy as np
 from dotenv import load_dotenv
 from morphic import  Registry, AutoEnum
 from abc import ABC, abstractmethod
 from typing import Dict, Any
 from lib.utils.prompt_template_utils import PromptTemplate
-from lib.utils.tasks_utils import Task
 from lib.utils.data_input import Dataset
 
 load_dotenv()
