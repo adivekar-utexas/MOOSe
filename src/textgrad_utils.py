@@ -1,39 +1,39 @@
 ## Textual Gradient computer should contain a list of PromptPredictions as a parameter
 import json
-from morphic import Registry
+from morphic import Registry, Typed
 from typing import List, Dict, Union
-from lib.utils.llm_utils import LLM, PromptPrediction
-from lib.utils.tasks_utils import Task
-from lib.utils.textual_loss_utils import TextualFeedback
-from lib.utils.prompt_template_utils import PromptTemplate, UniObjectivePromptTemplate, MultiObjectivePromptTemplate
-from lib.utils.helper.top_k_heap import TopKHeap, TopKHeapElement
+from src.llm_utils import LLM, PromptPrediction
+from src.tasks_utils import Task
+from src.textual_loss_utils import TextualFeedback
+from src.prompt_template_utils import PromptTemplate, UniObjectivePromptTemplate, MultiObjectivePromptTemplate
+from src.prompt_trajectory import PromptTrajectory, TrajectoryElement
 
 
-class TextGradsComputer(Registry):
+class TextGradsComputer(Typed):
   aliases = ["grad-c", "tg-c"]
 
-  def __init__(self, prompt_template: PromptTemplate, textual_feedbacks: List[TextualFeedback], llm: LLM):
+  def __init__(self, prompt_template: PromptTemplate, llm: LLM):
     self.prompt_template : PromptTemplate = prompt_template
-    self.textual_feedbacks  : List[TextualFeedback] = textual_feedbacks
+    # self.textual_feedbacks  : List[TextualFeedback] = textual_feedbacks
     self.llm : LLM = llm
-    self.predictions : List[PromptPrediction] = self._get_predictions()
-    self.tasks : List[Task] = self._get_tasks()
-    self.reflections : Dict[str, str] = self.textual_feedbacks[0].reflections
-    self.scores : Dict[str, float] = self.textual_feedbacks[0].scores
-    self.grads : Dict[str, str] = self.compute_gradients()
+    # self.predictions : List[PromptPrediction] = self._get_predictions()
+    # self.tasks : List[Task] = self._get_tasks()
+    # self.reflections : Dict[str, str] = self.textual_feedbacks[0].reflections
+    # self.scores : Dict[str, float] = self.textual_feedbacks[0].scores
+    # self.grads : Dict[str, str] = self.compute_gradients()
 
-  def _get_tasks(self) -> List[Task]:
+  def _get_tasks(self,  textual_feedbacks: List[TextualFeedback]) -> List[Task]:
     tasks: List[Task] = []
-    sample_text_feedback = self.textual_feedbacks[0]
+    sample_text_feedback = textual_feedbacks[0]
     sample_loss_fn = sample_text_feedback.loss_fns
     for task, _ in sample_loss_fn.items():
       tasks.append(task)
 
     return tasks
 
-  def _get_predictions(self) -> List[PromptPrediction]:
+  def _get_predictions(self,  textual_feedbacks: List[TextualFeedback]) -> List[PromptPrediction]:
     predictions: List[PromptPrediction] = []
-    for feedback in self.textual_feedbacks:
+    for feedback in textual_feedbacks:
       predictions.append(feedback.prediction)
     return predictions
 
@@ -62,12 +62,12 @@ class TextGradsComputer(Registry):
 
     return gradients
 
-class TextGradients(Registry):
+class TextGradients(Typed):
   aliases = ["grad", "tg"]
   def __init__(self, textual_feedbacks: List[TextualFeedback], history: List[Dict[Task, str]], k: Union[int, None]): # top_k_prev_prompts: TopKHeap):
     self.history : List[Dict[Task, str]] = history                      ## History of all the instructions across epochs
     self.k : Union[int, None] = k if k is not None else 10
-    self.top_k : TopKHeap = TopKHeap(k)
+    self.top_k : PromptTrajectory = PromptTrajectory(k)
 
   def push_element(self, text_grad_computer: TextGradsComputer) -> None:
     prompt_template = text_grad_computer.prompt_template
@@ -81,7 +81,7 @@ class TextGradients(Registry):
     else:
       raise TypeError(f"Unknown prompt template type: {type(prompt_template)}")
 
-    element = TopKHeapElement(
+    element = TrajectoryElement(
       instructions=instruction,
       grads=text_grad_computer.grads,
       scores=text_grad_computer.scores,
@@ -91,7 +91,7 @@ class TextGradients(Registry):
     self.top_k.push(element)
     return
 
-  def get_top_k_list(self) -> List[TopKHeapElement]:
+  def get_top_k_list(self) -> List[TrajectoryElement]:
     return self.top_k.get_topk()
 
   def get_top_k_str(self) -> str:

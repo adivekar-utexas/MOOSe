@@ -1,13 +1,12 @@
 from typing import List, Dict, Union
 from abc import ABC, abstractmethod
-from morphic.registry import Registry
+from morphic import Registry, Typed
 from morphic.autoenum import AutoEnum
-from lib.utils.tasks_utils import Task
+from src.tasks_utils import Task
 
 
-class PromptTemplate(Registry, ABC):
-  def __init__(self, skeleton: str):
-    self.skeleton = skeleton
+class PromptTemplate(Typed, Registry, ABC):
+  skeleton : str
 
   @abstractmethod
   def build(self) -> Dict:
@@ -20,11 +19,8 @@ class PromptTemplate(Registry, ABC):
 
 class UniObjectivePromptTemplate(PromptTemplate):
   aliases = ["uni", "single"]
-
-  def __init__(self, skeleton: str, instruction: str, task: str):
-    super().__init__(skeleton)
-    self.instruction = instruction
-    self.task = task
+  instruction : str
+  task : str
 
   def build(self) -> Dict[str, str]:
     return {
@@ -42,15 +38,8 @@ class UniObjectivePromptTemplate(PromptTemplate):
 
 class MultiObjectivePromptTemplate(PromptTemplate):
   aliases = ["multi", "multiple"]
-
-  def __init__(self, skeleton: str, tasks: List[Task], instruction: Dict[str, str]):
-    """
-    :param tasks: List of Task objects
-    :param instruction: Dict mapping task_name -> instruction string
-    """
-    super().__init__(skeleton)
-    self.tasks = tasks
-    self.instruction = instruction
+  tasks: List[Task]
+  instruction : Dict[str, str]
 
   def build(self) -> Dict[str, Union[str, List, Dict]]:
     return {

@@ -1,15 +1,15 @@
-from lib.utils.data_input import Dataset
+from src.data_input import Dataset
 
 
 if __name__ == "__main__":
-  file_path_parquet = r"../../lib/Data/test_df.csv"
+  file_path : str = "../expt/test_df.csv"
 
   #df = pd.read_parquet(file_path_parquet)
   #print(df.columns)
 
   dataset = Dataset.of(
     "csv",
-    file_path=file_path_parquet,
+    file_path=file_path,
     target_variables=['fluency', 'coherence', 'consistency', 'relevance'],
     dependent_variables=['machine_summary', 'text']
   )

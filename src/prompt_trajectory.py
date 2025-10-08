@@ -1,11 +1,10 @@
 import heapq
 from typing import Dict, Union, List
 from morphic import Registry
-from lib.utils.llm_utils import PromptPrediction
-from lib.utils.tasks_utils import Task
-from lib.utils.loss_fn_utils import LossFunction
+from src.tasks_utils import Task
+from src.loss_fn_utils import LossFunction
 
-class TopKHeapElement(Registry):
+class TrajectoryElement(Registry):
   def __init__(
     self,
     loss_fns: Dict[Task, LossFunction],
@@ -25,13 +24,13 @@ class TopKHeapElement(Registry):
     return sum(self.scores.values()) / len(self.scores)
 
 
-class TopKHeap(Registry):
+class PromptTrajectory(Registry):
   def __init__(self, k: int = 10):
     self.k: int = k
     self._heap: List = []  # will store tuples (metric, TopKHeapElement)
     self._mode: str | None = None  # 'max' or 'min' determined by first element pushed
 
-  def _determine_mode(self, element: TopKHeapElement) -> str:
+  def _determine_mode(self, element: TrajectoryElement) -> str:
     """Check all loss function types and determine ranking mode."""
     types = {lf.type for lf in element.loss_fns.values()}
     if len(types) == 1:
@@ -42,7 +41,7 @@ class TopKHeap(Registry):
     else:
       raise ValueError("Mixed loss types in loss_fns — cannot rank consistently")
 
-  def _compute_metric(self, element: TopKHeapElement) -> float:
+  def _compute_metric(self, element: TrajectoryElement) -> float:
     """Return the value to use in heap based on mode."""
     avg_score = element.average_score()
     if self._mode == "max":
@@ -54,7 +53,7 @@ class TopKHeap(Registry):
     else:
       raise RuntimeError("Heap mode not set. Push at least one element first.")
 
-  def push(self, element: TopKHeapElement):
+  def push(self, element: TrajectoryElement):
     """Push a new element into the heap and maintain top-k."""
     if self._mode is None:
       self._mode = self._determine_mode(element)
@@ -64,7 +63,7 @@ class TopKHeap(Registry):
     if len(self._heap) > self.k:
       heapq.heappop(self._heap)
 
-  def get_topk(self) -> List[TopKHeapElement]:
+  def get_topk(self) -> List[TrajectoryElement]:
     """Return elements sorted according to ranking mode."""
     if self._mode == "max":
       # Convert back to max order by sorting by -metric

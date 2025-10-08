@@ -1,10 +1,10 @@
 from typing import Dict
+from morphic import Typed
 
-class Task:
+class Task(Typed):
   """Represents an evaluation task with a name and description."""
-  def __init__(self, task_name: str, task_description: str):
-    self.task_name = task_name
-    self.task_description = task_description
+  task_name: str
+  task_description: str
 
   def to_dict(self) -> Dict[str, str]:
     return {

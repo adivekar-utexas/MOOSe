@@ -1,18 +1,17 @@
 import pandas as pd
 from abc import ABC, abstractmethod
-from morphic import Registry
+from morphic import Registry, Typed
+from typing import List, Dict, Any
 
 """
 DataSet => List[DataInput]
-Data Input => Each sample point from the data
+expt Input => Each sample point from the data
 """
-class Dataset(Registry, ABC):
-  def __init__(self, file_path: str):
-    self.file_path = file_path
-    # self.file_type = file_type
+class Dataset(Typed, Registry, ABC):
+  file_path: str
 
   @abstractmethod
-  def get_data(self) -> list[dict]:
+  def get_data(self) -> List[Dict[str, Any]]:
     pass
 
   def head(self, limit: int = 5):
@@ -24,12 +23,10 @@ class Dataset(Registry, ABC):
 
 class ParquetDataset(Dataset):
   aliases = ["parquet", "par"]
-  def __init__(self, file_path: str, target_variables: list[str], dependent_variables: list[str]):
-    super().__init__(file_path)
-    self.target_variables = target_variables
-    self.dependent_variables = dependent_variables
+  target_variables: List[str]
+  dependent_variables: List[str]
 
-  def get_data(self) -> list[dict]:
+  def get_data(self) -> List[Dict[str, Any]]:
     df = pd.read_parquet(self.file_path)
     data = []
     for idx, row in df.iterrows():
@@ -51,12 +48,10 @@ class ParquetDataset(Dataset):
 
 class CSVDataset(Dataset):
   aliases = ["csv", "comma"]
-  def __init__(self, file_path: str, target_variables: list[str], dependent_variables: list[str]):
-    super().__init__(file_path)
-    self.target_variables = target_variables
-    self.dependent_variables = dependent_variables
+  target_variables: List[str]
+  dependent_variables: List[str]
 
-  def get_data(self) -> list[dict]:
+  def get_data(self) -> List[Dict[str, Any]]:
     df = pd.read_csv(self.file_path)
     data = []
     for idx, row in df.iterrows():

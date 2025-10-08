@@ -1,8 +1,9 @@
 import os
-from lib.utils.tasks_utils import Task
-from lib.utils.prompt_template_utils import PromptTemplate
-from lib.utils.data_input import Dataset
-from lib.utils.llm_utils import LLM, PromptPrediction
+from typing import Dict, Any
+from src.tasks_utils import Task
+from src.prompt_template_utils import PromptTemplate
+from src.data_input import Dataset
+from src.llm_utils import LLM, PromptPrediction
 
 
 if __name__ == "__main__":
@@ -29,10 +30,10 @@ Do NOT include any other component other than the JSON format, no explanation.
   """
 
   tasks = [
-    Task("relevance", "1–5, capturing all key points."),
-    Task("consistency", "1–5, accuracy and factual truth."),
-    Task("coherence", "1–5, clarity and narrative flow."),
-    Task("fluency", "1–5, grammar and readability.")
+    Task(task_name="relevance", task_description="1–5, capturing all key points."),
+    Task(task_name="consistency", task_description="1–5, accuracy and factual truth."),
+    Task(task_name="coherence", task_description="1–5, clarity and narrative flow."),
+    Task(task_name="fluency", task_description="1–5, grammar and readability.")
   ]
 
   instructions = {
@@ -53,10 +54,15 @@ Do NOT include any other component other than the JSON format, no explanation.
   llm = LLM.of(
     "openrouter",
     model_name="meta-llama/llama-3.1-8b-instruct",
-    api_key=api_key
+    api_key=api_key,
+    temperature=0.3,
+    top_p=1.0,
+    retries=10,
+    backoff=2,
+    jitter=1
   )
 
-  file_path = "../../lib/Data/cleaned_test_df.parquet"
+  file_path = "../expt/cleaned_test_df.parquet"
   dataset = Dataset.of(
     "parquet",
     file_path=file_path,
@@ -65,6 +71,7 @@ Do NOT include any other component other than the JSON format, no explanation.
   )
 
   for i in range(5):
-    prediction = PromptPrediction(prompt, dataset, llm, idx=i)
-    print(prediction.to_str())
+    input : Dict[str, Any] = dataset[i]
+    prediction = PromptPrediction.of(prompt_template=prompt, input=input, llm=llm)
+    print(prediction.to_str(i))
     print("\n\n")

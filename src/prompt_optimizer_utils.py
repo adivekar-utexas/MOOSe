@@ -1,11 +1,11 @@
 import json
 from morphic import Registry
 from typing import List, Dict
-from lib.utils.llm_utils import LLM
-from lib.utils.tasks_utils import Task
-from lib.utils.prompt_template_utils import UniObjectivePromptTemplate, \
+from src.llm_utils import LLM
+from src.tasks_utils import Task
+from src.prompt_template_utils import UniObjectivePromptTemplate, \
   PromptTemplate, MultiObjectivePromptTemplate
-from lib.utils.textgrad_utils import TextGradients
+from src.textgrad_utils import TextGradients
 
 
 class PromptOptimizer(Registry):
