@@ -6,7 +6,7 @@ from lib.utils.textual_loss_utils import TextualFeedback
 from lib.utils.prompt_template_utils import PromptTemplate
 from lib.utils.data_input import Dataset
 from lib.utils.loss_fn_utils import LossFunction
-from lib.utils.textgrad_comp_utils import TextGradsComputer, TextGradients
+from lib.utils.textgrad_utils import TextGradsComputer, TextGradients
 
 if __name__ == "__main__":
   data_file_path = "../../lib/Data/cleaned_test_df.parquet"

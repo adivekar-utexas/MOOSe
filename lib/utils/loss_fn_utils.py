@@ -1,9 +1,7 @@
-import os
-from typing import List, Dict, Union, Literal
+from typing import List, Dict, Literal
 from dotenv import load_dotenv
 from morphic.registry import Registry
 from lib.utils.llm_utils import LLM, PromptPrediction
-from lib.utils.data_input import Dataset
 from lib.utils.tasks_utils import Task
 from lib.utils.prompt_template_utils import PromptTemplate
 import numpy as np
