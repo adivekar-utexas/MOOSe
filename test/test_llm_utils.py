@@ -1,4 +1,5 @@
 import os
+import pytest
 from typing import Dict, Any
 from src.tasks_utils import Task
 from src.prompt_template_utils import PromptTemplate
@@ -6,12 +7,10 @@ from src.data_input import Dataset
 from src.llm_utils import LLM, PromptPrediction
 
 
-if __name__ == "__main__":
+# ---------- Setup Fixtures ---------- #
 
-  # openrouter_api_key = os.getenv("OPENROUTER_API_KEY")
-  # repsonse = check_valid_key(model="openrouter/openai/gpt-3.5-turbo", api_key=openrouter_api_key)
-  # print(repsonse)
-
+@pytest.fixture(scope="module")
+def setup_prompt():
   evaluation_skeleton = """
 Evaluation Prompt for LLM Summary Quality
 
@@ -49,19 +48,23 @@ Do NOT include any other component other than the JSON format, no explanation.
     instruction=instructions,
     tasks=tasks,
   )
+  return prompt
 
+
+@pytest.fixture(scope="module")
+def setup_llm():
   api_key = os.getenv("OPENROUTER_API_KEY")
   llm = LLM.of(
     "openrouter",
     model_name="meta-llama/llama-3.1-8b-instruct",
     api_key=api_key,
     temperature=0.3,
-    top_p=1.0,
-    retries=10,
-    backoff=2,
-    jitter=1
   )
+  return llm
 
+
+@pytest.fixture(scope="module")
+def setup_dataset():
   file_path = "../expt/cleaned_test_df.parquet"
   dataset = Dataset.of(
     "parquet",
@@ -69,9 +72,62 @@ Do NOT include any other component other than the JSON format, no explanation.
     dependent_variables=['machine_summary', 'text'],
     target_variables=['fluency', 'coherence'],
   )
+  return dataset
 
-  for i in range(5):
-    input : Dict[str, Any] = dataset[i]
-    prediction = PromptPrediction.of(prompt_template=prompt, input=input, llm=llm)
-    print(prediction.to_str(i))
-    print("\n\n")
+
+# ---------- Actual Test Cases ---------- #
+
+def test_prompt_template_creation(setup_prompt):
+  prompt = setup_prompt
+  assert prompt is not None
+  assert hasattr(prompt, "skeleton")
+  assert "Evaluation Prompt" in prompt.skeleton
+
+
+def test_llm_initialization(setup_llm):
+  llm = setup_llm
+  assert llm is not None
+  assert hasattr(llm, "model_name")
+  assert "llama" in llm.model_name
+
+
+@pytest.mark.parametrize("index", range(3))
+def test_prediction_generation(setup_prompt, setup_llm, setup_dataset, index):
+  prompt = setup_prompt
+  llm = setup_llm
+  dataset = setup_dataset
+
+  sample: Dict[str, Any] = dataset[index]
+  prediction = PromptPrediction.of(prompt_template=prompt, input=sample, llm=llm)
+
+  result_str = prediction.to_str()
+  assert isinstance(result_str, str)
+  assert len(result_str) > 0
+
+
+# ---------- Run Tests via Main ---------- #
+
+if __name__ == "__main__":
+  print("\nRunning manual test execution...\n")
+
+  # Test prompt creation
+  prompt = setup_prompt()
+  test_prompt_template_creation()
+  print("Prompt template creation passed.")
+
+  # Test LLM initialization
+  llm = setup_llm()
+  test_llm_initialization()
+  print("LLM initialization passed.")
+
+  # Run few prediction samples manually
+  dataset = setup_dataset()
+  for i in range(3):
+    print(f"\n--- Prediction Test {i} ---")
+    sample: Dict[str, Any] = dataset[i]
+    prediction = PromptPrediction.of(prompt_template=prompt, input=sample,
+                                     llm=llm)
+    print(prediction.to_str())
+    print("Prediction generation passed.\n")
+
+  print("\nAll manual tests passed successfully!\n")

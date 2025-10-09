@@ -1,16 +1,21 @@
-import os
+import os, pytest
 from typing import List, Dict
+
 from src.llm_utils import LLM, PromptPrediction
 from src.tasks_utils import Task
 from src.textual_loss_utils import TextualFeedback
 from src.prompt_template_utils import PromptTemplate
 from src.data_input import Dataset
 from src.loss_fn_utils import LossFunction
-from src.textgrad_utils import TextGradsComputer, TextGradients
+from src.textgrad_utils import TextGradsComputer
 
-if __name__ == "__main__":
+
+@pytest.mark.integration
+def test_textgrad_computation_pipeline():
+  """Integration test for computing textual instruction gradients."""
+
+  # === Dataset ===
   data_file_path = "../expt/cleaned_test_df.parquet"
-
   df = Dataset.of(
     "par",
     file_path=data_file_path,
@@ -18,6 +23,7 @@ if __name__ == "__main__":
     dependent_variables=["machine_summary", "text"]
   )
 
+  # === Evaluation Prompt ===
   evaluation_skeleton = """
 Evaluation Prompt for LLM Summary Quality
 
@@ -35,10 +41,10 @@ Do NOT include any other component other than the JSON format, no explanation.
   """
 
   tasks = [
-    Task("relevance", "1–5, capturing all key points."),
-    Task("consistency", "1–5, accuracy and factual truth."),
-    Task("coherence", "1–5, clarity and narrative flow."),
-    Task("fluency", "1–5, grammar and readability.")
+    Task(task_name="relevance", task_description="1–5, capturing all key points."),
+    Task(task_name="consistency", task_description="1–5, accuracy and factual truth."),
+    Task(task_name="coherence", task_description="1–5, clarity and narrative flow."),
+    Task(task_name="fluency", task_description="1–5, grammar and readability.")
   ]
 
   instructions = {
@@ -48,7 +54,6 @@ Do NOT include any other component other than the JSON format, no explanation.
     "fluency": "Check grammar, clarity, and readability."
   }
 
-  # === Prompt Template for Evaluation ===
   eval_prompt_template = PromptTemplate.of(
     "multi",
     skeleton=evaluation_skeleton,
@@ -58,82 +63,55 @@ Do NOT include any other component other than the JSON format, no explanation.
 
   # === LLM ===
   api_key = os.getenv("OPENROUTER_API_KEY")
+  assert api_key is not None, "OPENROUTER_API_KEY is not set"
+
   llm = LLM.of(
     "openrouter",
     model_name="meta-llama/llama-3.1-8b-instruct",
-    api_key=api_key
+    api_key=api_key,
+    temperature=0.3,
   )
 
-  # === Predictions ===
+  # === Predictions (few samples to keep runtime short) ===
   predictions: List[PromptPrediction] = []
-  for i in range(25):
-    pred = PromptPrediction(eval_prompt_template, df, llm, idx=i)
+  for i in range(15):
+    input = df[i]
+    pred = PromptPrediction(prompt_template=eval_prompt_template, input=input, llm=llm)
     predictions.append(pred)
 
-  # === Loss Functions per Task (example: fluency and coherence shown) ===
+  # === Reflection Prompt Templates & Loss Functions ===
   reflection_skeleton = """
 You are given a dictionary with their accuracy scores between 0 to 1 which were prompted on their said instruction that are mentioned below, your task is to reflect upon their performance on each metric.
 Your reflection should be accurate to show whether the instruction underperformed for the said instruction or not. 
 Just include your reflection in 2-3 sentences and do not include anything else.
   """
 
-  task_flu = Task("fluency", "1–5, grammar and readability.")
-  task_coh = Task("coherence", "1–5, clarity and narrative flow.")
-  task_rel = Task("relevance", "1–5, capturing all key points.")
-  task_cons = Task("consistency", "1–5, accuracy and factual truth.")
-
-  reflection_prompt_template_flu = PromptTemplate.of(
-    "single",
-    skeleton=reflection_skeleton,
-    instruction=instructions["fluency"],
-    task=task_flu,
-  )
-
-  reflection_prompt_template_coh = PromptTemplate.of(
-    "single",
-    skeleton=reflection_skeleton,
-    instruction=instructions["coherence"],
-    task=task_coh,
-  )
-
-  reflection_prompt_template_rel = PromptTemplate.of(
-    "single",
-    skeleton=reflection_skeleton,
-    instruction=instructions["relevance"],
-    task=task_rel,
-  )
-
-  reflection_prompt_template_cons = PromptTemplate.of(
-    "single",
-    skeleton=reflection_skeleton,
-    instruction=instructions["consistency"],
-    task=task_cons,
-  )
-
-  flu_loss_fn = LossFunction("max", llm, predictions, reflection_prompt_template_flu, task=task_flu)
-  coh_loss_fn = LossFunction("max", llm, predictions, reflection_prompt_template_coh, task=task_coh)
-  rel_loss_fn = LossFunction("max", llm, predictions, reflection_prompt_template_rel, task=task_rel)
-  cons_loss_fn = LossFunction("max", llm, predictions, reflection_prompt_template_cons, task=task_cons)
-
-  loss_fns: Dict[Task, LossFunction] = {
-    task_flu: flu_loss_fn,
-    task_coh: coh_loss_fn,
-    task_rel: rel_loss_fn,
-    task_cons: cons_loss_fn,
-  }
+  loss_fns: Dict[Task, LossFunction] = {}
+  for task in tasks:
+    loss_fns[task] = LossFunction(
+      type="max",
+      llm=llm,
+      predictions=predictions,
+      reflection_prompt_template=PromptTemplate.of(
+        "single",
+        skeleton=reflection_skeleton,
+        instruction=instructions[task.task_name],
+        task=task.task_name,
+      ),
+      task=task,
+    )
 
   # === Textual Feedback objects ===
-  textual_feedbacks: List[TextualFeedback] = []
-  for pred in predictions:
-    feedback = TextualFeedback.of(
-      "text-f",
+  textual_feedbacks: List[TextualFeedback] = [
+    TextualFeedback.of(
       prompt_template=eval_prompt_template,
       prediction=pred,
       loss_fns=loss_fns,
     )
-    textual_feedbacks.append(feedback)
+    for pred in predictions
+  ]
 
-  # === Instruction Gradient Improvement Prompt ===
+  # === Textual Gradient Computation ===
   gradient_skeleton = """
 You are given task-level reflections and scores for a prompt's performance across multiple tasks.
 Your job is to recommend **how to improve the instructions** for each task, given the issues reflected.
@@ -141,8 +119,7 @@ Your job is to recommend **how to improve the instructions** for each task, give
 Return ONLY a valid JSON object in this format:
 {
   "task_name_1": "Recommendation for improvement 1",
-  "task_name_2": "Recommendation for improvement 2",
-  ...
+  "task_name_2": "Recommendation for improvement 2"
 }
 
 DO NOT add explanations or prose outside the JSON.
@@ -152,28 +129,27 @@ DO NOT add explanations or prose outside the JSON.
     "multiple",
     skeleton=gradient_skeleton,
     instruction=instructions,
-    tasks=tasks  # arbitrary task to fit the template API; skeleton carries the intent
+    tasks=tasks
   )
 
-  # === Textual Gradient Computation ===
   tg = TextGradsComputer.of(
-    "tg-c",
     prompt_template=gradient_prompt_template,
-    textual_feedbacks=textual_feedbacks,
     llm=llm
   )
 
+  grads = tg.compute_gradients(textual_feedbacks)
+
+  # === Assertions ===
+  assert isinstance(grads, dict), "Gradients should be a dict"
+  for task in tasks:
+    assert task.task_name in grads, f"Missing gradient for task {task.task_name}"
+    assert isinstance(grads[task.task_name], str) and grads[task.task_name].strip(), \
+      f"Empty recommendation for task {task.task_name}"
+
+  # Print for debug
   print("\n================= GRADIENT RECOMMENDATIONS =================")
-  for task_name, reco in tg.grads.items():
+  for task_name, reco in grads.items():
     print(f"{task_name}: {reco}")
 
-  text_grads = TextGradients.of(
-    "tg",
-    textual_feedbacks=textual_feedbacks,
-    history=[],
-    k=3
-  )
-
-  text_grads.push_element(tg)
-
-  print(text_grads.get_top_k_str())
+if __name__ == "__main__":
+  test_textgrad_computation_pipeline()

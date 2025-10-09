@@ -1,7 +1,7 @@
 ## Textual Gradient computer should contain a list of PromptPredictions as a parameter
 import json
 from morphic import Registry, Typed
-from typing import List, Dict, Union
+from typing import List, Dict, Union, Tuple
 from src.llm_utils import LLM, PromptPrediction
 from src.tasks_utils import Task
 from src.textual_loss_utils import TextualFeedback
@@ -10,19 +10,16 @@ from src.prompt_trajectory import PromptTrajectory, TrajectoryElement
 
 
 class TextGradsComputer(Typed):
-  aliases = ["grad-c", "tg-c"]
+  llm : LLM
+  prompt_template : PromptTemplate
+  grads : Dict[str, str] | None = None
 
-  def __init__(self, prompt_template: PromptTemplate, llm: LLM):
-    self.prompt_template : PromptTemplate = prompt_template
-    # self.textual_feedbacks  : List[TextualFeedback] = textual_feedbacks
-    self.llm : LLM = llm
-    # self.predictions : List[PromptPrediction] = self._get_predictions()
-    # self.tasks : List[Task] = self._get_tasks()
-    # self.reflections : Dict[str, str] = self.textual_feedbacks[0].reflections
-    # self.scores : Dict[str, float] = self.textual_feedbacks[0].scores
-    # self.grads : Dict[str, str] = self.compute_gradients()
 
-  def _get_tasks(self,  textual_feedbacks: List[TextualFeedback]) -> List[Task]:
+  def __get_stats(self, textual_feedbacks: List[TextualFeedback]) -> Tuple[Dict[str, float], Dict[str, str]]:
+    """A fn to fetch the scores and reflections of the textual feedbacks received."""
+    return textual_feedbacks[0].get_scores(), textual_feedbacks[0].get_reflections()
+
+  def __get_tasks(self,  textual_feedbacks: List[TextualFeedback]) -> List[Task]:
     tasks: List[Task] = []
     sample_text_feedback = textual_feedbacks[0]
     sample_loss_fn = sample_text_feedback.loss_fns
@@ -31,16 +28,20 @@ class TextGradsComputer(Typed):
 
     return tasks
 
-  def _get_predictions(self,  textual_feedbacks: List[TextualFeedback]) -> List[PromptPrediction]:
+  def __get_predictions(self,  textual_feedbacks: List[TextualFeedback]) -> List[PromptPrediction]:
     predictions: List[PromptPrediction] = []
     for feedback in textual_feedbacks:
       predictions.append(feedback.prediction)
     return predictions
 
-  def compute_gradients(self) -> Dict[str, str]:
+  def compute_gradients(self, textual_feedbacks: List[TextualFeedback]) -> Dict[str, str]:
+    if self.grads is not None:
+      return self.grads
+
     reflection_lines : List[str] = []
-    for task_name, reflection_text in self.reflections.items():
-      score_val = self.scores[task_name] if task_name in self.scores else None
+    scores, reflections = self.__get_stats(textual_feedbacks)
+    for task_name, reflection_text in reflections.items():
+      score_val = scores[task_name] if task_name in scores else None
       score_str = f"score: {score_val:.4f}" if score_val is not None else ""
       reflection_lines.append(f"{task_name} : {reflection_text}, " + score_str)
 
