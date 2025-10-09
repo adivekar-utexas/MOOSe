@@ -1,7 +1,5 @@
-import os
+import os, pytest
 from typing import List, Dict, Any
-
-from sympy.physics.units import temperature
 
 from src.data_input import Dataset
 from src.tasks_utils import Task
@@ -10,7 +8,8 @@ from src.llm_utils import LLM, PromptPrediction
 from src.loss_fn_utils import LossFunction
 from src.textual_loss_utils import TextualFeedback
 
-if __name__ == "__main__":
+@pytest.mark.integration
+def test_textual_loss_pipeline():
   data_file_path = "../expt/cleaned_test_df.parquet"
 
   df = Dataset.of(
@@ -23,19 +22,19 @@ if __name__ == "__main__":
   samples = df.head(10)
 
   evaluation_skeleton = """
-    Evaluation Prompt for LLM Summary Quality
+Evaluation Prompt for LLM Summary Quality
 
-    Evaluates a summary based on multiple criteria with 1–5 scoring.
-    Your output must be strictly a JSON format like this ->
+Evaluates a summary based on multiple criteria with 1–5 scoring.
+Your output must be strictly a JSON format like this ->
 
-    {{
-      "scores": {{
-        "task1" : 1|2|3|4|5,
-        "task2" : 1|2|3|4|5,
-      }}
-    }}
+{{
+  "scores": {{
+    "task1" : 1|2|3|4|5,
+    "task2" : 1|2|3|4|5,
+  }}
+}}
 
-    Do NOT include any other component other than the JSON format, no explanation.
+Do NOT include any other component other than the JSON format, no explanation.
       """
 
   tasks = [
@@ -79,9 +78,9 @@ if __name__ == "__main__":
   #   print(f"{k}: {v}\n")
 
   reflection_skeleton = """
-  You are given a dictionary with their accuracy scores between 0 to 1 which were prompted on their said instruction that are mentioned below, your task is to reflect upon their performance on each metric.
-  Your reflection should be accurate to show whether the instruction underperformed for the said instruction or not. 
-  Just include your reflection in 2-3 sentences and do not include anything else.
+You are given a dictionary with their accuracy scores between 0 to 1 which were prompted on their said instruction that are mentioned below, your task is to reflect upon their performance on each metric.
+Your reflection should be accurate to show whether the instruction underperformed for the said instruction or not. 
+Just include your reflection in 2-3 sentences and do not include anything else.
   """
 
   task_flu = Task(task_name="fluency", task_description="1–5, grammar and readability.")
@@ -104,11 +103,6 @@ if __name__ == "__main__":
                              reflection_prompt_template=reflection_prompt_template, task=task_flu, reflection=None)
   coh_loss_fn = LossFunction(type="max", llm=llm, predictions=predictions,
                              reflection_prompt_template=reflection_prompt_template_coh, task=task_coh)
-  # print(f"{flu_loss_fn.task.task_name} -> {flu_loss_fn.evals}")
-  # print(f"Coherence: {coh_loss_fn.task.task_name} -> {coh_loss_fn.evals}")
-  #
-  # print(f"{flu_loss_fn.task.task_name} -> {flu_loss_fn.reflection}")
-  # print(f"{coh_loss_fn.task.task_name} -> {coh_loss_fn.reflection}")
 
   loss_fns : Dict[Task, LossFunction] = {
     task_flu: flu_loss_fn,
@@ -117,16 +111,28 @@ if __name__ == "__main__":
 
   i = 0
   textual_feedbacks : List[TextualFeedback] = []
+
   for prediction in predictions:
     feedback = TextualFeedback.of(
       prompt_template=prompt,
       prediction=prediction,
       loss_fns=loss_fns,
     )
+
+    assert isinstance(feedback, TextualFeedback)
     textual_feedbacks.append(feedback)
+
     print(f"==================== Sample {i + 1} ======================\n")
     i += 1
     print(f"Prediction -> {prediction.to_str()}")
+    assert isinstance(prediction.to_str(), str)
     print(f"evals -> {feedback.get_scores()}")
+    assert isinstance(feedback.get_scores(), dict)
     print(f"Reflections -> {feedback.get_reflections()}")
+    assert isinstance(feedback.get_reflections(), dict)
     print("\n\n")
+
+  assert textual_feedbacks is not None, f"Textual feedbacks cannot be None"
+
+if __name__ == "__main__":
+  test_textual_loss_pipeline()
