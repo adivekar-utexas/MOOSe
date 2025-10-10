@@ -9,7 +9,8 @@ from src.prompt_optimizer_utils import PromptOptimizer
 from src.prompt_template_utils import PromptTemplate, UniObjectivePromptTemplate
 from src.tasks_utils import Task
 
-if __name__ == "__main__":
+@pytest.mark.integration
+def test_prompt_optimizer():
   data_file_path = "../expt/cleaned_test_df.parquet"
 
   df = Dataset.of(
@@ -21,27 +22,27 @@ if __name__ == "__main__":
 
   # === Evaluation Skeleton & Tasks ===
   evaluation_skeleton = """
-  Evaluation Prompt for LLM Summary Quality
+    Evaluation Prompt for LLM Summary Quality
 
-  Evaluates a summary based on multiple criteria with 1–5 scoring.
-  Your output must be strictly a JSON format like this ->
+    Evaluates a summary based on multiple criteria with 1–5 scoring.
+    Your output must be strictly a JSON format like this ->
 
-  {
-    "scores": {
-      "task1" : 1|2|3|4|5,
-      "task2" : 1|2|3|4|5
+    {
+      "scores": {
+        "task1" : 1|2|3|4|5,
+        "task2" : 1|2|3|4|5
+      }
     }
-  }
 
-  Do NOT include any other component other than the JSON format, no explanation.
-    """
+    Do NOT include any other component other than the JSON format, no explanation.
+      """
 
-  tasks = [
-    Task("relevance", "1–5, capturing all key points."),
-    Task("consistency", "1–5, accuracy and factual truth."),
-    Task("coherence", "1–5, clarity and narrative flow."),
-    Task("fluency", "1–5, grammar and readability.")
-  ]
+  task_flu = Task(task_name="fluency", task_description="1–5, grammar and readability.")
+  task_coh = Task(task_name="coherence", task_description="1–5, clarity and narrative flow.")
+  task_rel = Task(task_name="relevance", task_description="1–5, capturing all key points.")
+  task_cons = Task(task_name="consistency", task_description="1–5, accuracy and factual truth.")
+
+  tasks = [task_flu, task_coh, task_rel, task_cons]
 
   instructions = {
     "relevance": "Focus on capturing all key points and essential information.",
@@ -73,16 +74,13 @@ if __name__ == "__main__":
     predictions.append(pred)
 
   # === Loss Functions ===
-  task_flu = Task("fluency", "1–5, grammar and readability.")
-  task_coh = Task("coherence", "1–5, clarity and narrative flow.")
-  task_rel = Task("relevance", "1–5, capturing all key points.")
-  task_cons = Task("consistency", "1–5, accuracy and factual truth.")
 
-  reflection_skeleton : str = """
-  You are given a dictionary with their accuracy scores between 0 to 1 which were prompted on their said instruction that are mentioned below, your task is to reflect upon their performance on each metric.
-  Your reflection should be accurate to show whether the instruction underperformed for the said instruction or not. 
-  Just include your reflection in 2-3 sentences and do not include anything else.
-    """
+
+  reflection_skeleton: str = """
+    You are given a dictionary with their accuracy scores between 0 to 1 which were prompted on their said instruction that are mentioned below, your task is to reflect upon their performance on each metric.
+    Your reflection should be accurate to show whether the instruction underperformed for the said instruction or not. 
+    Just include your reflection in 2-3 sentences and do not include anything else.
+      """
 
   reflection_prompt_template_flu = PromptTemplate.of(
     "single", skeleton=reflection_skeleton,
@@ -101,14 +99,14 @@ if __name__ == "__main__":
     instruction=instructions["consistency"], task=task_cons,
   )
 
-  flu_loss_fn = LossFunction("max", llm, predictions,
-                             reflection_prompt_template_flu, task=task_flu)
-  coh_loss_fn = LossFunction("max", llm, predictions,
-                             reflection_prompt_template_coh, task=task_coh)
-  rel_loss_fn = LossFunction("max", llm, predictions,
-                             reflection_prompt_template_rel, task=task_rel)
-  cons_loss_fn = LossFunction("max", llm, predictions,
-                              reflection_prompt_template_cons, task=task_cons)
+  flu_loss_fn = LossFunction(type="max", llm=llm, predictions=predictions,
+                            reflection_prompt_template=reflection_prompt_template_flu, task=task_flu)
+  coh_loss_fn = LossFunction(type="max", llm=llm, predictions=predictions,
+                            reflection_prompt_template=reflection_prompt_template_coh, task=task_coh)
+  rel_loss_fn = LossFunction(type="max", llm=llm, predictions=predictions,
+                             reflection_prompt_template=reflection_prompt_template_rel, task=task_rel)
+  cons_loss_fn = LossFunction(type="max", llm=llm, predictions=predictions,
+                             reflection_prompt_template=reflection_prompt_template_cons, task=task_cons)
 
   loss_fns: Dict[Task, LossFunction] = {
     task_flu: flu_loss_fn,
@@ -129,19 +127,19 @@ if __name__ == "__main__":
     textual_feedbacks.append(feedback)
 
   # === Gradient Computation ===
-  gradient_skeleton : str = """
-  You are given task-level reflections and scores for a prompt's performance across multiple tasks.
-  Your job is to recommend **how to improve the instructions** for each task, given the issues reflected.
+  gradient_skeleton: str = """
+    You are given task-level reflections and scores for a prompt's performance across multiple tasks.
+    Your job is to recommend **how to improve the instructions** for each task, given the issues reflected.
 
-  Return ONLY a valid JSON object in this format:
-  {
-    "task_name_1": "Recommendation for improvement 1",
-    "task_name_2": "Recommendation for improvement 2",
-    ...
-  }
+    Return ONLY a valid JSON object in this format:
+    {
+      "task_name_1": "Recommendation for improvement 1",
+      "task_name_2": "Recommendation for improvement 2",
+      ...
+    }
 
-  DO NOT add explanations or prose outside the JSON.
-    """
+    DO NOT add explanations or prose outside the JSON.
+      """
 
   gradient_prompt_template = PromptTemplate.of(
     "multiple",
@@ -169,19 +167,19 @@ if __name__ == "__main__":
   print("\n================= TOP-K =================")
   print(text_grads.get_top_k_str())
 
-  # === 🧪 Prompt Optimizer Test ===
+  # === Prompt Optimizer Test ===
   print("\n================= PROMPT OPTIMIZER TEST =================")
-  meta_prompt_instruction : str = f'''
-Generate improved instructions in JSON format.
-Use the exact task names from this list: {', '.join([t.task_name for t in tasks])}
-{{
-  "instructions" : {{
-    "task1" : "improved instruction",
-    "task2" : "improved instruction"
-    ...  
+  meta_prompt_instruction: str = f'''
+  Generate improved instructions in JSON format.
+  Use the exact task names from this list: {', '.join([t.task_name for t in tasks])}
+  {{
+    "instructions" : {{
+      "task1" : "improved instruction",
+      "task2" : "improved instruction"
+      ...  
+    }}
   }}
-}}
-  '''
+    '''
 
   meta_prompt_template = UniObjectivePromptTemplate(
     skeleton="You are a meta-optimizer. Given top-k previous instructions, generate improved ones. Only adhere to the output format given to you and do not contain anything else.",
@@ -192,6 +190,15 @@ Use the exact task names from this list: {', '.join([t.task_name for t in tasks]
   optimizer = PromptOptimizer(meta_prompt_template, llm,
                               skeleton=evaluation_skeleton)
 
-  updated_prompt : PromptTemplate = optimizer.get_updated_prompt(text_grads)
+  updated_prompt: PromptTemplate = optimizer.get_updated_prompt(text_grads)
   print("Generated Prompt Template:")
   print(updated_prompt.to_str())
+
+  ## ------- Assertion ---------
+  assert isinstance(updated_prompt, PromptTemplate)
+  assert updated_prompt.task_names == tasks
+  assert updated_prompt.skeleton is not None
+  assert updated_prompt.instruction is not None
+
+if __name__ == "__main__":
+  pass
