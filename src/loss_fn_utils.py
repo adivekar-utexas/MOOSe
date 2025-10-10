@@ -23,7 +23,7 @@ class LossFunction(MutableTyped):
   def compute_reflection(self) -> Dict[str, str]:
     if self.reflection is not None:
       return self.reflection
-    self.reflection = {self.task.task_name: self._compute_reflection()}
+    self.reflection = {self.task.task_name: self.__compute_reflection()}
     return self.reflection
 
   def compute_eval_metric(self) -> float:
@@ -58,7 +58,7 @@ class LossFunction(MutableTyped):
 
     return float(np.mean(scores_list) if len(scores_list) > 0 else 0.0)
 
-  def _compute_reflection(self) -> str:
+  def __compute_reflection(self) -> str:
     '''
     Reflect on this single task's evaluation metric using the LLM.
     '''
