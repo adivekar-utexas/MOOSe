@@ -1,23 +1,27 @@
 import json
-from morphic import Registry
+from morphic import Typed
 from typing import List, Dict
 from src.llm_utils import LLM
+from src.prompt_trajectory import TrajectoryElement
 from src.tasks_utils import Task
 from src.prompt_template_utils import UniObjectivePromptTemplate, \
   PromptTemplate, MultiObjectivePromptTemplate
 from src.textgrad_utils import TextGradients
 
 
-class PromptOptimizer(Registry):
-  def __init__(self, meta_prompt_template: UniObjectivePromptTemplate, llm: LLM,
-               skeleton: str):
-    self.meta_prompt_template: UniObjectivePromptTemplate = meta_prompt_template
-    self.llm: LLM = llm
-    self.skeleton: str = skeleton  # constant skeleton for all generated prompts
+class PromptOptimizer(Typed):
+  meta_prompt_template : UniObjectivePromptTemplate
+  llm : LLM
+  skeleton : str
+
+  def __get_tasks(self, text_grads: TextGradients) -> List[Task]:
+    text_grad_point : TrajectoryElement = text_grads.history[0]
+    return list(text_grad_point.loss_fns.keys())
+
 
   def get_updated_prompt(self, text_grads: TextGradients) -> PromptTemplate:
     ## Tasks
-    tasks: List[Task] = list(text_grads.history[0].keys()) if text_grads.history else []
+    tasks = self.__get_tasks(text_grads)
 
     meta_prompt = (
       self.meta_prompt_template.to_str()

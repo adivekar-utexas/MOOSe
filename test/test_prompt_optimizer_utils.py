@@ -1,8 +1,9 @@
-import os
+import os, pytest
 from typing import List, Dict
 from src.data_input import Dataset
 from src.llm_utils import PromptPrediction, LLM
 from src.loss_fn_utils import LossFunction
+from src.prompt_trajectory import PromptTrajectory
 from src.textual_loss_utils import TextualFeedback
 from src.textgrad_utils import TextGradsComputer, TextGradients
 from src.prompt_optimizer_utils import PromptOptimizer
@@ -64,13 +65,14 @@ def test_prompt_optimizer():
   llm = LLM.of(
     "openrouter",
     model_name="meta-llama/llama-3.1-8b-instruct",
-    api_key=api_key
+    api_key=api_key, temperature=0.2,
   )
 
   # === Predictions ===
   predictions: List[PromptPrediction] = []
-  for i in range(20):  # fewer for test speed
-    pred = PromptPrediction(eval_prompt_template, df, llm, idx=i)
+  for i in range(20):
+    input = df[i] # fewer for test speed
+    pred = PromptPrediction(prompt_template=eval_prompt_template, input=input, llm=llm)
     predictions.append(pred)
 
   # === Loss Functions ===
@@ -84,19 +86,19 @@ def test_prompt_optimizer():
 
   reflection_prompt_template_flu = PromptTemplate.of(
     "single", skeleton=reflection_skeleton,
-    instruction=instructions["fluency"], task=task_flu,
+    instruction=instructions["fluency"], task=str(task_flu),
   )
   reflection_prompt_template_coh = PromptTemplate.of(
     "single", skeleton=reflection_skeleton,
-    instruction=instructions["coherence"], task=task_coh,
+    instruction=instructions["coherence"], task=str(task_coh),
   )
   reflection_prompt_template_rel = PromptTemplate.of(
     "single", skeleton=reflection_skeleton,
-    instruction=instructions["relevance"], task=task_rel,
+    instruction=instructions["relevance"], task=str(task_rel),
   )
   reflection_prompt_template_cons = PromptTemplate.of(
     "single", skeleton=reflection_skeleton,
-    instruction=instructions["consistency"], task=task_cons,
+    instruction=instructions["consistency"], task=str(task_cons),
   )
 
   flu_loss_fn = LossFunction(type="max", llm=llm, predictions=predictions,
@@ -119,7 +121,6 @@ def test_prompt_optimizer():
   textual_feedbacks: List[TextualFeedback] = []
   for pred in predictions:
     feedback = TextualFeedback.of(
-      "text-f",
       prompt_template=eval_prompt_template,
       prediction=pred,
       loss_fns=loss_fns,
@@ -149,20 +150,18 @@ def test_prompt_optimizer():
   )
 
   tg_computer = TextGradsComputer.of(
-    "tg-c",
     prompt_template=gradient_prompt_template,
-    textual_feedbacks=textual_feedbacks,
     llm=llm
   )
 
+  gradients = tg_computer.compute_gradients(textual_feedbacks=textual_feedbacks)
+  top_k : PromptTrajectory = PromptTrajectory(k=3)
+
   text_grads = TextGradients.of(
-    "tg",
-    textual_feedbacks=textual_feedbacks,
-    history=[{t: instructions[t.task_name] for t in tasks}],
-    # history[0] maps Task→instr
-    k=3
+    history=[],
+    top_k=top_k,
   )
-  text_grads.push_element(tg_computer)
+  text_grads.push_element(tg_computer, textual_feedbacks=textual_feedbacks)
 
   print("\n================= TOP-K =================")
   print(text_grads.get_top_k_str())
@@ -187,7 +186,7 @@ def test_prompt_optimizer():
     task="meta-optimization"
   )
 
-  optimizer = PromptOptimizer(meta_prompt_template, llm,
+  optimizer = PromptOptimizer(meta_prompt_template=meta_prompt_template, llm=llm,
                               skeleton=evaluation_skeleton)
 
   updated_prompt: PromptTemplate = optimizer.get_updated_prompt(text_grads)
@@ -196,9 +195,9 @@ def test_prompt_optimizer():
 
   ## ------- Assertion ---------
   assert isinstance(updated_prompt, PromptTemplate)
-  assert updated_prompt.task_names == tasks
+  assert set(updated_prompt.tasks) == set(tasks), f"Task mismatch:\nExpected: {updated_prompt.task_names}\nGot: {tasks}"
   assert updated_prompt.skeleton is not None
   assert updated_prompt.instruction is not None
 
 if __name__ == "__main__":
-  pass
+  test_prompt_optimizer()
