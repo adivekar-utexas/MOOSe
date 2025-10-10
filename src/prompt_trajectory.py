@@ -1,21 +1,14 @@
 import heapq
 from typing import Dict, Union, List
-from morphic import Registry
+from morphic import Typed, MutableTyped
 from src.tasks_utils import Task
 from src.loss_fn_utils import LossFunction
 
-class TrajectoryElement(Registry):
-  def __init__(
-    self,
-    loss_fns: Dict[Task, LossFunction],
-    scores: Dict[str, float],
-    grads: Dict[str, str],
-    instructions: Union[str, Dict[str, str]],
-  ):
-    self.loss_fns: Dict[Task, LossFunction] = loss_fns
-    self.scores: Dict[str, float] = scores
-    self.instructions: Union[str, Dict[str, str]] = instructions
-    self.grads: Dict[str, str] = grads
+class TrajectoryElement(Typed):
+  loss_fns : Dict[Task, LossFunction]
+  scores : Dict[str, float]
+  grads : Dict[str, str]
+  instructions: Union[str, Dict[str, str]]
 
   def average_score(self) -> float:
     """Compute the average of all scores."""
@@ -24,11 +17,10 @@ class TrajectoryElement(Registry):
     return sum(self.scores.values()) / len(self.scores)
 
 
-class PromptTrajectory(Registry):
-  def __init__(self, k: int = 10):
-    self.k: int = k
-    self._heap: List = []  # will store tuples (metric, TopKHeapElement)
-    self._mode: str | None = None  # 'max' or 'min' determined by first element pushed
+class PromptTrajectory(MutableTyped):
+  k : int
+  _heap : List = []         # will store tuples (metric, TopKHeapElement)
+  _mode : str | None = None # 'max' or 'min' determined by first element pushed
 
   def _determine_mode(self, element: TrajectoryElement) -> str:
     """Check all loss function types and determine ranking mode."""

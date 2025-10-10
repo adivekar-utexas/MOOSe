@@ -1,7 +1,7 @@
 import json
 from typing import List, Dict, Literal
 from dotenv import load_dotenv
-from morphic import Typed
+from morphic import MutableTyped
 from src.llm_utils import LLM, PromptPrediction
 from src.tasks_utils import Task
 from src.prompt_template_utils import PromptTemplate
@@ -12,7 +12,7 @@ load_dotenv()
 Loss Function: A class that handles the reflection of the predictions, gotten from the sample. It is at Task Level.
 """
 
-class LossFunction(Typed):
+class LossFunction(MutableTyped):
   llm : LLM
   type : Literal['min', 'max']
   predictions : List[PromptPrediction]
@@ -23,12 +23,13 @@ class LossFunction(Typed):
   def compute_reflection(self) -> Dict[str, str]:
     if self.reflection is not None:
       return self.reflection
-    return {self.task.task_name : self._compute_reflection()}
+    self.reflection = {self.task.task_name: self._compute_reflection()}
+    return self.reflection
 
   def compute_eval_metric(self) -> float:
     """
-      Compute Accuracy (max) or Cross-Entropy Loss (min) for a single Task.
-      The task corresponds to one target variable (e.g., 'fluency').
+    Compute Accuracy (max) or Cross-Entropy Loss (min) for a single Task.
+    The task corresponds to one target variable (e.g., 'fluency').
     """
     var_name = self.task.task_name
     scores_list: List[float] = []

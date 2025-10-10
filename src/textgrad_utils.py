@@ -1,6 +1,6 @@
 ## Textual Gradient computer should contain a list of PromptPredictions as a parameter
 import json
-from morphic import Registry, Typed
+from morphic import Typed, MutableTyped
 from typing import List, Dict, Union, Tuple
 from src.llm_utils import LLM, PromptPrediction
 from src.tasks_utils import Task
@@ -9,7 +9,8 @@ from src.prompt_template_utils import PromptTemplate, UniObjectivePromptTemplate
 from src.prompt_trajectory import PromptTrajectory, TrajectoryElement
 
 
-class TextGradsComputer(Typed):
+class TextGradsComputer(MutableTyped):
+  ## This class is inherited from MutableTyped so as to cache tgc.grads
   llm : LLM
   prompt_template : PromptTemplate
   grads : Dict[str, str] | None = None
@@ -61,16 +62,14 @@ class TextGradsComputer(Typed):
     except json.JSONDecodeError as e:
       raise ValueError(f"Failed to decode JSON response:\n {json_str}")
 
+    self.grads = gradients
     return gradients
 
 class TextGradients(Typed):
-  aliases = ["grad", "tg"]
-  def __init__(self, textual_feedbacks: List[TextualFeedback], history: List[Dict[Task, str]], k: Union[int, None]): # top_k_prev_prompts: TopKHeap):
-    self.history : List[Dict[Task, str]] = history                      ## History of all the instructions across epochs
-    self.k : Union[int, None] = k if k is not None else 10
-    self.top_k : PromptTrajectory = PromptTrajectory(k)
+  history : List[TrajectoryElement] = []
+  top_k : PromptTrajectory
 
-  def push_element(self, text_grad_computer: TextGradsComputer) -> None:
+  def push_element(self, text_grad_computer: TextGradsComputer, textual_feedbacks: List[TextualFeedback]) -> None:
     prompt_template = text_grad_computer.prompt_template
 
     if isinstance(prompt_template, UniObjectivePromptTemplate):
@@ -82,15 +81,21 @@ class TextGradients(Typed):
     else:
       raise TypeError(f"Unknown prompt template type: {type(prompt_template)}")
 
+    scores : Dict[str, float] = textual_feedbacks[0].get_scores()
+
     element = TrajectoryElement(
       instructions=instruction,
       grads=text_grad_computer.grads,
-      scores=text_grad_computer.scores,
-      loss_fns=text_grad_computer.textual_feedbacks[0].loss_fns,
+      scores=scores,
+      loss_fns=textual_feedbacks[0].loss_fns,
     )
 
     self.top_k.push(element)
+    self.history.append(element)
     return
+
+  def get_history(self) -> List[TrajectoryElement]:
+    return self.history
 
   def get_top_k_list(self) -> List[TrajectoryElement]:
     return self.top_k.get_topk()
