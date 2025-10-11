@@ -1,6 +1,5 @@
 import os, pytest
-from typing import List, Dict
-
+from typing import List, Dict, Any
 from src.llm_utils import LLM, PromptPrediction
 from src.prompt_trajectory import TrajectoryElement, PromptTrajectory
 from src.tasks_utils import Task
@@ -44,31 +43,24 @@ Do NOT include any other component other than the JSON format, no explanation.
   task_flu = Task(task_name="fluency",
                   task_description="1–5, grammar and readability.",
                   task_instruction="Check grammar, clarity, and readability.",
-                  task_type='max'
                   )
   task_coh = Task(task_name="coherence",
                   task_description="1–5, clarity and narrative flow.",
                   task_instruction="Assess the logical flow and connectedness of sentences.",
-                  task_type='max'
                   )
   task_rel = Task(task_name="relevance",
                   task_description="1–5, capturing all key points.",
                   task_instruction="Focus on capturing all key points and essential information.",
-                  task_type='max'
                   )
   task_cons = Task(task_name="consistency",
                    task_description="1–5, accuracy and factual truth.",
                    task_instruction="Evaluate the factual correctness of the summary.",
-                   task_type='max'
                    )
 
   tasks = [task_flu, task_coh, task_rel, task_cons]
 
   instructions = {
-    "relevance": "Focus on capturing all key points and essential information.",
-    "consistency": "Evaluate the factual correctness of the summary.",
-    "coherence": "Assess the logical flow and connectedness of sentences.",
-    "fluency": "Check grammar, clarity, and readability."
+    task.task_name : task.task_instruction for task in tasks
   }
 
   eval_prompt_template = PromptTemplate.of(
@@ -89,39 +81,82 @@ Do NOT include any other component other than the JSON format, no explanation.
     temperature=0.3,
   )
 
-  # === Predictions  ===
+  # ---------- Predictions ---------- #
   predictions: List[PromptPrediction] = []
-  for i in range(15):
-    input = df[i]
-    pred = PromptPrediction(prompt_template=eval_prompt_template, input=input, llm=llm)
+  for i in range(25):
+    sample_input: Dict[str, Any] = df[i]
+    pred = PromptPrediction(input=sample_input)
     predictions.append(pred)
+
+  # Run the batch LLM calls
+  llm.call_llm_batch(eval_prompt_template, predictions)
 
   # === Reflection Prompt Templates & Loss Functions ===
   reflection_skeleton = """
-You are given a dictionary with their accuracy scores between 0 to 1 which were prompted on their said instruction that are mentioned below, your task is to reflect upon their performance on each metric.
-Your reflection should be accurate to show whether the instruction underperformed for the said instruction or not. 
-Just include your reflection in 2-3 sentences and do not include anything else.
+You are given the evaluation results for a specific metric (Accuracy, Log Cross-Entropy Loss, or F1 Score) for a task. 
+Your job is to reflect on the model's performance for this metric and the associated instruction.
+
+- If the metric is **Accuracy** or **F1 Score**, higher values indicate better performance. 
+- If the metric is **Log Cross-Entropy Loss (LCE)**, lower values indicate better performance.
+
+Write 2–3 sentences reflecting on how well the instruction performed for this metric.
+Focus only on the metric's value and its implication for performance — do not explain what the metric is or add any extra commentary.
+Do not include JSON, bullet points, or any other formatting beyond plain sentences.
   """
 
-  loss_fns: Dict[Task, LossFunction] = {}
-  for task in tasks:
-    loss_fns[task] = LossFunction(
-      type="max",
-      llm=llm,
-      predictions=predictions,
-      reflection_prompt_template=PromptTemplate.of(
-        "single",
-        skeleton=reflection_skeleton,
-        instruction=instructions[task.task_name],
-        task=str(task),
-      ),
-      task=task,
-    )
+  reflection_prompt_flu = PromptTemplate.of(
+    "single",
+    skeleton=reflection_skeleton,
+    instruction=instructions["fluency"],
+    task=str(task_flu)
+  )
+
+  reflection_prompt_coh = PromptTemplate.of(
+    "single",
+    skeleton=reflection_skeleton,
+    instruction=instructions["coherence"],
+    task=str(task_coh)
+  )
+
+  reflection_prompt_rel = PromptTemplate.of(
+    "single",
+    skeleton=reflection_skeleton,
+    instruction=instructions["relevance"],
+    task=str(task_rel)
+  )
+
+  # ---------- Loss Function Instances ---------- #
+  flu_acc_loss = LossFunction.of(
+    "accuracy",
+    type="max",
+    llm=llm,
+    task=task_flu
+  )
+
+  coh_acc_loss = LossFunction.of(
+    "accuracy",
+    type="max",
+    llm=llm,
+    task=task_coh
+  )
+
+  rel_acc_loss = LossFunction.of(
+    "accuracy",
+    type="max",
+    llm=llm,
+    task=task_rel
+  )
+
+  loss_fns : Dict[Task, LossFunction] = {
+    task_flu : flu_acc_loss,
+    task_coh : coh_acc_loss,
+    task_rel : rel_acc_loss,
+  }
 
   # === Textual Feedback objects ===
   textual_feedbacks: List[TextualFeedback] = [
     TextualFeedback.of(
-      prompt_template=eval_prompt_template,
+      task_prompt_template=eval_prompt_template,
       prediction=pred,
       loss_fns=loss_fns,
     )
@@ -142,6 +177,12 @@ Return ONLY a valid JSON object in this format:
 DO NOT add explanations or prose outside the JSON.
   """
 
+  reflection_prompt_templates : Dict[Task, PromptTemplate] = {
+    task_flu : reflection_prompt_flu,
+    task_coh : reflection_prompt_coh,
+    task_rel : reflection_prompt_rel,
+  }
+
   gradient_prompt_template = PromptTemplate.of(
     "multiple",
     skeleton=gradient_skeleton,
@@ -154,14 +195,14 @@ DO NOT add explanations or prose outside the JSON.
     llm=llm
   )
 
-  grads = tg.compute_gradients(textual_feedbacks)
+  grads = tg.compute_gradients(textual_feedbacks, reflection_prompt_templates)
 
   # === Assertions ===
-  # assert isinstance(grads, dict), "Gradients should be a dict"
-  # for task in tasks:
-  #   assert task.task_name in grads, f"Missing gradient for task {task.task_name}"
-  #   assert isinstance(grads[task.task_name], str) and grads[task.task_name].strip(), \
-  #     f"Empty recommendation for task {task.task_name}"
+  assert isinstance(grads, dict), "Gradients should be a dict"
+  for task in tasks:
+    assert task.task_name in grads, f"Missing gradient for task {task.task_name}"
+    assert isinstance(grads[task.task_name], str) and grads[task.task_name].strip(), \
+      f"Empty recommendation for task {task.task_name}"
 
   # Print for debug
   print("\n================= GRADIENT RECOMMENDATIONS =================")

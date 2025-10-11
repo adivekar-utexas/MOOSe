@@ -1,5 +1,5 @@
 import os, pytest
-from typing import List, Dict
+from typing import List, Dict, Any
 from src.data_input import Dataset
 from src.llm_utils import PromptPrediction, LLM
 from src.loss_fn_utils import LossFunction
@@ -65,64 +65,109 @@ def test_prompt_optimizer():
     api_key=api_key, temperature=0.2,
   )
 
-  # === Predictions ===
+  # ---------- Predictions ---------- #
   predictions: List[PromptPrediction] = []
-  for i in range(20):
-    input = df[i] # fewer for test speed
-    pred = PromptPrediction(prompt_template=eval_prompt_template, input=input, llm=llm)
+  for i in range(25):
+    sample_input: Dict[str, Any] = df[i]
+    pred = PromptPrediction(input=sample_input)
     predictions.append(pred)
 
-  # === Loss Functions ===
+  # Run the batch LLM calls
+  llm.call_llm_batch(eval_prompt_template, predictions)
 
+  # === Reflection Prompt Templates & Loss Functions ===
+  reflection_skeleton = """
+  You are given the evaluation results for a specific metric (Accuracy, Log Cross-Entropy Loss, or F1 Score) for a task. 
+  Your job is to reflect on the model's performance for this metric and the associated instruction.
 
-  reflection_skeleton: str = """
-    You are given a dictionary with their accuracy scores between 0 to 1 which were prompted on their said instruction that are mentioned below, your task is to reflect upon their performance on each metric.
-    Your reflection should be accurate to show whether the instruction underperformed for the said instruction or not. 
-    Just include your reflection in 2-3 sentences and do not include anything else.
-      """
+  - If the metric is **Accuracy** or **F1 Score**, higher values indicate better performance. 
+  - If the metric is **Log Cross-Entropy Loss (LCE)**, lower values indicate better performance.
 
-  reflection_prompt_template_flu = PromptTemplate.of(
-    "single", skeleton=reflection_skeleton,
-    instruction=instructions["fluency"], task=str(task_flu),
-  )
-  reflection_prompt_template_coh = PromptTemplate.of(
-    "single", skeleton=reflection_skeleton,
-    instruction=instructions["coherence"], task=str(task_coh),
-  )
-  reflection_prompt_template_rel = PromptTemplate.of(
-    "single", skeleton=reflection_skeleton,
-    instruction=instructions["relevance"], task=str(task_rel),
-  )
-  reflection_prompt_template_cons = PromptTemplate.of(
-    "single", skeleton=reflection_skeleton,
-    instruction=instructions["consistency"], task=str(task_cons),
+  Write 2–3 sentences reflecting on how well the instruction performed for this metric.
+  Focus only on the metric's value and its implication for performance — do not explain what the metric is or add any extra commentary.
+  Do not include JSON, bullet points, or any other formatting beyond plain sentences.
+    """
+
+  reflection_prompt_flu = PromptTemplate.of(
+    "single",
+    skeleton=reflection_skeleton,
+    instruction=instructions["fluency"],
+    task=str(task_flu)
   )
 
-  flu_loss_fn = LossFunction(type="max", llm=llm, predictions=predictions,
-                            reflection_prompt_template=reflection_prompt_template_flu, task=task_flu)
-  coh_loss_fn = LossFunction(type="max", llm=llm, predictions=predictions,
-                            reflection_prompt_template=reflection_prompt_template_coh, task=task_coh)
-  rel_loss_fn = LossFunction(type="max", llm=llm, predictions=predictions,
-                             reflection_prompt_template=reflection_prompt_template_rel, task=task_rel)
-  cons_loss_fn = LossFunction(type="max", llm=llm, predictions=predictions,
-                             reflection_prompt_template=reflection_prompt_template_cons, task=task_cons)
+  reflection_prompt_coh = PromptTemplate.of(
+    "single",
+    skeleton=reflection_skeleton,
+    instruction=instructions["coherence"],
+    task=str(task_coh)
+  )
+
+  reflection_prompt_rel = PromptTemplate.of(
+    "single",
+    skeleton=reflection_skeleton,
+    instruction=instructions["relevance"],
+    task=str(task_rel)
+  )
+
+  reflection_prompt_cons = PromptTemplate.of(
+    "single",
+    skeleton=reflection_skeleton,
+    instruction=instructions["consistency"],
+    task=str(task_cons)
+  )
+
+  reflection_prompt_templates : Dict[Task, PromptTemplate] = {
+    task_flu: reflection_prompt_flu,
+    task_coh: reflection_prompt_coh,
+    task_rel: reflection_prompt_rel,
+    task_cons: reflection_prompt_cons,
+  }
+
+  # ---------- Loss Function Instances ---------- #
+  flu_acc_loss = LossFunction.of(
+    "accuracy",
+    type="max",
+    llm=llm,
+    task=task_flu
+  )
+
+  coh_acc_loss = LossFunction.of(
+    "accuracy",
+    type="max",
+    llm=llm,
+    task=task_coh
+  )
+
+  rel_acc_loss = LossFunction.of(
+    "accuracy",
+    type="max",
+    llm=llm,
+    task=task_rel
+  )
+
+  cons_acc_loss = LossFunction.of(
+    "accuracy",
+    type="max",
+    llm=llm,
+    task=task_cons
+  )
 
   loss_fns: Dict[Task, LossFunction] = {
-    task_flu: flu_loss_fn,
-    task_coh: coh_loss_fn,
-    task_rel: rel_loss_fn,
-    task_cons: cons_loss_fn,
+    task_flu: flu_acc_loss,
+    task_coh: coh_acc_loss,
+    task_rel: rel_acc_loss,
+    task_cons: cons_acc_loss,
   }
 
   # === Textual Feedback objects ===
-  textual_feedbacks: List[TextualFeedback] = []
-  for pred in predictions:
-    feedback = TextualFeedback.of(
-      prompt_template=eval_prompt_template,
+  textual_feedbacks: List[TextualFeedback] = [
+    TextualFeedback.of(
+      task_prompt_template=eval_prompt_template,
       prediction=pred,
       loss_fns=loss_fns,
     )
-    textual_feedbacks.append(feedback)
+    for pred in predictions
+  ]
 
   # === Gradient Computation ===
   gradient_skeleton: str = """
@@ -151,7 +196,7 @@ def test_prompt_optimizer():
     llm=llm
   )
 
-  gradients = tg_computer.compute_gradients(textual_feedbacks=textual_feedbacks)
+  gradients = tg_computer.compute_gradients(textual_feedbacks=textual_feedbacks, reflection_prompt_templates=reflection_prompt_templates)
   top_k : PromptTrajectory = PromptTrajectory(k=3)
 
   text_grads = TextGradients.of(
