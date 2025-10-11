@@ -7,21 +7,20 @@ from src.tasks_utils import Task
 from src.prompt_template_utils import PromptTemplate
 from src.loss_fn_utils import LossFunction
 
-
-def test_end_to_end_pipeline():
-  """Full integration test for LLM evaluation + reflection pipeline."""
+def test_end_to_end_loss_fn_pipeline():
+  """Full integration test for LLM evaluation + Accuracy / LCE / F1 Loss + Reflection."""
   load_dotenv()
 
   # ---------- Dataset ---------- #
   data_file_path = "../expt/cleaned_test_df.parquet"
   df = Dataset.of(
-    "par",
+    "parquet",
     file_path=data_file_path,
     target_variables=["fluency", "coherence", "consistency", "relevance"],
     dependent_variables=["machine_summary", "text"]
   )
 
-  samples = df.head(10)
+  samples = df.head(5)
   assert len(samples) > 0, "Dataset returned empty sample."
 
   # ---------- Prompt Template ---------- #
@@ -31,35 +30,30 @@ Evaluation Prompt for LLM Summary Quality
 Evaluates a summary based on multiple criteria with 1–5 scoring.
 Your output must be strictly a JSON format like this ->
 
-{{
-  "scores": {{
+{
+  "scores": {
     "task1" : 1|2|3|4|5,
-    "task2" : 1|2|3|4|5,
-  }}
-}}
+    "task2" : 1|2|3|4|5
+  }
+}
 
 Do NOT include any other component other than the JSON format, no explanation.
   """
 
-  tasks = [
-    Task(task_name="relevance", task_description="1–5, capturing all key points."),
-    Task(task_name="consistency", task_description="1–5, accuracy and factual truth."),
-    Task(task_name="coherence", task_description="1–5, clarity and narrative flow."),
-    Task(task_name="fluency", task_description="1–5, grammar and readability.")
-  ]
+  rel_task = Task(task_name="relevance", task_description="1–5, capturing all key points.", task_instruction="Focus on capturing all key points and essential information.")
+  cons_task = Task(task_name="consistency", task_description="1–5, accuracy and factual truth.", task_instruction="Evaluate the factual correctness of the summary.")
+  coh_task = Task(task_name="coherence", task_description="1–5, clarity and narrative flow.", task_instruction="Assess the logical flow and connectedness of sentences.")
+  flu_task = Task(task_name="fluency", task_description="1–5, grammar and readability.", task_instruction="Check grammar, clarity, and readability.")
 
-  instructions = {
-    "relevance": "Focus on capturing all key points and essential information.",
-    "consistency": "Evaluate the factual correctness of the summary.",
-    "coherence": "Assess the logical flow and connectedness of sentences.",
-    "fluency": "Check grammar, clarity, and readability."
-  }
+  tasks = [rel_task, cons_task, coh_task, flu_task]
+
+  instructions = {task.task_name: task.task_instruction for task in tasks}
 
   prompt = PromptTemplate.of(
     "multi",
     skeleton=evaluation_skeleton,
     instruction=instructions,
-    tasks=tasks,
+    tasks=tasks
   )
 
   # ---------- LLM ---------- #
@@ -69,77 +63,94 @@ Do NOT include any other component other than the JSON format, no explanation.
     model_name="meta-llama/llama-3.1-8b-instruct",
     api_key=api_key,
     temperature=0.3,
-    top_p=1.0,
   )
   assert llm is not None, "LLM initialization failed."
 
   # ---------- Predictions ---------- #
   predictions: List[PromptPrediction] = []
-  for i in range(10):
-    input: Dict[str, Any] = df[i]
-    prediction = PromptPrediction(prompt_template=prompt, input=input, llm=llm)
-    predictions.append(prediction)
+  for i in range(5):
+    sample_input: Dict[str, Any] = df[i]
+    pred = PromptPrediction(input=sample_input)
+    predictions.append(pred)
 
-  assert len(predictions) == 10
+  # Run the batch LLM calls
+  llm.call_llm_batch(prompt, predictions)
 
-  # ---------- Reflection ---------- #
+  # ---------- Reflection Prompt ---------- #
   reflection_skeleton = """
-  You are given a dictionary with their accuracy scores between 0 to 1 which were prompted on their said instruction that are mentioned below, your task is to reflect upon their performance on each metric.
-  Your reflection should be accurate to show whether the instruction underperformed for the said instruction or not.
-  Just include your reflection in 2-3 sentences and do not include anything else.
-  """
+You are given the evaluation results for a specific metric (Accuracy, Log Cross-Entropy Loss, or F1 Score) for a task. 
+Your job is to reflect on the model's performance for this metric and the associated instruction.
 
-  task_flu = Task(task_name="fluency", task_description="1–5, grammar and readability.")
-  task_coh = Task(task_name="coherence", task_description="1–5, clarity and narrative flow.")
+- If the metric is **Accuracy** or **F1 Score**, higher values indicate better performance. 
+- If the metric is **Log Cross-Entropy Loss (LCE)**, lower values indicate better performance.
 
-  reflection_prompt_template = PromptTemplate.of(
+Write 2–3 sentences reflecting on how well the instruction performed for this metric.
+Focus only on the metric's value and its implication for performance — do not explain what the metric is or add any extra commentary.
+Do not include JSON, bullet points, or any other formatting beyond plain sentences.
+"""
+
+
+  reflection_prompt_flu = PromptTemplate.of(
     "single",
     skeleton=reflection_skeleton,
     instruction=instructions["fluency"],
-    task=str(task_flu),
+    task=str(flu_task)
   )
 
-  reflection_prompt_template_coh = PromptTemplate.of(
+  reflection_prompt_coh = PromptTemplate.of(
     "single",
     skeleton=reflection_skeleton,
     instruction=instructions["coherence"],
-    task=str(task_coh),
+    task=str(coh_task)
   )
 
-  flu_loss_fn = LossFunction(
+  # ---------- Loss Function Instances ---------- #
+  flu_acc_loss = LossFunction.of(
+    "accuracy",
     type="max",
     llm=llm,
-    predictions=predictions,
-    reflection_prompt_template=reflection_prompt_template,
-    task=task_flu,
+    task=flu_task
   )
 
-  coh_loss_fn = LossFunction(
+  coh_lce_loss = LossFunction.of(
+    "lce",
+    type="min",
+    llm=llm,
+    task=coh_task
+  )
+
+  flu_f1_loss = LossFunction.of(
+    "f1",
     type="max",
     llm=llm,
-    predictions=predictions,
-    reflection_prompt_template=reflection_prompt_template_coh,
-    task=task_coh,
+    task=flu_task
   )
 
-  flu_eval = flu_loss_fn.compute_eval_metric()
-  coh_eval = coh_loss_fn.compute_eval_metric()
+  # ---------- Metric Computation ---------- #
+  flu_acc_val = flu_acc_loss.compute_eval_metric(predictions)
+  coh_lce_val = coh_lce_loss.compute_eval_metric(predictions)
+  flu_f1_val = flu_f1_loss.compute_eval_metric(predictions)
 
-  flu_reflect = flu_loss_fn.compute_reflection()
-  coh_reflect = coh_loss_fn.compute_reflection()
-
-  print(f"{flu_loss_fn.task.task_name} -> {flu_eval}")
-  print(f"{coh_loss_fn.task.task_name} -> {coh_eval}")
-  print(f"{flu_loss_fn.task.task_name} -> {flu_reflect}")
-  print(f"{coh_loss_fn.task.task_name} -> {coh_reflect}")
+  # ---------- Reflection ---------- #
+  flu_acc_reflect = flu_acc_loss.compute_reflection(reflection_prompt_template=reflection_prompt_flu,)
+  coh_lce_reflect = coh_lce_loss.compute_reflection(reflection_prompt_template=reflection_prompt_coh,)
+  flu_f1_reflect = flu_f1_loss.compute_reflection(reflection_prompt_template=reflection_prompt_flu,)
 
   # ---------- Assertions ---------- #
-  assert flu_eval is not None
-  assert coh_eval is not None
-  assert isinstance(flu_reflect, dict)
-  assert isinstance(coh_reflect, dict)
+  assert isinstance(flu_acc_val, float)
+  assert isinstance(coh_lce_val, float)
+  assert isinstance(flu_f1_val, float)
 
+  assert isinstance(flu_acc_reflect, dict)
+  assert isinstance(coh_lce_reflect, dict)
+  assert isinstance(flu_f1_reflect, dict)
 
-# ---------- Manual Run Entry ---------- #
-if __name__ == "__main__":
-    test_end_to_end_pipeline()
+  print("\n--- METRICS ---")
+  print(f"Fluency Accuracy: {flu_acc_val}")
+  print(f"Coherence LCE Loss: {coh_lce_val}")
+  print(f"Fluency F1 Score: {flu_f1_val}")
+
+  print("\n--- REFLECTIONS ---")
+  print(f"Fluency Accuracy Reflection: {flu_acc_reflect}")
+  print(f"Coherence LCE Reflection: {coh_lce_reflect}")
+  print(f"Fluency F1 Reflection: {flu_f1_reflect}")

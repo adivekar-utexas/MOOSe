@@ -42,13 +42,25 @@ Do NOT include any other component other than the JSON format, no explanation.
   """
 
   task_flu = Task(task_name="fluency",
-                  task_description="1–5, grammar and readability.")
+                  task_description="1–5, grammar and readability.",
+                  task_instruction="Check grammar, clarity, and readability.",
+                  task_type='max'
+                  )
   task_coh = Task(task_name="coherence",
-                  task_description="1–5, clarity and narrative flow.")
+                  task_description="1–5, clarity and narrative flow.",
+                  task_instruction="Assess the logical flow and connectedness of sentences.",
+                  task_type='max'
+                  )
   task_rel = Task(task_name="relevance",
-                  task_description="1–5, capturing all key points.")
+                  task_description="1–5, capturing all key points.",
+                  task_instruction="Focus on capturing all key points and essential information.",
+                  task_type='max'
+                  )
   task_cons = Task(task_name="consistency",
-                   task_description="1–5, accuracy and factual truth.")
+                   task_description="1–5, accuracy and factual truth.",
+                   task_instruction="Evaluate the factual correctness of the summary.",
+                   task_type='max'
+                   )
 
   tasks = [task_flu, task_coh, task_rel, task_cons]
 

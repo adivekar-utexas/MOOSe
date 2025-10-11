@@ -8,7 +8,7 @@ from typing import List, Dict, Optional
 
 @pytest.mark.integration
 def test_opro():
-  data_file_path = "../expt/cleaned_test_df.parquet"
+  data_file_path = "../expt/cleaned_train_df.parquet"
 
   df = Dataset.of(
     "par",
@@ -63,11 +63,12 @@ Do NOT include any other component other than the JSON format, no explanation.
 
   opro = PromptAlgorithm.of(
     "OPRO", df=df, rat_llm=rater_llm, optim_llm=optim_llm,
-    eval_skeleton=evaluation_skeleton, epochs=3, tasks=tasks, k=2
+    eval_skeleton=evaluation_skeleton, epochs=5, tasks=tasks, k=3
   )
 
   res = opro.run()
-  print(res["top-k"])
+  # print(res["top-k"])
+  print(res["history"])
 
 
 if __name__ == '__main__':

@@ -16,14 +16,18 @@ from src.prompt_optimizer_utils import PromptOptimizer
 from src.asyncio_executor import RestrictedConcurrencyThreadPoolExecutor
 
 class PromptAlgorithm(Typed, Registry, ABC):
-  df : Dataset
+  ## df : Dataset
   tasks : List[Task]
   epochs : conint(gt=0)  ## Epochs should be greater than 0
-  max_workers : Optional[conint(gt=0, lt=30)] = 25
-  calls_per_minute : Optional[conint(gt=0, lt=150)] = 120
+  epochs_per_eval : conint(gt=0) = 1
 
   @abstractmethod
-  def run(self) -> Dict[str, Any]:
+  def train(self, df: Dataset, initial_prompt: PromptTemplate) -> Dict[str, Any]:
+    ## Call evaluate after every few epochs
+    pass
+
+  @abstractmethod
+  def evaluate(self, df: Dataset, final_prompt: PromptTemplate) -> Dict[str, Dict[str, float]]:
     pass
 
   @abstractmethod
@@ -32,12 +36,12 @@ class PromptAlgorithm(Typed, Registry, ABC):
 
 class OPRO(PromptAlgorithm):
   aliases = ["opro", "OPRO"]
-  eval_skeleton: str
-  rat_llm: LLM
+  task_llm: LLM
   optim_llm: LLM
   k: conint(ge=1)
 
-  def run(self) -> Dict[str, Any]:
+  ## Take task_prompt directly
+  def train(self, df : Dataset, initial_prompt: PromptTemplate) -> Dict[str, Any]:
     results = {}
 
     top_k = PromptTrajectory(k=self.k)
@@ -48,17 +52,17 @@ class OPRO(PromptAlgorithm):
     instructions = {task.task_name : task.task_instruction for task in self.tasks}
 
     for _ in range(self.epochs):
-      eval_prompt = PromptTemplate.of(
+      task_prompt = PromptTemplate.of(
         "multi",
         skeleton=self.eval_skeleton,
-        tasks=self.tasks,
+        tasks=tasks,
         instruction=instructions,
       )
 
     ## Getting predictions for each class
     executor = RestrictedConcurrencyThreadPoolExecutor(max_workers=self.max_workers, max_calls_per_second=self.calls_per_minute/60)
     futures = [
-      executor.submit(PromptPrediction, llm=self.rat_llm, input=input, prompt_template=eval_prompt)
+      executor.submit(PromptPrediction, llm=self.task_llm, input=input, prompt_template=task_prompt)
       for input in self.df.get_data()
     ]
     prompt_predictions : List[PromptPrediction] = [
@@ -91,7 +95,7 @@ Just include your reflection in 2-3 sentences and do not include anything else.
     textual_feedbacks : List[TextualFeedback] = []
     for pred in prompt_predictions:
       feedback = TextualFeedback(
-        prompt_template=eval_prompt, prediction=pred, loss_fns=loss_fns,
+        prompt_template=task_prompt, prediction=pred, loss_fns=loss_fns,
       )
       textual_feedbacks.append(feedback)
 
