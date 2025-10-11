@@ -6,7 +6,6 @@ class Task(MutableTyped):
   task_name: str
   task_description: str
   task_instruction : str
-  task_type : Literal['min', 'max']
 
   def to_dict(self) -> Dict[str, str]:
     return {

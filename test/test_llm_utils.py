@@ -1,13 +1,13 @@
 import os
 import pytest
-from typing import Dict, Any
+from typing import Dict, Any, List
 from src.tasks_utils import Task
 from src.prompt_template_utils import PromptTemplate
 from src.data_input import Dataset
 from src.llm_utils import LLM, PromptPrediction
 
 
-# ---------- Setup Fixtures ---------- #
+# ---------- Fixtures ---------- #
 
 @pytest.fixture(scope="module")
 def setup_prompt():
@@ -29,17 +29,30 @@ Do NOT include any other component other than the JSON format, no explanation.
   """
 
   tasks = [
-    Task(task_name="relevance", task_description="1–5, capturing all key points.", task_instruction="Focus on capturing all key points and essential information."),
-    Task(task_name="consistency", task_description="1–5, accuracy and factual truth.", task_instruction="Evaluate the factual correctness of the summary."),
-    Task(task_name="coherence", task_description="1–5, clarity and narrative flow.", task_instruction="Assess the logical flow and connectedness of sentences."),
-    Task(task_name="fluency", task_description="1–5, grammar and readability.", task_instruction="Check grammar, clarity, and readability."),
+    Task(
+      task_name="relevance",
+      task_description="1–5, capturing all key points.",
+      task_instruction="Focus on capturing all key points and essential information.",
+    ),
+    Task(
+      task_name="consistency",
+      task_description="1–5, accuracy and factual truth.",
+      task_instruction="Evaluate the factual correctness of the summary.",
+    ),
+    Task(
+      task_name="coherence",
+      task_description="1–5, clarity and narrative flow.",
+      task_instruction="Assess the logical flow and connectedness of sentences.",
+    ),
+    Task(
+      task_name="fluency",
+      task_description="1–5, grammar and readability.",
+      task_instruction="Check grammar, clarity, and readability.",
+    ),
   ]
 
   instructions = {
-    "relevance": "Focus on capturing all key points and essential information.",
-    "consistency": "Evaluate the factual correctness of the summary.",
-    "coherence": "Assess the logical flow and connectedness of sentences.",
-    "fluency": "Check grammar, clarity, and readability."
+    task.task_name: task.task_instruction for task in tasks
   }
 
   prompt = PromptTemplate.of(
@@ -58,7 +71,7 @@ def setup_llm():
     "openrouter",
     model_name="meta-llama/llama-3.1-8b-instruct",
     api_key=api_key,
-    temperature=0.3,
+    temperature=0.3
   )
   return llm
 
@@ -69,13 +82,13 @@ def setup_dataset():
   dataset = Dataset.of(
     "parquet",
     file_path=file_path,
-    dependent_variables=['machine_summary', 'text'],
-    target_variables=['fluency', 'coherence'],
+    dependent_variables=["machine_summary", "text"],
+    target_variables=["fluency", "coherence", "consistency", "relevance"],
   )
   return dataset
 
 
-# ---------- Actual Test Cases ---------- #
+# ---------- Tests ---------- #
 
 def test_prompt_template_creation(setup_prompt):
   prompt = setup_prompt
@@ -92,42 +105,37 @@ def test_llm_initialization(setup_llm):
 
 
 @pytest.mark.parametrize("index", range(3))
-def test_prediction_generation(setup_prompt, setup_llm, setup_dataset, index):
+def test_prompt_prediction_single(setup_prompt, setup_llm, setup_dataset, index):
   prompt = setup_prompt
   llm = setup_llm
   dataset = setup_dataset
 
-  sample: Dict[str, Any] = dataset[index]
-  prediction = PromptPrediction.of(prompt_template=prompt, input=sample, llm=llm)
+  sample: Dict[str, Any] = dataset.get_data()[index]
+  prediction = PromptPrediction(input=sample)
 
-  result_str = prediction.to_str()
+  output = prediction._get_output(prompt, llm)
+  assert isinstance(output, dict)
+  prediction.output = output
+
+  result_str = prediction.to_str(prompt)
   assert isinstance(result_str, str)
-  assert len(result_str) > 0
+  assert "Input" in result_str
+  assert "Output" in result_str
 
 
-# ---------- Run Tests via Main ---------- #
+def test_prompt_prediction_batch(setup_prompt, setup_llm, setup_dataset):
+  prompt = setup_prompt
+  llm = setup_llm
+  dataset = setup_dataset
 
-if __name__ == "__main__":
-  print("\nRunning manual test execution...\n")
+  samples: List[PromptPrediction] = [
+    PromptPrediction(input=dataset[i]) for i in range(3)
+  ]
 
-  # Test prompt creation
-  prompt = setup_prompt()
-  test_prompt_template_creation()
-  print("Prompt template creation passed.")
+  results = llm.call_llm_batch(prompt, samples)
+  assert isinstance(results, list)
+  assert len(results) == 3
 
-  # Test LLM initialization
-  llm = setup_llm()
-  test_llm_initialization()
-  print("LLM initialization passed.")
-
-  # Run few prediction samples manually
-  dataset = setup_dataset()
-  for i in range(3):
-    print(f"\n--- Prediction Test {i} ---")
-    sample: Dict[str, Any] = dataset[i]
-    prediction = PromptPrediction.of(prompt_template=prompt, input=sample,
-                                     llm=llm)
-    print(prediction.to_str())
-    print("Prediction generation passed.\n")
-
-  print("\nAll manual tests passed successfully!\n")
+  for res in results:
+    assert "input" in res
+    assert "output" in res
