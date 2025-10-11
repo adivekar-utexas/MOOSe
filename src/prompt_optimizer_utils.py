@@ -19,7 +19,7 @@ class PromptOptimizer(Typed):
     return list(text_grad_point.loss_fns.keys())
 
 
-  def get_updated_prompt(self, text_grads: TextGradients) -> PromptTemplate:
+  def optimize(self, text_grads: TextGradients) -> PromptTemplate:
     ## Tasks
     tasks = self.__get_tasks(text_grads)
 

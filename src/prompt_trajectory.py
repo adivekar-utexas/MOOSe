@@ -1,4 +1,5 @@
 import heapq
+from pydantic import conint
 from typing import Dict, Union, List
 from morphic import Typed, MutableTyped
 from src.tasks_utils import Task
@@ -18,7 +19,7 @@ class TrajectoryElement(Typed):
 
 
 class PromptTrajectory(MutableTyped):
-  k : int
+  k : conint(ge=1)
   _heap : List = []         # will store tuples (metric, TopKHeapElement)
   _mode : str | None = None # 'max' or 'min' determined by first element pushed
 
