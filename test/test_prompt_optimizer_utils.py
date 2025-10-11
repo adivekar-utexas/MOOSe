@@ -38,18 +38,15 @@ def test_prompt_optimizer():
     Do NOT include any other component other than the JSON format, no explanation.
       """
 
-  task_flu = Task(task_name="fluency", task_description="1–5, grammar and readability.")
-  task_coh = Task(task_name="coherence", task_description="1–5, clarity and narrative flow.")
-  task_rel = Task(task_name="relevance", task_description="1–5, capturing all key points.")
-  task_cons = Task(task_name="consistency", task_description="1–5, accuracy and factual truth.")
+  task_flu = Task(task_name="fluency", task_description="1–5, grammar and readability.", task_instruction= "Check grammar, clarity, and readability.")
+  task_coh = Task(task_name="coherence", task_description="1–5, clarity and narrative flow.", task_instruction="Assess the logical flow and connectedness of sentences.")
+  task_rel = Task(task_name="relevance", task_description="1–5, capturing all key points.", task_instruction="Focus on capturing all key points and essential information.")
+  task_cons = Task(task_name="consistency", task_description="1–5, accuracy and factual truth.", task_instruction="Evaluate the factual correctness of the summary.")
 
   tasks = [task_flu, task_coh, task_rel, task_cons]
 
   instructions = {
-    "relevance": "Focus on capturing all key points and essential information.",
-    "consistency": "Evaluate the factual correctness of the summary.",
-    "coherence": "Assess the logical flow and connectedness of sentences.",
-    "fluency": "Check grammar, clarity, and readability."
+    task.task_name : task.task_description for task in tasks
   }
 
   # === Prompt Template for Evaluation ===
@@ -189,7 +186,7 @@ def test_prompt_optimizer():
   optimizer = PromptOptimizer(meta_prompt_template=meta_prompt_template, llm=llm,
                               skeleton=evaluation_skeleton)
 
-  updated_prompt: PromptTemplate = optimizer.get_updated_prompt(text_grads)
+  updated_prompt: PromptTemplate = optimizer.optimize(text_grads)
   print("Generated Prompt Template:")
   print(updated_prompt.to_str())
 

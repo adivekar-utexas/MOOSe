@@ -29,17 +29,17 @@ Do NOT include any other component other than the JSON format, no explanation.
   """
 
   tasks = [
-    Task(task_name="relevance", task_description="1–5, capturing all key points."),
-    Task(task_name="consistency", task_description="1–5, accuracy and factual truth."),
-    Task(task_name="coherence", task_description="1–5, clarity and narrative flow."),
-    Task(task_name="fluency", task_description="1–5, grammar and readability.")
+    Task(task_name="relevance", task_description="1–5, capturing all key points.", task_instruction="Focus on capturing all key points and essential information."),
+    Task(task_name="consistency", task_description="1–5, accuracy and factual truth.", task_instruction="Evaluate the factual correctness of the summary."),
+    Task(task_name="coherence", task_description="1–5, clarity and narrative flow.", task_instruction="Assess the logical flow and connectedness of sentences."),
+    Task(task_name="fluency", task_description="1–5, grammar and readability.", task_instruction="Check grammar, clarity, and readability."),
   ]
 
   instructions = {
-    "Relevance": "Focus on capturing all key points and essential information.",
-    "Consistency": "Evaluate the factual correctness of the summary.",
-    "Coherence": "Assess the logical flow and connectedness of sentences.",
-    "Fluency": "Check grammar, clarity, and readability."
+    "relevance": "Focus on capturing all key points and essential information.",
+    "consistency": "Evaluate the factual correctness of the summary.",
+    "coherence": "Assess the logical flow and connectedness of sentences.",
+    "fluency": "Check grammar, clarity, and readability."
   }
 
   prompt = PromptTemplate.of(

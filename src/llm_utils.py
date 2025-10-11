@@ -1,16 +1,17 @@
 import litellm, time, json
 import numpy as np
+from pydantic import confloat, conint
 from dotenv import load_dotenv
 from morphic import  Registry, Typed
 from abc import ABC, abstractmethod
-from typing import Dict, Any
+from typing import Dict, Any, Optional
 from src.prompt_template_utils import PromptTemplate
 
 load_dotenv()
 
 class LLM(Typed, Registry, ABC):
-  model_name : str
-  api_key : str
+  model_name :    str
+  api_key :       str
 
   @abstractmethod
   def call_llm(self, prompt: str):
@@ -19,11 +20,11 @@ class LLM(Typed, Registry, ABC):
 
 class OpenRouterLLM(LLM):
   aliases = ["openrouter", "OPEN-R"]
-  temperature : float
-  top_p : float = 0.95
-  retries : int = 10
-  backoff : float = 1.0
-  jitter : float = 0.25
+  temperature : Optional[confloat(gt=0.0, lt=2.0)] = 0.3
+  top_p :       Optional[confloat(lt=1.0)] = 0.95
+  retries :     Optional[conint(lt=11, gt=5)] = 10
+  backoff :     Optional[confloat(gt=0.5)] = 1.0
+  jitter :      Optional[confloat(gt=0.2)] = 0.25
 
   def call_llm(self, prompt: str):
     if not self.api_key:
