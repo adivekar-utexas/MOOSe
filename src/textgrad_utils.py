@@ -1,7 +1,7 @@
 ## Textual Gradient computer should contain a list of PromptPredictions as a parameter
 import json
 from morphic import Typed, MutableTyped
-from typing import List, Dict, Union, Tuple
+from typing import List, Dict, Tuple
 from src.llm_utils import LLM, PromptPrediction
 from src.tasks_utils import Task
 from src.textual_loss_utils import TextualFeedback
@@ -15,10 +15,26 @@ class TextGradsComputer(MutableTyped):
   prompt_template : PromptTemplate
   grads : Dict[str, str] | None = None
 
-
-  def __get_stats(self, textual_feedbacks: List[TextualFeedback]) -> Tuple[Dict[str, float], Dict[str, str]]:
+  def __get_stats(
+      self, textual_feedbacks: List[TextualFeedback],
+      predictions: List[PromptPrediction],
+      reflection_prompt_templates: Dict[Task, PromptTemplate]
+  ) -> Tuple[Dict[str, float], Dict[str, str]]:
     """A fn to fetch the scores and reflections of the textual feedbacks received."""
-    return textual_feedbacks[0].get_scores(), textual_feedbacks[0].get_reflections()
+    feedback = textual_feedbacks[0]
+    scores : Dict[str, float] = {}
+    reflections : Dict[str, str] = {}
+
+    for task in feedback.loss_fns.keys():
+      loss_fn = feedback.loss_fns[task]
+
+      scores[task.task_name] = loss_fn.compute_eval_metric(predictions)
+
+      prompt_template = reflection_prompt_templates[task]
+      reflections[task.task_name] = loss_fn.compute_reflection(prompt_template)[task.task_name]
+
+    return scores, reflections
+
 
   def __get_tasks(self,  textual_feedbacks: List[TextualFeedback]) -> List[Task]:
     tasks: List[Task] = []
@@ -29,18 +45,22 @@ class TextGradsComputer(MutableTyped):
 
     return tasks
 
-  def __get_predictions(self,  textual_feedbacks: List[TextualFeedback]) -> List[PromptPrediction]:
+  def get_predictions(self, textual_feedbacks: List[TextualFeedback]) -> List[PromptPrediction]:
     predictions: List[PromptPrediction] = []
     for feedback in textual_feedbacks:
       predictions.append(feedback.prediction)
     return predictions
 
-  def compute_gradients(self, textual_feedbacks: List[TextualFeedback]) -> Dict[str, str]:
+  def \
+      compute_gradients(self, textual_feedbacks: List[TextualFeedback], reflection_prompt_templates : Dict[Task, PromptTemplate]) -> Dict[str, str]:
     if self.grads is not None:
       return self.grads
 
     reflection_lines : List[str] = []
-    scores, reflections = self.__get_stats(textual_feedbacks)
+
+    predictions : List[PromptPrediction] = self.get_predictions(textual_feedbacks)
+    scores, reflections = self.__get_stats(textual_feedbacks, predictions, reflection_prompt_templates)
+
     for task_name, reflection_text in reflections.items():
       score_val = scores[task_name] if task_name in scores else None
       score_str = f"score: {score_val:.4f}" if score_val is not None else ""
@@ -81,7 +101,8 @@ class TextGradients(Typed):
     else:
       raise TypeError(f"Unknown prompt template type: {type(prompt_template)}")
 
-    scores : Dict[str, float] = textual_feedbacks[0].get_scores()
+    predictions : List[PromptPrediction] = text_grad_computer.get_predictions(textual_feedbacks)
+    scores : Dict[str, float] = textual_feedbacks[0].get_scores(predictions)
 
     element = TrajectoryElement(
       instructions=instruction,

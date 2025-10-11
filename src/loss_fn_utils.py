@@ -42,13 +42,13 @@ class LossFunction(MutableTyped, Registry, ABC):
     return response
 
   @abstractmethod
-  def compute_eval_metric(self, predictions: List["PromptPrediction"]) -> float:
+  def compute_eval_metric(self, predictions: List[PromptPrediction]) -> float:
     pass
 
 class AccuracyLoss(LossFunction):
   aliases = ["accuracy", "Accuracy"]
 
-  def compute_eval_metric(self, predictions: List["PromptPrediction"]) -> float:
+  def compute_eval_metric(self, predictions: List[PromptPrediction]) -> float:
     var_name = self.task.task_name
     acc_scores = []
 
@@ -91,7 +91,7 @@ class LCELoss(LossFunction):
 class F1Loss(LossFunction):
   aliases = ["F1", "f1"]
 
-  def compute_eval_metric(self, predictions : List["PromptPrediction"]) -> float:
+  def compute_eval_metric(self, predictions : List[PromptPrediction]) -> float:
     var_name = self.task.task_name
     y_true = []
     y_pred = []
@@ -113,4 +113,4 @@ class F1Loss(LossFunction):
       if len(y_true) == 0:
         return 0.0
 
-      return float(f1_score(y_true=y_true, y_pred=y_pred, average="macro"))
+    return float(f1_score(y_true=y_true, y_pred=y_pred, average="macro"))

@@ -1,9 +1,7 @@
-import os, json
-from tqdm import tqdm
 from morphic import Registry, Typed
 from abc import ABC, abstractmethod
-from pydantic import conint, confloat, constr
-from typing import List, Dict, Any, Optional
+from pydantic import conint
+from typing import List, Dict, Any
 from src.data_input import Dataset
 from src.tasks_utils import Task
 from src.prompt_template_utils import PromptTemplate, UniObjectivePromptTemplate
@@ -13,11 +11,9 @@ from src.textual_loss_utils import TextualFeedback
 from src.textgrad_utils import TextGradsComputer, TextGradients
 from src.prompt_trajectory import PromptTrajectory
 from src.prompt_optimizer_utils import PromptOptimizer
-from src.asyncio_executor import RestrictedConcurrencyThreadPoolExecutor
 
 class PromptAlgorithm(Typed, Registry, ABC):
   ## df : Dataset
-  tasks : List[Task]
   epochs : conint(gt=0)  ## Epochs should be greater than 0
   epochs_per_eval : conint(gt=0) = 1
 
@@ -39,6 +35,7 @@ class OPRO(PromptAlgorithm):
   task_llm: LLM
   optim_llm: LLM
   k: conint(ge=1)
+  task_losses : Dict[str, str]
 
   ## Take task_prompt directly
   def train(self, df : Dataset, initial_prompt: PromptTemplate) -> Dict[str, Any]:
@@ -49,61 +46,80 @@ class OPRO(PromptAlgorithm):
       top_k=top_k, history=[]
     )
 
-    instructions = {task.task_name : task.task_instruction for task in self.tasks}
+    tasks : List[Task] = initial_prompt.tasks
 
-    for _ in range(self.epochs):
-      task_prompt = PromptTemplate.of(
-        "multi",
-        skeleton=self.eval_skeleton,
-        tasks=tasks,
-        instruction=instructions,
-      )
+    for epoch in range(self.epochs):
+      print(f"\n===== Epoch {epoch + 1}/{self.epochs} =====")
+      instructions = {task.task_name: task.task_instruction for task in tasks}
 
-    ## Getting predictions for each class
-    executor = RestrictedConcurrencyThreadPoolExecutor(max_workers=self.max_workers, max_calls_per_second=self.calls_per_minute/60)
-    futures = [
-      executor.submit(PromptPrediction, llm=self.task_llm, input=input, prompt_template=task_prompt)
-      for input in self.df.get_data()
-    ]
-    prompt_predictions : List[PromptPrediction] = [
-      fut.result() for fut in tqdm(futures, desc="Generating Predictions")
-    ]
+      if epoch == 0:
+        eval_prompt_template = initial_prompt
+      else:
+        eval_prompt_template = PromptTemplate.of(
+          "multi",
+          skeleton=initial_prompt.skeleton,
+          instruction=instructions,
+          tasks=tasks
+        )
 
+      # -------- Predictions ----------
+      predictions : List[PromptPrediction] = []
+      for input in df.head(10):
+        pred=PromptPrediction(input=input)
+        predictions.append(pred)
 
-    ## Getting loss_fns for each task, also currently using optim_llm for reflections
-    loss_fns : Dict[Task, LossFunction] = {}
-    for task in self.tasks:
-      reflection_skeleton: str = """
-You are given a dictionary with their accuracy scores between 0 to 1 which were prompted on their said instruction that are mentioned below, your task is to reflect upon their performance on each metric.
-Your reflection should be accurate to show whether the instruction underperformed for the said instruction or not. 
-Just include your reflection in 2-3 sentences and do not include anything else.
-"""
+      self.task_llm.call_llm_batch(eval_prompt_template, predictions)
 
-      reflection_prompt_template = PromptTemplate.of(
-        "single",
-        skeleton=reflection_skeleton,
-        instruction=task.task_instruction, task=str(task)
-      )
+      # -------- Loss Fns + Reflections ----------- #
+      loss_fns : Dict[Task, LossFunction] = {}
+      reflection_prompt_templates : Dict[Task, PromptTemplate] = {}
+      for task in tasks:
+        reflection_skeleton = """
+You are given the evaluation results for a specific metric (Accuracy, Log Cross-Entropy Loss, or F1 Score) for a task. 
+Your job is to reflect on the model's performance for this metric and the associated instruction.
 
-      loss_fn : LossFunction = LossFunction(
-        type=task.task_type, llm=self.optim_llm, predictions=prompt_predictions,
-        reflection_prompt_template=reflection_prompt_template, task=task
-      )
+- If the metric is **Accuracy** or **F1 Score**, higher values indicate better performance. 
+- If the metric is **Log Cross-Entropy Loss (LCE)**, lower values indicate better performance.
 
-      loss_fns[task] = loss_fn
+Write 2–3 sentences reflecting on how well the instruction performed for this metric.
+Focus only on the metric's value and its implication for performance — do not explain what the metric is or add any extra commentary.
+Do not include JSON, bullet points, or any other formatting beyond plain sentences.
+        """
 
-    textual_feedbacks : List[TextualFeedback] = []
-    for pred in prompt_predictions:
-      feedback = TextualFeedback(
-        prompt_template=task_prompt, prediction=pred, loss_fns=loss_fns,
-      )
-      textual_feedbacks.append(feedback)
+        reflection_prompt_template = PromptTemplate.of(
+          "single",
+          skeleton=reflection_skeleton,
+          instruction=task.task_instruction,
+          task=str(task)
+        )
 
-    ## Gradients
-    gradient_skeleton: str = f"""
+        metric_name = self.task_losses[task.task_name]
+        loss_type = "max" if metric_name.lower() in ['accuracy', 'f1'] else "min"
+
+        loss_fn = LossFunction.of(
+          registry_key=self.task_losses[task.task_name],
+          type=loss_type,
+          llm=self.optim_llm,
+          predictions=predictions,
+          reflection_prompt_template=reflection_prompt_template,
+          task=task
+        )
+
+        loss_fns[task] = loss_fn
+        reflection_prompt_templates[task] = reflection_prompt_template
+
+      textual_feedbacks: List[TextualFeedback] = [
+        TextualFeedback(
+          task_prompt_template=eval_prompt_template,
+          prediction=pred,
+          loss_fns=loss_fns,
+        ) for pred in predictions
+      ]
+
+      gradient_skeleton = f"""
 You are given task-level reflections and scores for a prompt's performance across multiple tasks.
 Your job is to recommend **how to improve the instructions** for each task, given the issues reflected.
-Task names: {', '.join([t.task_name for t in self.tasks])}
+Task names: {', '.join([t.task_name for t in tasks])}
 
 Return ONLY a valid JSON object in this format:
 {{
@@ -113,26 +129,28 @@ Return ONLY a valid JSON object in this format:
 }}
 
 DO NOT add explanations or prose outside the JSON.
-        """
+"""
+      gradient_prompt_template = PromptTemplate.of(
+        "multi",
+        skeleton=gradient_skeleton,
+        instruction=instructions,
+        tasks=tasks
+      )
 
-    gradient_prompt_template = PromptTemplate.of(
-      "multi",
-      skeleton=gradient_skeleton,
-      instruction=instructions,
-      tasks=self.tasks,
-    )
+      tg_computer = TextGradsComputer(
+        prompt_template=gradient_prompt_template,
+        llm=self.optim_llm,
+      )
 
-    tg_computer : TextGradsComputer = TextGradsComputer(prompt_template=gradient_prompt_template, llm=self.optim_llm)
+      gradients = tg_computer.compute_gradients(textual_feedbacks=textual_feedbacks, reflection_prompt_templates=reflection_prompt_templates)
+      text_gradients.push_element(tg_computer, textual_feedbacks)
 
-    gradients : Dict[str, str] = tg_computer.compute_gradients(textual_feedbacks=textual_feedbacks)
-    text_gradients.push_element(tg_computer, textual_feedbacks)
-
-    meta_prompt_instruction: str = f'''
+      meta_prompt_instruction = f'''
 Generate improved instructions in JSON format, based on the previous performances given below:
 
 {text_gradients.get_top_k_str()}.
 
-Use the exact task names from the list: {', '.join([t.task_name for t in self.tasks])}
+Use the exact task names from the list: {', '.join([t.task_name for t in tasks])}
 {{
   "instructions" : {{
     "task1" : "improved instruction",
@@ -140,34 +158,45 @@ Use the exact task names from the list: {', '.join([t.task_name for t in self.ta
     ...
   }}
 }}
-'''
-    meta_prompt_template : UniObjectivePromptTemplate = UniObjectivePromptTemplate(
-      skeleton="You are a meta-optimizer. Given top-k previous instructions, generate improved ones. Only adhere to the output format given to you and do not contain anything else.",
-      instruction=meta_prompt_instruction,
-      task="meta-optimization"
-    )
+      '''
+      meta_prompt_template = UniObjectivePromptTemplate(
+        skeleton="You are a meta-optimizer. Given top-k previous instructions, generate improved ones. Only adhere to the output format given to you and do not contain anything else.",
+        instruction=meta_prompt_instruction,
+        task="meta-optimization"
+      )
 
-    optimizer = PromptOptimizer(
-      meta_prompt_template=meta_prompt_template, llm=self.optim_llm,
-      skeleton=self.eval_skeleton,
-    )
+      optimizer = PromptOptimizer(
+        meta_prompt_template=meta_prompt_template,
+        llm=self.optim_llm,
+        skeleton=eval_prompt_template.skeleton,
+      )
 
-    updated_prompt: PromptTemplate = optimizer.optimize(text_grads=text_gradients)
+      updated_prompt : PromptTemplate = optimizer.optimize(text_gradients)
 
-    ## Updating the tasks
-    updated_tasks : Dict[str, Task] = {t.task_name : t for t in self.tasks}
-    for task in self.tasks:
-      if task.task_name in updated_tasks:
-        updated_task = updated_tasks[task.task_name]
-        task.task_instruction = updated_task.task_instruction
+      # ------- Update Task Instructions for next epoch ------
+      updated_instr_map = updated_prompt.instruction
+      for t in tasks:
+        if t.task_name in updated_instr_map:
+          t.task_instruction = updated_instr_map[t.task_name]
 
-    results : Dict[str, Any] = {
+    top_k_list = text_gradients.get_top_k_list()
+    best_candidate = top_k_list[0]
+
+    results = {
       "top-k" : text_gradients.get_top_k_str(),
       "history" : text_gradients.history,
+      "best-prompt" : PromptTemplate.of(
+        "multiple",
+        skeleton=initial_prompt.skeleton,
+        instruction=best_candidate.instructions,
+        tasks=[task for task in best_candidate.loss_fns.keys()]
+      ),
     }
-
     return results
 
   def dump_results(self) -> None:
     file_path = f"{self.optim_llm.model_name}_opro_results.txt"
     return
+
+  def evaluate(self, df: Dataset, final_prompt : PromptTemplate) -> Dict[str, Dict[str, float]]:
+    return {}

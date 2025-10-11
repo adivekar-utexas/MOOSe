@@ -1,5 +1,6 @@
 import pytest, os
 from src.data_input import Dataset
+from src.prompt_template_utils import PromptTemplate
 from src.tasks_utils import Task
 from src.llm_utils import LLM
 from dotenv import load_dotenv
@@ -35,21 +36,22 @@ Do NOT include any other component other than the JSON format, no explanation.
 
   task_flu = Task(task_name="fluency",
                   task_description="1–5, grammar and readability.",
-                  task_instruction="Check grammar, clarity, and readability.", task_type='max')
+                  task_instruction="Check grammar, clarity, and readability.")
   task_coh = Task(task_name="coherence",
                   task_description="1–5, clarity and narrative flow.",
-                  task_instruction="Assess the logical flow and connectedness of sentences.", task_type='max')
+                  task_instruction="Assess the logical flow and connectedness of sentences.")
   task_rel = Task(task_name="relevance",
                   task_description="1–5, capturing all key points.",
-                  task_instruction="Focus on capturing all key points and essential information.", task_type='max')
+                  task_instruction="Focus on capturing all key points and essential information.")
   task_cons = Task(task_name="consistency",
                    task_description="1–5, accuracy and factual truth.",
-                   task_instruction="Evaluate the factual correctness of the summary.", task_type='max')
+                   task_instruction="Evaluate the factual correctness of the summary.")
 
   tasks = [task_flu, task_coh, task_rel, task_cons]
+  instructions = {task.task_name : task.task_instruction for task in tasks}
 
   api_key = os.getenv("OPENROUTER_API_KEY")
-  rater_llm = LLM.of(
+  task_llm = LLM.of(
     "openrouter",
     model_name="meta-llama/llama-3.1-8b-instruct",
     api_key=api_key, temperature=0.2
@@ -61,14 +63,28 @@ Do NOT include any other component other than the JSON format, no explanation.
     api_key=api_key, temperature=0.2
   )
 
+  task_losses = {
+    "fluency" : "accuracy",
+    "coherence" : "accuracy",
+    "relevance" : "accuracy",
+    "consistency" : "accuracy",
+  }
   opro = PromptAlgorithm.of(
-    "OPRO", df=df, rat_llm=rater_llm, optim_llm=optim_llm,
-    eval_skeleton=evaluation_skeleton, epochs=5, tasks=tasks, k=3
+    "OPRO", task_llm=task_llm, optim_llm=optim_llm,
+    epochs=5, k=3, epochs_per_eval=2, task_losses=task_losses
   )
 
-  res = opro.run()
+  initial_prompt : PromptTemplate = PromptTemplate.of(
+    "multi",
+    tasks=tasks,
+    instruction=instructions,
+    skeleton=evaluation_skeleton,
+  )
+
+  res = opro.train(df=df, initial_prompt=initial_prompt)
   # print(res["top-k"])
-  print(res["history"])
+  #print(res["history"])
+  print(res["best-prompt"].to_str())
 
 
 if __name__ == '__main__':
