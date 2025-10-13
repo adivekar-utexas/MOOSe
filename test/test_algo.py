@@ -3,7 +3,6 @@ from src.data_input import Dataset
 from src.prompt_template_utils import PromptTemplate
 from src.tasks_utils import Task
 from src.llm_utils import LLM
-from dotenv import load_dotenv
 from src.algo import PromptAlgorithm
 from typing import List, Dict, Optional
 
@@ -69,6 +68,7 @@ Do NOT include any other component other than the JSON format, no explanation.
     "relevance" : "accuracy",
     "consistency" : "accuracy",
   }
+
   opro = PromptAlgorithm.of(
     "OPRO", task_llm=task_llm, optim_llm=optim_llm,
     epochs=5, k=3, epochs_per_eval=2, task_losses=task_losses

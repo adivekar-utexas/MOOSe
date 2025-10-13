@@ -97,11 +97,9 @@ Do not include JSON, bullet points, or any other formatting beyond plain sentenc
         loss_type = "max" if metric_name.lower() in ['accuracy', 'f1'] else "min"
 
         loss_fn = LossFunction.of(
-          registry_key=self.task_losses[task.task_name],
+          metric_name,
           type=loss_type,
           llm=self.optim_llm,
-          predictions=predictions,
-          reflection_prompt_template=reflection_prompt_template,
           task=task
         )
 
