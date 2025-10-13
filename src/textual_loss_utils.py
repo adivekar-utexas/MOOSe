@@ -15,7 +15,7 @@ class TextualFeedback(Typed):
     scores = {}
     for task, loss_fn in self.loss_fns.items():
       scores[task.task_name] = loss_fn.compute_eval_metric(predictions)
-
+## Whenever
     return scores
 
   def get_reflections(self, reflection_prompt_template : PromptTemplate,) -> Dict[str, str]:

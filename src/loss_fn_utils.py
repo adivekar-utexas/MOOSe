@@ -1,8 +1,8 @@
 import json
 from abc import ABC, abstractmethod
-from typing import List, Dict, Literal
+from typing import List, Dict, Literal, Optional, Union, Any
 from dotenv import load_dotenv
-from morphic import MutableTyped, Registry
+from morphic import Typed, Registry, AutoEnum
 from src.llm_utils import LLM, PromptPrediction
 from src.tasks_utils import Task
 from src.prompt_template_utils import PromptTemplate
@@ -14,22 +14,14 @@ load_dotenv()
 Loss Function: A class that handles the reflection of the predictions, gotten from the sample. It is at Task Level.
 """
 
-class LossFunction(MutableTyped, Registry, ABC):
+class LossFunction(Typed, Registry, ABC):
   llm : LLM
   type : Literal['min', 'max']
   task : Task
-  reflection : Dict[str, str] | None = None
+  reflection_prompt_template : Optional[PromptTemplate]
 
-  def compute_reflection(self, reflection_prompt_template: PromptTemplate) -> Dict[str, str]:
-    if self.reflection is not None:
-      return self.reflection
-    self.reflection = {self.task.task_name: self.__compute_reflection(reflection_prompt_template)}
-    return self.reflection
 
-  def __compute_reflection(self, reflection_prompt_template: PromptTemplate) -> str:
-    """
-    Reflect on this single task's evaluation metric using the LLM.
-    """
+  def compute_reflection(self, prediction : PromptPrediction) -> Dict[str, str]:
     eval_text = (
       f"Task: {self.task.task_name}\n"
       f"Task Description: {self.task.task_description}\n"
@@ -37,16 +29,33 @@ class LossFunction(MutableTyped, Registry, ABC):
       f"Objective: {self.type}\n"
     )
 
-    prompt = reflection_prompt_template.to_str() + "\n## EVAL METRICS TEXT\n" + eval_text
-    response = self.llm.call_llm(prompt)
-    return response
+    pred_dict = prediction.to_dict()
+    input_text = "\n".join(f"{k} : {v}" for k, v in pred_dict["input"].items())
+    output_text = "\n".join(f"{k} : {v}" for k, v, in pred_dict["output"].items())
+    sample_input = (
+      f"""Input: {input_text}\n"""
+      f"""Output: {output_text}\n"""
+    )
+
+    if self.reflection_prompt_template is not None:
+      prompt = self.reflection_prompt_template.to_str() + "\n## EVAL METRICS TEXT\n" + eval_text + "\nINPUT" + sample_input
+      response = self.llm.call_llm(prompt)
+    else:
+      raise Exception("No reflection prompt provided")
+
+    reflection = {self.task.task_name: response}
+    return reflection
 
   @abstractmethod
-  def compute_eval_metric(self, predictions: List[PromptPrediction]) -> float:
+  def compute_eval_metric(self, prediction: List[PromptPrediction]) -> float:
     pass
 
 class AccuracyLoss(LossFunction):
-  aliases = ["accuracy", "Accuracy"]
+  aliases = ["accuracy", "Accuracy", "acc"]
+
+  @classmethod
+  def _registry_keys(cls) -> Optional[Union[List[Any], Any]]:
+    return ["accuracy", "Accuracy", "acc"]
 
   def compute_eval_metric(self, predictions: List[PromptPrediction]) -> float:
     var_name = self.task.task_name
@@ -69,6 +78,10 @@ class AccuracyLoss(LossFunction):
 class LCELoss(LossFunction):
   aliases = ["lce", "LCE", "CE"]
 
+  @classmethod
+  def _registry_keys(cls) -> Optional[Union[List[Any], Any]]:
+    return ["lce", "LCE", "CE"]
+
   def compute_eval_metric(self, predictions : List["PromptPrediction"]) -> float:
     var_name = self.task.task_name
     losses = []
@@ -90,6 +103,10 @@ class LCELoss(LossFunction):
 
 class F1Loss(LossFunction):
   aliases = ["F1", "f1"]
+
+  @classmethod
+  def _registry_keys(cls):
+    return ["f1", "F1"]
 
   def compute_eval_metric(self, predictions : List[PromptPrediction]) -> float:
     var_name = self.task.task_name
