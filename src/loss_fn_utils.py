@@ -9,7 +9,7 @@ from src.prompt_template_utils import PromptTemplate
 from sklearn.metrics import f1_score
 import numpy as np
 
-load_dotenv()
+load_dotenv("_env")
 """
 Loss Function: A class that handles the reflection of the predictions, gotten from the sample. It is at Task Level.
 """
