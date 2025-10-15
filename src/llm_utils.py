@@ -8,7 +8,7 @@ from morphic import Registry, MutableTyped, Typed
 from src.prompt_template_utils import PromptTemplate
 from src.asyncio_executor import RestrictedConcurrencyThreadPoolExecutor
 
-load_dotenv()
+load_dotenv("_env")
 
 # ==========================
 #        LLM BASE CLASS

@@ -9,7 +9,7 @@ from src.loss_fn_utils import LossFunction
 
 def test_end_to_end_loss_fn_pipeline():
   """Full integration test for LLM evaluation + Accuracy / LCE / F1 Loss + Reflection."""
-  load_dotenv()
+  load_dotenv("_env")
 
   # ---------- Dataset ---------- #
   data_file_path = "../expt/cleaned_test_df.parquet"
