@@ -1,73 +1,60 @@
-import pandas as pd
+import os
 from abc import ABC, abstractmethod
+from typing import ClassVar
+
+import pandas as pd
+from datasets import load_dataset
 from morphic import Registry, Typed
-from typing import List, Dict, Any
 
-"""
-DataSet => List[DataInput]
-expt Input => Each sample point from the data
-"""
+
 class Dataset(Typed, Registry, ABC):
-  file_path: str
+  dataset_name: ClassVar[str]
+  train_size: ClassVar[int]
+  test_size: ClassVar[int]
+  pred_col: ClassVar[str]
+  gt_col: ClassVar[str]
+  seed: ClassVar[int] = 42
 
+  @classmethod
   @abstractmethod
-  def get_data(self) -> List[Dict[str, Any]]:
+  def setup(cls, base_dir: str):
     pass
 
-  def head(self, limit: int = 5):
-    pass
+  @classmethod
+  def train_path(cls, base_dir: str) -> str:
+    return f'{os.path.join(base_dir, cls.dataset_name)}/{cls.dataset_name}-train.parquet'
 
-  def __getitem__(self, index: int):
-    pass
+  @classmethod
+  def test_path(cls, base_dir: str) -> str:
+    return f'{os.path.join(base_dir, cls.dataset_name)}/{cls.dataset_name}-test.parquet'
 
+  @classmethod
+  def train(cls, base_dir: str) -> pd.DataFrame:
+    return pd.read_parquet(cls.train_path(base_dir)).sample(frac=1, random_state=cls.seed).reset_index(drop=True).head(cls.train_size)
+  
+  @classmethod
+  def test(cls, base_dir: str) -> pd.DataFrame:
+    return pd.read_parquet(cls.test_path(base_dir)).sample(frac=1, random_state=cls.seed).reset_index(drop=True).head(cls.test_size)
 
-class ParquetDataset(Dataset):
-  aliases = ["parquet", "par"]
-  target_variables: List[str]
-  dependent_variables: List[str]
+if __name__ == "__main__":
+  class SumEval(Dataset):
+    dataset_name: ClassVar[str] = "SumEval"
+    train_size: ClassVar[int] = 1000
+    test_size: ClassVar[int] = 100
+    pred_col: ClassVar[str] = "machine_summary"
+    gt_col: ClassVar[str] = "reference_summary"
+    
+    @classmethod
+    def setup(cls, base_dir: str):
+      ## Load data:
+      train: pd.DataFrame = load_dataset("sumeval", split="train").to_pandas()
+      test: pd.DataFrame = load_dataset("sumeval", split="test").to_pandas()
+      ## TODO: Flatten data, select models etc.
+      ## Write train and test
+      train.to_parquet(cls.train_path(base_dir))
+      test.to_parquet(cls.test_path(base_dir))
 
-  def get_data(self) -> List[Dict[str, Any]]:
-    df = pd.read_parquet(self.file_path)
-    data = []
-    for idx, row in df.iterrows():
-      sample = {"dependent_variables": {}, "target_variables": {}, "forget_this_variable": {}}
-      for col in df.columns:
-        if col in self.target_variables:
-          sample["target_variables"][col] = row[col]
-        elif col in self.dependent_variables:
-          sample["dependent_variables"][col] = row[col]
-        else: sample["forget_this_variable"][col] = row[col]
-      data.append(sample)
-    return data
-
-  def head(self, limit: int = 5):
-    return self.get_data()[:limit]
-
-  def __getitem__(self, idx : int):
-    return self.get_data()[idx]
-
-class CSVDataset(Dataset):
-  aliases = ["csv", "comma"]
-  target_variables: List[str]
-  dependent_variables: List[str]
-
-  def get_data(self) -> List[Dict[str, Any]]:
-    df = pd.read_csv(self.file_path)
-    data = []
-    for idx, row in df.iterrows():
-      sample = {"dependent_variables": {}, "target_variables": {}, "forget_this_variable": {}}
-      for col in df.columns:
-        if col in self.target_variables:
-          sample["target_variables"][col] = row[col]
-        elif col in self.dependent_variables:
-          sample["dependent_variables"][col] = row[col]
-        else: sample["forget_this_variable"][col] = row[col]
-      data.append(sample)
-    return data
-
-  def head(self, limit: int = 5):
-    return self.get_data()[:limit]
-
-  def __getitem__(self, idx : int):
-    return self.get_data()[idx]
-
+  dataset = Dataset.get_subclass("sumeval")
+  dataset.setup()
+  dataset.train() ## Returns a DataFrame
+  dataset.test() ## Returns a DataFrame
