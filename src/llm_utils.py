@@ -4,11 +4,12 @@ from typing import Dict, Any, List, Optional
 from pydantic import confloat, conint
 from abc import ABC, abstractmethod
 from dotenv import load_dotenv
-from morphic import Registry, MutableTyped, Typed
+from morphic import Registry, Typed
+from src.data_input import Dataset
 from src.prompt_template_utils import PromptTemplate
 from src.asyncio_executor import RestrictedConcurrencyThreadPoolExecutor
 
-load_dotenv("_env")
+load_dotenv("._env")
 
 # ==========================
 #        LLM BASE CLASS
@@ -38,7 +39,8 @@ class OpenRouterLLM(LLM):
   def call_llm_batch(
     self, 
     prompt_template: PromptTemplate, 
-    prompt_predictions: List["PromptPrediction"]
+    prompt_predictions: List["PromptPrediction"],
+    df: Dataset
   ) -> List[Dict[str, Any]]:
     """
     Concurrently call the LLM for each PromptPrediction using a restricted concurrency executor.
@@ -49,15 +51,11 @@ class OpenRouterLLM(LLM):
     )
 
     futures = [
-      executor.submit(pred._get_output, prompt_template, self)
+      executor.submit(pred.to_dict, prompt_template, self, df)
       for pred in prompt_predictions
     ]
 
-    results = []
-    for pred, fut in zip(prompt_predictions, futures):
-      output = fut.result()
-      pred.output = output
-      results.append(pred.to_dict())
+    results = [fut.result() for fut in futures]
 
     return results
 
@@ -99,20 +97,25 @@ class OpenRouterLLM(LLM):
 # ==========================
 #    PROMPT PREDICTION
 # ==========================
-class PromptPrediction(MutableTyped):
+class PromptPrediction(Typed):
   aliases = ["prompt-preds", "preds"]
   input: Dict[str, Any]
-  output: Optional[Dict[str, Any]] = None
+  # output: Optional[Dict[str, Any]] = None
 
-  def _get_prompt(self, prompt_template: PromptTemplate) -> str:
+  def _get_prompt(self, prompt_template: PromptTemplate, df : Dataset) -> str:
     prompt: str = prompt_template.to_str() + "\n\n"
-    dependent_vars = self.input.get("dependent_variables", {})
     prompt += "## Sample Point\n"
-    prompt += "".join([f"{k} : {v}\n" for k, v in dependent_vars.items()])
+
+    if df is None:
+      raise ValueError("Dataset not available.")
+
+    for col_name in df.pred_cols:
+      if col_name in self.input:
+        prompt += f"{col_name} : {self.input[col_name]}\n"
     return prompt.strip()
 
-  def _get_output(self, prompt_template: PromptTemplate, llm: LLM) -> Dict[str, Any]:
-    prompt = self._get_prompt(prompt_template)
+  def _get_output(self, prompt_template: PromptTemplate, llm: LLM, df : Dataset) -> Dict[str, Any]:
+    prompt = self._get_prompt(prompt_template, df)
     resp = llm.call_llm(prompt)
 
     # Extract JSON block from response
@@ -124,15 +127,16 @@ class PromptPrediction(MutableTyped):
     except json.JSONDecodeError:
       return {"error": "Failed to parse LLM response", "raw": resp}
 
-  def to_dict(self) -> Dict[str, Any]:
+  def to_dict(self, prompt_template : PromptTemplate, llm : LLM, df : Dataset) -> Dict[str, Any]:
     return {
       "input": self.input,
-      "output": self.output,
+      "output": self._get_output(prompt_template, llm=llm, df=df),
     }
 
-  def to_str(self, prompt_template: PromptTemplate) -> str:
+  def to_str(self, prompt_template: PromptTemplate, llm : LLM, df : Dataset) -> str:
+    output = self._get_output(prompt_template, llm=llm, df=df)
     return (
       f"Input: {self.input}\n"
-      f"Output: {json.dumps(self.output, indent=2)}\n"
+      f"Output: {output}\n"
       f"Prompt: {self._get_prompt(prompt_template)}\n"
     )

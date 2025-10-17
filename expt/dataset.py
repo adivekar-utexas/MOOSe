@@ -6,7 +6,7 @@ from huggingface_hub import login, HfApi
 from datasets import load_dataset
 from typing import ClassVar, List
 
-load_dotenv()
+load_dotenv("_env")
 
 class SummEval(Dataset):
   dataset_name: ClassVar[str] = "SummEval"
@@ -15,7 +15,7 @@ class SummEval(Dataset):
   pred_cols: ClassVar[List[str]] = ["machine_summary", "text"]
   gt_cols: ClassVar[List[str]] = ["fluency", "relevance", "coherence",
                                   "consistency"]
-  base_file_path: ClassVar[str] = "../expt/summeval/cleaned_df.csv"
+  base_file_path: ClassVar[str] = "./cleaned_df.csv"
 
   @classmethod
   def setup(cls, base_dir: str):
