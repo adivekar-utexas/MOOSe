@@ -10,7 +10,7 @@ from src.textual_loss_utils import TextualFeedback
 
 @pytest.mark.integration
 def test_textual_loss_pipeline():
-  data_file_path = "../expt/cleaned_test_df.parquet"
+  data_file_path = "../expt/summeval/cleaned_test_df.parquet"
 
   df = Dataset.of(
     "par",

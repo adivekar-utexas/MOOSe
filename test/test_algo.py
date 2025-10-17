@@ -8,7 +8,7 @@ from typing import List, Dict, Optional
 
 @pytest.mark.integration
 def test_opro():
-  data_file_path = "../expt/cleaned_train_df.parquet"
+  data_file_path = "../expt/summeval/cleaned_train_df.parquet"
 
   df = Dataset.of(
     "par",
