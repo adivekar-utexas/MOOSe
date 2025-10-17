@@ -12,7 +12,7 @@ from src.tasks_utils import Task
 
 @pytest.mark.integration
 def test_prompt_optimizer():
-  data_file_path = "../expt/cleaned_test_df.parquet"
+  data_file_path = "../expt/summeval/cleaned_test_df.parquet"
 
   df = Dataset.of(
     "par",

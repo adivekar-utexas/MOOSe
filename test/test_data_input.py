@@ -3,7 +3,7 @@ from src.data_input import Dataset
 
 @pytest.mark.integration
 def test_data_fetching():
-  file_path: str = "../expt/test_df.csv"
+  file_path: str = "../expt/summeval/test_df.csv"
 
   dataset = Dataset.of(
     "csv",

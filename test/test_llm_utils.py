@@ -78,7 +78,7 @@ def setup_llm():
 
 @pytest.fixture(scope="module")
 def setup_dataset():
-  file_path = "../expt/cleaned_test_df.parquet"
+  file_path = "../expt/summeval/cleaned_test_df.parquet"
   dataset = Dataset.of(
     "parquet",
     file_path=file_path,

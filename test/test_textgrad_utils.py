@@ -15,7 +15,7 @@ def test_textgrad_computation_pipeline():
   """Integration test for computing textual instruction gradients."""
 
   # === Dataset ===
-  data_file_path = "../expt/cleaned_test_df.parquet"
+  data_file_path = "../expt/summeval/cleaned_test_df.parquet"
   df = Dataset.of(
     "par",
     file_path=data_file_path,

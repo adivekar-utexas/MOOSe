@@ -12,7 +12,7 @@ def test_end_to_end_loss_fn_pipeline():
   load_dotenv("_env")
 
   # ---------- Dataset ---------- #
-  data_file_path = "../expt/cleaned_test_df.parquet"
+  data_file_path = "../expt/summeval/cleaned_test_df.parquet"
   df = Dataset.of(
     "parquet",
     file_path=data_file_path,
