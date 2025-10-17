@@ -1,15 +1,14 @@
-import json
 from abc import ABC, abstractmethod
 from typing import List, Dict, Literal, Optional, Union, Any
 from dotenv import load_dotenv
-from morphic import Typed, Registry, AutoEnum
-from src.llm_utils import LLM, PromptPrediction
+from morphic import Typed, Registry
+from src.llm_utils import LLM
 from src.tasks_utils import Task
 from src.prompt_template_utils import PromptTemplate
 from sklearn.metrics import f1_score
 import numpy as np
 
-load_dotenv("_env")
+load_dotenv("._env")
 """
 Loss Function: A class that handles the reflection of the predictions, gotten from the sample. It is at Task Level.
 """
@@ -21,7 +20,15 @@ class LossFunction(Typed, Registry, ABC):
   reflection_prompt_template : Optional[PromptTemplate]
 
 
-  def compute_reflection(self, prediction : PromptPrediction) -> Dict[str, str]:
+  def compute_reflection(self, prediction_result : Dict[str, Any]) -> Dict[str, str]:
+    """
+    prediction_result is an element from the results list:
+    {
+      "input" : {...},  # Sample input
+      "output" : {"scores" : {...} }, # LLM predicted score
+    }
+    """
+
     eval_text = (
       f"Task: {self.task.task_name}\n"
       f"Task Description: {self.task.task_description}\n"
@@ -29,16 +36,21 @@ class LossFunction(Typed, Registry, ABC):
       f"Objective: {self.type}\n"
     )
 
-    pred_dict = prediction.to_dict()
-    input_text = "\n".join(f"{k} : {v}" for k, v in pred_dict["input"].items())
-    output_text = "\n".join(f"{k} : {v}" for k, v, in pred_dict["output"].items())
+    input_text = "\n".join(f"{k} : {v}" for k, v in prediction_result["input"].items())
+    output_text = "\n".join(f"{k} : {v}" for k, v, in prediction_result["output"]["scores"].items() if k == self.task.task_name)
     sample_input = (
       f"""Input: {input_text}\n"""
       f"""Output: {output_text}\n"""
     )
 
     if self.reflection_prompt_template is not None:
-      prompt = self.reflection_prompt_template.to_str() + "\n## EVAL METRICS TEXT\n" + eval_text + "\nINPUT" + sample_input
+      prompt = (
+        self.reflection_prompt_template.to_str()
+        + "\n##EVAL METRIC TEXT\n"
+        + eval_text
+        + "\nINPUT\n"
+        + sample_input
+      )
       response = self.llm.call_llm(prompt)
     else:
       raise Exception("No reflection prompt provided")
@@ -47,7 +59,7 @@ class LossFunction(Typed, Registry, ABC):
     return reflection
 
   @abstractmethod
-  def compute_eval_metric(self, prediction: List[PromptPrediction]) -> float:
+  def compute_eval_metric(self, prediction_results: List[Dict[str, Any]]) -> float:
     pass
 
 class AccuracyLoss(LossFunction):
@@ -57,13 +69,12 @@ class AccuracyLoss(LossFunction):
   def _registry_keys(cls) -> Optional[Union[List[Any], Any]]:
     return ["accuracy", "Accuracy", "acc"]
 
-  def compute_eval_metric(self, predictions: List[PromptPrediction]) -> float:
+  def compute_eval_metric(self, prediction_results: List[Dict[str, Any]]) -> float:
     var_name = self.task.task_name
     acc_scores = []
 
-    for pred in predictions:
-      pred_dict = pred.to_dict()
-      targets = pred_dict["input"]["target_variables"]
+    for pred_dict in prediction_results:
+      targets = pred_dict["input"]["gt_cols"]
       outputs = pred_dict["output"]["scores"]
 
       if var_name not in targets or var_name not in outputs:
@@ -82,13 +93,12 @@ class LCELoss(LossFunction):
   def _registry_keys(cls) -> Optional[Union[List[Any], Any]]:
     return ["lce", "LCE", "CE"]
 
-  def compute_eval_metric(self, predictions : List["PromptPrediction"]) -> float:
+  def compute_eval_metric(self, prediction_results : List[Dict[str, Any]]) -> float:
     var_name = self.task.task_name
     losses = []
 
-    for pred in predictions:
-      pred_dict = pred.to_dict()
-      targets = pred_dict["input"]["target_variables"]
+    for pred_dict in prediction_results:
+      targets = pred_dict["input"]["gt_cols"]
       outputs = pred_dict["output"]["scores"]
 
       if var_name not in targets or var_name not in outputs:
@@ -108,14 +118,13 @@ class F1Loss(LossFunction):
   def _registry_keys(cls):
     return ["f1", "F1"]
 
-  def compute_eval_metric(self, predictions : List[PromptPrediction]) -> float:
+  def compute_eval_metric(self, prediction_results : List[Dict[str, Any]]) -> float:
     var_name = self.task.task_name
     y_true = []
     y_pred = []
 
-    for preds in predictions:
-      pred_dict = preds.to_dict()
-      targets = pred_dict["input"]["target_variables"]
+    for pred_dict in prediction_results:
+      targets = pred_dict["input"]["gt_cols"]
       outputs = pred_dict["output"]["scores"]
 
       if var_name not in targets or var_name not in outputs:

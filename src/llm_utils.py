@@ -110,8 +110,8 @@ class PromptPrediction(Typed):
       raise ValueError("Dataset not available.")
 
     for col_name in df.pred_cols:
-      if col_name in self.input:
-        prompt += f"{col_name} : {self.input[col_name]}\n"
+      if col_name in self.input["pred_cols"]:
+        prompt += f"{col_name} : {self.input['pred_cols'][col_name]}\n"
     return prompt.strip()
 
   def _get_output(self, prompt_template: PromptTemplate, llm: LLM, df : Dataset) -> Dict[str, Any]:

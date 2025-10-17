@@ -1,7 +1,8 @@
 import os
 import json
 import pytest
-from typing import List, Dict
+from typing import List, Dict, Any
+from expt.dataset import SummEval
 from src.llm_utils import LLM, PromptPrediction
 from src.prompt_template_utils import PromptTemplate
 from src.tasks_utils import Task
@@ -13,10 +14,13 @@ def test_summar_eval_llm_batch():
     df_cls = Dataset.get_subclass("SummEval")
     train_df = df_cls.train("../expt/")
 
-    # Create PromptPrediction objects for first 5 samples to limit API usage
-    prompt_predictions: List[PromptPrediction] = [
-        PromptPrediction(input=row.to_dict()) for _, row in train_df.head(5).iterrows()
-    ]
+    prompt_predictions: List[PromptPrediction] = []
+    for _, row in train_df.head(20).iterrows():
+      input_dict : Dict[str, Dict[str, Any]] = {
+        "pred_cols" : {col: row[col] for col in df_cls.pred_cols if col in row},
+        "gt_cols" : {col: row[col] for col in df_cls.gt_cols if col in row}
+      }
+      prompt_predictions.append(PromptPrediction(input=input_dict))
 
     # Define evaluation skeleton and tasks
     evaluation_skeleton = """
@@ -61,7 +65,7 @@ def test_summar_eval_llm_batch():
     )
 
     # Call LLM batch
-    results = llm.call_llm_batch(
+    results : List[Dict[str, Any]] = llm.call_llm_batch(
         prompt_template=task_prompt_template,
         prompt_predictions=prompt_predictions,
         df=df_cls,
@@ -69,7 +73,7 @@ def test_summar_eval_llm_batch():
 
     # Assertions: basic sanity checks
     assert isinstance(results, list)
-    assert len(results) == 5
+    assert len(results) == 20
 
     for res in results:
         assert "input" in res
