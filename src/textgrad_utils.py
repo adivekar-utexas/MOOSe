@@ -1,7 +1,7 @@
 ## Textual Gradient computer should contain a list of PromptPredictions as a parameter
 import json
-from morphic import Typed, MutableTyped
-from typing import List, Dict, Tuple
+from morphic import Typed
+from typing import List, Dict, Optional
 from src.llm_utils import LLM, PromptPrediction
 from src.tasks_utils import Task
 from src.textual_loss_utils import TextualFeedback
@@ -9,64 +9,43 @@ from src.prompt_template_utils import PromptTemplate, UniObjectivePromptTemplate
 from src.prompt_trajectory import PromptTrajectory, TrajectoryElement
 
 
-class TextGradsComputer(MutableTyped):
-  ## This class is inherited from MutableTyped so as to cache tgc.grads
+class TextGradsComputer(Typed):
   llm : LLM
   prompt_template : PromptTemplate
-  grads : Dict[str, str] | None = None
-
-  def __get_stats(
-      self, textual_feedbacks: List[TextualFeedback],
-      predictions: List[PromptPrediction],
-      reflection_prompt_templates: Dict[Task, PromptTemplate]
-  ) -> Tuple[Dict[str, float], Dict[str, str]]:
-    """A fn to fetch the scores and reflections of the textual feedbacks received."""
-    feedback = textual_feedbacks[0]
-    scores : Dict[str, float] = {}
-    reflections : Dict[str, str] = {}
-
-    for task in feedback.loss_fns.keys():
-      loss_fn = feedback.loss_fns[task]
-
-      scores[task.task_name] = loss_fn.compute_eval_metric(predictions)
-
-      prompt_template = reflection_prompt_templates[task]
-      reflections[task.task_name] = loss_fn.compute_reflection(prompt_template)[task.task_name]
-
-    return scores, reflections
 
 
-  def __get_tasks(self,  textual_feedbacks: List[TextualFeedback]) -> List[Task]:
-    tasks: List[Task] = []
-    sample_text_feedback = textual_feedbacks[0]
-    sample_loss_fn = sample_text_feedback.loss_fns
-    for task, _ in sample_loss_fn.items():
-      tasks.append(task)
-
-    return tasks
-
-  def get_predictions(self, textual_feedbacks: List[TextualFeedback]) -> List[PromptPrediction]:
-    predictions: List[PromptPrediction] = []
-    for feedback in textual_feedbacks:
-      predictions.append(feedback.prediction)
-    return predictions
-
-  def \
-      compute_gradients(self, textual_feedbacks: List[TextualFeedback], reflection_prompt_templates : Dict[Task, PromptTemplate]) -> Dict[str, str]:
-    if self.grads is not None:
-      return self.grads
-
+  def compute_gradients(
+      self,
+      ## prediction_results: List[Dict[str, Dict[str, Any]]],
+      scores: Dict[str, Dict[str, float]],
+      reflections: Optional[List[Dict[str, str]]] = None
+  ) -> Dict[str, str]:
+    """
+    Compute textual gradients given predicted results, scores, and reflections.
+    The `scores` and `reflections` are passed in directly instead of being computed here.
+    """
     reflection_lines : List[str] = []
 
-    predictions : List[PromptPrediction] = self.get_predictions(textual_feedbacks)
-    scores, reflections = self.__get_stats(textual_feedbacks, predictions, reflection_prompt_templates)
-
-    for task_name, reflection_text in reflections.items():
-      score_val = scores[task_name] if task_name in scores else None
-      score_str = f"score: {score_val:.4f}" if score_val is not None else ""
-      reflection_lines.append(f"{task_name} : {reflection_text}, " + score_str)
+    if reflections is not None:
+      # Merge all reflection dicts into a single block
+      for reflection_dict in reflections:
+        for task_name, reflection_text in reflection_dict.items():
+          score_dict = scores.get(task_name, {})
+          for loss_name, score_val in score_dict.items():
+            score_str = f"{loss_name}: {score_val:.4f}"
+            reflection_lines.append(
+              f"{task_name} : {reflection_text}, {score_str}"
+            )
+    else:
+      # Use only scores if no reflections are available
+      for task_name, score_dict in scores.items():
+        for loss_name, score_val in score_dict.items():
+          score_str = f"{loss_name}: {score_val:.4f}"
+          reflection_lines.append(f"{task_name} : {score_str}")
 
     reflection_block = "\n".join(reflection_lines)
+    # print(reflection_block)
+
     prompt : str = self.prompt_template.to_str()
     prompt = prompt + "\n### Reflections and Scores\n" + reflection_block
 
@@ -82,7 +61,6 @@ class TextGradsComputer(MutableTyped):
     except json.JSONDecodeError as e:
       raise ValueError(f"Failed to decode JSON response:\n {json_str}")
 
-    self.grads = gradients
     return gradients
 
 class TextGradients(Typed):

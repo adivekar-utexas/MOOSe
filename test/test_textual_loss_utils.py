@@ -157,3 +157,6 @@ Do not explain what the metric is or use lists, bullet points, JSON, or special 
     print("\n".join(f"{k}: {v}" for k, v in reflection.items()))
     print("\n")
     i += 1
+
+  scores = TextualFeedback(task_prompt_template=task_prompt_template, prediction=results[0], loss_fns=loss_fns).get_scores(prediction_results=results)
+  print(scores)
