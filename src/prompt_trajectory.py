@@ -37,7 +37,7 @@ class TrajectoryElement(Typed):
     return metric
 
 
-class PromptTrajectory(MutableTyped):
+class PromptTrajectory(Typed):
   k: conint(ge=1)
   _heap: List = []
 
