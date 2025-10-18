@@ -36,10 +36,18 @@ class LossFunction(Typed, Registry, ABC):
       f"Objective: {self.type}\n"
     )
 
-    input_text = "\n".join(f"{k} : {v}" for k, v in prediction_result["input"].items())
+    pred_text = '\n'.join(f"{k} : {v}" for k, v in prediction_result["input"]["pred_cols"].items())
+
+    gt_filtered = {
+      k : v for k, v in prediction_result["input"]["gt_cols"].items() if k == self.task.task_name
+    }
+
+    gt_text = "\n".join(f"{k} : {v}" for k, v in gt_filtered.items())
+
     output_text = "\n".join(f"{k} : {v}" for k, v, in prediction_result["output"]["scores"].items() if k == self.task.task_name)
     sample_input = (
-      f"""Input: {input_text}\n"""
+      f"""Input: \n{pred_text}\n"""
+      f"""gt_cols:\n{gt_text}\n"""
       f"""Output: {output_text}\n"""
     )
 
@@ -59,7 +67,7 @@ class LossFunction(Typed, Registry, ABC):
     return reflection
 
   @abstractmethod
-  def compute_eval_metric(self, prediction_results: List[Dict[str, Any]]) -> float:
+  def compute_eval_metric(self, prediction_results: List[Dict[str, Dict[str, Any]]]) -> float:
     pass
 
 class AccuracyLoss(LossFunction):
@@ -69,7 +77,7 @@ class AccuracyLoss(LossFunction):
   def _registry_keys(cls) -> Optional[Union[List[Any], Any]]:
     return ["accuracy", "Accuracy", "acc"]
 
-  def compute_eval_metric(self, prediction_results: List[Dict[str, Any]]) -> float:
+  def compute_eval_metric(self, prediction_results: List[Dict[str, Dict[str, Any]]]) -> float:
     var_name = self.task.task_name
     acc_scores = []
 
@@ -93,7 +101,7 @@ class LCELoss(LossFunction):
   def _registry_keys(cls) -> Optional[Union[List[Any], Any]]:
     return ["lce", "LCE", "CE"]
 
-  def compute_eval_metric(self, prediction_results : List[Dict[str, Any]]) -> float:
+  def compute_eval_metric(self, prediction_results : List[Dict[str, Dict[str, Any]]]) -> float:
     var_name = self.task.task_name
     losses = []
 
@@ -118,7 +126,7 @@ class F1Loss(LossFunction):
   def _registry_keys(cls):
     return ["f1", "F1"]
 
-  def compute_eval_metric(self, prediction_results : List[Dict[str, Any]]) -> float:
+  def compute_eval_metric(self, prediction_results : List[Dict[str, Dict[str, Any]]]) -> float:
     var_name = self.task.task_name
     y_true = []
     y_pred = []
