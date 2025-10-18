@@ -7,7 +7,7 @@ from src.loss_fn_utils import LossFunction
 
 class TrajectoryElement(Typed):
   loss_fns: Dict[Task, LossFunction]
-  scores: Dict[str, float]
+  scores: Dict[str, Dict[str, float]]
   grads: Dict[str, str]
   instructions: Union[str, Dict[str, str]]
 
@@ -26,7 +26,7 @@ class TrajectoryElement(Typed):
       if task_name not in self.scores:
         continue  # skip if score not computed
 
-      score = self.scores[task_name]
+      score = self.scores[task_name][lf.aliases[0]]
       if lf.type == "max":
         metric += score
       elif lf.type == "min":

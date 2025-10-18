@@ -148,25 +148,28 @@ def test_textgrad_computation_pipeline():
     tasks[2]: relevance_loss,
   }
 
-  # textual_reflections: List[Dict[str, str]] = []
-  # for prediction in results:
-  #   textual_feedback = TextualFeedback(
-  #     task_prompt_template=task_prompt_template, prediction=prediction,
-  #     loss_fns=loss_fns)
-  #   textual_reflections.append(textual_feedback.get_reflections())
-  #
-  # assert len(textual_reflections) == 10
+  textual_reflections: List[Dict[str, str]] = []
+  for prediction in results:
+    textual_feedback = TextualFeedback(
+      task_prompt_template=task_prompt_template, prediction=prediction,
+      loss_fns=loss_fns)
+    textual_reflections.append(textual_feedback.get_reflections())
 
-  # i = 1
-  # for reflection in textual_reflections:
-  #   print(f"Sample {i}\n")
-  #   print("\n".join(f"{k}: {v}" for k, v in reflection.items()))
-  #   print("\n")
-  #   i += 1
+  assert len(textual_reflections) == 10
+
+  i = 1
+  for reflection in textual_reflections:
+    print(f"Sample {i}\n")
+    print("\n".join(f"{k}: {v}" for k, v in reflection.items()))
+    print("\n")
+    i += 1
 
   gradient_skeleton: str = """
 You are given task-level reflections and scores for a prompt's performance across multiple tasks.
 Your job is to recommend **how to improve the instructions** for each task, given the issues reflected.
+
+A bad recommendation: 'Clarify the scoring criteria for grammar and readability, as the current instruction is vague.'
+A good recommendation: 'Simplify the instruction to explicitly ask the model to correct grammar, punctuation, and sentence clarity in a single pass.'
 
 Return ONLY a valid JSON object in this format:
 {
@@ -187,7 +190,7 @@ DO NOT add explanations or prose outside the JSON.
 
   tg_computer = TextGradsComputer(llm=llm, prompt_template=gradient_prompt_template)
 
-  scores : Dict[str, float] = TextualFeedback(
+  scores : Dict[str, Dict[str, float]] = TextualFeedback(
       task_prompt_template=task_prompt_template, prediction=results[0],
       loss_fns=loss_fns).get_scores(results)
 
@@ -197,3 +200,17 @@ DO NOT add explanations or prose outside the JSON.
   assert gradients is not None
 
   print(gradients)
+
+  prompt_trajectory = PromptTrajectory(k=3)
+  text_gradients = TextGradients(history=[], top_k=prompt_trajectory)
+
+  text_gradients.push_element(
+    text_grad_computer=tg_computer,
+    scores=scores,
+    loss_fns=loss_fns,
+  )
+
+  history = text_gradients.get_history()
+  assert len(history) > 0
+
+  print(text_gradients.get_top_k_str())

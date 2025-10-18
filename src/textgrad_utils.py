@@ -1,8 +1,8 @@
-## Textual Gradient computer should contain a list of PromptPredictions as a parameter
 import json
 from morphic import Typed
 from typing import List, Dict, Optional
 from src.llm_utils import LLM, PromptPrediction
+from src.loss_fn_utils import LossFunction
 from src.tasks_utils import Task
 from src.textual_loss_utils import TextualFeedback
 from src.prompt_template_utils import PromptTemplate, UniObjectivePromptTemplate, MultiObjectivePromptTemplate
@@ -67,7 +67,16 @@ class TextGradients(Typed):
   history : List[TrajectoryElement] = []
   top_k : PromptTrajectory
 
-  def push_element(self, text_grad_computer: TextGradsComputer, textual_feedbacks: List[TextualFeedback]) -> None:
+  def push_element(
+      self, text_grad_computer: TextGradsComputer,
+      scores: Dict[str, Dict[str, float]],
+      loss_fns: Dict[Task, LossFunction],
+      reflections: Optional[List[Dict[str, str]]] = None,
+  ) -> None:
+    '''
+    Push a new element into the history and top_k based on gradients computed by the
+    TextGradsComputer.
+    '''
     prompt_template = text_grad_computer.prompt_template
 
     if isinstance(prompt_template, UniObjectivePromptTemplate):
@@ -79,14 +88,13 @@ class TextGradients(Typed):
     else:
       raise TypeError(f"Unknown prompt template type: {type(prompt_template)}")
 
-    predictions : List[PromptPrediction] = text_grad_computer.get_predictions(textual_feedbacks)
-    scores : Dict[str, float] = textual_feedbacks[0].get_scores(predictions)
+    grads = text_grad_computer.compute_gradients(scores, reflections)
 
     element = TrajectoryElement(
       instructions=instruction,
-      grads=text_grad_computer.grads,
+      grads=grads,
       scores=scores,
-      loss_fns=textual_feedbacks[0].loss_fns,
+      loss_fns=loss_fns,
     )
 
     self.top_k.push(element)
@@ -113,7 +121,13 @@ class TextGradients(Typed):
       else: instr_str = str(ele.instructions)
 
       grads_str = "\n".join(f"{k} : {v}" for k, v in ele.grads.items())
-      scores_str = "\n".join(f"{k} : {v}" for k, v in ele.scores.items())
+
+      # Format scores dict: {task: {loss_name: value}}
+      scores_lines = []
+      for task_name, loss_dict in ele.scores.items():
+        for loss_name, score_val in loss_dict.items():
+          scores_lines.append(f"{task_name} - {loss_name}: {score_val:.4f}")
+      scores_str = "\n".join(scores_lines)
 
       formatted_element = (
         f"Ele {idx}:\n"
