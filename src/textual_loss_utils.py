@@ -9,10 +9,16 @@ class TextualFeedback(Typed):
   loss_fns : Dict[Task, LossFunction]
   prediction : Dict[str, Any]
 
-  def get_scores(self, prediction_results : List[Dict[str, Dict[str, Any]]]) -> Dict[str, float]:
-    scores = {}
+  def get_scores(self, prediction_results : List[Dict[str, Dict[str, Any]]]) -> Dict[str, Dict[str, float]]:
+    """
+    Output Format:
+    {task_name : {loss_fn_name : score}, ..}
+    """
+    scores : Dict[str, Dict[str, float]] = {}
     for task, loss_fn in self.loss_fns.items():
-      scores[task.task_name] = loss_fn.compute_eval_metric(prediction_results)
+      loss_name = loss_fn.aliases[0] if hasattr(loss_fn, "aliases") and loss_fn.aliases else loss_fn.__class__.__name__
+      score_val = loss_fn.compute_eval_metric(prediction_results)
+      scores[task.task_name] = {loss_name: score_val}
     return scores
 
   def get_reflections(self) -> Dict[str, str]:
