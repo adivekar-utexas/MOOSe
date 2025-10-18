@@ -1,12 +1,16 @@
 import json
+from typing import Dict, List
+
 from morphic import Typed
-from typing import List, Dict
-from src.llm_utils import LLM
-from src.prompt_trajectory import TrajectoryElement
-from src.tasks_utils import Task
-from src.prompt_template_utils import UniObjectivePromptTemplate, \
-  PromptTemplate, MultiObjectivePromptTemplate
-from src.textgrad_utils import TextGradients
+
+from .llm_utils import LLM
+from .prompt_template_utils import (
+  MultiObjectivePromptTemplate,
+  PromptTemplate,
+  UniObjectivePromptTemplate,
+)
+from .tasks_utils import Task
+from .textgrad_utils import TextGradients
 
 
 class PromptOptimizer(Typed):

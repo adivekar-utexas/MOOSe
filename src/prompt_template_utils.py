@@ -1,8 +1,10 @@
-from typing import List, Dict, Union
 from abc import ABC, abstractmethod
+from typing import Dict, List, Union
+
 from morphic import Registry, Typed
 from morphic.autoenum import AutoEnum
-from src.tasks_utils import Task
+
+from .tasks_utils import Task
 
 
 class PromptTemplate(Typed, Registry, ABC):
