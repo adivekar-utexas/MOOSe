@@ -1,8 +1,11 @@
+from typing import Any, Dict, List
+
 from morphic import Typed
-from typing import Dict, List, Any
-from src.tasks_utils import Task
-from src.loss_fn_utils import LossFunction
-from src.prompt_template_utils import PromptTemplate
+
+from .loss_fn_utils import LossFunction
+from .prompt_template_utils import PromptTemplate
+from .tasks_utils import Task
+
 
 class TextualFeedback(Typed):
   task_prompt_template : PromptTemplate

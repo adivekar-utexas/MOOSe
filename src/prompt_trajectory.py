@@ -1,9 +1,12 @@
 import heapq
+from typing import Dict, List, Union
+
+from morphic import Typed
 from pydantic import conint
-from typing import Dict, Union, List
-from morphic import Typed, MutableTyped
-from src.tasks_utils import Task
-from src.loss_fn_utils import LossFunction
+
+from .loss_fn_utils import LossFunction
+from .tasks_utils import Task
+
 
 class TrajectoryElement(Typed):
   loss_fns: Dict[Task, LossFunction]

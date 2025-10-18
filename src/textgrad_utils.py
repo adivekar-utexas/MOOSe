@@ -1,12 +1,17 @@
 import json
+from typing import Dict, List, Optional
+
 from morphic import Typed
-from typing import List, Dict, Optional
-from src.llm_utils import LLM, PromptPrediction
-from src.loss_fn_utils import LossFunction
-from src.tasks_utils import Task
-from src.textual_loss_utils import TextualFeedback
-from src.prompt_template_utils import PromptTemplate, UniObjectivePromptTemplate, MultiObjectivePromptTemplate
-from src.prompt_trajectory import PromptTrajectory, TrajectoryElement
+
+from .llm_utils import LLM
+from .loss_fn_utils import LossFunction
+from .prompt_template_utils import (
+  MultiObjectivePromptTemplate,
+  PromptTemplate,
+  UniObjectivePromptTemplate,
+)
+from .prompt_trajectory import PromptTrajectory, TrajectoryElement
+from .tasks_utils import Task
 
 
 class TextGradsComputer(Typed):
@@ -58,7 +63,7 @@ class TextGradsComputer(Typed):
 
     json_str = resp[start:end]
     try: gradients = json.loads(json_str)
-    except json.JSONDecodeError as e:
+    except json.JSONDecodeError:
       raise ValueError(f"Failed to decode JSON response:\n {json_str}")
 
     return gradients

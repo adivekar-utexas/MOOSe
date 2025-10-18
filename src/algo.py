@@ -1,16 +1,19 @@
-from morphic import Registry, Typed
 from abc import ABC, abstractmethod
+from typing import Any, Dict, List
+
+from morphic import Registry, Typed
 from pydantic import conint
-from typing import List, Dict, Any
-from src.data_input import Dataset
-from src.tasks_utils import Task
-from src.prompt_template_utils import PromptTemplate, UniObjectivePromptTemplate
-from src.llm_utils import LLM, PromptPrediction
-from src.loss_fn_utils import LossFunction
-from src.textual_loss_utils import TextualFeedback
-from src.textgrad_utils import TextGradsComputer, TextGradients
-from src.prompt_trajectory import PromptTrajectory
-from src.prompt_optimizer_utils import PromptOptimizer
+
+from .data_input import Dataset
+from .llm_utils import LLM, PromptPrediction
+from .loss_fn_utils import LossFunction
+from .prompt_optimizer_utils import PromptOptimizer
+from .prompt_template_utils import PromptTemplate, UniObjectivePromptTemplate
+from .prompt_trajectory import PromptTrajectory
+from .tasks_utils import Task
+from .textgrad_utils import TextGradients, TextGradsComputer
+from .textual_loss_utils import TextualFeedback
+
 
 class PromptAlgorithm(Typed, Registry, ABC):
   ## df : Dataset
