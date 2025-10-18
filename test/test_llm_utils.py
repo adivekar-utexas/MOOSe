@@ -3,10 +3,10 @@ import json
 import pytest
 from typing import List, Dict, Any
 from expt.dataset import SummEval
-from src.llm_utils import LLM, PromptPrediction
-from src.prompt_template_utils import PromptTemplate
-from src.tasks_utils import Task
-from src.data_input import Dataset
+from prompt_moo.llm_utils import LLM, PromptPrediction
+from prompt_moo.prompt_template_utils import PromptTemplate
+from prompt_moo.tasks_utils import Task
+from prompt_moo.data_input import Dataset
 
 @pytest.mark.integration
 def test_summar_eval_llm_batch():

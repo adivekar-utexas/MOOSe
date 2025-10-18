@@ -1,0 +1,361 @@
+"""
+Main Algorithm Implementation: Core prompt optimization loop.
+
+This module implements the base algorithm class and specific algorithm implementations like OPRO.
+"""
+
+import os
+from abc import ABC, abstractmethod
+from datetime import datetime
+from typing import Any, Dict, List, Optional
+
+import pandas as pd
+from morphic import Registry, Typed
+
+from .data_input import Dataset
+from .data_structures import Batch, DatasetSample, Task
+from .gradient_computer import GradientComputer
+from .llm_workers import LLMWorkerPool
+from .loss_computer import LossComputer
+from .observability import ObservabilityManager
+from .prompt_optimizer import PromptOptimizer
+from .prompt_template_utils import PromptTemplate
+from .prompt_trajectory import PromptTrajectory, TrajectoryElement
+from .task_predictor import TaskPredictor
+
+
+class PromptAlgorithm(Typed, Registry, ABC):
+    """Base class for prompt optimization algorithms.
+
+    This implements the core 4-step optimization loop:
+    1. Predict: Generate predictions using task LLM
+    2. Compute Losses: Calculate feedback from predictions
+    3. Compute Gradients: Generate improvement suggestions
+    4. Optimize: Update prompt based on gradients
+    """
+
+    _allow_subclass_override = True
+
+    # Core components (configured via dicts or Registry keys)
+    task_predictor: Dict[str, Any] = {"name": "standard"}
+    loss_computer: Dict[str, Any]
+    gradient_computer: Dict[str, Any]
+    prompt_optimizer: Dict[str, Any]
+
+    # LLM pools (configured as LLMWorkerPool objects)
+    task_llm: LLMWorkerPool
+    optimizer_llm: LLMWorkerPool
+    loss_llm: Optional[LLMWorkerPool] = None
+
+    # Training hyperparameters
+    steps: int
+    batch_size: int
+    loss_batch_size: int = 25
+    gradient_batch_size: int = 2
+    eval_every: int = 1
+
+    # Tasks
+    tasks: List[Task]
+
+    def train(
+        self,
+        dataset: Dataset,
+        initial_prompt: PromptTemplate,
+        output_dir: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Main training loop.
+
+        Args:
+            dataset: Dataset object with train/test data
+            initial_prompt: Initial prompt template
+            output_dir: Optional output directory (auto-generated if None)
+
+        Returns:
+            Dict with final_prompt, output_dir, and run_id
+        """
+        # Setup observability
+        run_id = datetime.now().strftime("%Y%m%d_%H%M%S")
+        if output_dir is None:
+            output_dir = f"outputs/{run_id}"
+        os.makedirs(output_dir, exist_ok=True)
+
+        observer = ObservabilityManager(output_dir)
+        observer.log_config(
+            {
+                "algorithm": self.__class__.__name__,
+                "task_predictor": self.task_predictor,
+                "loss_computer": self.loss_computer,
+                "gradient_computer": self.gradient_computer,
+                "prompt_optimizer": self.prompt_optimizer,
+                "steps": self.steps,
+                "batch_size": self.batch_size,
+                "loss_batch_size": self.loss_batch_size,
+                "gradient_batch_size": self.gradient_batch_size,
+                "eval_every": self.eval_every,
+                "tasks": [t.model_dump() for t in self.tasks],
+                "initial_prompt": initial_prompt.to_str(),
+            }
+        )
+
+        # Get component instances
+        predictor = TaskPredictor.of(self.task_predictor["name"])
+        loss_comp = LossComputer.of(self.loss_computer["name"])
+        grad_comp = GradientComputer.of(self.gradient_computer["name"])
+        optimizer = PromptOptimizer.of(self.prompt_optimizer["name"])
+
+        current_prompt = initial_prompt
+        train_data = dataset.train()
+
+        for step in range(self.steps):
+            print(f"\n===== Step {step + 1}/{self.steps} =====")
+            observer.log_step_start(step)
+
+            # Sample batch
+            batch = self._sample_batch(train_data, dataset, step)
+            observer.log_batch(batch)
+
+            # Step 1: Predict
+            print(f"Step 1: Predicting with {len(batch.samples)} samples...")
+            predictions = predictor.predict(
+                batch,
+                current_prompt,
+                self.task_llm,
+                **self._get_algorithm_context(step),
+            )
+            observer.log_predictions(predictions)
+            print(f"  Generated {len(predictions)} predictions")
+
+            # Step 2: Compute losses/feedback
+            print("Step 2: Computing losses...")
+            feedbacks = loss_comp.compute(
+                predictions,
+                batch.samples,
+                self.tasks,
+                self.loss_llm,
+                self.loss_batch_size,
+                **self._get_algorithm_context(step),
+            )
+            observer.log_feedbacks(feedbacks)
+            print(f"  Computed feedbacks for {len(feedbacks)} tasks")
+
+            # Step 3: Compute gradients
+            print("Step 3: Computing gradients...")
+            gradients = grad_comp.compute(
+                feedbacks,
+                current_prompt,
+                self.tasks,
+                self.optimizer_llm,
+                self.gradient_batch_size,
+                **self._get_algorithm_context(step),
+            )
+            observer.log_gradients(gradients)
+            print(f"  Computed gradients for {len(gradients)} tasks")
+
+            # Step 4: Optimize prompt
+            print("Step 4: Optimizing prompt...")
+            new_prompt = optimizer.optimize(
+                gradients,
+                current_prompt,
+                self.tasks,
+                self.optimizer_llm,
+                **self._get_algorithm_context(step),
+            )
+            observer.log_prompt_update(current_prompt, new_prompt)
+            print("  Generated new prompt")
+
+            # Update algorithm state
+            self._update_state(step, feedbacks, gradients, new_prompt)
+            current_prompt = new_prompt
+
+            # Evaluate if needed
+            if step % self.eval_every == 0 or step == self.steps - 1:
+                print(f"Evaluating at step {step}...")
+                eval_results = self.evaluate(dataset, current_prompt)
+                observer.log_evaluation(step, eval_results)
+                print("  Evaluation complete")
+
+            observer.log_step_end(step)
+
+        # Finalize
+        observer.finalize()
+        print(f"\nTraining complete! Results saved to: {output_dir}")
+
+        return {
+            "final_prompt": current_prompt,
+            "output_dir": output_dir,
+            "run_id": run_id,
+        }
+
+    @abstractmethod
+    def _get_algorithm_context(self, step: int) -> Dict[str, Any]:
+        """Get algorithm-specific context for components.
+
+        Args:
+            step: Current step number
+
+        Returns:
+            Dict with algorithm-specific data (e.g., trajectory, loss configs)
+        """
+        pass
+
+    @abstractmethod
+    def _update_state(
+        self, step: int, feedbacks: Dict, gradients: Dict, new_prompt: PromptTemplate
+    ):
+        """Update algorithm-specific state.
+
+        Args:
+            step: Current step number
+            feedbacks: Feedbacks from loss computer
+            gradients: Gradients from gradient computer
+            new_prompt: New prompt template
+        """
+        pass
+
+    def _sample_batch(self, data: pd.DataFrame, dataset: Dataset, step: int) -> Batch:
+        """Sample batch from dataset.
+
+        Args:
+            data: Full dataset DataFrame
+            dataset: Dataset object (for column info)
+            step: Step number (used as random seed)
+
+        Returns:
+            Batch object with samples
+        """
+        # Shuffle with step as seed for reproducibility
+        shuffled = data.sample(frac=1, random_state=step).reset_index(drop=True)
+        batch_data = shuffled.head(self.batch_size)
+
+        samples = []
+        for idx, row in batch_data.iterrows():
+            inputs = {}
+            ground_truths = {}
+
+            # Extract input columns
+            for col in dataset.pred_cols:
+                if col in row:
+                    inputs[col] = row[col]
+
+            # Extract ground truth columns
+            for col in dataset.gt_cols:
+                if col in row:
+                    ground_truths[col] = row[col]
+
+            samples.append(
+                DatasetSample(
+                    sample_id=f"step{step}_sample{idx}",
+                    inputs=inputs,
+                    ground_truths=ground_truths,
+                )
+            )
+
+        return Batch(step=step, samples=samples)
+
+    def evaluate(self, dataset: Dataset, prompt: PromptTemplate) -> Dict[str, Any]:
+        """Evaluate prompt on test set.
+
+        Args:
+            dataset: Dataset object
+            prompt: Prompt template to evaluate
+
+        Returns:
+            Dict with evaluation metrics
+        """
+        # Default implementation: return empty dict
+        # Subclasses can override for actual evaluation
+        return {}
+
+
+class OPRO(PromptAlgorithm):
+    """OPRO algorithm implementation.
+
+    OPRO uses a top-k trajectory of (prompt, score) pairs to guide optimization.
+    """
+
+    # Component configuration (will be dicts with "name" key)
+    loss_computer: Dict[str, Any] = {"name": "opro"}
+    gradient_computer: Dict[str, Any] = {"name": "opro"}
+    prompt_optimizer: Dict[str, Any] = {"name": "opro"}
+
+    # OPRO-specific parameters
+    k: int = 3  # Top-k tracking
+    task_losses: Dict[str, str] = {}  # Map of task_name -> metric_name
+
+    # Trajectory tracking (initialized lazily)
+    _trajectory: Optional[PromptTrajectory] = None
+
+    @property
+    def trajectory(self) -> PromptTrajectory:
+        """Get or create trajectory."""
+        if self._trajectory is None:
+            self._trajectory = PromptTrajectory(k=self.k)
+        return self._trajectory
+
+    def _get_algorithm_context(self, step: int) -> Dict[str, Any]:
+        """Get OPRO-specific context.
+
+        Args:
+            step: Current step number
+
+        Returns:
+            Dict with trajectory and loss_functions config
+        """
+        # Build loss functions config
+        loss_functions = {}
+        for task in self.tasks:
+            if task.task_name in self.task_losses:
+                loss_functions[task.task_name] = {
+                    "metric": self.task_losses[task.task_name],
+                    "use_textual": False,  # OPRO doesn't use textual feedback
+                }
+
+        return {"trajectory": self.trajectory, "loss_functions": loss_functions}
+
+    def _update_state(
+        self, step: int, feedbacks: Dict, gradients: Dict, new_prompt: PromptTemplate
+    ):
+        """Update OPRO trajectory.
+
+        Args:
+            step: Current step number
+            feedbacks: Feedbacks from loss computer
+            gradients: Gradients from gradient computer
+            new_prompt: New prompt template
+        """
+        # Extract scores from feedbacks
+        scores = {}
+        for task_key, feedback_list in feedbacks.items():
+            task_name = task_key if isinstance(task_key, str) else "|".join(task_key)
+            scores[task_name] = {}
+            for fb in feedback_list:
+                if hasattr(fb, "metric_name") and hasattr(fb, "value"):
+                    scores[task_name][fb.metric_name] = fb.value
+
+        # Extract grads text
+        grads = {}
+        for task_key, grad_list in gradients.items():
+            task_name = task_key if isinstance(task_key, str) else "|".join(task_key)
+            grads[task_name] = " ".join(g.gradient_text for g in grad_list)
+
+        # Extract instructions
+        instructions = (
+            new_prompt.instruction if hasattr(new_prompt, "instruction") else {}
+        )
+
+        # Build loss_fns dict for TrajectoryElement (simplified - just metadata)
+        loss_fns = {}
+        for task in self.tasks:
+            if task.task_name in self.task_losses:
+                metric = self.task_losses[task.task_name]
+                loss_type = "max" if metric.lower() in ["accuracy", "f1"] else "min"
+                loss_fns[task.task_name] = {
+                    "metric": metric,
+                    "type": loss_type,
+                }
+
+        # Create trajectory element
+        element = TrajectoryElement(
+            loss_fns=loss_fns, scores=scores, grads=grads, instructions=instructions
+        )
+        self.trajectory.push(element)

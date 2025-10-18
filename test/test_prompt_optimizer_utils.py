@@ -1,15 +1,15 @@
 import os, pytest
 from typing import List, Dict, Any
 from expt.dataset import SummEval
-from src.data_input import Dataset
-from src.llm_utils import PromptPrediction, LLM
-from src.loss_fn_utils import LossFunction
-from src.prompt_trajectory import PromptTrajectory
-from src.textual_loss_utils import TextualFeedback
-from src.textgrad_utils import TextGradsComputer, TextGradients
-from src.prompt_optimizer_utils import PromptOptimizer
-from src.prompt_template_utils import PromptTemplate, UniObjectivePromptTemplate
-from src.tasks_utils import Task
+from prompt_moo.data_input import Dataset
+from prompt_moo.llm_utils import PromptPrediction, LLM
+from prompt_moo.loss_fn_utils import LossFunction
+from prompt_moo.prompt_trajectory import PromptTrajectory
+from prompt_moo.textual_loss_utils import TextualFeedback
+from prompt_moo.textgrad_utils import TextGradsComputer, TextGradients
+from prompt_moo.prompt_optimizer_utils import PromptOptimizer
+from prompt_moo.prompt_template_utils import PromptTemplate, UniObjectivePromptTemplate
+from prompt_moo.tasks_utils import Task
 
 @pytest.mark.integration
 def test_prompt_optimizer():

@@ -1,3 +1,4 @@
+concurry
 datasets
 dotenv
 litellm
@@ -9,5 +10,6 @@ pandas
 pyarrow
 pydantic
 pytest
+pytest-timeout
 scikit-learn
 torch
