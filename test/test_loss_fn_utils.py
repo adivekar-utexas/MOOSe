@@ -1,13 +1,15 @@
 import os
+import pytest
 from dotenv import load_dotenv
 from typing import List, Dict, Any
-from src.llm_utils import LLM, PromptPrediction
-from src.data_input import Dataset
+from prompt_moo.llm_utils import LLM, PromptPrediction
+from prompt_moo.data_input import Dataset
 from expt.dataset import SummEval
-from src.tasks_utils import Task
-from src.prompt_template_utils import PromptTemplate
-from src.loss_fn_utils import LossFunction, AccuracyLoss, LCELoss, F1Loss
+from prompt_moo.tasks_utils import Task
+from prompt_moo.prompt_template_utils import PromptTemplate
+from prompt_moo.loss_fn_utils import LossFunction, AccuracyLoss, LCELoss, F1Loss
 
+@pytest.mark.integration
 def test_end_to_end_loss_fn_pipeline():
   df_cls = Dataset.get_subclass("SummEval")
   train_df = df_cls.train("../expt/")

@@ -1,14 +1,14 @@
 import os, pytest
 from typing import List, Dict, Any
-from src.llm_utils import LLM, PromptPrediction
-from src.prompt_trajectory import TrajectoryElement, PromptTrajectory
+from prompt_moo.llm_utils import LLM, PromptPrediction
+from prompt_moo.prompt_trajectory import TrajectoryElement, PromptTrajectory
 from expt.dataset import SummEval
-from src.tasks_utils import Task
-from src.textual_loss_utils import TextualFeedback
-from src.prompt_template_utils import PromptTemplate
-from src.data_input import Dataset
-from src.loss_fn_utils import LossFunction
-from src.textgrad_utils import TextGradsComputer, TextGradients
+from prompt_moo.tasks_utils import Task
+from prompt_moo.textual_loss_utils import TextualFeedback
+from prompt_moo.prompt_template_utils import PromptTemplate
+from prompt_moo.data_input import Dataset
+from prompt_moo.loss_fn_utils import LossFunction
+from prompt_moo.textgrad_utils import TextGradsComputer, TextGradients
 
 
 @pytest.mark.integration

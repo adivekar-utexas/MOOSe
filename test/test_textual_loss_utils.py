@@ -1,13 +1,13 @@
 import os, pytest
 from typing import List, Dict, Any
 
-from src.data_input import Dataset
+from prompt_moo.data_input import Dataset
 from expt.dataset import SummEval
-from src.tasks_utils import Task
-from src.prompt_template_utils import PromptTemplate
-from src.llm_utils import LLM, PromptPrediction
-from src.loss_fn_utils import LossFunction
-from src.textual_loss_utils import TextualFeedback
+from prompt_moo.tasks_utils import Task
+from prompt_moo.prompt_template_utils import PromptTemplate
+from prompt_moo.llm_utils import LLM, PromptPrediction
+from prompt_moo.loss_fn_utils import LossFunction
+from prompt_moo.textual_loss_utils import TextualFeedback
 
 @pytest.mark.integration
 def test_textual_loss_pipeline():

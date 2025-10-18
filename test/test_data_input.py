@@ -1,5 +1,5 @@
 import pytest
-from src.data_input import Dataset
+from prompt_moo.data_input import Dataset
 
 @pytest.mark.integration
 def test_data_fetching():

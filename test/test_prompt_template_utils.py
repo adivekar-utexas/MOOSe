@@ -1,5 +1,5 @@
-from src.prompt_template_utils import PromptTemplate
-from src.tasks_utils import Task
+from prompt_moo.prompt_template_utils import PromptTemplate
+from prompt_moo.tasks_utils import Task
 from typing import List
 
 if __name__ == "__main__":
