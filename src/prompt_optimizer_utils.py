@@ -14,18 +14,12 @@ class PromptOptimizer(Typed):
   llm : LLM
   skeleton : str
 
-  def __get_tasks(self, text_grads: TextGradients) -> List[Task]:
-    text_grad_point : TrajectoryElement = text_grads.history[0]
-    return list(text_grad_point.loss_fns.keys())
 
-
-  def optimize(self, text_grads: TextGradients) -> PromptTemplate:
-    ## Tasks
-    tasks = self.__get_tasks(text_grads)
+  def optimize(self, text_grads: TextGradients, tasks : List[Task]) -> PromptTemplate:
 
     meta_prompt = (
       self.meta_prompt_template.to_str()
-      + f"\nTasks: {", ".join(task.task_name for task in tasks)}\n"
+      + f"\nTasks: {"\n".join(f"{task.task_name} : {task.task_description}" for task in tasks)}\n"
       + text_grads.get_top_k_str()
     )
     resp = self.llm.call_llm(meta_prompt)
@@ -37,7 +31,7 @@ class PromptOptimizer(Typed):
       raise ValueError(f"LLM response does not contain JSON: {resp}")
 
     json_str = resp[start:end]
-    print(json_str)
+    # print(json_str)
     json_response = json.loads(json_str)
 
     ## Uni
@@ -52,6 +46,11 @@ class PromptOptimizer(Typed):
 
     elif "instructions" in json_response and isinstance(json_response["instructions"], dict):
       instr_dict : Dict[str, str] = json_response["instructions"]
+
+      ## Updating the task instruction field of each Task Object
+      for task in tasks:
+        if task.task_name in instr_dict:
+          task.task_instruction = instr_dict[task.task_name]
 
       if len(instr_dict) != len(tasks):
         task_names = {t.task_name for t in tasks}

@@ -70,6 +70,8 @@ def test_textgrad_computation_pipeline():
 
   # Initialize LLM
   api_key = os.getenv("OPENROUTER_API_KEY")
+  assert api_key is not None, "OPENROUTER_API_KEY not found in environment"
+
   llm = LLM.of(
     "openrouter",
     model_name="meta-llama/llama-3.1-8b-instruct",
@@ -83,6 +85,8 @@ def test_textgrad_computation_pipeline():
     prompt_predictions=prompt_predictions,
     df=df_cls,
   )
+
+  assert len(results) == 10, "LLM batch results length mismatch"
 
   reflection_skeleton = """
   You are given the evaluation results for a specific metric (Accuracy, Log Cross-Entropy Loss, or F1 Score) for a task, along with the model's output and the ground truth.
@@ -196,7 +200,7 @@ DO NOT add explanations or prose outside the JSON.
 
   assert scores is not None
 
-  gradients = tg_computer.compute_gradients(scores=scores)
+  gradients = tg_computer.compute_gradients(scores=scores, reflections=textual_reflections)
   assert gradients is not None
 
   print(gradients)
@@ -208,9 +212,20 @@ DO NOT add explanations or prose outside the JSON.
     text_grad_computer=tg_computer,
     scores=scores,
     loss_fns=loss_fns,
+    reflections=textual_reflections,
   )
 
   history = text_gradients.get_history()
-  assert len(history) > 0
+  assert len(history) == 1, "History should have one element after push_element"
 
-  print(text_gradients.get_top_k_str())
+  top_k_list = text_gradients.get_top_k_list()
+  assert len(top_k_list) > 0, "Top-K list should not be empty"
+
+  top_k_str = text_gradients.get_top_k_str()
+  assert isinstance(top_k_str,
+                    str) and top_k_str, "Top-K string representation should not be empty"
+
+  print("\n=== Computed Gradients ===")
+  print(gradients)
+  print("\n=== Top-K String ===")
+  print(top_k_str)
