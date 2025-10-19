@@ -8,7 +8,7 @@ from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional
 
 import litellm
-from concurry import CallLimit, LimitSet, ProgressBar, RateLimit, Worker
+from concurry import CallLimit, LimitSet, ProgressBar, RateLimit, RetryAlgorithm, Worker
 from morphic import Typed
 from morphic.registry import _str_normalize
 
@@ -26,10 +26,7 @@ class LLMWorker(Worker, Typed, ABC):
 
     model_name: str
     api_key: str
-    temperature: float = 0.7
-    max_retries: int = 10
-    backoff: float = 1.0
-    jitter: float = 0.25
+    temperature: float
 
     @abstractmethod
     def call_llm(self, prompt: str) -> str:
@@ -65,7 +62,7 @@ class OpenRouterLLMWorker(LLMWorker):
         # Estimate token usage for rate limiting
         input_tokens = estimate_tokens(prompt)
         # Estimate max output tokens (adjust based on your needs)
-        output_tokens = 1_000
+        output_tokens = 2_000
 
         # Acquire rate limits
         with self.limits.acquire(
@@ -134,10 +131,14 @@ class LLMWorkerPool(Typed):
     api_key: str
     max_workers: int = 100
     worker_mode: str = "thread"
-    calls_per_minute: int = 1_000
+    calls_per_minute: int = 10_000
     input_tokens_per_minute: int = 10_000_000
     output_tokens_per_minute: int = 1_000_000
-    temperature: float = 0.7
+    temperature: float
+    num_retries: int = 5
+    retry_algorithm: RetryAlgorithm = RetryAlgorithm.Exponential
+    retry_wait: float = 1.0
+    retry_jitter: float = 0.3
     prompts: Dict[str, str] = {}
 
     _pool: Optional[Any] = None  # Worker pool instance
@@ -151,16 +152,16 @@ class LLMWorkerPool(Typed):
         limits = LimitSet(
             limits=[
                 CallLimit(window_seconds=60, capacity=self.calls_per_minute),
-                # RateLimit(
-                #     key="input_tokens",
-                #     window_seconds=60,
-                #     capacity=self.input_tokens_per_minute,
-                # ),
-                # RateLimit(
-                #     key="output_tokens",
-                #     window_seconds=60,
-                #     capacity=self.output_tokens_per_minute,
-                # ),
+                RateLimit(
+                    key="input_tokens",
+                    window_seconds=60,
+                    capacity=self.input_tokens_per_minute,
+                ),
+                RateLimit(
+                    key="output_tokens",
+                    window_seconds=60,
+                    capacity=self.output_tokens_per_minute,
+                ),
             ],
             shared=True,
             mode=self.worker_mode,
@@ -176,13 +177,13 @@ class LLMWorkerPool(Typed):
             mode=self.worker_mode,
             max_workers=self.max_workers,
             limits=limits,
-            num_retries=2,  # 2 retries as specified in requirements
+            num_retries=self.num_retries,  # 2 retries as specified in requirements
+            retry_algorithm=self.retry_algorithm,
+            retry_wait=self.retry_wait,
+            retry_jitter=self.retry_jitter,
             retry_on=[
                 Exception
             ],  # Retry on any exception (network errors, API errors, etc.)
-            retry_algorithm="exponential",  # Exponential backoff for retries
-            retry_wait=1.0,  # Start with 1 second wait
-            retry_jitter=0.3,  # Add jitter to avoid thundering herd
         ).init(
             model_name=self.model_name,
             api_key=self.api_key,
@@ -203,7 +204,9 @@ class LLMWorkerPool(Typed):
         if len(prompts) == 0:
             return []
 
-        futures = [self._pool.call_llm(p) for p in ProgressBar(prompts, desc="Submitting")]
+        futures = [
+            self._pool.call_llm(p) for p in ProgressBar(prompts, desc="Submitting")
+        ]
         return [f.result() for f in ProgressBar(futures, desc="Collecting")]
 
     def get_prompt(self, key: str, **kwargs) -> str:

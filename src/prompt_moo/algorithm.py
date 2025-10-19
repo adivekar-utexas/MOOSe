@@ -10,6 +10,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 import pandas as pd
+from concurry import ProgressBar
 from morphic import Registry, Typed
 
 from .data_input import Dataset
@@ -79,23 +80,22 @@ class PromptAlgorithm(Typed, Registry, ABC):
             output_dir = f"outputs/{run_id}"
         os.makedirs(output_dir, exist_ok=True)
 
+        run_config = {
+            "algorithm": self.__class__.__name__,
+            "task_predictor": self.task_predictor,
+            "loss_computer": self.loss_computer,
+            "gradient_computer": self.gradient_computer,
+            "prompt_optimizer": self.prompt_optimizer,
+            "steps": self.steps,
+            "batch_size": self.batch_size,
+            "loss_batch_size": self.loss_batch_size,
+            "gradient_batch_size": self.gradient_batch_size,
+            "eval_every": self.eval_every,
+            "tasks": [t.model_dump() for t in self.tasks],
+            "initial_prompt": initial_prompt.to_str(),
+        }
         observer = ObservabilityManager(output_dir)
-        observer.log_config(
-            {
-                "algorithm": self.__class__.__name__,
-                "task_predictor": self.task_predictor,
-                "loss_computer": self.loss_computer,
-                "gradient_computer": self.gradient_computer,
-                "prompt_optimizer": self.prompt_optimizer,
-                "steps": self.steps,
-                "batch_size": self.batch_size,
-                "loss_batch_size": self.loss_batch_size,
-                "gradient_batch_size": self.gradient_batch_size,
-                "eval_every": self.eval_every,
-                "tasks": [t.model_dump() for t in self.tasks],
-                "initial_prompt": initial_prompt.to_str(),
-            }
-        )
+        observer.log_config(run_config)
 
         # Get component instances
         predictor = TaskPredictor.of(self.task_predictor["name"])
@@ -106,7 +106,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
         current_prompt = initial_prompt
         train_data = dataset.train()
 
-        for step in range(self.steps):
+        for step in ProgressBar(list(range(self.steps)), desc="Training"):
             print(f"\n===== Step {step + 1}/{self.steps} =====")
             observer.log_step_start(step)
 
@@ -179,11 +179,17 @@ class PromptAlgorithm(Typed, Registry, ABC):
         # Finalize
         observer.finalize()
         print(f"\nTraining complete! Results saved to: {output_dir}")
+        run_logs = pd.DataFrame(observer.run_data)
+        run_logs.to_parquet(
+            os.path.join(output_dir, "run_logs.parquet"), engine="fastparquet"
+        )
 
         return {
-            "final_prompt": current_prompt,
-            "output_dir": output_dir,
             "run_id": run_id,
+            "run_config": run_config,
+            "output_dir": output_dir,
+            "final_prompt": current_prompt,
+            "run_logs": run_logs,
         }
 
     @abstractmethod

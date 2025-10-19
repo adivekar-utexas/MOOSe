@@ -32,8 +32,8 @@ class ObservabilityManager:
             output_dir: Directory to store all outputs
         """
         self.output_dir = output_dir
-        self.jsonl_path = os.path.join(output_dir, "run.jsonl")
-        self.summary_path = os.path.join(output_dir, "summary.json")
+        self.jsonl_path = os.path.join(output_dir, "run_logs.jsonl")
+        self.summary_path = os.path.join(output_dir, "run_summary.json")
         self.prompts_dir = os.path.join(output_dir, "prompts")
 
         # Create directories
