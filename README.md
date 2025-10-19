@@ -11,6 +11,15 @@ A flexible, modular framework for optimizing prompts using textual gradients and
 - **Comprehensive Observability**: Complete logging of all steps for research analysis
 - **Multiple Algorithms**: OPRO implementation with easy extension to other algorithms
 
+## Installation
+
+```bash
+conda create -n prompt_moo python=3.12 --yes
+conda activate prompt_moo
+pip install uv
+uv pip install -r requirements.txt
+```
+
 ## Architecture
 
 ### Core Components
@@ -42,23 +51,6 @@ Each LLM has its own worker pool with configurable:
 - Prompts for different roles
 - Model and temperature settings
 
-## Installation
-
-```bash
-pip install -r requirements.txt
-```
-
-### Requirements
-
-- Python 3.8+
-- concurry
-- morphic  
-- litellm
-- pandas
-- numpy
-- scikit-learn
-- pydantic
-- pytest (for tests)
 
 ## Quick Start
 
