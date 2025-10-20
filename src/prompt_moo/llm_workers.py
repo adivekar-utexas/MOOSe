@@ -13,9 +13,9 @@ from morphic import Typed
 from morphic.registry import _str_normalize
 
 
-def estimate_tokens(text: str) -> int:
-    """Rough estimate of token count (4 chars per token)."""
-    return len(text) // 4
+def estimate_tokens(text: str, *, chars_per_token: float = 3.0) -> int:
+    """Rough estimate of token count."""
+    return int(len(text) // chars_per_token)
 
 
 class LLMWorker(Worker, Typed, ABC):
