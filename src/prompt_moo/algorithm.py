@@ -153,12 +153,13 @@ class PromptAlgorithm(Typed, Registry, ABC):
 
             # Step 4: Optimize prompt
             print("Step 4: Optimizing prompt...")
+            candidates_context = self._get_algorithm_context(step=step, batch=batch)
             new_prompt = optimizer.optimize(
                 gradients,
                 current_prompt,
                 self.tasks,
                 self.optimizer_llm,
-                **self._get_algorithm_context(step),
+                **candidates_context,
             )
             observer.log_prompt_update(current_prompt, new_prompt)
             print("  Generated new prompt")
@@ -166,6 +167,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
             # Update algorithm state
             self._update_state(step, feedbacks, gradients, new_prompt)
             current_prompt = new_prompt
+            print(current_prompt.to_str())
 
             # Evaluate if needed
             if step % self.eval_every == 0 or step == self.steps - 1:
@@ -193,7 +195,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
         }
 
     @abstractmethod
-    def _get_algorithm_context(self, step: int) -> Dict[str, Any]:
+    def _get_algorithm_context(self, step: int, batch: Optional[Batch]=None) -> Dict[str, Any]:
         """Get algorithm-specific context for components.
 
         Args:
@@ -298,7 +300,7 @@ class OPRO(PromptAlgorithm):
             self._trajectory = PromptTrajectory(k=self.k)
         return self._trajectory
 
-    def _get_algorithm_context(self, step: int) -> Dict[str, Any]:
+    def _get_algorithm_context(self, step: int, batch: Optional[Batch]=None) -> Dict[str, Any]:
         """Get OPRO-specific context.
 
         Args:
@@ -361,6 +363,114 @@ class OPRO(PromptAlgorithm):
                 }
 
         # Create trajectory element
+        element = TrajectoryElement(
+            loss_fns=loss_fns, scores=scores, grads=grads, instructions=instructions
+        )
+        self.trajectory.push(element)
+
+class GPO(PromptAlgorithm):
+    """
+    GPO algorithm implementation.
+
+    GPO performs iterative prompt optimization using:
+    - Retrieval-based trajectory for update direction
+    - Meta-prompt generation for candidate prompts
+    - Candidate evaluation + best selection
+    """
+    aliases = ["gpo"]
+
+    loss_computer: Dict[str, Any] = {"name": "gpo"}
+    gradient_computer: Dict[str, Any] = {"name": "gpo"}
+    prompt_optimizer: Dict[str, Any] = {"name": "gpo"}
+
+    k: int = 5 # Number of past prompts to  retrieve for update direction
+    candidate_count : int = 3 # Number of candidate prompts generated each step.
+
+    task_losses : Dict[str, str] = {} # Map of task_name -> Metric Name
+
+    # Trajectory
+    _trajectory : Optional[PromptTrajectory] = None
+
+    @property
+    def trajectory(self) -> PromptTrajectory:
+        """Get or create trajectory."""
+        if self._trajectory is None:
+            self._trajectory = PromptTrajectory(k=self.k)
+        return self._trajectory
+
+    def _get_algorithm_context(self, step: int, batch: Optional[Batch]=None) -> Dict[str, Any]:
+        """
+        Get GPO-specific context for loss, gradient, and optimizer components.
+
+        Includes:
+        - Trajectory: full past prompt-performance history
+        - Loss functions configuration per task
+        """
+        loss_functions = {}
+        for task in self.tasks:
+            if task.task_name in self.task_losses:
+                loss_functions[task.task_name] = {
+                    "metric": self.task_losses[task.task_name],
+                    "use_textual": True,  # GPO may leverage textual signals
+                }
+
+        context : Dict[str, Any] = {
+            "trajectory": self.trajectory,
+            "loss_functions": loss_functions,
+            "top_k_retrieve": self.k,
+            "candidate_count": self.candidate_count,
+        }
+
+        if batch is not None:
+            context["batch"] = batch
+
+        return context
+
+    def _update_state(
+        self, step: int, feedbacks: Dict, gradients: Dict, new_prompt: PromptTemplate
+    ):
+        """
+        Update GPO Trajectory after each step.
+
+        Collects:
+        - scores from feeddbacks (loss/metric)
+        - Gradients as textual signals for meta-prompt
+        - new prompt instructions
+        - loss functions metadata for retrieval
+        """
+
+        ## Extract scores per task from feedback
+        scores = {}
+        for task_key, feedback_list in feedbacks.items():
+            task_name = task_key if isinstance(task_key, str) else "|".join(task_key)
+            scores[task_name] = {}
+            for fb in feedback_list:
+                if hasattr(fb, "metric_name") and hasattr(fb, "value"):
+                    scores[task_name][fb.metric_name] = fb.value
+
+        ## Extract gradients as textual descriptions
+        grads = {}
+        for task_key, grad_list in gradients.items():
+            task_name = task_key if isinstance(task_key, str) else "|".join(task_key)
+            grads[task_name] = " ".join(g.gradient_text for g in grad_list)
+
+        ## Extract the prompt instruction content
+        instructions = (
+            new_prompt.instruction if hasattr(new_prompt, "instruction") else {}
+        )
+
+        ## Build loss_fns dictionary (metric + max/min objective)
+        loss_fns = {}
+        for task in self.tasks:
+            if task.task_name in self.task_losses:
+                metric = self.task_losses[task.task_name]
+                loss_type = "max" if metric.lower() in ["accuracy", "f1"] else "min"
+                loss_fns[task.task_name] = {
+                    "metric": metric,
+                    "type": loss_type,
+                }
+
+        ## Create Trajectory Element for retrieval in next steps
         element = TrajectoryElement(
             loss_fns=loss_fns, scores=scores, grads=grads, instructions=instructions
         )

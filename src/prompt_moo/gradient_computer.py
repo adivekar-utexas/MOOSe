@@ -248,3 +248,77 @@ class OPROGradientComputer(GradientComputer):
                 result[task_key] = []
 
         return result
+
+
+class GPOGradientComputer(GradientComputer):
+    """GPO GradientComputer: Generate textual gradients for candidate prompts using feedbacks."""
+
+    aliases = ["gpo"]
+
+    def compute(
+        self,
+        feedbacks: Dict[
+            Union[str, Tuple[str, ...]], List[Union[NumericFeedback, TextualFeedback]]
+        ],
+        prompt_template: PromptTemplate,
+        tasks: List[Task],
+        llm_pool: LLMWorkerPool,
+        batch_size: int,
+        **kwargs,
+    ) -> Dict[Union[str, Tuple[str, ...]], List[TextGradient]]:
+        """Compute GPO-style gradients from feedbacks.
+
+        Args:
+            feedbacks: Feedbacks from loss computer
+            prompt_template: Current prompt
+            tasks: Task definitions
+            llm_pool: LLM pool to generate textual gradients
+            batch_size: Number of feedbacks per LLM call
+            **kwargs: Algorithm-specific context (e.g., trajectory)
+
+        Returns:
+            Dict mapping task keys to lists of TextGradient
+        """
+        result = {}
+
+        for task_key, fb_list in feedbacks.items():
+            if not fb_list:
+                result[task_key] = []
+                continue
+
+            numeric_summary = []
+            textual_summary = []
+
+            # Separate numeric vs textual feedback
+            for fb in fb_list:
+                if isinstance(fb, NumericFeedback):
+                    numeric_summary.append(
+                        f"{fb.metric_name}: {fb.value:.4f} ({fb.optimization_direction})"
+                    )
+                elif isinstance(fb, TextualFeedback):
+                    textual_summary.append(fb.feedback_text)
+
+            # Combine into one gradient prompt text
+            combined_text = ""
+            if numeric_summary:
+                combined_text += "Numeric feedback:\n" + "\n".join(numeric_summary) + "\n"
+            if textual_summary:
+                combined_text += "Textual feedback:\n" + "\n".join(textual_summary)
+
+            # Flatten feedback IDs for Pydantic validation
+            feedback_ids = []
+            for fb in fb_list:
+                if hasattr(fb, "aggregated_from_samples") and fb.aggregated_from_samples:
+                    feedback_ids.extend(fb.aggregated_from_samples)
+
+            task_name_str = task_key if isinstance(task_key, str) else "|".join(task_key)
+
+            gradient = TextGradient(
+                task_name=task_name_str,
+                gradient_text=combined_text,
+                based_on_feedbacks=feedback_ids
+            )
+
+            result[task_key] = [gradient]
+
+        return result

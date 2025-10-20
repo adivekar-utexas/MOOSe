@@ -10,10 +10,12 @@ from typing import Dict, List, Tuple, Union
 
 from morphic import Registry, Typed
 
-from .data_structures import Task, TextGradient
-from .llm_workers import LLMWorkerPool
-from .prompt_template_utils import PromptTemplate
-from .prompt_trajectory import PromptTrajectory
+from src.prompt_moo.loss_computer import LossComputer
+from src.prompt_moo.data_structures import Task, TextGradient, Batch, NumericFeedback, TextualFeedback
+from src.prompt_moo.task_predictor import TaskPredictor
+from src.prompt_moo.llm_workers import LLMWorkerPool
+from src.prompt_moo.prompt_template_utils import PromptTemplate
+from src.prompt_moo.prompt_trajectory import PromptTrajectory, TrajectoryElement
 
 class PromptOptimizer(Typed, Registry, ABC):
     """Transforms gradients into updated prompt.
@@ -299,3 +301,201 @@ DO NOT include any explanations or text outside the JSON.
                 return {}
         except json.JSONDecodeError:
             return {}
+
+class GPOOptimizer(PromptOptimizer):
+    """
+    GPO-Specific Prompt Optimizer:
+    1. Build meta-prompt using trajectory (top-k)
+    2. Generate candidate prompts using LLM
+    3. Evaluate each candidate
+    4. Select best candidate and push to trajectory.
+    """
+    aliases = ["gpo"]
+
+    def optimize(
+        self,
+        gradients: Dict[Union[str, Tuple[str, ...]], List[TextGradient]],
+        current_prompt: PromptTemplate,
+        tasks: List[Task],
+        llm_pool: LLMWorkerPool,
+        **kwargs,
+    ) -> PromptTemplate:
+        trajectory: PromptTrajectory = kwargs.get("trajectory")
+        candidate_count: int = kwargs.get("candidate_count", 3)
+
+        if trajectory is None:
+            raise ValueError("[GPOOptimizer] Missing required 'trajectory' in kwargs")
+
+        ## Build Meta Prompt
+        top_k_elements = trajectory.get_topk()
+        top_k_text = trajectory.get_top_k_str()
+        gradient_text = self._format_gradients_for_meta_prompt(gradients)
+
+        # Example structure of expected JSON
+        # {
+        #   "candidates": [
+        #       {"instruction": {"task1": "...", "task2": "..."}},
+        #       {"instruction": {"task1": "...", "task2": "..."}},
+        #   ]
+        # }
+
+        # Build example instruction mapping dynamically
+        example_instruction = ",\n".join(
+            [
+                f'        "{task.task_name}": "Rewrite the instruction for {task.task_name} here"'
+                for task in tasks]
+        )
+
+        meta_prompt = f"""
+You are an expert prompt engineer. You are optimizing a task prompt for multiple tasks.
+
+Below is the **Top-{len(top_k_elements)} Trajectory** (past best prompts and their scores):
+{top_k_text}
+
+Below are the **Gradients / Improvement suggestions** from the last step:
+{gradient_text}
+
+Generate exactly {candidate_count} improved candidate prompts **as a single JSON dictionary only**. 
+Do not include any text outside the JSON.
+
+Each candidate must provide separate instructions for each task. Use the task's name as the key. 
+For example, the JSON structure should be:
+
+{{
+  "candidates": [
+    {{
+      "instruction": {{
+{example_instruction}
+      }}
+    }},
+    ...
+  ]
+}}
+        """.strip()
+
+        ## Query LLM for candidate generation
+        raw_response_list = llm_pool.call_batch([meta_prompt])
+        raw_response = raw_response_list[0] if len(raw_response_list) else ""
+        # print(raw_response)
+
+        s = raw_response.find('{')
+        e = raw_response.rfind('}') + 1
+
+        if s == -1 or e == 0:
+            print("[GPOOptimizer] No JSON object found in LLM output")
+            print(f"Raw output:\n{raw_response}")
+            candidates = []
+        else:
+            json_str = raw_response[s:e]
+            try:
+                response_json = json.loads(json_str)
+                candidates = response_json.get("candidates", [])
+            except json.JSONDecodeError as ex:
+                print(f"[GPOOptimizer] Failed to parse JSON: {ex}")
+                print(f"Extracted string:\n{json_str}")
+                candidates = []
+
+        ## Evaluate each candidate
+        best_score = float("-inf")
+        best_candidate_prompt = None
+        best_feedbacks = None
+
+        predictor = TaskPredictor.of("standard")
+        loss_computer = LossComputer.of("gpo")
+
+        batch : Batch = kwargs.get("batch")
+        if batch is None:
+            print("[GPOOptimizer] no batch is provided, skipping candidate evaluation.")
+            return current_prompt
+
+        for cand_idx, cand in enumerate(candidates):
+            cand_instruction = cand.get("instruction")
+            if not cand_instruction or not isinstance(cand_instruction, Dict):
+                print(f"[GPOOptimizer] Candidate #{cand_idx} has no instruction, skipping")
+                continue
+
+            candidate_prompt = PromptTemplate.of(
+                "multi",
+                skeleton=current_prompt.skeleton,
+                instruction=cand_instruction,
+                tasks=tasks
+            )
+
+            predictions = predictor.predict(
+                batch=batch,
+                prompt_template=candidate_prompt,
+                llm_pool=llm_pool,
+            )
+
+            feedbacks = loss_computer.compute(
+                predictions=predictions,
+                ground_truths=batch.samples,
+                tasks=tasks,
+                llm_pool=None,
+                batch_size=25,
+            )
+
+            ## Compute toal score (multi-task sum)
+            total_score = 0.0
+            for task_feedback in feedbacks.values():
+                for fb in task_feedback:
+                    if isinstance(fb, NumericFeedback):
+                        if fb.optimization_direction == "maximize":
+                            total_score += fb.value
+                        else:  # minimize
+                            total_score -= fb.value
+
+            print(f"[GPOOprimizer] Candidate {cand_idx} score: {total_score}")
+            if total_score > best_score:
+                best_score = total_score
+                best_candidate_prompt = candidate_prompt
+                best_feedbacks = feedbacks
+
+        if best_candidate_prompt is None:
+            print(
+                "[GPOOptimizer] No valid candidate evaluated, keeping current prompt")
+            return current_prompt
+
+        element = self._build_trajectory_element(
+            best_candidate_prompt,
+            best_feedbacks,
+            gradients,
+            tasks
+        )
+        trajectory.push(element)
+
+        print(f"[GPOOptimizer] Selected best candidate with score: {best_score}")
+        return best_candidate_prompt
+
+    def _build_trajectory_element(
+        self, prompt : PromptTemplate,
+        feedbacks: Dict[
+        Union[str, Tuple[str, ...]], List[Union[NumericFeedback, TextualFeedback]]],
+        gradients : Dict[Union[str, Tuple[str, ...]], List[TextGradient]],
+        tasks : List[Task],
+    ) -> TrajectoryElement:
+        """Build a TrajectoryElement from evaluated prompt."""
+        scores = {}
+        for task_key, fb_list in feedbacks.items():
+            scores[task_key] = {}
+            for fb in fb_list:
+                if hasattr(fb, "metric_name") and hasattr(fb, "value"):
+                    scores[task_key][fb.metric_name] = fb.value
+
+        grads = {}
+        for task_key, grad_list in gradients.items():
+            grads[task_key] = " ".join(g.gradient_text for g in grad_list)
+
+        return TrajectoryElement(
+            loss_fns={},
+            scores=scores,
+            grads=grads,
+            instructions=prompt.instruction,
+        )
+
+    def _format_gradients_for_meta_prompt(self, gradients: Dict[Union[str, Tuple[str, ...]], List[TextGradient]]) -> str:
+        formatted = []
+        for task, grad_list in gradients.items():
+            gtext = " ".join(g.gradient_text for g in grad_list)
+            formatted.append(f"Task {task}: {gtext}")
+        return "\n".join(formatted)

@@ -365,3 +365,62 @@ class OPROLossComputer(LossComputer):
                 result[task.task_name] = []
 
         return result
+
+class GPOLossComputer(LossComputer):
+    """
+    GPO-specific Loss Computer:
+    - Computes numeric feedback
+    - Optionally uses LLM to generate textual feedback (like TaskLevel)
+    - Designed to be light-weight and multi-task aware
+    """
+
+    aliases = ["gpo"]
+
+    def compute(
+        self,
+        predictions: List[PredictionResult],
+        ground_truths: List[DatasetSample],
+        tasks: List[Task],
+        llm_pool: Optional[LLMWorkerPool],
+        batch_size: int,
+        **kwargs,
+    ) -> Dict[Union[str, Tuple[str,...]], List[Union[NumericFeedback, TextualFeedback]]]:
+        """
+        Compute feedback for GPO
+        - Numeric for Task (always)
+        - Textual feedback if llm_pool is provided and enabled for that task
+        """
+
+        loss_functions = kwargs.get("loss_functions", {})
+        result: Dict[Union[str, Tuple[str,...]], List[Union[NumericFeedback, TextualFeedback]]] = {}
+
+        task_computer = TaskLevelLossComputer()
+
+        for task in tasks:
+            task_name = task.task_name
+            feedbacks: List[Union[NumericFeedback, TextualFeedback]] = []
+
+            if task_name not in loss_functions:
+                continue
+
+            loss_fn_config = loss_functions[task_name]
+
+            numeric_feedback = task_computer._compute_numeric_loss(
+                predictions, ground_truths, task, loss_fn_config
+            )
+
+            # --- Numeric feedback ---
+            if numeric_feedback is not None:
+                feedbacks.append(numeric_feedback)
+
+            if llm_pool is not None and loss_fn_config.get("use_textual", False):
+                textual_feedback = task_computer._compute_textual_feedback(
+                    predictions, ground_truths, task, loss_fn_config, llm_pool
+                )
+
+                if textual_feedback is not None:
+                    feedbacks.append(textual_feedback)
+
+            result[task_name] = feedbacks
+
+        return result
