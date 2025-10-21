@@ -427,23 +427,36 @@ For example, the JSON structure should be:
                 llm_pool=llm_pool,
             )
 
+            loss_functions = kwargs.get("loss_functions", {})
+
             feedbacks = loss_computer.compute(
                 predictions=predictions,
                 ground_truths=batch.samples,
                 tasks=tasks,
                 llm_pool=None,
                 batch_size=25,
+                **{"loss_functions": loss_functions}
             )
 
-            ## Compute toal score (multi-task sum)
-            total_score = 0.0
-            for task_feedback in feedbacks.values():
-                for fb in task_feedback:
+
+            ## Compute total score (multi-task sum)
+            scores_dict: Dict[str, Dict[str, float]] = {}
+
+            for task_name, task_feedback_list in feedbacks.items():
+                task_scores: Dict[str, float] = {}
+                for idx, fb in enumerate(task_feedback_list):
                     if isinstance(fb, NumericFeedback):
-                        if fb.optimization_direction == "maximize":
-                            total_score += fb.value
-                        else:  # minimize
-                            total_score -= fb.value
+                        # Use Optimization direction to determine sign
+                        value = fb.value if fb.optimization_direction == "maximize" else -fb.value
+                        metric_name = getattr(fb, "metric_name")
+                        task_scores[metric_name] = value
+                if task_scores:
+                    scores_dict[task_name] = task_scores
+            print(f"Scores Dict: {scores_dict}\n")
+
+            total_score = 0.0
+            for task_name, task_scores in scores_dict.items():
+                total_score += sum(task_scores.values())
 
             print(f"[GPOOprimizer] Candidate {cand_idx} score: {total_score}")
             if total_score > best_score:
