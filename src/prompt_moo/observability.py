@@ -8,7 +8,7 @@ import json
 import os
 from datetime import datetime
 from typing import Any, Dict, List
-
+import pandas as pd
 from .data_structures import Batch, PredictionResult
 from .prompt_template_utils import PromptTemplate
 
@@ -162,7 +162,53 @@ class ObservabilityManager:
             step: Step number
             results: Evaluation results dictionary
         """
-        self.current_step_data["evaluation"] = {"step": step, "results": results}
+        prompt = results.get("task_prompt", "")
+        preds = results.get("prompt_predictions", [])
+        inputs = results.get("dataset_inputs", [])
+
+        pred_map = {p.sample_id: p for p in preds if hasattr(p, "sample_id")}
+        input_map = {s.sample_id: s for s in inputs if hasattr(s, "sample_id")}
+
+        ## Flatten rows
+        flattened = []
+        for sid, sample in input_map.items():
+            pred_obj = pred_map.get(sid)
+            pred_output = getattr(pred_obj, "prediction", None)
+            pred_score = getattr(pred_obj, "score", None)
+
+            # Flatten ground_truths into separate columns
+            ground_truths = getattr(sample, "ground_truths", {})
+            ground_truth_flat = {f"gt_{k}": v for k, v in ground_truths.items()}
+
+            # Flatten predicted outputs if they are dict-like (e.g., {"taskA": "...", "taskB": "..."})
+            if isinstance(pred_output, dict):
+                pred_flat = {f"pred_{k}": v for k, v in pred_output.items()}
+            else:
+                pred_flat = {"pred_output": pred_output}
+
+            row = {
+                "step": step,
+                "sample_id": sid,
+                "task_prompt": prompt,
+                "inputs": getattr(sample, "inputs", {}),
+                "prediction_score": pred_score,
+            }
+
+            # Merge flattened components
+            row.update(ground_truth_flat)
+            row.update(pred_flat)
+
+            flattened.append(row)
+
+        df = pd.DataFrame(flattened)
+        output_path = os.path.join(self.output_dir, f"eval_step_{step}.parquet")
+        df.to_parquet(output_path, engine="fastparquet")
+        print(f"[Observer] Saved evaluation results → {output_path}")
+        self.current_step_data["evaluation"] = {
+            "step": step,
+            "results_file": output_path,
+            # "results_df": df,
+        }
 
     def log_step_end(self, step: int):
         """Finalize and write step data.

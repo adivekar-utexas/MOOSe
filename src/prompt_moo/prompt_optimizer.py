@@ -354,6 +354,7 @@ class GPOOptimizer(PromptOptimizer):
 
         ## Cosine decay update percentage
         update_percentage = self._calculate_step_size(step=step, **kwargs)
+        # print(update_percentage)
 
         ## Build Meta prompt
         top_k_elements = trajectory.get_topk() if trajectory else []
@@ -408,7 +409,7 @@ The JSON structure should be:
             try:
                 response_json = json.loads(json_str)
                 candidate = response_json.get("instruction", {})
-                print(candidate)
+                #print(candidate)
             except json.JSONDecodeError as ex:
                 print(f"[GPOOptimizer] Failed to parse JSON: {ex}")
                 print(f"Extracted string:\n{json_str}")
@@ -419,20 +420,26 @@ The JSON structure should be:
                 "[GPOOptimizer] Candidate has no instruction, returning current prompt")
             return current_prompt
 
-        ## Update each task’s instruction from candidate["instruction"]
-        if "instruction" in candidate and isinstance(candidate["instruction"],
-                                                     dict):
-            for task in tasks:
-                if task.task_name in candidate["instruction"]:
-                    new_instr = candidate["instruction"][task.task_name]
-                    setattr(task, "task_instruction", new_instr)
+        ## Update each task’s instruction directly from candidate dict
+        new_instructions = candidate.copy()
 
-        ## Build new candidate prompt (no eval, no trajectory)
+        ## Create updated task objects (immutably)
+        updated_tasks = [
+            Task(
+                task_name=task.task_name,
+                task_description=task.task_description,
+                task_instruction=new_instructions.get(task.task_name,
+                                                      task.task_instruction),
+            )
+            for task in tasks
+        ]
+
+        ## Build new candidate prompt
         candidate_prompt = PromptTemplate.of(
             "multi",
             skeleton=current_prompt.skeleton,
-            instruction=candidate,
-            tasks=tasks
+            instruction=new_instructions,
+            tasks=updated_tasks,
         )
 
         print(
