@@ -404,6 +404,9 @@ For example, the JSON structure should be:
         loss_computer = LossComputer.of("gpo")
 
         batch : Batch = kwargs.get("batch")
+        batch_size = len(batch.samples)
+        loss_functions = kwargs.get("loss_functions", {})
+
         if batch is None:
             print("[GPOOptimizer] no batch is provided, skipping candidate evaluation.")
             return current_prompt
@@ -427,14 +430,12 @@ For example, the JSON structure should be:
                 llm_pool=llm_pool,
             )
 
-            loss_functions = kwargs.get("loss_functions", {})
-
             feedbacks = loss_computer.compute(
                 predictions=predictions,
                 ground_truths=batch.samples,
                 tasks=tasks,
                 llm_pool=None,
-                batch_size=25,
+                batch_size=batch_size,
                 **{"loss_functions": loss_functions}
             )
 
@@ -452,7 +453,7 @@ For example, the JSON structure should be:
                         task_scores[metric_name] = value
                 if task_scores:
                     scores_dict[task_name] = task_scores
-            print(f"Scores Dict: {scores_dict}\n")
+            # print(f"Scores Dict: {scores_dict}\n")
 
             total_score = 0.0
             for task_name, task_scores in scores_dict.items():
