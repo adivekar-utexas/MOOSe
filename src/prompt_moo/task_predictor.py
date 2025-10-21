@@ -87,9 +87,12 @@ class StandardTaskPredictor(TaskPredictor):
             results.append(
                 PredictionResult(
                     sample_id=sample.sample_id,
-                    task_outputs=outputs.get("scores", {})
-                    if isinstance(outputs, dict)
-                    else {},
+                    # task_outputs=outputs.get("scores", {})
+                    # if isinstance(outputs, dict)
+                    # else {},
+                    task_outputs={
+                        k: v for k, v in outputs.items() if isinstance(v, (int, float))
+                    },
                     raw_response=response,
                 )
             )

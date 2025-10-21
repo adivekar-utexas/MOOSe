@@ -392,6 +392,7 @@ class GPOLossComputer(LossComputer):
         """
 
         loss_functions = kwargs.get("loss_functions", {})
+        print(loss_functions)
         result: Dict[Union[str, Tuple[str,...]], List[Union[NumericFeedback, TextualFeedback]]] = {}
 
         task_computer = TaskLevelLossComputer()
@@ -422,5 +423,7 @@ class GPOLossComputer(LossComputer):
                     feedbacks.append(textual_feedback)
 
             result[task_name] = feedbacks
+            if result[task_name] is None:
+                print("result[task_name] is None")
 
         return result
