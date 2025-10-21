@@ -172,7 +172,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
             # Evaluate if needed
             if step % self.eval_every == 0 or step == self.steps - 1:
                 print(f"Evaluating at step {step}...")
-                eval_results = self.evaluate(dataset, current_prompt)
+                eval_results = self.evaluate(dataset, current_prompt, step=step)
                 observer.log_evaluation(step, eval_results)
                 print("  Evaluation complete")
 
@@ -220,7 +220,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
         """
         pass
 
-    def _sample_batch(self, data: pd.DataFrame, dataset: Dataset, step: int) -> Batch:
+    def _sample_batch(self, data: pd.DataFrame, dataset: Dataset, step: int, full: bool = False) -> Batch:
         """Sample batch from dataset.
 
         Args:
@@ -233,7 +233,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
         """
         # Shuffle with step as seed for reproducibility
         shuffled = data.sample(frac=1, random_state=step).reset_index(drop=True)
-        batch_data = shuffled.head(self.batch_size)
+        batch_data = shuffled if full else shuffled.head(self.batch_size)
 
         samples = []
         for idx, row in batch_data.iterrows():
@@ -260,7 +260,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
 
         return Batch(step=step, samples=samples)
 
-    def evaluate(self, dataset: Dataset, prompt: PromptTemplate) -> Dict[str, Any]:
+    def evaluate(self, dataset: Dataset, prompt: PromptTemplate, step: int) -> Dict[str, Any]:
         """Evaluate prompt on test set.
 
         Args:
@@ -272,7 +272,27 @@ class PromptAlgorithm(Typed, Registry, ABC):
         """
         # Default implementation: return empty dict
         # Subclasses can override for actual evaluation
-        return {}
+        test_data = dataset.test()
+        test_batch = self._sample_batch(test_data, dataset, step=step, full=True)
+
+        predictor = TaskPredictor.of(self.task_predictor["name"])
+        print(f"Evaluating {len(test_batch.samples)} samples using {self.task_predictor['name']} predictor")
+
+        context_kwargs = self._get_algorithm_context(step=step,
+                                                     batch=test_batch)
+        context_kwargs.pop("batch", None)
+
+        predictions = predictor.predict(
+            test_batch, prompt, self.task_llm, **context_kwargs
+        )
+
+        print(f"Generated {len(predictions)} predictions.")
+
+        return {
+            "task_prompt" : prompt.to_str(),
+            "prompt_predictions": predictions,
+            "dataset_inputs": test_batch.samples,
+        }
 
 
 class OPRO(PromptAlgorithm):
