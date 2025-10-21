@@ -384,8 +384,10 @@ class GPO(PromptAlgorithm):
     prompt_optimizer: Dict[str, Any] = {"name": "gpo"}
 
     k: int = 5 # Number of past prompts to  retrieve for update direction
-    candidate_count : int = 3 # Number of candidate prompts generated each step.
-
+    warmup_steps: int = 3
+    initial_step_size: int = 25 ## How much % of the initial instruction would be updated initially
+    final_step_size: int = 20   ## How much % of the instruction will be updated finally.
+    use_warmup: bool = True
     task_losses : Dict[str, str] = {} # Map of task_name -> Metric Name
 
     # Trajectory
@@ -415,10 +417,14 @@ class GPO(PromptAlgorithm):
                 }
 
         context : Dict[str, Any] = {
+            "warmup_steps": self.warmup_steps,
+            "total_steps": self.steps,
+            "use_warmup": self.use_warmup,
+            "initial_step_size": self.initial_step_size,
+            "final_step_size": self.final_step_size,
             "trajectory": self.trajectory,
             "loss_functions": loss_functions,
             "top_k_retrieve": self.k,
-            "candidate_count": self.candidate_count,
         }
 
         if batch is not None:
