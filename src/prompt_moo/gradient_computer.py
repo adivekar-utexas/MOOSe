@@ -372,3 +372,125 @@ Return a concise improvement suggestion in plain text.
     """
         return prompt
 
+
+class TextGradGradientComputer(GradientComputer):
+    """
+    TextGrad-specific Gradient Computer:
+    - Generates textual gradients from textual feedback only
+    - Uses LLM to refine and structure feedback into actionable improvement suggestions
+    """
+
+    aliases = ["textgrad"]
+
+    def compute(
+        self,
+        feedbacks: Dict[Union[str, Tuple[str, ...]], List[
+            Union[NumericFeedback, TextualFeedback]]],
+        prompt_template: PromptTemplate,
+        tasks: List[Task],
+        llm_pool: LLMWorkerPool,
+        batch_size: int,
+        **kwargs,
+    ) -> Dict[Union[str, Tuple[str, ...]], List[TextGradient]]:
+        """
+        Compute TextGrad-style gradients from textual feedbacks.
+
+        Args:
+            feedbacks: Textual feedbacks from loss computer
+            prompt_template: Current prompt
+            tasks: Task definitions
+            llm_pool: LLM pool to generate textual gradients
+            batch_size: Number of feedbacks per LLM call
+            **kwargs: Algorithm-specific context
+
+        Returns:
+            Dict mapping task keys to lists of TextGradient
+        """
+        result = {}
+
+        for task_key, fb_list in feedbacks.items():
+            if not fb_list:
+                result[task_key] = []
+                continue
+
+            # Build the gradient-generation prompt using the helper
+            grad_prompt = self._build_gradient_prompt(
+                feedbacks=fb_list,
+                task_key=task_key,
+                prompt_template=prompt_template,
+                tasks=tasks
+            )
+
+            # Call the LLM to compute a text gradient
+            try:
+                responses = llm_pool.call_batch([grad_prompt])
+                gradient_text = responses[0] if responses else ""
+            except Exception as e:
+                print(f"[WARN] Failed to compute gradient for {task_key}: {e}")
+                gradient_text = "(LLM call failed)"
+
+            # Aggregate feedback IDs (if any)
+            feedback_ids = []
+            for fb in fb_list:
+                if hasattr(fb,
+                           "aggregated_from_samples") and fb.aggregated_from_samples:
+                    feedback_ids.extend(fb.aggregated_from_samples)
+
+            # Create and store the gradient
+            task_name_str = task_key if isinstance(task_key, str) else "|".join(
+                task_key)
+            gradient = TextGradient(
+                task_name=task_name_str,
+                gradient_text=gradient_text,
+                based_on_feedbacks=feedback_ids,
+            )
+
+            result[task_key] = [gradient]
+            print(f"\n[DEBUG] Gradient for {task_name_str}:\n{gradient_text}\n")
+
+        return result
+
+    def _build_gradient_prompt(
+        self,
+        feedbacks: List[Union[NumericFeedback, TextualFeedback]],
+        task_key: Union[str, Tuple[str, ...]],
+        prompt_template: PromptTemplate,
+        tasks: List[Task],
+    ) -> str:
+        """
+        Build a prompt for the LLM to generate text gradients for a task.
+
+        For TextGrad, we only use textual feedback (no numeric metrics).
+
+        Args:
+            feedbacks: Batch of feedbacks (should be textual only)
+            task_key: Task name (or tuple of names)
+            prompt_template: Current prompt template
+            tasks: List of all tasks
+
+        Returns:
+            A string prompt for gradient generation
+        """
+        task_name = task_key if isinstance(task_key, str) else ", ".join(
+            task_key)
+
+        # Extract only textual feedback (TextGrad doesn't use numeric)
+        textual_summary = [
+            f"- {fb.textual_feedback if hasattr(fb, 'textual_feedback') else fb.feedback_text}"
+            for fb in feedbacks if isinstance(fb, TextualFeedback)
+        ]
+
+        prompt = f"""You are optimizing the task: {task_name}
+
+Current prompt instructions:
+{prompt_template.to_str()}
+
+Textual feedback on performance:
+{chr(10).join(textual_summary) if textual_summary else 'No feedback available'}
+
+Based on this textual feedback, suggest how to update or improve the instructions for this task.
+Focus on addressing the specific issues mentioned in the feedback.
+Provide clear, actionable suggestions for improving clarity, correctness, and effectiveness.
+Return a concise improvement suggestion in plain text.
+"""
+        return prompt
