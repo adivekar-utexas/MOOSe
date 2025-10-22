@@ -120,6 +120,7 @@ class StandardGradientComputer(GradientComputer):
                         task_name=task_name_str,
                         gradient_text=gradient_text,
                         based_on_feedbacks=feedback_ids,
+                        gradient_prompt=grad_prompt
                     )
                     gradients.append(gradient)
                 except Exception:
@@ -242,6 +243,7 @@ class OPROGradientComputer(GradientComputer):
                     task_name=task_name_str,
                     gradient_text=f"Average score: {avg_score:.4f}",
                     based_on_feedbacks=[],
+                    gradient_prompt=None
                 )
                 result[task_key] = [gradient]
             else:
@@ -316,6 +318,7 @@ class GPOGradientComputer(GradientComputer):
                 task_name=task_name_str,
                 gradient_text=gradient_text,
                 based_on_feedbacks=feedback_ids,
+                gradient_prompt=grad_prompt,
             )
 
             result[task_key] = [gradient]
@@ -362,9 +365,9 @@ Current prompt instructions:
 
 Feedback on performance:
 Numeric feedback:
-{chr(10).join(numeric_summary) if numeric_summary else 'None'}
+{'\n'.join(numeric_summary) if numeric_summary else 'None'}
 Textual feedback:
-{chr(10).join(textual_summary) if textual_summary else 'None'}
+{'\n'.join(textual_summary) if textual_summary else 'None'}
 
 Based on this feedback, suggest how to update or improve the instructions for this task.
 Focus on clarity, correctness, and alignment with the intended goal.
@@ -443,6 +446,7 @@ class TextGradGradientComputer(GradientComputer):
                 task_name=task_name_str,
                 gradient_text=gradient_text,
                 based_on_feedbacks=feedback_ids,
+                gradient_prompt=grad_prompt,
             )
 
             result[task_key] = [gradient]

@@ -278,6 +278,7 @@ class TaskLevelLossComputer(LossComputer):
                 task_name=task.task_name,
                 feedback_text=feedback_text,
                 aggregated_from_samples=sample_ids,
+                feedback_prompt=feedback_prompt,
             )
         except Exception:
             return None

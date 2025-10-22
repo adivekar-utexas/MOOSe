@@ -51,9 +51,10 @@ class PromptAlgorithm(Typed, Registry, ABC):
     # Training hyperparameters
     steps: int
     batch_size: int
-    loss_batch_size: int = 25
-    gradient_batch_size: int = 2
-    eval_every: int = 1
+    loss_batch_size: int
+    gradient_batch_size: int
+    eval_every: int
+    name: str
 
     # Tasks
     tasks: List[Task]
@@ -77,8 +78,9 @@ class PromptAlgorithm(Typed, Registry, ABC):
         # Setup observability
         run_id = datetime.now().strftime("%Y%m%d_%H%M%S")
         if output_dir is None:
-            output_dir = f"outputs/{run_id}"
+            output_dir = f"outputs/{self.class_name}_{dataset.dataset_name}_{self.name}_{run_id}"
         os.makedirs(output_dir, exist_ok=True)
+        print(f"Output directory: {output_dir}")
 
         run_config = {
             "algorithm": self.__class__.__name__,

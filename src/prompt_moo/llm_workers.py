@@ -5,7 +5,7 @@ This module provides LLM workers with proper rate limiting, retries, and paralle
 """
 
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Callable
 
 import litellm
 from concurry import CallLimit, LimitSet, ProgressBar, RateLimit, RetryAlgorithm, Worker
@@ -140,6 +140,7 @@ class LLMWorkerPool(Typed):
     retry_wait: float = 1.0
     retry_jitter: float = 0.3
     prompts: Dict[str, str] = {}
+    retry_until: Optional[Callable]
 
     _pool: Optional[Any] = None  # Worker pool instance
 
@@ -179,6 +180,7 @@ class LLMWorkerPool(Typed):
             limits=limits,
             num_retries=self.num_retries,  # 2 retries as specified in requirements
             retry_algorithm=self.retry_algorithm,
+            retry_until=self.retry_until,
             retry_wait=self.retry_wait,
             retry_jitter=self.retry_jitter,
             retry_on=[
