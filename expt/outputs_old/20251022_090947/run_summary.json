@@ -1,0 +1,251 @@
+{
+  "run_id": "20251022_090947",
+  "started_at": "2025-10-22T09:09:47.682244",
+  "config": {
+    "algorithm": "GPO",
+    "task_predictor": {
+      "name": "standard"
+    },
+    "loss_computer": {
+      "name": "gpo"
+    },
+    "gradient_computer": {
+      "name": "gpo"
+    },
+    "prompt_optimizer": {
+      "name": "gpo"
+    },
+    "steps": 40,
+    "batch_size": 160,
+    "loss_batch_size": 25,
+    "gradient_batch_size": 2,
+    "eval_every": 5,
+    "tasks": [
+      {
+        "task_name": "fluency",
+        "task_description": "The rating measures the quality of individual sentences, are they well-written and grammatically correct.",
+        "task_instruction": "Rate how grammatically correct and well-written each sentence in the summary is."
+      },
+      {
+        "task_name": "coherence",
+        "task_description": "The rating measures the quality of all sentences collectively, to fit together and sound naturally.",
+        "task_instruction": "Evaluate how naturally the sentences fit together and the summary flows as a whole."
+      },
+      {
+        "task_name": "relevance",
+        "task_description": "The rating measures how well the summary captures the key points of the article.",
+        "task_instruction": "Rate how accurately the summary includes all key points and omits irrelevant details."
+      },
+      {
+        "task_name": "consistency",
+        "task_description": "The rating measures whether the facts in the summary are consistent with the facts in the original article.",
+        "task_instruction": "Check if all facts in the summary are accurate and consistent with the original article."
+      }
+    ],
+    "initial_prompt": "Evaluate the summary. Output JSON with scores 1-5. Do NOT include reasoning or explanations.\n\nFormat:\n{{\n  \"fluency\": 1|2|3|4|5,\n  \"coherence\": 1|2|3|4|5,\n  \"relevance\": 1|2|3|4|5,,\n  \"consistency\": 1|2|3|4|5,\n}}\n\n## Tasks:\n - Task name: fluency\nTask description: The rating measures the quality of individual sentences, are they well-written and grammatically correct.\nTask instruction: Rate how grammatically correct and well-written each sentence in the summary is.\n- Task name: coherence\nTask description: The rating measures the quality of all sentences collectively, to fit together and sound naturally.\nTask instruction: Evaluate how naturally the sentences fit together and the summary flows as a whole.\n- Task name: relevance\nTask description: The rating measures how well the summary captures the key points of the article.\nTask instruction: Rate how accurately the summary includes all key points and omits irrelevant details.\n- Task name: consistency\nTask description: The rating measures whether the facts in the summary are consistent with the facts in the original article.\nTask instruction: Check if all facts in the summary are accurate and consistent with the original article.\n\n## Instruction:\n fluency : Rate how grammatically correct and well-written each sentence in the summary is.\ncoherence : Evaluate how naturally the sentences fit together and the summary flows as a whole.\nrelevance : Rate how accurately the summary includes all key points and omits irrelevant details.\nconsistency : Check if all facts in the summary are accurate and consistent with the original article.\n"
+  },
+  "completed_at": "2025-10-22T11:49:54.898563",
+  "total_steps": 40,
+  "steps_summary": [
+    {
+      "step": 0,
+      "timestamp": "2025-10-22T09:09:47.689865",
+      "has_evaluation": true
+    },
+    {
+      "step": 1,
+      "timestamp": "2025-10-22T09:14:13.945697",
+      "has_evaluation": false
+    },
+    {
+      "step": 2,
+      "timestamp": "2025-10-22T09:17:05.917684",
+      "has_evaluation": false
+    },
+    {
+      "step": 3,
+      "timestamp": "2025-10-22T09:20:26.334059",
+      "has_evaluation": false
+    },
+    {
+      "step": 4,
+      "timestamp": "2025-10-22T09:23:42.488331",
+      "has_evaluation": false
+    },
+    {
+      "step": 5,
+      "timestamp": "2025-10-22T09:27:25.566330",
+      "has_evaluation": true
+    },
+    {
+      "step": 6,
+      "timestamp": "2025-10-22T09:32:25.279087",
+      "has_evaluation": false
+    },
+    {
+      "step": 7,
+      "timestamp": "2025-10-22T09:35:53.769599",
+      "has_evaluation": false
+    },
+    {
+      "step": 8,
+      "timestamp": "2025-10-22T09:38:54.698759",
+      "has_evaluation": false
+    },
+    {
+      "step": 9,
+      "timestamp": "2025-10-22T09:42:47.268787",
+      "has_evaluation": false
+    },
+    {
+      "step": 10,
+      "timestamp": "2025-10-22T09:45:39.245126",
+      "has_evaluation": true
+    },
+    {
+      "step": 11,
+      "timestamp": "2025-10-22T09:49:11.901646",
+      "has_evaluation": false
+    },
+    {
+      "step": 12,
+      "timestamp": "2025-10-22T09:53:08.934510",
+      "has_evaluation": false
+    },
+    {
+      "step": 13,
+      "timestamp": "2025-10-22T09:56:00.601360",
+      "has_evaluation": false
+    },
+    {
+      "step": 14,
+      "timestamp": "2025-10-22T09:59:07.126251",
+      "has_evaluation": false
+    },
+    {
+      "step": 15,
+      "timestamp": "2025-10-22T10:01:40.445897",
+      "has_evaluation": true
+    },
+    {
+      "step": 16,
+      "timestamp": "2025-10-22T10:07:04.771654",
+      "has_evaluation": false
+    },
+    {
+      "step": 17,
+      "timestamp": "2025-10-22T10:11:22.818480",
+      "has_evaluation": false
+    },
+    {
+      "step": 18,
+      "timestamp": "2025-10-22T10:14:40.276234",
+      "has_evaluation": false
+    },
+    {
+      "step": 19,
+      "timestamp": "2025-10-22T10:18:05.978989",
+      "has_evaluation": false
+    },
+    {
+      "step": 20,
+      "timestamp": "2025-10-22T10:21:07.500072",
+      "has_evaluation": true
+    },
+    {
+      "step": 21,
+      "timestamp": "2025-10-22T10:25:24.572890",
+      "has_evaluation": false
+    },
+    {
+      "step": 22,
+      "timestamp": "2025-10-22T10:29:24.476281",
+      "has_evaluation": false
+    },
+    {
+      "step": 23,
+      "timestamp": "2025-10-22T10:32:45.658052",
+      "has_evaluation": false
+    },
+    {
+      "step": 24,
+      "timestamp": "2025-10-22T10:38:17.713701",
+      "has_evaluation": false
+    },
+    {
+      "step": 25,
+      "timestamp": "2025-10-22T10:42:53.155851",
+      "has_evaluation": true
+    },
+    {
+      "step": 26,
+      "timestamp": "2025-10-22T10:49:02.991732",
+      "has_evaluation": false
+    },
+    {
+      "step": 27,
+      "timestamp": "2025-10-22T10:52:04.097754",
+      "has_evaluation": false
+    },
+    {
+      "step": 28,
+      "timestamp": "2025-10-22T10:56:41.329622",
+      "has_evaluation": false
+    },
+    {
+      "step": 29,
+      "timestamp": "2025-10-22T11:00:24.546443",
+      "has_evaluation": false
+    },
+    {
+      "step": 30,
+      "timestamp": "2025-10-22T11:03:27.471626",
+      "has_evaluation": true
+    },
+    {
+      "step": 31,
+      "timestamp": "2025-10-22T11:09:41.182150",
+      "has_evaluation": false
+    },
+    {
+      "step": 32,
+      "timestamp": "2025-10-22T11:13:56.858144",
+      "has_evaluation": false
+    },
+    {
+      "step": 33,
+      "timestamp": "2025-10-22T11:18:01.395800",
+      "has_evaluation": false
+    },
+    {
+      "step": 34,
+      "timestamp": "2025-10-22T11:22:03.630417",
+      "has_evaluation": false
+    },
+    {
+      "step": 35,
+      "timestamp": "2025-10-22T11:25:42.797357",
+      "has_evaluation": true
+    },
+    {
+      "step": 36,
+      "timestamp": "2025-10-22T11:32:06.236791",
+      "has_evaluation": false
+    },
+    {
+      "step": 37,
+      "timestamp": "2025-10-22T11:35:35.207338",
+      "has_evaluation": false
+    },
+    {
+      "step": 38,
+      "timestamp": "2025-10-22T11:39:32.717423",
+      "has_evaluation": false
+    },
+    {
+      "step": 39,
+      "timestamp": "2025-10-22T11:43:17.716680",
+      "has_evaluation": true
+    }
+  ]
+}

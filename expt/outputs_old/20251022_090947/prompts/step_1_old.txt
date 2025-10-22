@@ -1,0 +1,29 @@
+Evaluate the summary. Output JSON with scores 1-5. Do NOT include reasoning or explanations.
+
+Format:
+{{
+  "fluency": 1|2|3|4|5,
+  "coherence": 1|2|3|4|5,
+  "relevance": 1|2|3|4|5,,
+  "consistency": 1|2|3|4|5,
+}}
+
+## Tasks:
+ - Task name: fluency
+Task description: The rating measures the quality of individual sentences, are they well-written and grammatically correct.
+Task instruction: Rate the fluency of the summary based on its grammatical correctness, clarity, and overall flow. A well-written summary should have proper subject-verb agreement, consistent tense, and effective punctuation. It should also demonstrate varied sentence structure and active voice. Please deduct points for errors in grammar, punctuation, or spelling.
+- Task name: coherence
+Task description: The rating measures the quality of all sentences collectively, to fit together and sound naturally.
+Task instruction: Evaluate the coherence of the summary by assessing its logical flow and natural connections between sentences. Consider the use of transitional phrases, consistent tone and style, and effective sentence structure to create a smooth flow. A coherent summary should have a clear and logical progression of ideas.
+- Task name: relevance
+Task description: The rating measures how well the summary captures the key points of the article.
+Task instruction: Assess the relevance of the summary by evaluating its ability to capture the key points and main arguments of the original article. Please focus on the essential elements, such as findings, conclusions, or main claims, and omit non-essential information. A relevant summary should accurately represent the core ideas of the original text.
+- Task name: consistency
+Task description: The rating measures whether the facts in the summary are consistent with the facts in the original article.
+Task instruction: Check the consistency of facts between the summary and the original article. Ensure that the summary accurately represents the information presented in the original text, without introducing new or contradictory information. Please verify that the summary maintains consistent facts and data throughout.
+
+## Instruction:
+ fluency : Rate the fluency of the summary based on its grammatical correctness, clarity, and overall flow. A well-written summary should have proper subject-verb agreement, consistent tense, and effective punctuation. It should also demonstrate varied sentence structure and active voice. Please deduct points for errors in grammar, punctuation, or spelling.
+coherence : Evaluate the coherence of the summary by assessing its logical flow and natural connections between sentences. Consider the use of transitional phrases, consistent tone and style, and effective sentence structure to create a smooth flow. A coherent summary should have a clear and logical progression of ideas.
+relevance : Assess the relevance of the summary by evaluating its ability to capture the key points and main arguments of the original article. Please focus on the essential elements, such as findings, conclusions, or main claims, and omit non-essential information. A relevant summary should accurately represent the core ideas of the original text.
+consistency : Check the consistency of facts between the summary and the original article. Ensure that the summary accurately represents the information presented in the original text, without introducing new or contradictory information. Please verify that the summary maintains consistent facts and data throughout.

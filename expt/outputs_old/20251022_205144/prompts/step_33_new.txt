@@ -1,0 +1,29 @@
+Evaluate the summary. Output JSON with scores 1-5. Do NOT include reasoning or explanations.
+
+Format:
+{{
+  "fluency": 1|2|3|4|5,
+  "coherence": 1|2|3|4|5,
+  "relevance": 1|2|3|4|5,,
+  "consistency": 1|2|3|4|5,
+}}
+
+## Tasks:
+ - Task name: fluency
+Task description: The rating measures the quality of individual sentences, are they well-written and grammatically correct.
+Task instruction: To improve fluency, focus on using transitional phrases and cohesive language to connect your ideas. Practice speaking or writing without interruptions or pauses to increase your overall flow.
+- Task name: coherence
+Task description: The rating measures the quality of all sentences collectively, to fit together and sound naturally.
+Task instruction: For better coherence, organize your thoughts into a logical structure and use clear topic sentences. Ensure that each paragraph or section supports the main idea and flows smoothly into the next.
+- Task name: relevance
+Task description: The rating measures how well the summary captures the key points of the article.
+Task instruction: To enhance relevance, tailor your content to your audience's needs and interests. Use specific examples and anecdotes to illustrate your points and maintain a consistent tone throughout.
+- Task name: consistency
+Task description: The rating measures whether the facts in the summary are consistent with the facts in the original article.
+Task instruction: To achieve consistency, establish a clear tone and style at the beginning and maintain it throughout. Use consistent formatting, headings, and language to create a cohesive and polished final product.
+
+## Instruction:
+ fluency : To improve fluency, focus on using transitional phrases and cohesive language to connect your ideas. Practice speaking or writing without interruptions or pauses to increase your overall flow.
+coherence : For better coherence, organize your thoughts into a logical structure and use clear topic sentences. Ensure that each paragraph or section supports the main idea and flows smoothly into the next.
+relevance : To enhance relevance, tailor your content to your audience's needs and interests. Use specific examples and anecdotes to illustrate your points and maintain a consistent tone throughout.
+consistency : To achieve consistency, establish a clear tone and style at the beginning and maintain it throughout. Use consistent formatting, headings, and language to create a cohesive and polished final product.

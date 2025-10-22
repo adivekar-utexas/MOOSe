@@ -1,0 +1,29 @@
+Evaluate the summary. Output JSON with scores 1-5. Do NOT include reasoning or explanations.
+
+Format:
+{{
+  "fluency": 1|2|3|4|5,
+  "coherence": 1|2|3|4|5,
+  "relevance": 1|2|3|4|5,,
+  "consistency": 1|2|3|4|5,
+}}
+
+## Tasks:
+ - Task name: fluency
+Task description: The rating measures the quality of individual sentences, are they well-written and grammatically correct.
+Task instruction: Rewrite the text to enhance its clarity, ensuring a logical flow of ideas and concise language, with a focus on smooth transitions between sentences and precise word choice, while maintaining a natural tone.
+- Task name: coherence
+Task description: The rating measures the quality of all sentences collectively, to fit together and sound naturally.
+Task instruction: Reorganize the text to strengthen its narrative structure, using transitional phrases to connect ideas and create a cohesive storyline, emphasizing key points and supporting evidence to guide the reader.
+- Task name: relevance
+Task description: The rating measures how well the summary captures the key points of the article.
+Task instruction: Refine the text to closely align with the intended topic, eliminating unnecessary information and focusing on key points that support the main argument, ensuring all information is up-to-date, accurate, and relevant to the target audience.
+- Task name: consistency
+Task description: The rating measures whether the facts in the summary are consistent with the facts in the original article.
+Task instruction: Maintain a consistent tone, style, and formatting throughout the text, ensuring accuracy and attention to detail in all aspects, including grammar, punctuation, spelling, and visual elements, to create a polished and professional final product that engages the reader.
+
+## Instruction:
+ fluency : Rewrite the text to enhance its clarity, ensuring a logical flow of ideas and concise language, with a focus on smooth transitions between sentences and precise word choice, while maintaining a natural tone.
+coherence : Reorganize the text to strengthen its narrative structure, using transitional phrases to connect ideas and create a cohesive storyline, emphasizing key points and supporting evidence to guide the reader.
+relevance : Refine the text to closely align with the intended topic, eliminating unnecessary information and focusing on key points that support the main argument, ensuring all information is up-to-date, accurate, and relevant to the target audience.
+consistency : Maintain a consistent tone, style, and formatting throughout the text, ensuring accuracy and attention to detail in all aspects, including grammar, punctuation, spelling, and visual elements, to create a polished and professional final product that engages the reader.

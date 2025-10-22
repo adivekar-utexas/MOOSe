@@ -15,6 +15,29 @@ from .llm_workers import LLMWorkerPool
 from .prompt_template_utils import PromptTemplate
 
 
+def _parse_json_response(response: str, **context) -> dict:
+    """Parse JSON from LLM response.
+
+    Args:
+        response: Raw LLM response text
+
+    Returns:
+        Parsed JSON dict, or {"error": "...", "raw": response} on failure
+    """
+    # Extract JSON block from response
+    start = response.find("{")
+    end = response.rfind("}") + 1
+
+    if start == -1 or end == 0:
+        return {"error": "No JSON found", "raw": response}
+
+    json_str = response[start:end].replace("{{", "{").replace("}}", "}")
+
+    try:
+        return json.loads(json_str)
+    except json.JSONDecodeError:
+        return {"error": "Failed to parse JSON", "raw": response}
+
 class TaskPredictor(Typed, Registry, ABC):
     """Transforms dataset samples into predictions.
 
@@ -83,7 +106,7 @@ class StandardTaskPredictor(TaskPredictor):
         # Parse responses into PredictionResult
         results = []
         for sample, response in zip(batch.samples, responses):
-            outputs = self._parse_json_response(response)
+            outputs = _parse_json_response(response)
             results.append(
                 PredictionResult(
                     sample_id=sample.sample_id,
@@ -97,25 +120,3 @@ class StandardTaskPredictor(TaskPredictor):
                 )
             )
         return results
-
-    def _parse_json_response(self, response: str) -> dict:
-        """Parse JSON from LLM response.
-
-        Args:
-            response: Raw LLM response text
-
-        Returns:
-            Parsed JSON dict, or {"error": "...", "raw": response} on failure
-        """
-        # Extract JSON block from response
-        start = response.find("{")
-        end = response.rfind("}") + 1
-
-        if start == -1 or end == 0:
-            return {"error": "No JSON found", "raw": response}
-
-        json_str = response[start:end]
-        try:
-            return json.loads(json_str)
-        except json.JSONDecodeError:
-            return {"error": "Failed to parse JSON", "raw": response}

@@ -12,3 +12,5 @@ pytest==8.4.2
 pytest-timeout
 scikit-learn==1.7.0
 fastparquet
+hvplot
+bokeh

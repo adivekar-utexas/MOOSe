@@ -4,7 +4,7 @@ Immutable data structures for prompt optimization framework.
 All classes use Morphic's Typed pattern for immutability and validation.
 """
 
-from typing import Any, Dict, List, Literal
+from typing import Any, Dict, List, Literal, Optional
 
 from morphic import Typed
 
@@ -100,6 +100,7 @@ class TextualFeedback(Typed):
     task_name: str
     feedback_text: str
     aggregated_from_samples: List[str]
+    feedback_prompt: Optional[str]
 
 
 class TextGradient(Typed):
@@ -114,3 +115,4 @@ class TextGradient(Typed):
     task_name: str
     gradient_text: str
     based_on_feedbacks: List[str]
+    gradient_prompt: Optional[str]

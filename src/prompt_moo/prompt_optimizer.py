@@ -10,12 +10,12 @@ from typing import Dict, List, Tuple, Union
 import numpy as np
 from morphic import Registry, Typed
 
-from src.prompt_moo.loss_computer import LossComputer
-from src.prompt_moo.data_structures import Task, TextGradient, Batch, NumericFeedback, TextualFeedback
-from src.prompt_moo.task_predictor import TaskPredictor
-from src.prompt_moo.llm_workers import LLMWorkerPool
-from src.prompt_moo.prompt_template_utils import PromptTemplate
-from src.prompt_moo.prompt_trajectory import PromptTrajectory, TrajectoryElement
+from .loss_computer import LossComputer
+from .data_structures import Task, TextGradient, Batch, NumericFeedback, TextualFeedback
+from .task_predictor import TaskPredictor
+from .llm_workers import LLMWorkerPool
+from .prompt_template_utils import PromptTemplate
+from .prompt_trajectory import PromptTrajectory, TrajectoryElement
 
 class PromptOptimizer(Typed, Registry, ABC):
     """Transforms gradients into updated prompt.

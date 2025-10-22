@@ -7,7 +7,7 @@ from datasets import load_dataset
 from dotenv import load_dotenv
 from huggingface_hub import login
 
-from src.prompt_moo.data_input import Dataset
+from prompt_moo.data_input import Dataset
 
 load_dotenv("_env")
 
