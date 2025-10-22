@@ -173,25 +173,24 @@ class ObservabilityManager:
         flattened = []
         for sid, sample in input_map.items():
             pred_obj = pred_map.get(sid)
-            pred_output = getattr(pred_obj, "prediction", None)
-            pred_score = getattr(pred_obj, "score", None)
+            pred_outputs = pred_obj.task_outputs if pred_obj else {}
 
             # Flatten ground_truths into separate columns
             ground_truths = getattr(sample, "ground_truths", {})
             ground_truth_flat = {f"gt_{k}": v for k, v in ground_truths.items()}
 
             # Flatten predicted outputs if they are dict-like (e.g., {"taskA": "...", "taskB": "..."})
-            if isinstance(pred_output, dict):
-                pred_flat = {f"pred_{k}": v for k, v in pred_output.items()}
-            else:
-                pred_flat = {"pred_output": pred_output}
+            pred_flat = {f"pred_{k}": v for k, v in pred_outputs.items()}
+
+            raw_response = getattr(pred_obj, "raw_response",
+                                   None) if pred_obj else None
 
             row = {
                 "step": step,
                 "sample_id": sid,
                 "task_prompt": prompt,
                 "inputs": getattr(sample, "inputs", {}),
-                "prediction_score": pred_score,
+                "prediction_score": raw_response,
             }
 
             # Merge flattened components

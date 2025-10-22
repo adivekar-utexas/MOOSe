@@ -286,39 +286,89 @@ class GPOGradientComputer(GradientComputer):
                 result[task_key] = []
                 continue
 
-            numeric_summary = []
-            textual_summary = []
+            # Build the gradient-generation prompt using the helper
+            grad_prompt = self._build_gradient_prompt(
+                feedbacks=fb_list,
+                task_key=task_key,
+                prompt_template=prompt_template,
+                tasks=tasks
+            )
 
-            # Separate numeric vs textual feedback
-            for fb in fb_list:
-                if isinstance(fb, NumericFeedback):
-                    numeric_summary.append(
-                        f"{fb.metric_name}: {fb.value:.4f} ({fb.optimization_direction})"
-                    )
-                elif isinstance(fb, TextualFeedback):
-                    textual_summary.append(fb.feedback_text)
+            # Call the LLM to compute a text gradient
+            try:
+                responses = llm_pool.call_batch([grad_prompt])
+                gradient_text = responses[0] if responses else ""
+            except Exception as e:
+                print(f"[WARN] Failed to compute gradient for {task_key}: {e}")
+                gradient_text = "(LLM call failed)"
 
-            # Combine into one gradient prompt text
-            combined_text = ""
-            if numeric_summary:
-                combined_text += "Numeric feedback:\n" + "\n".join(numeric_summary) + "\n"
-            if textual_summary:
-                combined_text += "Textual feedback:\n" + "\n".join(textual_summary)
-
-            # Flatten feedback IDs for Pydantic validation
+            # Aggregate feedback IDs (if any)
             feedback_ids = []
             for fb in fb_list:
-                if hasattr(fb, "aggregated_from_samples") and fb.aggregated_from_samples:
+                if hasattr(fb,
+                           "aggregated_from_samples") and fb.aggregated_from_samples:
                     feedback_ids.extend(fb.aggregated_from_samples)
 
-            task_name_str = task_key if isinstance(task_key, str) else "|".join(task_key)
-
+            # Create and store the gradient
+            task_name_str = task_key if isinstance(task_key, str) else "|".join(
+                task_key)
             gradient = TextGradient(
                 task_name=task_name_str,
-                gradient_text=combined_text,
-                based_on_feedbacks=feedback_ids
+                gradient_text=gradient_text,
+                based_on_feedbacks=feedback_ids,
             )
 
             result[task_key] = [gradient]
+            print(f"\n[DEBUG] Gradient for {task_name_str}:\n{gradient_text}\n")
 
         return result
+
+    def _build_gradient_prompt(
+        self,
+        feedbacks: List[Union[NumericFeedback, TextualFeedback]],
+        task_key: Union[str, Tuple[str, ...]],
+        prompt_template: PromptTemplate,
+        tasks: List[Task],
+    ) -> str:
+        """
+        Build a prompt for the LLM to generate text gradients for a task.
+
+        Args:
+            feedbacks: Batch of feedbacks (numeric + textual)
+            task_key: Task name (or tuple of names)
+            prompt_template: Current prompt template
+            tasks: List of all tasks
+
+        Returns:
+            A string prompt for gradient generation
+        """
+        task_name = task_key if isinstance(task_key, str) else ", ".join(
+            task_key)
+
+        # Separate numeric and textual feedback
+        numeric_summary = [
+            f"- {fb.metric_name}: {fb.value:.4f} ({fb.optimization_direction})"
+            for fb in feedbacks if isinstance(fb, NumericFeedback)
+        ]
+        textual_summary = [
+            f"- {fb.feedback_text}" for fb in feedbacks if
+            isinstance(fb, TextualFeedback)
+        ]
+
+        prompt = f"""You are optimizing the task: {task_name}
+
+Current prompt instructions:
+{prompt_template.to_str()}
+
+Feedback on performance:
+Numeric feedback:
+{chr(10).join(numeric_summary) if numeric_summary else 'None'}
+Textual feedback:
+{chr(10).join(textual_summary) if textual_summary else 'None'}
+
+Based on this feedback, suggest how to update or improve the instructions for this task.
+Focus on clarity, correctness, and alignment with the intended goal.
+Return a concise improvement suggestion in plain text.
+    """
+        return prompt
+
