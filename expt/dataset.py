@@ -107,3 +107,5 @@ if __name__ == "__main__":
     train = dataset.train()
     test = dataset.test()
     print(train.info())
+    print('=' * 100)
+    print(train.head())

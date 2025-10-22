@@ -360,11 +360,12 @@ class GPOOptimizer(PromptOptimizer):
         top_k_elements = trajectory.get_topk() if trajectory else []
         top_k_text = trajectory.get_top_k_str() if trajectory else "N/A"
         gradient_text = self._format_gradients_for_meta_prompt(gradients)
+        print(gradient_text, "\n\n\n\n\n")
 
         # Example instruction placeholders
         example_instruction = ",\n".join(
             [
-                f'        "{task.task_name}": "Rewrite the instruction for {task.task_name} here"'
+                f'        "{task.task_name}": "Improved instruction for {task.task_name} based on all the things provided to you in this prompt."'
                 for task in tasks
             ]
         )
@@ -378,8 +379,7 @@ Below is the **Top-{len(top_k_elements)} Trajectory** (past best prompts and the
 Below are the **Gradients / Improvement suggestions** from the last step:
 {gradient_text}
 
-Update only about **{update_percentage}%** of the words from the current instruction for each task, 
-based on a cosine decay schedule (larger updates early, smaller later). 
+Update only about **{update_percentage}%** of the words from the current instruction for each task, . 
 Preserve as much useful context as possible from the existing prompt.
 
 Generate exactly ONE improved candidate prompt **as a single JSON dictionary only**. 
@@ -421,15 +421,17 @@ The JSON structure should be:
             return current_prompt
 
         ## Update each task’s instruction directly from candidate dict
-        new_instructions = candidate.copy()
+        new_instructions = {
+            task.task_name: candidate.get(task.task_name, task.task_instruction)
+            for task in tasks
+        }
 
         ## Create updated task objects (immutably)
         updated_tasks = [
             Task(
                 task_name=task.task_name,
                 task_description=task.task_description,
-                task_instruction=new_instructions.get(task.task_name,
-                                                      task.task_instruction),
+                task_instruction=new_instructions[task.task_name],
             )
             for task in tasks
         ]
