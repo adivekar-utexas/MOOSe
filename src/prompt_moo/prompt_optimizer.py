@@ -454,3 +454,150 @@ The JSON structure should be:
             gtext = " ".join(g.gradient_text for g in grad_list)
             formatted.append(f"Task {task}: {gtext}")
         return "\n".join(formatted)
+
+
+class TextGradOptimizer(PromptOptimizer):
+    """
+    TextGrad-Specific Prompt Optimizer:
+    1. Takes textual gradients from gradient computer
+    2. Generates updated instruction based on gradients
+    3. Returns new prompt with improved instructions
+
+    Unlike GPO, TextGrad focuses on direct instruction updates based on
+    natural language criticism without trajectory or step size scheduling.
+    """
+
+    aliases = ["textgrad"]
+
+    def optimize(
+        self,
+        gradients: Dict[Union[str, Tuple[str, ...]], List[TextGradient]],
+        current_prompt: PromptTemplate,
+        tasks: List[Task],
+        llm_pool: LLMWorkerPool,
+        **kwargs,
+    ) -> PromptTemplate:
+        """
+        Generate an improved prompt based on textual gradients.
+
+        Args:
+            gradients: Textual gradients for each task
+            current_prompt: Current prompt template
+            tasks: List of tasks
+            llm_pool: LLM worker pool for optimization
+            **kwargs: Additional context
+
+        Returns:
+            Updated PromptTemplate with improved instructions
+        """
+
+        # Format gradients for meta-prompt
+        gradient_text = self._format_gradients_for_meta_prompt(gradients)
+
+        # Get current instructions
+        current_instructions = current_prompt.instruction if hasattr(
+            current_prompt, "instruction") else {}
+        current_instructions_text = "\n".join(
+            [
+                f'  "{task.task_name}": "{current_instructions.get(task.task_name, task.task_instruction)}"'
+                for task in tasks]
+        )
+
+        # Example instruction placeholders
+        example_instruction = ",\n".join(
+            [
+                f'        "{task.task_name}": "Improved instruction for {task.task_name} based on the feedback provided."'
+                for task in tasks
+            ]
+        )
+
+        meta_prompt = f"""
+You are an expert prompt engineer. You are optimizing task instructions based on improvement suggestions.
+
+**Current Instructions:**
+{{
+{current_instructions_text}
+}}
+
+**Improvement Suggestions:**
+{gradient_text}
+
+Based on the suggestions above, generate improved instructions for each task.
+Update the instructions to address the issues and incorporate the recommendations.
+
+Generate exactly ONE improved instruction set **as a single JSON dictionary only**.
+Do not include any text outside the JSON.
+
+The JSON structure should be:
+{{
+  "instruction": {{
+{example_instruction}
+  }}
+}}
+        """.strip()
+
+        # Query LLM for improved instructions
+        raw_response_list = llm_pool.call_batch([meta_prompt])
+        raw_response = raw_response_list[0] if len(raw_response_list) else ""
+
+        # Extract JSON from response
+        s = raw_response.find('{')
+        e = raw_response.rfind('}') + 1
+
+        if s == -1 or e == 0:
+            print("[TextGradOptimizer] No JSON object found in LLM output")
+            print(f"Raw output:\n{raw_response}")
+            candidate = {}
+        else:
+            json_str = raw_response[s:e]
+            try:
+                response_json = json.loads(json_str)
+                candidate = response_json.get("instruction", {})
+            except json.JSONDecodeError as ex:
+                print(f"[TextGradOptimizer] Failed to parse JSON: {ex}")
+                print(f"Extracted string:\n{json_str}")
+                candidate = {}
+
+        if not candidate or not isinstance(candidate, dict):
+            print(
+                "[TextGradOptimizer] Candidate has no instruction, returning current prompt")
+            return current_prompt
+
+        # Update each task's instruction directly from candidate dict
+        new_instructions = {
+            task.task_name: candidate.get(task.task_name, task.task_instruction)
+            for task in tasks
+        }
+
+        # Create updated task objects (immutably)
+        updated_tasks = [
+            Task(
+                task_name=task.task_name,
+                task_description=task.task_description,
+                task_instruction=new_instructions[task.task_name],
+            )
+            for task in tasks
+        ]
+
+        # Build new prompt
+        new_prompt = PromptTemplate.of(
+            "multi",
+            skeleton=current_prompt.skeleton,
+            instruction=new_instructions,
+            tasks=updated_tasks,
+        )
+
+        print("[TextGradOptimizer] Updated prompt based on textual gradients.")
+        return new_prompt
+
+    def _format_gradients_for_meta_prompt(
+        self,
+        gradients: Dict[Union[str, Tuple[str, ...]], List[TextGradient]]
+    ) -> str:
+        """Format gradients into readable text for meta-prompt."""
+        formatted = []
+        for task, grad_list in gradients.items():
+            task_name = task if isinstance(task, str) else ", ".join(task)
+            gtext = " ".join(g.gradient_text for g in grad_list)
+            formatted.append(f"Task '{task_name}':\n  {gtext}")
+        return "\n\n".join(formatted)

@@ -425,3 +425,70 @@ class GPOLossComputer(LossComputer):
             result[task_name] = feedbacks
 
         return result
+
+
+class TextGradLossComputer(LossComputer):
+    """
+    TextGrad-specific Loss Computer:
+    - Computes textual feedback only (no numeric metrics)
+    - Uses LLM to generate rich textual feedback for gradient computation
+    - Designed for natural language optimization signals
+    """
+
+    aliases = ["textgrad"]
+
+    def compute(
+        self,
+        predictions: List[PredictionResult],
+        ground_truths: List[DatasetSample],
+        tasks: List[Task],
+        llm_pool: Optional[LLMWorkerPool],
+        batch_size: int,
+        **kwargs,
+    ) -> Dict[Union[str, Tuple[str, ...]], List[
+        Union[NumericFeedback, TextualFeedback]]]:
+        """
+        Compute textual feedback for TextGrad.
+
+        Args:
+            predictions: Model predictions
+            ground_truths: Ground truth samples
+            tasks: List of tasks to compute feedback for
+            llm_pool: LLM worker pool for generating textual feedback
+            batch_size: Batch size for processing
+            **kwargs: Additional context (should contain 'loss_functions')
+
+        Returns:
+            Dict mapping task names to list of TextualFeedback objects
+        """
+        if llm_pool is None:
+            raise ValueError(
+                "TextGrad requires an LLM pool for textual feedback generation")
+
+        loss_functions = kwargs.get("loss_functions", {})
+        result: Dict[Union[str, Tuple[str, ...]], List[
+            Union[NumericFeedback, TextualFeedback]]] = {}
+
+        task_computer = TaskLevelLossComputer()
+
+        for task in tasks:
+            task_name = task.task_name
+            feedbacks: List[Union[NumericFeedback, TextualFeedback]] = []
+
+            if task_name not in loss_functions:
+                print(f"Task {task_name} not found")
+                continue
+
+            loss_fn_config = loss_functions[task_name]
+
+            # TextGrad only uses textual feedback
+            textual_feedback = task_computer._compute_textual_feedback(
+                predictions, ground_truths, task, loss_fn_config, llm_pool
+            )
+
+            if textual_feedback is not None:
+                feedbacks.append(textual_feedback)
+
+            result[task_name] = feedbacks
+
+        return result

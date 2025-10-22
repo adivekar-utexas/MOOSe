@@ -501,3 +501,69 @@ class GPO(PromptAlgorithm):
             loss_fns=loss_fns, scores=scores, grads=grads, instructions=instructions
         )
         self.trajectory.push(element)
+
+
+class TextGrad(PromptAlgorithm):
+    aliases = ["text-g", "textgrad"]
+
+    loss_computer: Dict[str, Any] = {"name": "textgrad"}
+    gradient_computer: Dict[str, Any] = {"name": "textgrad"}
+    prompt_optimizer: Dict[str, Any] = {"name": "textgrad"}
+
+    # TextGrad-specific state tracking
+    _previous_instructions: Optional[Dict[str, str]] = None
+
+    def _get_algorithm_context(
+        self, step: int, batch: Optional[Batch] = None
+    ) -> Dict[str, Any]:
+        """
+        Get TextGrad-specific context for loss, gradient, and optimizer components.
+
+        Includes:
+        - Step number
+        - Task list
+        - Batch data (optional)
+        - Loss functions configuration (textual feedback enabled by default)
+        - Previous instructions for context
+        """
+        # TextGrad always uses textual feedback for all tasks
+        loss_functions = {}
+        for task in self.tasks:
+            loss_functions[task.task_name] = {
+                "use_textual": True,
+                # TextGrad uses textual feedback by default
+            }
+
+        context: Dict[str, Any] = {
+            "algorithm": "textgrad",
+            "step": step,
+            # "tasks": [t.task_name for t in self.tasks],
+            "loss_functions": loss_functions,
+        }
+
+        if self._previous_instructions is not None:
+            context["previous_instructions"] = self._previous_instructions
+
+        if batch is not None:
+            context["batch"] = batch
+
+        return context
+
+    def _update_state(
+        self, step: int, feedbacks: Dict, gradients: Dict,
+        new_prompt: PromptTemplate
+    ):
+        """
+        Update TextGrad state after each optimization step.
+
+        Args:
+            step: Current step number
+            feedbacks: Feedbacks from loss computer
+            gradients: Gradients from gradient computer
+            new_prompt: New prompt template
+        """
+        # Extract and store the new prompt instructions for next iteration
+        instructions = (
+            new_prompt.instruction if hasattr(new_prompt, "instruction") else {}
+        )
+        self._previous_instructions = instructions
