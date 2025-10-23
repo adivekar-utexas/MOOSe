@@ -341,7 +341,7 @@ def run_single_task(
     algo_name: str,
     task: Task,
     initial_prompt: PromptTemplate,
-    llm: str = "llama3.1",
+    llm: str,
 ) -> Dict[str, Any]:
     """Run algorithm on a single task (legacy function).
 
