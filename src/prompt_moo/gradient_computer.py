@@ -322,7 +322,7 @@ class GPOGradientComputer(GradientComputer):
             )
 
             result[task_key] = [gradient]
-            print(f"\n[DEBUG] Gradient for {task_name_str}:\n{gradient_text}\n")
+            # print(f"\n[DEBUG] Gradient for {task_name_str}:\n{gradient_text}\n")
 
         return result
 
@@ -450,7 +450,7 @@ class TextGradGradientComputer(GradientComputer):
             )
 
             result[task_key] = [gradient]
-            print(f"\n[DEBUG] Gradient for {task_name_str}:\n{gradient_text}\n")
+            #print(f"\n[DEBUG] Gradient for {task_name_str}:\n{gradient_text}\n")
 
         return result
 

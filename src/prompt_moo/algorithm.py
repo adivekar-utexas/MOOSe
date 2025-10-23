@@ -10,7 +10,8 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 import pandas as pd
-from concurry import ProgressBar
+# from concurry import ProgressBar
+from tqdm import tqdm as ProgressBar
 from morphic import Registry, Typed
 
 from .data_input import Dataset
@@ -109,7 +110,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
         train_data = dataset.train()
 
         for step in ProgressBar(list(range(self.steps)), desc="Training"):
-            print(f"\n===== Step {step + 1}/{self.steps} =====")
+            #print(f"\n===== Step {step + 1}/{self.steps} =====")
             observer.log_step_start(step)
 
             # Sample batch
@@ -117,7 +118,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
             observer.log_batch(batch)
 
             # Step 1: Predict
-            print(f"Step 1: Predicting with {len(batch.samples)} samples...")
+            #print(f"Step 1: Predicting with {len(batch.samples)} samples...")
             predictions = predictor.predict(
                 batch,
                 current_prompt,
@@ -125,10 +126,10 @@ class PromptAlgorithm(Typed, Registry, ABC):
                 **self._get_algorithm_context(step),
             )
             observer.log_predictions(predictions)
-            print(f"  Generated {len(predictions)} predictions")
+            #print(f"  Generated {len(predictions)} predictions")
 
             # Step 2: Compute losses/feedback
-            print("Step 2: Computing losses...")
+            #print("Step 2: Computing losses...")
             feedbacks = loss_comp.compute(
                 predictions,
                 batch.samples,
@@ -138,10 +139,10 @@ class PromptAlgorithm(Typed, Registry, ABC):
                 **self._get_algorithm_context(step),
             )
             observer.log_feedbacks(feedbacks)
-            print(f"  Computed feedbacks for {len(feedbacks)} tasks")
+            #print(f"  Computed feedbacks for {len(feedbacks)} tasks")
 
             # Step 3: Compute gradients
-            print("Step 3: Computing gradients...")
+            #print("Step 3: Computing gradients...")
             gradients = grad_comp.compute(
                 feedbacks,
                 current_prompt,
@@ -151,10 +152,10 @@ class PromptAlgorithm(Typed, Registry, ABC):
                 **self._get_algorithm_context(step),
             )
             observer.log_gradients(gradients)
-            print(f"  Computed gradients for {len(gradients)} tasks")
+            #print(f"  Computed gradients for {len(gradients)} tasks")
 
             # Step 4: Optimize prompt
-            print("Step 4: Optimizing prompt...")
+            #print("Step 4: Optimizing prompt...")
             candidates_context = self._get_algorithm_context(step=step, batch=batch)
             new_prompt = optimizer.optimize(
                 gradients,
@@ -164,19 +165,19 @@ class PromptAlgorithm(Typed, Registry, ABC):
                 **candidates_context,
             )
             observer.log_prompt_update(current_prompt, new_prompt)
-            print("  Generated new prompt")
+            #print("  Generated new prompt")
 
             # Update algorithm state
             self._update_state(step, feedbacks, gradients, new_prompt)
             current_prompt = new_prompt
-            print(current_prompt.to_str())
+            #print(current_prompt.to_str())
 
             # Evaluate if needed
             if step % self.eval_every == 0 or step == self.steps - 1:
-                print(f"Evaluating at step {step}...")
+                #print(f"Evaluating at step {step}...")
                 eval_results = self.evaluate(dataset, current_prompt, step=step)
                 observer.log_evaluation(step, eval_results)
-                print("  Evaluation complete")
+                #print("  Evaluation complete")
 
             observer.log_step_end(step)
 
@@ -278,7 +279,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
         test_batch = self._sample_batch(test_data, dataset, step=step, full=True)
 
         predictor = TaskPredictor.of(self.task_predictor["name"])
-        print(f"Evaluating {len(test_batch.samples)} samples using {self.task_predictor['name']} predictor")
+        #print(f"Evaluating {len(test_batch.samples)} samples using {self.task_predictor['name']} predictor")
 
         context_kwargs = self._get_algorithm_context(step=step,
                                                      batch=test_batch)
@@ -288,7 +289,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
             test_batch, prompt, self.task_llm, **context_kwargs
         )
 
-        print(f"Generated {len(predictions)} predictions.")
+        #print(f"Generated {len(predictions)} predictions.")
 
         return {
             "task_prompt" : prompt.to_str(),
