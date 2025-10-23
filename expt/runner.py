@@ -11,7 +11,7 @@ from prompt_moo.prompt_template_utils import PromptTemplate
 from prompt_moo.task_predictor import parse_task_response
 
 
-def parse_task_response_retry_until(response: str) -> dict:
+def parse_task_response_retry_until(response: str) -> bool:
     try:
         parse_task_response(response)
         return True
@@ -155,18 +155,16 @@ def get_task_losses(*, dataset_name: str) -> Dict[str, str]:
 
 def run_algorithm(
     *,
-    dataset_name: str,
+    dataset: Dataset,
     algo_name: str,
     run_name: str = "run1",
 ) -> Dict[str, Any]:
     """Run a single algorithm on a dataset."""
-    # Load dataset
-    dataset = Dataset.of(dataset_name, data_dir=".")
     tasks = dataset.tasks
 
     # Get configuration
-    initial_prompt = get_initial_prompt(dataset_name=dataset_name, tasks=tasks)
-    task_losses = get_task_losses(dataset_name=dataset_name)
+    initial_prompt = get_initial_prompt(dataset_name=dataset.dataset_name, tasks=tasks)
+    task_losses = get_task_losses(dataset_name=dataset.dataset_name)
 
     # Create LLMs
     task_llm = create_task_llm()
@@ -182,7 +180,7 @@ def run_algorithm(
         "eval_every": int(os.getenv("EVAL_EVERY")),
         "loss_batch_size": int(os.getenv("LOSS_BATCH_SIZE")),
         "gradient_batch_size": int(os.getenv("GRADIENT_BATCH_SIZE")),
-        "name": f"{dataset_name}_{algo_name}_{run_name}",
+        "name": f"{dataset.dataset_name}_{algo_name}_{run_name}",
     }
 
     # Create algorithm instance
@@ -224,41 +222,39 @@ def run_algorithm(
 class AlgorithmRunner(Worker):
     """Ray-based worker for running algorithms in parallel."""
 
-    def __init__(self):
-        """Initialize the worker."""
-        pass
-
     def run(
         self,
         *,
-        dataset_name: str,
+        dataset: Dataset,
         algo_name: str,
         run_name: str = "run1",
     ) -> Dict[str, Any]:
         """Run algorithm and return results."""
         print(
-            f"[AlgorithmRunner] Starting {algo_name} on {dataset_name} (run: {run_name})"
+            f"[AlgorithmRunner] Starting {algo_name} on {dataset.dataset_name} (run: {run_name})"
         )
 
         try:
             results = run_algorithm(
-                dataset_name=dataset_name,
+                dataset=dataset,
                 algo_name=algo_name,
                 run_name=run_name,
             )
-            print(f"[AlgorithmRunner] Completed {algo_name} on {dataset_name}")
+            print(f"[AlgorithmRunner] Completed {algo_name} on {dataset.dataset_name}")
             return {
                 "status": "success",
-                "dataset": dataset_name,
+                "dataset": dataset.dataset_name,
                 "algorithm": algo_name,
                 "run_name": run_name,
                 "results": results,
             }
         except Exception as e:
-            print(f"[AlgorithmRunner] Failed {algo_name} on {dataset_name}: {e}")
+            print(
+                f"[AlgorithmRunner] Failed {algo_name} on {dataset.dataset_name}: {e}"
+            )
             return {
                 "status": "error",
-                "dataset": dataset_name,
+                "dataset": dataset.dataset_name,
                 "algorithm": algo_name,
                 "run_name": run_name,
                 "error": str(e),
