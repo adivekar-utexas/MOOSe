@@ -20,12 +20,34 @@ def parse_task_response_retry_until(result: str, **context) -> bool:
         return False
 
 
-def create_task_llm():
+# LLM configuration mapping
+LLM_CONFIGS = {
+    "llama3.1": {
+        "task_model": "meta-llama/llama-3.1-8b-instruct",
+        "other_model": "meta-llama/llama-3.1-70b-instruct",
+    },
+    "qwen3": {
+        "task_model": "qwen/qwen3-8b",
+        "other_model": "qwen/qwen3-vl-235b-a22b-thinking",
+    },
+}
+
+
+def create_task_llm(*, llm: str):
+    """Create task LLM worker pool.
+
+    Args:
+        llm: LLM family to use. Options: "llama3.1", "qwen3"
+    """
+    if llm not in LLM_CONFIGS:
+        raise ValueError(f"Unknown LLM: {llm}. Options: {list(LLM_CONFIGS.keys())}")
+
+    model_name = LLM_CONFIGS[llm]["task_model"]
     return LLMWorkerPool(
         name="task_llm",
         worker_class="openrouter",
         api_key=os.getenv("OPENROUTER_API_KEY"),
-        model_name="meta-llama/llama-3.1-8b-instruct",
+        model_name=model_name,
         temperature=0.1,
         max_workers=100,
         worker_mode="thread",
@@ -35,12 +57,21 @@ def create_task_llm():
     )
 
 
-def create_optimizer_llm():
+def create_optimizer_llm(*, llm: str):
+    """Create optimizer LLM worker pool.
+
+    Args:
+        llm: LLM family to use. Options: "llama3.1", "qwen3"
+    """
+    if llm not in LLM_CONFIGS:
+        raise ValueError(f"Unknown LLM: {llm}. Options: {list(LLM_CONFIGS.keys())}")
+
+    model_name = LLM_CONFIGS[llm]["other_model"]
     return LLMWorkerPool(
         name="optimizer_llm",
         worker_class="openrouter",
         api_key=os.getenv("OPENROUTER_API_KEY"),
-        model_name="meta-llama/llama-3.1-70b-instruct",
+        model_name=model_name,
         temperature=1.0,
         max_workers=30,
         worker_mode="thread",
@@ -50,12 +81,21 @@ def create_optimizer_llm():
     )
 
 
-def create_gradient_llm():
+def create_gradient_llm(*, llm: str):
+    """Create gradient LLM worker pool.
+
+    Args:
+        llm: LLM family to use. Options: "llama3.1", "qwen3"
+    """
+    if llm not in LLM_CONFIGS:
+        raise ValueError(f"Unknown LLM: {llm}. Options: {list(LLM_CONFIGS.keys())}")
+
+    model_name = LLM_CONFIGS[llm]["other_model"]
     return LLMWorkerPool(
         name="gradient_llm",
         worker_class="openrouter",
         api_key=os.getenv("OPENROUTER_API_KEY"),
-        model_name="meta-llama/llama-3.1-70b-instruct",
+        model_name=model_name,
         temperature=0.1,
         max_workers=30,
         worker_mode="thread",
@@ -65,12 +105,21 @@ def create_gradient_llm():
     )
 
 
-def create_loss_llm():
+def create_loss_llm(*, llm: str):
+    """Create loss LLM worker pool.
+
+    Args:
+        llm: LLM family to use. Options: "llama3.1", "qwen3"
+    """
+    if llm not in LLM_CONFIGS:
+        raise ValueError(f"Unknown LLM: {llm}. Options: {list(LLM_CONFIGS.keys())}")
+
+    model_name = LLM_CONFIGS[llm]["other_model"]
     return LLMWorkerPool(
         name="loss_llm",
         worker_class="openrouter",
         api_key=os.getenv("OPENROUTER_API_KEY"),
-        model_name="meta-llama/llama-3.1-70b-instruct",
+        model_name=model_name,
         temperature=0.1,
         max_workers=30,
         worker_mode="thread",
@@ -163,8 +212,16 @@ def run_algorithm(
     dataset: Dataset,
     algo_name: str,
     run_name: str = "run1",
+    llm: str = "llama3.1",
 ) -> Dict[str, Any]:
-    """Run a single algorithm on a dataset."""
+    """Run a single algorithm on a dataset.
+
+    Args:
+        dataset: Dataset to run on
+        algo_name: Algorithm name ("gpo", "opro", "textgrad")
+        run_name: Name for this run
+        llm: LLM family to use ("llama3.1", "qwen3")
+    """
     tasks = dataset.tasks
 
     # Get configuration
@@ -172,10 +229,10 @@ def run_algorithm(
     task_losses = get_task_losses(dataset_name=dataset.dataset_name)
 
     # Create LLMs
-    task_llm = create_task_llm()
-    optimizer_llm = create_optimizer_llm()
-    gradient_llm = create_gradient_llm()
-    loss_llm = create_loss_llm()
+    task_llm = create_task_llm(llm=llm)
+    optimizer_llm = create_optimizer_llm(llm=llm)
+    gradient_llm = create_gradient_llm(llm=llm)
+    loss_llm = create_loss_llm(llm=llm)
 
     # Common parameters
     common_params = {
@@ -233,10 +290,18 @@ class AlgorithmRunner(Worker):
         dataset: Dataset,
         algo_name: str,
         run_name: str = "run1",
+        llm: str = "llama3.1",
     ) -> Dict[str, Any]:
-        """Run algorithm and return results."""
+        """Run algorithm and return results.
+
+        Args:
+            dataset: Dataset to run on
+            algo_name: Algorithm name ("gpo", "opro", "textgrad")
+            run_name: Name for this run
+            llm: LLM family to use ("llama3.1", "qwen3")
+        """
         print(
-            f"[AlgorithmRunner] Starting {algo_name} on {dataset.dataset_name} (run: {run_name})"
+            f"[AlgorithmRunner] Starting {algo_name} on {dataset.dataset_name} (run: {run_name}, llm: {llm})"
         )
 
         try:
@@ -244,6 +309,7 @@ class AlgorithmRunner(Worker):
                 dataset=dataset,
                 algo_name=algo_name,
                 run_name=run_name,
+                llm=llm,
             )
             print(f"[AlgorithmRunner] Completed {algo_name} on {dataset.dataset_name}")
             return {
@@ -251,6 +317,7 @@ class AlgorithmRunner(Worker):
                 "dataset": dataset.dataset_name,
                 "algorithm": algo_name,
                 "run_name": run_name,
+                "llm": llm,
                 "results": results,
             }
         except Exception as e:
@@ -262,6 +329,7 @@ class AlgorithmRunner(Worker):
                 "dataset": dataset.dataset_name,
                 "algorithm": algo_name,
                 "run_name": run_name,
+                "llm": llm,
                 "error": str(e),
             }
 
@@ -273,8 +341,17 @@ def run_single_task(
     algo_name: str,
     task: Task,
     initial_prompt: PromptTemplate,
+    llm: str = "llama3.1",
 ) -> Dict[str, Any]:
-    """Run algorithm on a single task (legacy function)."""
+    """Run algorithm on a single task (legacy function).
+
+    Args:
+        dataset_name: Name of the dataset
+        algo_name: Algorithm name ("gpo", "opro", "textgrad")
+        task: Task to run
+        initial_prompt: Initial prompt template
+        llm: LLM family to use ("llama3.1", "qwen3")
+    """
     dataset = Dataset.of(dataset_name, data_dir=".")
 
     tasks = [task]
@@ -282,10 +359,10 @@ def run_single_task(
         task.task_name: "accuracy",
     }
 
-    task_llm = create_task_llm()
-    optimizer_llm = create_optimizer_llm()
-    gradient_llm = create_gradient_llm()
-    loss_llm = create_loss_llm()
+    task_llm = create_task_llm(llm=llm)
+    optimizer_llm = create_optimizer_llm(llm=llm)
+    gradient_llm = create_gradient_llm(llm=llm)
+    loss_llm = create_loss_llm(llm=llm)
 
     if algo_name == "gpo":
         algo = GPO(
