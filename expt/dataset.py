@@ -20,7 +20,6 @@ class SummEval(Dataset):
     input_cols: ClassVar[List[str]] = ["machine_summary", "text"]
     gt_cols: ClassVar[List[str]] = ["fluency", "relevance", "coherence", "consistency"]
     base_file_path: ClassVar[str] = "./cleaned_df.csv"
-
     tasks: ClassVar[List[Task]] = [
         Task(
             task_name="fluency",
