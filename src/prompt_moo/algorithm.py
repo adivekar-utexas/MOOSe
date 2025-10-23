@@ -380,7 +380,8 @@ class OPRO(PromptAlgorithm):
                     "metric": self.task_losses[task.task_name],
                     "use_textual": False,  # OPRO doesn't use textual feedback
                 }
-
+            else:
+                raise ValueError(f"Unsupported task: {task.task_name}")
         return {"trajectory": self.trajectory, "loss_functions": loss_functions}
 
     def _update_state(
@@ -420,6 +421,8 @@ class OPRO(PromptAlgorithm):
                     "metric": metric,
                     "type": loss_type,
                 }
+            else:
+                raise ValueError(f"Unsupported task: {task.task_name}")
 
         # Create trajectory element
         element = TrajectoryElement(
@@ -491,6 +494,8 @@ class GPO(PromptAlgorithm):
                     "metric": self.task_losses[task.task_name],
                     "use_textual": True,  # GPO may leverage textual signals
                 }
+            else:
+                raise ValueError(f"Unsupported task: {task.task_name}")
 
         context: Dict[str, Any] = {
             "warmup_steps": self.warmup_steps,
@@ -547,6 +552,8 @@ class GPO(PromptAlgorithm):
                     "metric": metric,
                     "type": loss_type,
                 }
+            else:
+                raise ValueError(f"Unsupported task: {task.task_name}")
 
         ## Create Trajectory Element for retrieval in next steps
         element = TrajectoryElement(
@@ -596,10 +603,13 @@ class TextGrad(PromptAlgorithm):
         # TextGrad always uses textual feedback for all tasks
         loss_functions = {}
         for task in self.tasks:
-            loss_functions[task.task_name] = {
-                "use_textual": True,
-                # TextGrad uses textual feedback by default
-            }
+            if task.task_name in self.task_losses:
+                loss_functions[task.task_name] = {
+                    "use_textual": True,
+                    # TextGrad uses textual feedback by default
+                }
+            else:
+                raise ValueError(f"Unsupported task: {task.task_name}")
 
         context: Dict[str, Any] = {
             "algorithm": "textgrad",
