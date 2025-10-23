@@ -532,7 +532,7 @@ class TextGradLossComputer(LossComputer):
             task_name = task.task_name
 
             if task_name not in loss_functions:
-                print(f"Task {task_name} not found")
+                #print(f"Task {task_name} not found")
                 continue
 
             loss_fn_config = loss_functions[task_name]

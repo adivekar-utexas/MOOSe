@@ -38,7 +38,7 @@ def reload_prompt_moo_modules():
     for module_name in modules_to_reload:
         if module_name in sys.modules:
             importlib.reload(sys.modules[module_name])
-            print(f"✓ Reloaded {module_name}")
+            #print(f"✓ Reloaded {module_name}")
 
 
 def clear_worker_pools(*pools):

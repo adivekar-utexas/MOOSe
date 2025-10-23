@@ -360,7 +360,7 @@ class GPOOptimizer(PromptOptimizer):
         top_k_elements = trajectory.get_topk() if trajectory else []
         top_k_text = trajectory.get_top_k_str() if trajectory else "N/A"
         gradient_text = self._format_gradients_for_meta_prompt(gradients)
-        print(gradient_text, "\n\n\n\n\n")
+        #print(gradient_text, "\n\n\n\n\n")
 
         # Example instruction placeholders
         example_instruction = ",\n".join(
@@ -587,7 +587,7 @@ The JSON structure should be:
             tasks=updated_tasks,
         )
 
-        print("[TextGradOptimizer] Updated prompt based on textual gradients.")
+        #print("[TextGradOptimizer] Updated prompt based on textual gradients.")
         return new_prompt
 
     def _format_gradients_for_meta_prompt(
