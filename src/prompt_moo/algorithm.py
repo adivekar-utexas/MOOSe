@@ -16,7 +16,12 @@ from morphic import Registry, Typed
 from tqdm import tqdm as ProgressBar
 
 from .data_input import Dataset
-from .data_structures import Batch, DatasetSample, Task
+from .data_structures import (
+    Batch,
+    DatasetSample,
+    NumericFeedback,
+    Task,
+)
 from .gradient_computer import GradientComputer
 from .llm_workers import LLMWorkerPool
 from .loss_computer import LossComputer
@@ -47,8 +52,9 @@ class PromptAlgorithm(Typed, Registry, ABC):
 
     # LLM pools (configured as LLMWorkerPool objects)
     task_llm: LLMWorkerPool
-    optimizer_llm: LLMWorkerPool
-    loss_llm: Optional[LLMWorkerPool] = None
+    gradient_llm: Optional[LLMWorkerPool] = None  # For gradient computation
+    optimizer_llm: LLMWorkerPool  # For prompt optimization
+    loss_llm: Optional[LLMWorkerPool] = None  # For textual feedback
 
     # Training hyperparameters
     steps: int
@@ -131,6 +137,10 @@ class PromptAlgorithm(Typed, Registry, ABC):
             observer.log_predictions(predictions)
             # print(f"  Generated {len(predictions)} predictions")
 
+            # Log algorithm context used for this step
+            algorithm_context = self._get_algorithm_context(step)
+            observer.log_algorithm_context(algorithm_context)
+
             # Step 2: Compute losses/feedback
             # print("Step 2: Computing losses...")
             feedbacks = loss_comp.compute(
@@ -139,7 +149,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
                 tasks=self.tasks,
                 llm_pool=self.loss_llm,
                 loss_batch_size=self.loss_batch_size,
-                **self._get_algorithm_context(step),
+                **algorithm_context,
             )
             observer.log_feedbacks(feedbacks)
             # print(f"  Computed feedbacks for {len(feedbacks)} tasks")
@@ -150,7 +160,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
                 feedbacks=feedbacks,
                 prompt_template=current_prompt,
                 tasks=self.tasks,
-                llm_pool=self.optimizer_llm,
+                llm_pool=self.gradient_llm,
                 gradient_batch_size=self.gradient_batch_size,
                 **self._get_algorithm_context(step),
             )
@@ -160,19 +170,28 @@ class PromptAlgorithm(Typed, Registry, ABC):
             # Step 4: Optimize prompt
             # print("Step 4: Optimizing prompt...")
             candidates_context = self._get_algorithm_context(step=step, batch=batch)
-            new_prompt = optimizer.optimize(
+            optimizer_result = optimizer.optimize(
                 gradients,
                 current_prompt,
                 self.tasks,
                 self.optimizer_llm,
                 **candidates_context,
             )
-            observer.log_prompt_update(current_prompt, new_prompt)
+            new_prompt = optimizer_result.new_prompt
+            observer.log_prompt_update(
+                current_prompt,
+                new_prompt,
+                meta_prompt=optimizer_result.meta_prompt,
+                optimizer_response=optimizer_result.raw_response,
+            )
             # print("  Generated new prompt")
 
             # Update algorithm state
             self._update_state(step, feedbacks, gradients, new_prompt)
             current_prompt = new_prompt
+
+            # Log updated algorithm state
+            observer.log_algorithm_state(self._get_algorithm_state())
             # print(current_prompt.to_str())
 
             # Evaluate if needed
@@ -228,6 +247,15 @@ class PromptAlgorithm(Typed, Registry, ABC):
         """
         pass
 
+    @abstractmethod
+    def _get_algorithm_state(self) -> Dict[str, Any]:
+        """Get current algorithm state for logging.
+
+        Returns:
+            Dict with algorithm-specific state (trajectory, previous_instructions, etc.)
+        """
+        pass
+
     def _sample_batch(
         self, *, data: pd.DataFrame, dataset: Dataset, step: int, full: bool = False
     ) -> Batch:
@@ -251,7 +279,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
             ground_truths = {}
 
             # Extract input columns
-            for col in dataset.pred_cols:
+            for col in dataset.input_cols:
                 if col in row:
                     inputs[col] = row[col]
 
@@ -368,23 +396,19 @@ class OPRO(PromptAlgorithm):
         """
         # Extract scores from feedbacks
         scores = {}
-        for task_key, feedback_list in feedbacks.items():
-            task_name = task_key if isinstance(task_key, str) else "|".join(task_key)
-            scores[task_name] = {}
+        for task, feedback_list in feedbacks.items():
+            scores[task.task_name] = {}
             for fb in feedback_list:
-                if hasattr(fb, "metric_name") and hasattr(fb, "value"):
-                    scores[task_name][fb.metric_name] = fb.value
+                if isinstance(fb, NumericFeedback):
+                    scores[task.task_name][fb.metric_name] = fb.value
 
         # Extract grads text
         grads = {}
-        for task_key, grad_list in gradients.items():
-            task_name = task_key if isinstance(task_key, str) else "|".join(task_key)
-            grads[task_name] = " ".join(g.gradient_text for g in grad_list)
+        for task, grad_list in gradients.items():
+            grads[task.task_name] = " ".join(g.gradient_text for g in grad_list)
 
         # Extract instructions
-        instructions = (
-            new_prompt.instruction if hasattr(new_prompt, "instruction") else {}
-        )
+        instructions = new_prompt.instruction
 
         # Build loss_fns dict for TrajectoryElement (simplified - just metadata)
         loss_fns = {}
@@ -402,6 +426,17 @@ class OPRO(PromptAlgorithm):
             loss_fns=loss_fns, scores=scores, grads=grads, instructions=instructions
         )
         self.trajectory.push(element)
+
+    def _get_algorithm_state(self) -> Dict[str, Any]:
+        """Get OPRO algorithm state.
+
+        Returns:
+            Dict with trajectory state
+        """
+        return {
+            "trajectory": self.trajectory,
+            "k": self.k,
+        }
 
 
 class GPO(PromptAlgorithm):
@@ -488,23 +523,19 @@ class GPO(PromptAlgorithm):
 
         ## Extract scores per task from feedback
         scores = {}
-        for task_key, feedback_list in feedbacks.items():
-            task_name = task_key if isinstance(task_key, str) else "|".join(task_key)
-            scores[task_name] = {}
+        for task, feedback_list in feedbacks.items():
+            scores[task.task_name] = {}
             for fb in feedback_list:
-                if hasattr(fb, "metric_name") and hasattr(fb, "value"):
-                    scores[task_name][fb.metric_name] = fb.value
+                if isinstance(fb, NumericFeedback):
+                    scores[task.task_name][fb.metric_name] = fb.value
 
         ## Extract gradients as textual descriptions
         grads = {}
-        for task_key, grad_list in gradients.items():
-            task_name = task_key if isinstance(task_key, str) else "|".join(task_key)
-            grads[task_name] = " ".join(g.gradient_text for g in grad_list)
+        for task, grad_list in gradients.items():
+            grads[task.task_name] = " ".join(g.gradient_text for g in grad_list)
 
         ## Extract the prompt instruction content
-        instructions = (
-            new_prompt.instruction if hasattr(new_prompt, "instruction") else {}
-        )
+        instructions = new_prompt.instruction
 
         ## Build loss_fns dictionary (metric + max/min objective)
         loss_fns = {}
@@ -522,6 +553,21 @@ class GPO(PromptAlgorithm):
             loss_fns=loss_fns, scores=scores, grads=grads, instructions=instructions
         )
         self.trajectory.push(element)
+
+    def _get_algorithm_state(self) -> Dict[str, Any]:
+        """Get GPO algorithm state.
+
+        Returns:
+            Dict with trajectory and GPO-specific parameters
+        """
+        return {
+            "trajectory": self.trajectory,
+            "k": self.k,
+            "warmup_steps": self.warmup_steps,
+            "use_warmup": self.use_warmup,
+            "initial_step_size": self.initial_step_size,
+            "final_step_size": self.final_step_size,
+        }
 
 
 class TextGrad(PromptAlgorithm):
@@ -583,7 +629,15 @@ class TextGrad(PromptAlgorithm):
             new_prompt: New prompt template
         """
         # Extract and store the new prompt instructions for next iteration
-        instructions = (
-            new_prompt.instruction if hasattr(new_prompt, "instruction") else {}
-        )
+        instructions = new_prompt.instruction
         self._previous_instructions = instructions
+
+    def _get_algorithm_state(self) -> Dict[str, Any]:
+        """Get TextGrad algorithm state.
+
+        Returns:
+            Dict with previous instructions
+        """
+        return {
+            "previous_instructions": self._previous_instructions,
+        }

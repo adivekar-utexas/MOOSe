@@ -14,29 +14,59 @@ from .data_structures import Batch, PredictionResult
 from .llm_workers import LLMWorkerPool
 from .prompt_template_utils import PromptTemplate
 
+# Export validator for use when creating LLM pools
+__all__ = ["TaskPredictor", "StandardTaskPredictor", "validate_task_response"]
 
-def _parse_json_response(response: str, **context) -> dict:
+
+def _parse_task_response(response: str, **context) -> dict:
     """Parse JSON from LLM response.
 
     Args:
         response: Raw LLM response text
 
     Returns:
-        Parsed JSON dict, or {"error": "...", "raw": response} on failure
+        Parsed JSON dict
+
+    Raises:
+        ValueError: If no valid JSON found or parsing fails
     """
     # Extract JSON block from response
+    response = response.strip().replace("{{", "{").replace("}}", "}")
     start = response.find("{")
     end = response.rfind("}") + 1
 
     if start == -1 or end == 0:
-        return {"error": "No JSON found", "raw": response}
+        raise ValueError(f"No JSON found in response: {response[:200]}")
 
-    json_str = response[start:end].replace("{{", "{").replace("}}", "}")
+    json_str = response[start:end]
 
     try:
         return json.loads(json_str)
-    except json.JSONDecodeError:
-        return {"error": "Failed to parse JSON", "raw": response}
+    except json.JSONDecodeError as e:
+        raise ValueError(f"Failed to parse JSON: {e}. Response: {response[:200]}")
+
+
+def validate_task_response(result: str, **context) -> bool:
+    """Validator for task predictor responses - ensures valid JSON.
+
+    Args:
+        result: Raw LLM response text
+        **context: Additional context (unused)
+
+    Returns:
+        True if response contains valid JSON, False otherwise
+    """
+    try:
+        start = result.find("{")
+        end = result.rfind("}") + 1
+        if start == -1 or end == 0:
+            return False
+        json_str = result[start:end].replace("{{", "{").replace("}}", "}")
+        json.loads(json_str)
+        return True
+    except (json.JSONDecodeError, ValueError):
+        return False
+
 
 class TaskPredictor(Typed, Registry, ABC):
     """Transforms dataset samples into predictions.
@@ -105,8 +135,8 @@ class StandardTaskPredictor(TaskPredictor):
 
         # Parse responses into PredictionResult
         results = []
-        for sample, response in zip(batch.samples, responses):
-            outputs = _parse_json_response(response)
+        for sample, prompt, response in zip(batch.samples, prompts, responses):
+            outputs = _parse_task_response(response)
             results.append(
                 PredictionResult(
                     sample_id=sample.sample_id,
@@ -117,6 +147,7 @@ class StandardTaskPredictor(TaskPredictor):
                         k: v for k, v in outputs.items() if isinstance(v, (int, float))
                     },
                     raw_response=response,
+                    prompt=prompt,  # Store the LLM input for observability
                 )
             )
         return results

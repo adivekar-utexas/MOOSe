@@ -21,7 +21,7 @@ class MockDataset(Dataset):
     dataset_name = "MockDataset"
     train_size = 20
     test_size = 10
-    pred_cols = ["text", "summary"]
+    input_cols = ["text", "summary"]
     gt_cols = ["fluency", "coherence"]
     
     @classmethod

@@ -9,15 +9,35 @@ from typing import Any, Dict, List, Literal, Optional
 from morphic import Typed
 
 
-class Task(Typed):
+class Task(Typed):  # Subclassing Typed makes Task immutable
     """Represents an evaluation task with name, description, and instruction.
 
     This is an immutable data container - once created, fields cannot be modified.
+
+    Task equality and hashing is based on task_name only, so tasks with the
+    same name are considered equal even if their instructions differ.
+
+    Attributes:
+        task_name: Human-readable name of the task (used for hashing)
+        task_description: Description of what the task does
+        task_instruction: Initial instruction for the task
+        gt_col: Column name in the dataset DataFrame containing ground truth values
     """
 
     task_name: str
     task_description: str
     task_instruction: str
+    gt_col: str  # Dataset column name for ground truth
+
+    def __hash__(self) -> int:
+        """Hash based on task_name only."""
+        return hash(self.task_name)
+
+    def __eq__(self, other: Any) -> bool:
+        """Equality based on task_name only."""
+        if not isinstance(other, Task):
+            return False
+        return self.task_name == other.task_name
 
     def __str__(self) -> str:
         return f"Task name: {self.task_name}\nTask description: {self.task_description}\nTask instruction: {self.task_instruction}"
@@ -35,7 +55,7 @@ class DatasetSample(Typed):
 
     Attributes:
         sample_id: Unique identifier for this sample
-        inputs: Dictionary of input features (pred_cols from dataset)
+        inputs: Dictionary of input features (input_cols from dataset)
         ground_truths: Dictionary of ground truth values (gt_cols from dataset)
     """
 
@@ -63,11 +83,13 @@ class PredictionResult(Typed):
         sample_id: ID of the sample that was predicted
         task_outputs: Dictionary mapping task names to predicted values
         raw_response: Raw text response from LLM before parsing
+        prompt: The prompt that was sent to the LLM (for full observability)
     """
 
     sample_id: str
     task_outputs: Dict[str, Any]
     raw_response: str
+    prompt: Optional[str] = None  # LLM input prompt
 
 
 class NumericFeedback(Typed):
@@ -110,9 +132,24 @@ class TextGradient(Typed):
         task_name: Name of the task (or combined task identifier)
         gradient_text: Text describing how to improve the prompt
         based_on_feedbacks: IDs of feedback objects this gradient was computed from
+        gradient_prompt: The prompt sent to LLM to generate this gradient
     """
 
     task_name: str
     gradient_text: str
     based_on_feedbacks: List[str]
     gradient_prompt: Optional[str]
+
+
+class OptimizerResult(Typed):
+    """Result from prompt optimizer including LLM interaction details.
+
+    Attributes:
+        new_prompt: The updated prompt template
+        meta_prompt: The meta-prompt sent to the optimizer LLM
+        raw_response: The raw response from the optimizer LLM
+    """
+
+    new_prompt: Any  # PromptTemplate (can't import due to circular dependency)
+    meta_prompt: str
+    raw_response: str

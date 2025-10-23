@@ -8,7 +8,9 @@ import json
 import os
 from datetime import datetime
 from typing import Any, Dict, List
+
 import pandas as pd
+
 from .data_structures import Batch, PredictionResult
 from .prompt_template_utils import PromptTemplate
 
@@ -95,12 +97,13 @@ class ObservabilityManager:
         """Log feedback/loss computations.
 
         Args:
-            feedbacks: Dict of feedbacks from loss computer
+            feedbacks: Dict of feedbacks from loss computer (keys are Task objects)
         """
         serialized_feedbacks = {}
-        for k, v in feedbacks.items():
-            key_str = k if isinstance(k, str) else "|".join(k)
-            serialized_feedbacks[key_str] = [fb.model_dump() for fb in v]
+        for task, feedback_list in feedbacks.items():
+            serialized_feedbacks[task.task_name] = [
+                fb.model_dump() for fb in feedback_list
+            ]
 
         self.current_step_data["feedbacks"] = {
             "num_tasks": len(feedbacks),
@@ -108,27 +111,99 @@ class ObservabilityManager:
         }
 
     def log_gradients(self, gradients: Dict):
-        """Log gradient computations.
+        """Log gradient computations including LLM prompts and responses.
 
         Args:
-            gradients: Dict of gradients from gradient computer
+            gradients: Dict of gradients from gradient computer (keys are Task objects)
         """
         serialized_gradients = {}
-        for k, v in gradients.items():
-            key_str = k if isinstance(k, str) else "|".join(k)
-            serialized_gradients[key_str] = [g.model_dump() for g in v]
+        for task, gradient_list in gradients.items():
+            serialized_gradients[task.task_name] = [
+                g.model_dump() for g in gradient_list
+            ]
 
         self.current_step_data["gradients"] = {
             "num_tasks": len(gradients),
             "gradients": serialized_gradients,
         }
 
-    def log_prompt_update(self, old_prompt: PromptTemplate, new_prompt: PromptTemplate):
-        """Log prompt update with full text storage.
+    def log_algorithm_context(self, context: Dict[str, Any]):
+        """Log algorithm-specific context passed to components.
+
+        Args:
+            context: Algorithm context dict (e.g., loss_functions, trajectory, etc.)
+        """
+        # Serialize trajectory if present
+        serialized_context = {}
+        for key, value in context.items():
+            if key == "trajectory" and value is not None:
+                # Serialize trajectory as list of elements
+                try:
+                    serialized_context["trajectory"] = [
+                        {
+                            "loss_fns": elem.loss_fns,
+                            "scores": elem.scores,
+                            "grads": elem.grads,
+                            "instructions": elem.instructions,
+                            "ranking_metric": elem.ranking_metric(),
+                        }
+                        for elem in value.get_topk()
+                    ]
+                    serialized_context["trajectory_k"] = value.k
+                except Exception:
+                    serialized_context["trajectory"] = str(value)
+            elif key == "batch":
+                # Skip batch - already logged separately
+                continue
+            else:
+                serialized_context[key] = value
+
+        self.current_step_data["algorithm_context"] = serialized_context
+
+    def log_algorithm_state(self, state: Dict[str, Any]):
+        """Log algorithm-specific state after updates.
+
+        Args:
+            state: Algorithm state dict (e.g., trajectory, previous_instructions, etc.)
+        """
+        # Similar serialization as context
+        serialized_state = {}
+        for key, value in state.items():
+            if key == "trajectory" and value is not None:
+                try:
+                    serialized_state["trajectory"] = [
+                        {
+                            "loss_fns": elem.loss_fns,
+                            "scores": elem.scores,
+                            "grads": elem.grads,
+                            "instructions": elem.instructions,
+                            "ranking_metric": elem.ranking_metric(),
+                        }
+                        for elem in value.get_topk()
+                    ]
+                    serialized_state["trajectory_k"] = value.k
+                    serialized_state["trajectory_size"] = len(value)
+                except Exception:
+                    serialized_state["trajectory"] = str(value)
+            else:
+                serialized_state[key] = value
+
+        self.current_step_data["algorithm_state"] = serialized_state
+
+    def log_prompt_update(
+        self,
+        old_prompt: PromptTemplate,
+        new_prompt: PromptTemplate,
+        meta_prompt: str = None,
+        optimizer_response: str = None,
+    ):
+        """Log prompt update with full text storage including optimizer LLM calls.
 
         Args:
             old_prompt: Previous prompt template
             new_prompt: New prompt template
+            meta_prompt: The meta-prompt sent to optimizer LLM
+            optimizer_response: The raw response from optimizer LLM
         """
         step = self.current_step_data["step"]
 
@@ -141,18 +216,35 @@ class ObservabilityManager:
         with open(new_prompt_path, "w") as f:
             f.write(new_prompt.to_str())
 
+        # Also save meta-prompt and optimizer response for full observability
+        if meta_prompt is not None:
+            meta_prompt_path = os.path.join(
+                self.prompts_dir, f"step_{step}_meta_prompt.txt"
+            )
+            with open(meta_prompt_path, "w") as f:
+                f.write(meta_prompt)
+
+        if optimizer_response is not None:
+            optimizer_response_path = os.path.join(
+                self.prompts_dir, f"step_{step}_optimizer_response.txt"
+            )
+            with open(optimizer_response_path, "w") as f:
+                f.write(optimizer_response)
+
         self.current_step_data["prompt_update"] = {
             "old_prompt_file": f"prompts/step_{step}_old.txt",
             "new_prompt_file": f"prompts/step_{step}_new.txt",
-            "old_instruction": old_prompt.instruction
-            if hasattr(old_prompt, "instruction")
-            else {},
-            "new_instruction": new_prompt.instruction
-            if hasattr(new_prompt, "instruction")
-            else {},
-            "instructions_changed": new_prompt.instruction
-            if hasattr(new_prompt, "instruction")
-            else {},
+            "old_instruction": getattr(old_prompt, "instruction", {}),
+            "new_instruction": getattr(new_prompt, "instruction", {}),
+            "instructions_changed": getattr(new_prompt, "instruction", {}),
+            "meta_prompt": meta_prompt,
+            "optimizer_response": optimizer_response,
+            "meta_prompt_file": f"prompts/step_{step}_meta_prompt.txt"
+            if meta_prompt is not None
+            else None,
+            "optimizer_response_file": f"prompts/step_{step}_optimizer_response.txt"
+            if optimizer_response is not None
+            else None,
         }
 
     def log_evaluation(self, step: int, results: Dict[str, Any]):
@@ -166,8 +258,8 @@ class ObservabilityManager:
         preds = results.get("prompt_predictions", [])
         inputs = results.get("dataset_inputs", [])
 
-        pred_map = {p.sample_id: p for p in preds if hasattr(p, "sample_id")}
-        input_map = {s.sample_id: s for s in inputs if hasattr(s, "sample_id")}
+        pred_map = {p.sample_id: p for p in preds}
+        input_map = {s.sample_id: s for s in inputs}
 
         ## Flatten rows
         flattened = []
@@ -182,8 +274,7 @@ class ObservabilityManager:
             # Flatten predicted outputs if they are dict-like (e.g., {"taskA": "...", "taskB": "..."})
             pred_flat = {f"pred_{k}": v for k, v in pred_outputs.items()}
 
-            raw_response = getattr(pred_obj, "raw_response",
-                                   None) if pred_obj else None
+            raw_response = getattr(pred_obj, "raw_response", None) if pred_obj else None
 
             row = {
                 "step": step,

@@ -6,35 +6,124 @@ This is Step 4 of the optimization pipeline.
 
 import json
 from abc import ABC, abstractmethod
-from typing import Dict, List, Tuple, Union
+from typing import Dict, List, Union
+
 import numpy as np
 from morphic import Registry, Typed
 
-from .loss_computer import LossComputer
-from .data_structures import Task, TextGradient, Batch, NumericFeedback, TextualFeedback
-from .task_predictor import TaskPredictor
+from .data_structures import Batch, OptimizerResult, Task, TextGradient
 from .llm_workers import LLMWorkerPool
 from .prompt_template_utils import PromptTemplate
-from .prompt_trajectory import PromptTrajectory, TrajectoryElement
+from .prompt_trajectory import PromptTrajectory
+
+# Export validator for use when creating LLM pools
+__all__ = [
+    "PromptOptimizer",
+    "LLMBasedOptimizer",
+    "OPROOptimizer",
+    "GPOOptimizer",
+    "TextGradOptimizer",
+    "validate_optimizer_response",
+]
+
+
+def validate_optimizer_response(result: str, **context) -> bool:
+    """Validator for optimizer responses - ensures valid JSON with instructions.
+
+    Args:
+        result: Raw LLM response text
+        **context: Additional context (unused)
+
+    Returns:
+        True if response contains valid JSON with instructions, False otherwise
+    """
+    try:
+        start = result.find("{")
+        end = result.rfind("}") + 1
+        if start == -1 or end == 0:
+            return False
+        json_str = result[start:end]
+        parsed = json.loads(json_str)
+        # Must have instructions key or be a dict of task names to instructions
+        if isinstance(parsed, dict):
+            if "instructions" in parsed or "instruction" in parsed:
+                return True
+            # Or it's a dict mapping task names to instructions
+            if len(parsed) > 0 and all(isinstance(v, str) for v in parsed.values()):
+                return True
+        return False
+    except (json.JSONDecodeError, ValueError):
+        return False
+
 
 class PromptOptimizer(Typed, Registry, ABC):
     """Transforms gradients into updated prompt.
 
     This is a transformer component that generates new prompts from gradients.
+
+    Subclasses must implement:
+    - create_meta_prompt(): Build the meta-prompt for the LLM
+    - parse_meta_prompt_response(): Parse the LLM response into instructions
     """
 
     _allow_subclass_override = True
 
     @abstractmethod
+    def create_meta_prompt(
+        self,
+        *,
+        gradients: Dict[Task, List[TextGradient]],
+        current_prompt: PromptTemplate,
+        tasks: List[Task],
+        **kwargs,
+    ) -> str:
+        """Create meta-prompt for prompt optimization.
+
+        Args:
+            gradients: Dict of gradients from gradient computer
+            current_prompt: Current prompt template
+            tasks: List of tasks
+            **kwargs: Algorithm-specific context
+
+        Returns:
+            Meta-prompt string for the LLM
+        """
+        pass
+
+    @abstractmethod
+    def parse_meta_prompt_response(
+        self, *, response: str, tasks: List[Task], **kwargs
+    ) -> Dict[str, str]:
+        """Parse LLM response into task instructions.
+
+        Args:
+            response: Raw LLM response text
+            tasks: List of tasks
+            **kwargs: Algorithm-specific context
+
+        Returns:
+            Dict mapping task names to new instructions
+
+        Raises:
+            ValueError: If parsing fails
+        """
+        pass
+
     def optimize(
         self,
-        gradients: Dict[Union[str, Tuple[str, ...]], List[TextGradient]],
+        gradients: Dict[Task, List[TextGradient]],
         current_prompt: PromptTemplate,
         tasks: List[Task],
         llm_pool: LLMWorkerPool,
         **kwargs,
-    ) -> PromptTemplate:
+    ) -> OptimizerResult:
         """Generate new prompt from gradients.
+
+        This default implementation:
+        1. Creates meta-prompt using create_meta_prompt()
+        2. Calls LLM
+        3. Parses response using parse_meta_prompt_response()
+        4. Creates new PromptTemplate
 
         Args:
             gradients: Dict of gradients from gradient computer
@@ -44,9 +133,60 @@ class PromptOptimizer(Typed, Registry, ABC):
             **kwargs: Algorithm-specific context
 
         Returns:
-            New PromptTemplate with updated instructions
+            OptimizerResult containing new PromptTemplate, meta_prompt, and raw_response
         """
-        pass
+        # Build meta-prompt
+        meta_prompt = self.create_meta_prompt(
+            gradients=gradients,
+            current_prompt=current_prompt,
+            tasks=tasks,
+            **kwargs,
+        )
+
+        # Call optimizer LLM
+        responses = llm_pool.call_batch([meta_prompt])
+        if len(responses) == 0:
+            raise ValueError(f"{self.__class__.__name__}: No responses from LLM")
+        response = responses[0]
+
+        # Parse response into new instructions
+        new_instructions = self.parse_meta_prompt_response(
+            response=response, tasks=tasks, **kwargs
+        )
+
+        if len(new_instructions) == 0:
+            raise ValueError(
+                f"{self.__class__.__name__}: Failed to parse any instructions from response: {response[:200]}"
+            )
+
+        # Update tasks with new instructions
+        updated_tasks = []
+        for task in tasks:
+            updated_tasks.append(
+                Task(
+                    task_name=task.task_name,
+                    task_description=task.task_description,
+                    task_instruction=new_instructions.get(
+                        task.task_name, task.task_instruction
+                    ),
+                    gt_col=task.gt_col,  # Preserve ground truth column mapping
+                )
+            )
+
+        # Create new prompt template
+        new_prompt = PromptTemplate.of(
+            "multi",
+            skeleton=current_prompt.skeleton,
+            instruction=new_instructions,
+            tasks=updated_tasks,
+        )
+
+        # Return result with LLM interaction details for observability
+        return OptimizerResult(
+            new_prompt=new_prompt,
+            meta_prompt=meta_prompt,
+            raw_response=response,
+        )
 
 
 class LLMBasedOptimizer(PromptOptimizer):
@@ -54,67 +194,13 @@ class LLMBasedOptimizer(PromptOptimizer):
 
     aliases = ["llm-based", "meta-prompt"]
 
-    def optimize(
+    def create_meta_prompt(
         self,
-        gradients: Dict[Union[str, Tuple[str, ...]], List[TextGradient]],
+        *,
+        gradients: Dict[Task, List[TextGradient]],
         current_prompt: PromptTemplate,
         tasks: List[Task],
-        llm_pool: LLMWorkerPool,
         **kwargs,
-    ) -> PromptTemplate:
-        """Generate new prompt using LLM meta-optimization.
-
-        Args:
-            gradients: Gradients from gradient computer
-            current_prompt: Current prompt template
-            tasks: List of tasks
-            llm_pool: LLM pool for optimization
-            **kwargs: Unused
-
-        Returns:
-            New PromptTemplate with updated instructions
-        """
-        # Build meta-prompt
-        meta_prompt = self._build_meta_prompt(gradients, current_prompt, tasks)
-
-        # Call optimizer LLM
-        try:
-            responses = llm_pool.call_batch([meta_prompt])
-            response = responses[0] if len(responses) > 0 else "{}"
-
-            # Parse response into new instructions
-            new_instructions = self._parse_instructions(response, tasks)
-
-            # Update tasks with new instructions
-            updated_tasks = []
-            for task in tasks:
-                if task.task_name in new_instructions:
-                    updated_tasks.append(
-                        Task(
-                            task_name=task.task_name,
-                            task_description=task.task_description,
-                            task_instruction=new_instructions[task.task_name],
-                        )
-                    )
-                else:
-                    updated_tasks.append(task)
-
-            # Create new prompt template
-            return PromptTemplate.of(
-                "multi",
-                skeleton=current_prompt.skeleton,
-                instruction=new_instructions,
-                tasks=updated_tasks,
-            )
-        except Exception:
-            # On error, return current prompt unchanged
-            return current_prompt
-
-    def _build_meta_prompt(
-        self,
-        gradients: Dict[Union[str, Tuple[str, ...]], List[TextGradient]],
-        current_prompt: PromptTemplate,
-        tasks: List[Task],
     ) -> str:
         """Build meta-prompt for optimization.
 
@@ -122,6 +208,7 @@ class LLMBasedOptimizer(PromptOptimizer):
             gradients: Gradients to incorporate
             current_prompt: Current prompt template
             tasks: List of tasks
+            **kwargs: Unused
 
         Returns:
             Meta-prompt string
@@ -133,9 +220,8 @@ Current prompt instructions:
         prompt += current_prompt.to_str()
         prompt += "\n\nImprovement suggestions:\n"
 
-        for task_key, grad_list in gradients.items():
-            task_name = task_key if isinstance(task_key, str) else ", ".join(task_key)
-            prompt += f"\nFor task '{task_name}':\n"
+        for task, grad_list in gradients.items():
+            prompt += f"\nFor task '{task.task_name}':\n"
             for grad in grad_list:
                 prompt += f"- {grad.gradient_text}\n"
 
@@ -155,23 +241,28 @@ Use these exact task names: {", ".join(task_names)}
 """
         return prompt
 
-    def _parse_instructions(self, response: str, tasks: List[Task]) -> Dict[str, str]:
+    def parse_meta_prompt_response(
+        self, *, response: str, tasks: List[Task], **kwargs
+    ) -> Dict[str, str]:
         """Parse instructions from LLM response.
 
         Args:
             response: Raw LLM response
             tasks: List of tasks
+            **kwargs: Unused
 
         Returns:
             Dict mapping task names to new instructions
+
+        Raises:
+            ValueError: If parsing fails
         """
-        # Extract JSON from response
+        response = response.strip().replace("{{", "{").replace("}}", "}")
         start = response.find("{")
         end = response.rfind("}") + 1
 
         if start == -1 or end == 0:
-            # No JSON found, return current instructions
-            return {t.task_name: t.task_instruction for t in tasks}
+            raise ValueError(f"No JSON found in response: {response[:200]}")
 
         json_str = response[start:end]
         try:
@@ -184,9 +275,9 @@ Use these exact task names: {", ".join(task_names)}
                 # Assume top-level keys are task names
                 return parsed
             else:
-                return {t.task_name: t.task_instruction for t in tasks}
-        except json.JSONDecodeError:
-            return {t.task_name: t.task_instruction for t in tasks}
+                raise ValueError(f"Invalid response format: {response[:200]}")
+        except json.JSONDecodeError as e:
+            raise ValueError(f"Failed to parse JSON: {e}. Response: {response[:200]}")
 
 
 class OPROOptimizer(PromptOptimizer):
@@ -194,26 +285,24 @@ class OPROOptimizer(PromptOptimizer):
 
     aliases = ["opro"]
 
-    def optimize(
+    def create_meta_prompt(
         self,
-        gradients: Dict[Union[str, Tuple[str, ...]], List[TextGradient]],
+        *,
+        gradients: Dict[Task, List[TextGradient]],
         current_prompt: PromptTemplate,
         tasks: List[Task],
-        llm_pool: LLMWorkerPool,
-        trajectory: PromptTrajectory,
         **kwargs,
-    ) -> PromptTemplate:
-        """Generate new prompt using OPRO's top-k trajectory approach.
+    ) -> str:
+        """Create meta-prompt using OPRO's top-k trajectory approach.
 
         Args:
             gradients: Gradients (used for scores in OPRO)
             current_prompt: Current prompt template
             tasks: List of tasks
-            llm_pool: LLM pool for optimization
             **kwargs: Must contain 'trajectory' for top-k tracking
 
         Returns:
-            New PromptTemplate with updated instructions
+            Meta-prompt string
         """
         # Get trajectory from kwargs
         trajectory = kwargs.get("trajectory")
@@ -234,61 +323,37 @@ Task names: {", ".join(task_names)}
 Return ONLY a valid JSON object in this format:
 {{
   "instructions": {{
-    "{task_names[0] if len(task_names) > 0 else "task1"}": "improved instruction",
+    "{task_names[0]}": "improved instruction",
     ...
   }}
 }}
 
 DO NOT include any explanations or text outside the JSON.
 """
+        return meta_prompt
 
-        try:
-            responses = llm_pool.call_batch([meta_prompt])
-            response = responses[0] if len(responses) > 0 else "{}"
-
-            new_instructions = self._parse_json(response)
-
-            # Ensure all tasks have instructions
-            for task in tasks:
-                if task.task_name not in new_instructions:
-                    new_instructions[task.task_name] = task.task_instruction
-
-            # Create updated tasks
-            updated_tasks = [
-                Task(
-                    task_name=task.task_name,
-                    task_description=task.task_description,
-                    task_instruction=new_instructions.get(
-                        task.task_name, task.task_instruction
-                    ),
-                )
-                for task in tasks
-            ]
-
-            return PromptTemplate.of(
-                "multi",
-                skeleton=current_prompt.skeleton,
-                instruction=new_instructions,
-                tasks=updated_tasks,
-            )
-        except Exception:
-            # On error, return current prompt
-            return current_prompt
-
-    def _parse_json(self, response: str) -> Dict[str, str]:
+    def parse_meta_prompt_response(
+        self, *, response: str, tasks: List[Task], **kwargs
+    ) -> Dict[str, str]:
         """Parse JSON response from LLM.
 
         Args:
             response: Raw LLM response
+            tasks: List of tasks
+            **kwargs: Unused
 
         Returns:
             Dict of instructions
+
+        Raises:
+            ValueError: If parsing fails
         """
+        response = response.strip().replace("{{", "{").replace("}}", "}")
         start = response.find("{")
         end = response.rfind("}") + 1
 
         if start == -1 or end == 0:
-            return {}
+            raise ValueError(f"No JSON found in response: {response[:200]}")
 
         json_str = response[start:end]
         try:
@@ -298,9 +363,10 @@ DO NOT include any explanations or text outside the JSON.
             elif isinstance(parsed, dict):
                 return parsed
             else:
-                return {}
-        except json.JSONDecodeError:
-            return {}
+                raise ValueError(f"Invalid response format: {response[:200]}")
+        except json.JSONDecodeError as e:
+            raise ValueError(f"Failed to parse JSON: {e}. Response: {response[:200]}")
+
 
 class GPOOptimizer(PromptOptimizer):
     """
@@ -310,6 +376,7 @@ class GPOOptimizer(PromptOptimizer):
     3. Evaluate each candidate
     4. Select best candidate and push to trajectory.
     """
+
     aliases = ["gpo"]
 
     def _calculate_step_size(self, step: int, **kwargs) -> Union[int, float]:
@@ -324,43 +391,52 @@ class GPOOptimizer(PromptOptimizer):
             current_step_size = initial_step_size * progress
 
         else:
-            progress = min(1.0, (step - warmup_steps) / max(1,
-                                                            total_steps - warmup_steps))
+            progress = min(
+                1.0, (step - warmup_steps) / max(1, total_steps - warmup_steps)
+            )
             cosine_decay = 0.5 * (1 + np.cos(np.pi * progress))
-            current_step_size = final_step_size + (
-                    initial_step_size - final_step_size) * cosine_decay
+            current_step_size = (
+                final_step_size + (initial_step_size - final_step_size) * cosine_decay
+            )
 
         return round(current_step_size, 2)
 
-    def optimize(
+    def create_meta_prompt(
         self,
-        gradients: Dict[Union[str, Tuple[str, ...]], List[TextGradient]],
+        *,
+        gradients: Dict[Task, List[TextGradient]],
         current_prompt: PromptTemplate,
         tasks: List[Task],
-        llm_pool: LLMWorkerPool,
         **kwargs,
-    ) -> PromptTemplate:
-        """Generate a new-prompt"""
+    ) -> str:
+        """Build GPO meta-prompt with trajectory and step-size scheduling.
 
-        batch : Batch = kwargs.get("batch")
+        Args:
+            gradients: Gradients from gradient computer
+            current_prompt: Current prompt template
+            tasks: List of tasks
+            **kwargs: Must contain 'batch' and 'trajectory'
+
+        Returns:
+            Meta-prompt string
+
+        Raises:
+            ValueError: If 'batch' is missing from kwargs
+        """
+        batch: Batch = kwargs.get("batch")
         if batch is None:
-            raise ValueError(
-                "[GPOOptimizer] Missing required 'batch' in kwargs")
+            raise ValueError("[GPOOptimizer] Missing required 'batch' in kwargs")
 
-        trajectory : PromptTrajectory = kwargs.get("trajectory")
+        trajectory: PromptTrajectory = kwargs.get("trajectory")
         step: int = batch.step
-        total_steps: int = kwargs.get("total_steps", 10)
-
 
         ## Cosine decay update percentage
         update_percentage = self._calculate_step_size(step=step, **kwargs)
-        # print(update_percentage)
 
         ## Build Meta prompt
         top_k_elements = trajectory.get_topk() if trajectory else []
         top_k_text = trajectory.get_top_k_str() if trajectory else "N/A"
         gradient_text = self._format_gradients_for_meta_prompt(gradients)
-        #print(gradient_text, "\n\n\n\n\n")
 
         # Example instruction placeholders
         example_instruction = ",\n".join(
@@ -393,62 +469,56 @@ The JSON structure should be:
 }}
             """.strip()
 
-        ## Query LLM for candidate generation
-        raw_response_list = llm_pool.call_batch([meta_prompt])
-        raw_response = raw_response_list[0] if len(raw_response_list) else ""
+        return meta_prompt
 
-        s = raw_response.find('{')
-        e = raw_response.rfind('}') + 1
+    def parse_meta_prompt_response(
+        self, *, response: str, tasks: List[Task], **kwargs
+    ) -> Dict[str, str]:
+        """Parse GPO meta-prompt response.
+
+        Args:
+            response: Raw LLM response
+            tasks: List of tasks
+            **kwargs: Unused
+
+        Returns:
+            Dict mapping task names to new instructions
+
+        Raises:
+            ValueError: If parsing fails
+        """
+        response = response.strip().replace("{{", "{").replace("}}", "}")
+        s = response.find("{")
+        e = response.rfind("}") + 1
 
         if s == -1 or e == 0:
-            print("[GPOOptimizer] No JSON object found in LLM output")
-            print(f"Raw output:\n{raw_response}")
-            candidate = {}
-        else:
-            json_str = raw_response[s:e]
-            try:
-                response_json = json.loads(json_str)
-                candidate = response_json.get("instruction", {})
-                #print(candidate)
-            except json.JSONDecodeError as ex:
-                print(f"[GPOOptimizer] Failed to parse JSON: {ex}")
-                print(f"Extracted string:\n{json_str}")
-                candidate = {}
+            raise ValueError(
+                f"[GPOOptimizer] No JSON object found in LLM output: {response[:200]}"
+            )
+
+        json_str = response[s:e]
+        try:
+            response_json = json.loads(json_str)
+            candidate = response_json.get("instruction", {})
+        except json.JSONDecodeError as ex:
+            raise ValueError(
+                f"[GPOOptimizer] Failed to parse JSON: {ex}. Extracted string: {json_str[:200]}"
+            )
 
         if not candidate or not isinstance(candidate, Dict):
-            print(
-                "[GPOOptimizer] Candidate has no instruction, returning current prompt")
-            return current_prompt
+            raise ValueError(
+                f"[GPOOptimizer] Failed to parse candidate instructions from response: {response[:200]}"
+            )
 
-        ## Update each task’s instruction directly from candidate dict
-        new_instructions = {
+        # Return instructions for each task
+        return {
             task.task_name: candidate.get(task.task_name, task.task_instruction)
             for task in tasks
         }
 
-        ## Create updated task objects (immutably)
-        updated_tasks = [
-            Task(
-                task_name=task.task_name,
-                task_description=task.task_description,
-                task_instruction=new_instructions[task.task_name],
-            )
-            for task in tasks
-        ]
-
-        ## Build new candidate prompt
-        candidate_prompt = PromptTemplate.of(
-            "multi",
-            skeleton=current_prompt.skeleton,
-            instruction=new_instructions,
-            tasks=updated_tasks,
-        )
-
-        print(
-            f"[GPOOptimizer] Step={step}: Updated {update_percentage}% of the prompt.")
-        return candidate_prompt
-
-    def _format_gradients_for_meta_prompt(self, gradients: Dict[Union[str, Tuple[str, ...]], List[TextGradient]]) -> str:
+    def _format_gradients_for_meta_prompt(
+        self, gradients: Dict[Task, List[TextGradient]]
+    ) -> str:
         formatted = []
         for task, grad_list in gradients.items():
             gtext = " ".join(g.gradient_text for g in grad_list)
@@ -469,38 +539,35 @@ class TextGradOptimizer(PromptOptimizer):
 
     aliases = ["textgrad"]
 
-    def optimize(
+    def create_meta_prompt(
         self,
-        gradients: Dict[Union[str, Tuple[str, ...]], List[TextGradient]],
+        *,
+        gradients: Dict[Task, List[TextGradient]],
         current_prompt: PromptTemplate,
         tasks: List[Task],
-        llm_pool: LLMWorkerPool,
         **kwargs,
-    ) -> PromptTemplate:
-        """
-        Generate an improved prompt based on textual gradients.
+    ) -> str:
+        """Create TextGrad meta-prompt based on current instructions and gradients.
 
         Args:
             gradients: Textual gradients for each task
             current_prompt: Current prompt template
             tasks: List of tasks
-            llm_pool: LLM worker pool for optimization
-            **kwargs: Additional context
+            **kwargs: Unused
 
         Returns:
-            Updated PromptTemplate with improved instructions
+            Meta-prompt string
         """
-
         # Format gradients for meta-prompt
         gradient_text = self._format_gradients_for_meta_prompt(gradients)
 
         # Get current instructions
-        current_instructions = current_prompt.instruction if hasattr(
-            current_prompt, "instruction") else {}
+        current_instructions = current_prompt.instruction
         current_instructions_text = "\n".join(
             [
                 f'  "{task.task_name}": "{current_instructions.get(task.task_name, task.task_instruction)}"'
-                for task in tasks]
+                for task in tasks
+            ]
         )
 
         # Example instruction placeholders
@@ -536,63 +603,55 @@ The JSON structure should be:
 }}
         """.strip()
 
-        # Query LLM for improved instructions
-        raw_response_list = llm_pool.call_batch([meta_prompt])
-        raw_response = raw_response_list[0] if len(raw_response_list) else ""
+        return meta_prompt
 
-        # Extract JSON from response
-        s = raw_response.find('{')
-        e = raw_response.rfind('}') + 1
+    def parse_meta_prompt_response(
+        self, *, response: str, tasks: List[Task], **kwargs
+    ) -> Dict[str, str]:
+        """Parse TextGrad meta-prompt response.
+
+        Args:
+            response: Raw LLM response
+            tasks: List of tasks
+            **kwargs: Unused
+
+        Returns:
+            Dict mapping task names to new instructions
+
+        Raises:
+            ValueError: If parsing fails
+        """
+        response = response.strip().replace("{{", "{").replace("}}", "}")
+        s = response.find("{")
+        e = response.rfind("}") + 1
 
         if s == -1 or e == 0:
-            print("[TextGradOptimizer] No JSON object found in LLM output")
-            print(f"Raw output:\n{raw_response}")
-            candidate = {}
-        else:
-            json_str = raw_response[s:e]
-            try:
-                response_json = json.loads(json_str)
-                candidate = response_json.get("instruction", {})
-            except json.JSONDecodeError as ex:
-                print(f"[TextGradOptimizer] Failed to parse JSON: {ex}")
-                print(f"Extracted string:\n{json_str}")
-                candidate = {}
+            raise ValueError(
+                f"[TextGradOptimizer] No JSON object found in LLM output: {response[:200]}"
+            )
+
+        json_str = response[s:e]
+        try:
+            response_json = json.loads(json_str)
+            candidate = response_json.get("instruction", {})
+        except json.JSONDecodeError as ex:
+            raise ValueError(
+                f"[TextGradOptimizer] Failed to parse JSON: {ex}. Extracted string: {json_str[:200]}"
+            )
 
         if not candidate or not isinstance(candidate, dict):
-            print(
-                "[TextGradOptimizer] Candidate has no instruction, returning current prompt")
-            return current_prompt
+            raise ValueError(
+                f"[TextGradOptimizer] Failed to parse candidate instructions from response: {response[:200]}"
+            )
 
-        # Update each task's instruction directly from candidate dict
-        new_instructions = {
+        # Return instructions for each task
+        return {
             task.task_name: candidate.get(task.task_name, task.task_instruction)
             for task in tasks
         }
 
-        # Create updated task objects (immutably)
-        updated_tasks = [
-            Task(
-                task_name=task.task_name,
-                task_description=task.task_description,
-                task_instruction=new_instructions[task.task_name],
-            )
-            for task in tasks
-        ]
-
-        # Build new prompt
-        new_prompt = PromptTemplate.of(
-            "multi",
-            skeleton=current_prompt.skeleton,
-            instruction=new_instructions,
-            tasks=updated_tasks,
-        )
-
-        #print("[TextGradOptimizer] Updated prompt based on textual gradients.")
-        return new_prompt
-
     def _format_gradients_for_meta_prompt(
-        self,
-        gradients: Dict[Union[str, Tuple[str, ...]], List[TextGradient]]
+        self, gradients: Dict[Task, List[TextGradient]]
     ) -> str:
         """Format gradients into readable text for meta-prompt."""
         formatted = []
