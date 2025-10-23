@@ -7,6 +7,7 @@ This is Step 3 of the optimization pipeline.
 from abc import ABC, abstractmethod
 from typing import Dict, List, Tuple, Union
 
+from concurry import TaskWorker
 from morphic import Registry, Typed
 
 from .data_structures import (
@@ -62,6 +63,10 @@ class StandardGradientComputer(GradientComputer):
 
     aliases = ["standard", "default"]
 
+    def post_initialize(self) -> None:
+        """Initialize with TaskWorker for parallel LLM calls."""
+        self._task_worker = TaskWorker.options(mode="thread", max_workers=100).init()
+
     def compute(
         self,
         feedbacks: Dict[
@@ -95,34 +100,26 @@ class StandardGradientComputer(GradientComputer):
             # Batch feedbacks for gradient computation
             feedback_batches = self._batch_feedbacks(feedback_list, batch_size)
 
-            gradients = []
+            # Submit all batches in parallel
+            futures = []
             for fb_batch in feedback_batches:
-                # Build gradient prompt
-                grad_prompt = self._build_gradient_prompt(
-                    fb_batch, task_key, prompt_template, tasks
+                future = self._task_worker.submit(
+                    self._process_gradient_batch,
+                    fb_batch,
+                    task_key,
+                    prompt_template,
+                    tasks,
+                    llm_pool,
                 )
+                futures.append(future)
 
-                # Call LLM
+            # Collect results
+            gradients = []
+            for future in futures:
                 try:
-                    responses = llm_pool.call_batch([grad_prompt])
-                    gradient_text = responses[0] if len(responses) > 0 else ""
-
-                    # Create TextGradient
-                    task_name_str = (
-                        task_key if isinstance(task_key, str) else "|".join(task_key)
-                    )
-                    feedback_ids = []
-                    for fb in fb_batch:
-                        if hasattr(fb, "aggregated_from_samples"):
-                            feedback_ids.extend(fb.aggregated_from_samples)
-
-                    gradient = TextGradient(
-                        task_name=task_name_str,
-                        gradient_text=gradient_text,
-                        based_on_feedbacks=feedback_ids,
-                        gradient_prompt=grad_prompt
-                    )
-                    gradients.append(gradient)
+                    gradient = future.result(timeout=300)
+                    if gradient is not None:
+                        gradients.append(gradient)
                 except Exception:
                     # Skip this batch on error
                     continue
@@ -130,6 +127,55 @@ class StandardGradientComputer(GradientComputer):
             result[task_key] = gradients
 
         return result
+
+    def _process_gradient_batch(
+        self,
+        fb_batch: List[Union[NumericFeedback, TextualFeedback]],
+        task_key: Union[str, Tuple[str, ...]],
+        prompt_template: PromptTemplate,
+        tasks: List[Task],
+        llm_pool: LLMWorkerPool,
+    ) -> Union[TextGradient, None]:
+        """Process a single feedback batch and generate gradient.
+
+        Args:
+            fb_batch: Batch of feedbacks
+            task_key: Task identifier
+            prompt_template: Current prompt template
+            tasks: List of tasks
+            llm_pool: LLM pool
+
+        Returns:
+            TextGradient or None if processing fails
+        """
+        try:
+            # Build gradient prompt
+            grad_prompt = self._build_gradient_prompt(
+                fb_batch, task_key, prompt_template, tasks
+            )
+
+            # Call LLM
+            responses = llm_pool.call_batch([grad_prompt])
+            gradient_text = responses[0] if len(responses) > 0 else ""
+
+            # Create TextGradient
+            task_name_str = (
+                task_key if isinstance(task_key, str) else "|".join(task_key)
+            )
+            feedback_ids = []
+            for fb in fb_batch:
+                if hasattr(fb, "aggregated_from_samples"):
+                    feedback_ids.extend(fb.aggregated_from_samples)
+
+            gradient = TextGradient(
+                task_name=task_name_str,
+                gradient_text=gradient_text,
+                based_on_feedbacks=feedback_ids,
+                gradient_prompt=grad_prompt,
+            )
+            return gradient
+        except Exception:
+            return None
 
     def _batch_feedbacks(
         self, feedbacks: List[Union[NumericFeedback, TextualFeedback]], batch_size: int
@@ -243,7 +289,7 @@ class OPROGradientComputer(GradientComputer):
                     task_name=task_name_str,
                     gradient_text=f"Average score: {avg_score:.4f}",
                     based_on_feedbacks=[],
-                    gradient_prompt=None
+                    gradient_prompt=None,
                 )
                 result[task_key] = [gradient]
             else:
@@ -256,6 +302,10 @@ class GPOGradientComputer(GradientComputer):
     """GPO GradientComputer: Generate textual gradients for candidate prompts using feedbacks."""
 
     aliases = ["gpo"]
+
+    def post_initialize(self) -> None:
+        """Initialize with TaskWorker for parallel LLM calls."""
+        self._task_worker = TaskWorker.options(mode="thread", max_workers=100).init()
 
     def compute(
         self,
@@ -282,49 +332,93 @@ class GPOGradientComputer(GradientComputer):
             Dict mapping task keys to lists of TextGradient
         """
         result = {}
+        futures = {}
 
+        # Submit all gradient computations in parallel
         for task_key, fb_list in feedbacks.items():
             if not fb_list:
                 result[task_key] = []
                 continue
 
+            future = self._task_worker.submit(
+                self._process_task_gradient,
+                fb_list,
+                task_key,
+                prompt_template,
+                tasks,
+                llm_pool,
+            )
+            futures[task_key] = future
+
+        # Collect results
+        for task_key, future in futures.items():
+            try:
+                gradient = future.result(timeout=300)
+                if gradient is not None:
+                    result[task_key] = [gradient]
+                else:
+                    result[task_key] = []
+            except Exception as e:
+                print(f"[WARN] Failed to compute gradient for {task_key}: {e}")
+                result[task_key] = []
+
+        return result
+
+    def _process_task_gradient(
+        self,
+        fb_list: List[Union[NumericFeedback, TextualFeedback]],
+        task_key: Union[str, Tuple[str, ...]],
+        prompt_template: PromptTemplate,
+        tasks: List[Task],
+        llm_pool: LLMWorkerPool,
+    ) -> Union[TextGradient, None]:
+        """Process gradient computation for a single task.
+
+        Args:
+            fb_list: List of feedbacks for this task
+            task_key: Task identifier
+            prompt_template: Current prompt template
+            tasks: List of tasks
+            llm_pool: LLM pool
+
+        Returns:
+            TextGradient or None if processing fails
+        """
+        try:
             # Build the gradient-generation prompt using the helper
             grad_prompt = self._build_gradient_prompt(
                 feedbacks=fb_list,
                 task_key=task_key,
                 prompt_template=prompt_template,
-                tasks=tasks
+                tasks=tasks,
             )
 
             # Call the LLM to compute a text gradient
-            try:
-                responses = llm_pool.call_batch([grad_prompt])
-                gradient_text = responses[0] if responses else ""
-            except Exception as e:
-                print(f"[WARN] Failed to compute gradient for {task_key}: {e}")
-                gradient_text = "(LLM call failed)"
+            responses = llm_pool.call_batch([grad_prompt])
+            gradient_text = responses[0] if responses else ""
 
             # Aggregate feedback IDs (if any)
             feedback_ids = []
             for fb in fb_list:
-                if hasattr(fb,
-                           "aggregated_from_samples") and fb.aggregated_from_samples:
+                if (
+                    hasattr(fb, "aggregated_from_samples")
+                    and fb.aggregated_from_samples
+                ):
                     feedback_ids.extend(fb.aggregated_from_samples)
 
             # Create and store the gradient
-            task_name_str = task_key if isinstance(task_key, str) else "|".join(
-                task_key)
+            task_name_str = (
+                task_key if isinstance(task_key, str) else "|".join(task_key)
+            )
             gradient = TextGradient(
                 task_name=task_name_str,
                 gradient_text=gradient_text,
                 based_on_feedbacks=feedback_ids,
                 gradient_prompt=grad_prompt,
             )
-
-            result[task_key] = [gradient]
-            # print(f"\n[DEBUG] Gradient for {task_name_str}:\n{gradient_text}\n")
-
-        return result
+            return gradient
+        except Exception:
+            return None
 
     def _build_gradient_prompt(
         self,
@@ -345,17 +439,18 @@ class GPOGradientComputer(GradientComputer):
         Returns:
             A string prompt for gradient generation
         """
-        task_name = task_key if isinstance(task_key, str) else ", ".join(
-            task_key)
+        task_name = task_key if isinstance(task_key, str) else ", ".join(task_key)
 
         # Separate numeric and textual feedback
         numeric_summary = [
             f"- {fb.metric_name}: {fb.value:.4f} ({fb.optimization_direction})"
-            for fb in feedbacks if isinstance(fb, NumericFeedback)
+            for fb in feedbacks
+            if isinstance(fb, NumericFeedback)
         ]
         textual_summary = [
-            f"- {fb.feedback_text}" for fb in feedbacks if
-            isinstance(fb, TextualFeedback)
+            f"- {fb.feedback_text}"
+            for fb in feedbacks
+            if isinstance(fb, TextualFeedback)
         ]
 
         prompt = f"""You are optimizing the task: {task_name}
@@ -365,9 +460,9 @@ Current prompt instructions:
 
 Feedback on performance:
 Numeric feedback:
-{'\n'.join(numeric_summary) if numeric_summary else 'None'}
+{"\n".join(numeric_summary) if numeric_summary else "None"}
 Textual feedback:
-{'\n'.join(textual_summary) if textual_summary else 'None'}
+{"\n".join(textual_summary) if textual_summary else "None"}
 
 Based on this feedback, suggest how to update or improve the instructions for this task.
 Focus on clarity, correctness, and alignment with the intended goal.
@@ -385,10 +480,15 @@ class TextGradGradientComputer(GradientComputer):
 
     aliases = ["textgrad"]
 
+    def post_initialize(self) -> None:
+        """Initialize with TaskWorker for parallel LLM calls."""
+        self._task_worker = TaskWorker.options(mode="thread", max_workers=100).init()
+
     def compute(
         self,
-        feedbacks: Dict[Union[str, Tuple[str, ...]], List[
-            Union[NumericFeedback, TextualFeedback]]],
+        feedbacks: Dict[
+            Union[str, Tuple[str, ...]], List[Union[NumericFeedback, TextualFeedback]]
+        ],
         prompt_template: PromptTemplate,
         tasks: List[Task],
         llm_pool: LLMWorkerPool,
@@ -410,49 +510,93 @@ class TextGradGradientComputer(GradientComputer):
             Dict mapping task keys to lists of TextGradient
         """
         result = {}
+        futures = {}
 
+        # Submit all gradient computations in parallel
         for task_key, fb_list in feedbacks.items():
             if not fb_list:
                 result[task_key] = []
                 continue
 
+            future = self._task_worker.submit(
+                self._process_task_gradient,
+                fb_list,
+                task_key,
+                prompt_template,
+                tasks,
+                llm_pool,
+            )
+            futures[task_key] = future
+
+        # Collect results
+        for task_key, future in futures.items():
+            try:
+                gradient = future.result(timeout=300)
+                if gradient is not None:
+                    result[task_key] = [gradient]
+                else:
+                    result[task_key] = []
+            except Exception as e:
+                print(f"[WARN] Failed to compute gradient for {task_key}: {e}")
+                result[task_key] = []
+
+        return result
+
+    def _process_task_gradient(
+        self,
+        fb_list: List[Union[NumericFeedback, TextualFeedback]],
+        task_key: Union[str, Tuple[str, ...]],
+        prompt_template: PromptTemplate,
+        tasks: List[Task],
+        llm_pool: LLMWorkerPool,
+    ) -> Union[TextGradient, None]:
+        """Process gradient computation for a single task.
+
+        Args:
+            fb_list: List of feedbacks for this task
+            task_key: Task identifier
+            prompt_template: Current prompt template
+            tasks: List of tasks
+            llm_pool: LLM pool
+
+        Returns:
+            TextGradient or None if processing fails
+        """
+        try:
             # Build the gradient-generation prompt using the helper
             grad_prompt = self._build_gradient_prompt(
                 feedbacks=fb_list,
                 task_key=task_key,
                 prompt_template=prompt_template,
-                tasks=tasks
+                tasks=tasks,
             )
 
             # Call the LLM to compute a text gradient
-            try:
-                responses = llm_pool.call_batch([grad_prompt])
-                gradient_text = responses[0] if responses else ""
-            except Exception as e:
-                print(f"[WARN] Failed to compute gradient for {task_key}: {e}")
-                gradient_text = "(LLM call failed)"
+            responses = llm_pool.call_batch([grad_prompt])
+            gradient_text = responses[0] if responses else ""
 
             # Aggregate feedback IDs (if any)
             feedback_ids = []
             for fb in fb_list:
-                if hasattr(fb,
-                           "aggregated_from_samples") and fb.aggregated_from_samples:
+                if (
+                    hasattr(fb, "aggregated_from_samples")
+                    and fb.aggregated_from_samples
+                ):
                     feedback_ids.extend(fb.aggregated_from_samples)
 
             # Create and store the gradient
-            task_name_str = task_key if isinstance(task_key, str) else "|".join(
-                task_key)
+            task_name_str = (
+                task_key if isinstance(task_key, str) else "|".join(task_key)
+            )
             gradient = TextGradient(
                 task_name=task_name_str,
                 gradient_text=gradient_text,
                 based_on_feedbacks=feedback_ids,
                 gradient_prompt=grad_prompt,
             )
-
-            result[task_key] = [gradient]
-            #print(f"\n[DEBUG] Gradient for {task_name_str}:\n{gradient_text}\n")
-
-        return result
+            return gradient
+        except Exception:
+            return None
 
     def _build_gradient_prompt(
         self,
@@ -475,13 +619,13 @@ class TextGradGradientComputer(GradientComputer):
         Returns:
             A string prompt for gradient generation
         """
-        task_name = task_key if isinstance(task_key, str) else ", ".join(
-            task_key)
+        task_name = task_key if isinstance(task_key, str) else ", ".join(task_key)
 
         # Extract only textual feedback (TextGrad doesn't use numeric)
         textual_summary = [
             f"- {fb.textual_feedback if hasattr(fb, 'textual_feedback') else fb.feedback_text}"
-            for fb in feedbacks if isinstance(fb, TextualFeedback)
+            for fb in feedbacks
+            if isinstance(fb, TextualFeedback)
         ]
 
         prompt = f"""You are optimizing the task: {task_name}
@@ -490,7 +634,7 @@ Current prompt instructions:
 {prompt_template.to_str()}
 
 Textual feedback on performance:
-{chr(10).join(textual_summary) if textual_summary else 'No feedback available'}
+{chr(10).join(textual_summary) if textual_summary else "No feedback available"}
 
 Based on this textual feedback, suggest how to update or improve the instructions for this task.
 Focus on addressing the specific issues mentioned in the feedback.
