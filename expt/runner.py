@@ -2,7 +2,8 @@ import os
 from typing import Any, Dict
 
 from prompt_moo.algorithm import GPO, OPRO, TextGrad
-from prompt_moo.data_structures import Dataset, Task
+from prompt_moo.data_input import Dataset
+from prompt_moo.data_structures import Task
 from prompt_moo.llm_workers import LLMWorkerPool
 from prompt_moo.prompt_template_utils import PromptTemplate
 
