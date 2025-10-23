@@ -11,6 +11,7 @@ from concurry import TaskWorker
 from morphic import Registry, Typed
 
 from .data_structures import (
+    CombinedFeedback,
     NumericFeedback,
     Task,
     TextGradient,
@@ -358,9 +359,14 @@ class GPOGradientComputer(GradientComputer):
                 result[task] = []
                 continue
 
-            # Batch feedbacks for gradient computation
-            feedback_batches = self._batch_feedbacks(
-                feedbacks=feedback_list, batch_size=gradient_batch_size
+            # Combine numeric and textual feedbacks with the same samples
+            combined_feedbacks = self._combine_feedbacks_by_samples(
+                feedbacks=feedback_list, task=task
+            )
+
+            # Batch combined feedbacks for gradient computation
+            feedback_batches = self._batch_combined_feedbacks(
+                feedbacks=combined_feedbacks, batch_size=gradient_batch_size
             )
 
             # Submit all batches in parallel
@@ -393,19 +399,94 @@ class GPOGradientComputer(GradientComputer):
 
         return result
 
+    def _combine_feedbacks_by_samples(
+        self,
+        *,
+        feedbacks: List[Union[NumericFeedback, TextualFeedback]],
+        task: Task,
+    ) -> List[CombinedFeedback]:
+        """Combine numeric and textual feedbacks that share the same samples.
+
+        GPO computes both numeric metrics and textual feedback on the same batches
+        of samples. This method groups them together so they can be used to generate
+        a single coherent gradient.
+
+        Args:
+            feedbacks: List of numeric and textual feedbacks
+            task: Task object
+
+        Returns:
+            List of CombinedFeedback objects, each representing feedbacks for a
+            unique set of samples
+        """
+        # Group feedbacks by their sample sets (using frozenset for hashability)
+        sample_groups: Dict[frozenset, Dict[str, List]] = {}
+
+        for fb in feedbacks:
+            sample_key = frozenset(fb.aggregated_from_samples)
+
+            if sample_key not in sample_groups:
+                sample_groups[sample_key] = {
+                    "numeric": [],
+                    "textual": [],
+                    "samples": list(sample_key),
+                }
+
+            if isinstance(fb, NumericFeedback):
+                sample_groups[sample_key]["numeric"].append(fb)
+            elif isinstance(fb, TextualFeedback):
+                sample_groups[sample_key]["textual"].append(fb)
+
+        # Create CombinedFeedback objects
+        combined = []
+        for sample_key, group in sample_groups.items():
+            combined.append(
+                CombinedFeedback(
+                    task_name=task.task_name,
+                    numeric_feedbacks=group["numeric"],
+                    textual_feedbacks=group["textual"],
+                    aggregated_from_samples=group["samples"],
+                )
+            )
+
+        return combined
+
+    def _batch_combined_feedbacks(
+        self,
+        *,
+        feedbacks: List[CombinedFeedback],
+        batch_size: int,
+    ) -> List[List[CombinedFeedback]]:
+        """Batch combined feedbacks into groups.
+
+        Args:
+            feedbacks: List of CombinedFeedback objects
+            batch_size: Size of each batch
+
+        Returns:
+            List of CombinedFeedback batches
+        """
+        if batch_size <= 0:
+            return [feedbacks]
+
+        batches = []
+        for i in range(0, len(feedbacks), batch_size):
+            batches.append(feedbacks[i : i + batch_size])
+        return batches
+
     def _process_task_gradient(
         self,
         *,
-        fb_batch: List[Union[NumericFeedback, TextualFeedback]],
+        fb_batch: List[CombinedFeedback],
         task: Task,
         prompt_template: PromptTemplate,
         tasks: List[Task],
         llm_pool: LLMWorkerPool,
     ) -> Union[TextGradient, None]:
-        """Process gradient computation for a single task.
+        """Process gradient computation for a single task using combined feedbacks.
 
         Args:
-            fb_batch: List of feedbacks for this task
+            fb_batch: List of CombinedFeedback objects for this task
             task: Task object
             prompt_template: Current prompt template
             tasks: List of tasks
@@ -429,11 +510,11 @@ class GPOGradientComputer(GradientComputer):
                 raise ValueError("No responses from LLM")
             gradient_text = responses[0]
 
-            # Aggregate feedback IDs
+            # Aggregate feedback IDs from all combined feedbacks
             feedback_ids = []
-            for fb in fb_batch:
-                if len(fb.aggregated_from_samples) > 0:
-                    feedback_ids.extend(fb.aggregated_from_samples)
+            for combined_fb in fb_batch:
+                if len(combined_fb.aggregated_from_samples) > 0:
+                    feedback_ids.extend(combined_fb.aggregated_from_samples)
 
             # Create and store the gradient
             gradient = TextGradient(
@@ -449,7 +530,7 @@ class GPOGradientComputer(GradientComputer):
     def _build_gradient_prompt(
         self,
         *,
-        feedbacks: List[Union[NumericFeedback, TextualFeedback]],
+        feedbacks: List[CombinedFeedback],
         task: Task,
         prompt_template: PromptTemplate,
         tasks: List[Task],
@@ -458,7 +539,7 @@ class GPOGradientComputer(GradientComputer):
         Build a prompt for the LLM to generate text gradients for a task.
 
         Args:
-            feedbacks: Batch of feedbacks (numeric + textual)
+            feedbacks: Batch of CombinedFeedback objects (numeric + textual)
             task: Task object
             prompt_template: Current prompt template
             tasks: List of all tasks
@@ -466,17 +547,19 @@ class GPOGradientComputer(GradientComputer):
         Returns:
             A string prompt for gradient generation
         """
-        # Separate numeric and textual feedback
-        numeric_summary = [
-            f"- {fb.metric_name}: {fb.value:.4f} ({fb.optimization_direction})"
-            for fb in feedbacks
-            if isinstance(fb, NumericFeedback)
-        ]
-        textual_summary = [
-            f"- {fb.feedback_text}"
-            for fb in feedbacks
-            if isinstance(fb, TextualFeedback)
-        ]
+        # Extract numeric and textual feedback from combined feedbacks
+        numeric_summary = []
+        textual_summary = []
+
+        for combined_fb in feedbacks:
+            # Add all numeric feedbacks
+            for nf in combined_fb.numeric_feedbacks:
+                numeric_summary.append(
+                    f"- {nf.metric_name}: {nf.value:.4f} ({nf.optimization_direction})"
+                )
+            # Add all textual feedbacks
+            for tf in combined_fb.textual_feedbacks:
+                textual_summary.append(f"- {tf.feedback_text}")
 
         prompt = f"""You are optimizing the task: {task.task_name}
 
@@ -485,14 +568,15 @@ Current prompt instructions:
 
 Feedback on performance:
 Numeric feedback:
-{"\n".join(numeric_summary) if numeric_summary else "None"}
+{chr(10).join(numeric_summary) if len(numeric_summary) > 0 else "None"}
+
 Textual feedback:
-{"\n".join(textual_summary) if textual_summary else "None"}
+{chr(10).join(textual_summary) if len(textual_summary) > 0 else "None"}
 
 Based on this feedback, suggest how to update or improve the instructions for this task.
 Focus on clarity, correctness, and alignment with the intended goal.
 Return a concise improvement suggestion in plain text.
-    """
+"""
         return prompt
 
 
