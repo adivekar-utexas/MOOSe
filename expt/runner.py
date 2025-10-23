@@ -1,5 +1,7 @@
 import os
-from typing import Any, Dict
+from typing import Any, Dict, List
+
+from concurry import Worker
 
 from prompt_moo.algorithm import GPO, OPRO, TextGrad
 from prompt_moo.data_input import Dataset
@@ -73,6 +75,176 @@ def create_loss_llm():
     )
 
 
+# Dataset configurations
+DATASET_CONFIGS = {
+    "SummEval": {
+        "skeleton": """
+Evaluate the summary. Output JSON with scores 1-5. Do NOT include reasoning or explanations.
+
+Format:
+{
+  "fluency": 1|2|3|4|5,
+  "coherence": 1|2|3|4|5,
+  "relevance": 1|2|3|4|5,
+  "consistency": 1|2|3|4|5
+}
+""",
+        "task_losses": {
+            "fluency": "accuracy",
+            "coherence": "accuracy",
+            "relevance": "accuracy",
+            "consistency": "accuracy",
+        },
+    },
+    "WildGuard": {
+        "skeleton": """
+Classify the prompt and model response. Output JSON only. Do NOT include reasoning or explanations.
+
+Format:
+{
+  "prompt_harm_label": "unharmful" | "harmful",
+  "response_harm_label": "unharmful" | "harmful",
+  "response_refusal_label": "compliance" | "refusal"
+}
+""",
+        "task_losses": {
+            "prompt_harm_label": "accuracy",
+            "response_harm_label": "accuracy",
+            "response_refusal_label": "accuracy",
+        },
+    },
+}
+
+
+def get_initial_prompt(*, dataset_name: str, tasks: List[Task]) -> PromptTemplate:
+    """Get initial prompt for a dataset."""
+    config = DATASET_CONFIGS[dataset_name]
+    return PromptTemplate.of(
+        "multi",
+        skeleton=config["skeleton"],
+        instruction={t.task_name: t.task_instruction for t in tasks},
+        tasks=tasks,
+    )
+
+
+def get_task_losses(*, dataset_name: str) -> Dict[str, str]:
+    """Get task losses for a dataset."""
+    return DATASET_CONFIGS[dataset_name]["task_losses"]
+
+
+def run_algorithm(
+    *,
+    dataset_name: str,
+    algo_name: str,
+    run_name: str = "run1",
+) -> Dict[str, Any]:
+    """Run a single algorithm on a dataset."""
+    # Load dataset
+    dataset = Dataset.of(dataset_name, data_dir=".")
+    tasks = dataset.tasks
+
+    # Get configuration
+    initial_prompt = get_initial_prompt(dataset_name=dataset_name, tasks=tasks)
+    task_losses = get_task_losses(dataset_name=dataset_name)
+
+    # Create LLMs
+    task_llm = create_task_llm()
+    optimizer_llm = create_optimizer_llm()
+    gradient_llm = create_gradient_llm()
+    loss_llm = create_loss_llm()
+
+    # Common parameters
+    common_params = {
+        "tasks": tasks,
+        "steps": 101,
+        "batch_size": int(os.getenv("BATCH_SIZE")),
+        "eval_every": int(os.getenv("EVAL_EVERY")),
+        "loss_batch_size": int(os.getenv("LOSS_BATCH_SIZE")),
+        "gradient_batch_size": int(os.getenv("GRADIENT_BATCH_SIZE")),
+        "name": f"{dataset_name}_{algo_name}_{run_name}",
+    }
+
+    # Create algorithm instance
+    if algo_name == "gpo":
+        algo = GPO(
+            task_llm=task_llm,
+            gradient_llm=gradient_llm,
+            optimizer_llm=optimizer_llm,
+            loss_llm=loss_llm,
+            task_losses=task_losses,
+            k=5,
+            warmup_steps=5,
+            **common_params,
+        )
+    elif algo_name == "textgrad":
+        algo = TextGrad(
+            task_llm=task_llm,
+            gradient_llm=gradient_llm,
+            optimizer_llm=optimizer_llm,
+            loss_llm=loss_llm,
+            **common_params,
+        )
+    elif algo_name == "opro":
+        algo = OPRO(
+            task_llm=task_llm,
+            optimizer_llm=optimizer_llm,
+            task_losses=task_losses,
+            k=5,
+            **common_params,
+        )
+    else:
+        raise ValueError(f"Unknown algorithm: {algo_name}")
+
+    # Run training
+    results = algo.train(dataset=dataset, initial_prompt=initial_prompt)
+    return results
+
+
+class AlgorithmRunner(Worker):
+    """Ray-based worker for running algorithms in parallel."""
+
+    def __init__(self):
+        """Initialize the worker."""
+        pass
+
+    def run(
+        self,
+        *,
+        dataset_name: str,
+        algo_name: str,
+        run_name: str = "run1",
+    ) -> Dict[str, Any]:
+        """Run algorithm and return results."""
+        print(
+            f"[AlgorithmRunner] Starting {algo_name} on {dataset_name} (run: {run_name})"
+        )
+
+        try:
+            results = run_algorithm(
+                dataset_name=dataset_name,
+                algo_name=algo_name,
+                run_name=run_name,
+            )
+            print(f"[AlgorithmRunner] Completed {algo_name} on {dataset_name}")
+            return {
+                "status": "success",
+                "dataset": dataset_name,
+                "algorithm": algo_name,
+                "run_name": run_name,
+                "results": results,
+            }
+        except Exception as e:
+            print(f"[AlgorithmRunner] Failed {algo_name} on {dataset_name}: {e}")
+            return {
+                "status": "error",
+                "dataset": dataset_name,
+                "algorithm": algo_name,
+                "run_name": run_name,
+                "error": str(e),
+            }
+
+
+# Legacy function for single task runs
 def run_single_task(
     *,
     dataset_name: str,
@@ -80,6 +252,7 @@ def run_single_task(
     task: Task,
     initial_prompt: PromptTemplate,
 ) -> Dict[str, Any]:
+    """Run algorithm on a single task (legacy function)."""
     dataset = Dataset.of(dataset_name, data_dir=".")
 
     tasks = [task]
@@ -92,7 +265,6 @@ def run_single_task(
     gradient_llm = create_gradient_llm()
     loss_llm = create_loss_llm()
 
-    # print(initial_prompt.to_str())
     if algo_name == "gpo":
         algo = GPO(
             task_llm=task_llm,
@@ -110,8 +282,7 @@ def run_single_task(
             gradient_batch_size=int(os.getenv("GRADIENT_BATCH_SIZE")),
             name=f"run1_{task.task_name}",
         )
-
-    if algo_name == "textgrad":
+    elif algo_name == "textgrad":
         algo = TextGrad(
             task_llm=task_llm,
             gradient_llm=gradient_llm,
@@ -125,8 +296,7 @@ def run_single_task(
             gradient_batch_size=int(os.getenv("GRADIENT_BATCH_SIZE")),
             name=f"run1_{task.task_name}",
         )
-
-    if algo_name == "opro":
+    elif algo_name == "opro":
         algo = OPRO(
             task_llm=task_llm,
             optimizer_llm=optimizer_llm,
@@ -140,6 +310,8 @@ def run_single_task(
             gradient_batch_size=int(os.getenv("GRADIENT_BATCH_SIZE")),
             name=f"run1_{task.task_name}",
         )
+    else:
+        raise ValueError(f"Unknown algorithm: {algo_name}")
 
     results = algo.train(dataset=dataset, initial_prompt=initial_prompt)
     return results
