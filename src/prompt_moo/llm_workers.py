@@ -130,8 +130,8 @@ class LLMWorkerPool(Typed):
     input_tokens_per_minute: int = 10_000_000
     output_tokens_per_minute: int = 1_000_000
     temperature: float
-    max_tokens: int = 4096
-    num_retries: int = 5
+    max_tokens: int
+    num_retries: int = 10
     retry_algorithm: RetryAlgorithm = RetryAlgorithm.Exponential
     retry_wait: float = 1.0
     retry_jitter: float = 0.3

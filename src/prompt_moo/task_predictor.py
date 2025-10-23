@@ -18,7 +18,7 @@ from .prompt_template_utils import PromptTemplate
 __all__ = ["TaskPredictor", "StandardTaskPredictor", "validate_task_response"]
 
 
-def _parse_task_response(response: str, **context) -> dict:
+def parse_task_response(response: str, **context) -> dict:
     """Parse JSON from LLM response.
 
     Args:
@@ -136,7 +136,7 @@ class StandardTaskPredictor(TaskPredictor):
         # Parse responses into PredictionResult
         results = []
         for sample, prompt, response in zip(batch.samples, prompts, responses):
-            outputs = _parse_task_response(response)
+            outputs = parse_task_response(response)
             results.append(
                 PredictionResult(
                     sample_id=sample.sample_id,

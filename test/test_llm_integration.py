@@ -191,17 +191,17 @@ class TestParsingFailures:
 
     def test_task_predictor_parsing_failure_raises_error(self):
         """Test that task predictor raises error on parsing failure."""
-        from prompt_moo.task_predictor import _parse_task_response
+        from prompt_moo.task_predictor import parse_task_response
 
         with pytest.raises(ValueError, match="No JSON found"):
-            _parse_task_response("This is not JSON")
+            parse_task_response("This is not JSON")
 
     def test_task_predictor_invalid_json_raises_error(self):
         """Test that task predictor raises error on invalid JSON."""
-        from prompt_moo.task_predictor import _parse_task_response
+        from prompt_moo.task_predictor import parse_task_response
 
         with pytest.raises(ValueError, match="No JSON found"):
-            _parse_task_response('{"incomplete": ')
+            parse_task_response('{"incomplete": ')
 
 
 class TestGradientLLMSeparation:
