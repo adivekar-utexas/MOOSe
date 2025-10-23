@@ -6,18 +6,28 @@ from prompt_moo.data_input import Dataset
 from prompt_moo.data_structures import Task
 from prompt_moo.llm_workers import LLMWorkerPool
 from prompt_moo.prompt_template_utils import PromptTemplate
+from prompt_moo.task_predictor import parse_task_response
+
+
+def parse_task_response_retry_until(response: str) -> dict:
+    try:
+        parse_task_response(response)
+        return True
+    except Exception:
+        return False
 
 
 def create_task_llm():
     return LLMWorkerPool(
         name="task_llm",
         worker_class="openrouter",
-        model_name="meta-llama/llama-3.1-8b-instruct",
         api_key=os.getenv("OPENROUTER_API_KEY"),
+        model_name="meta-llama/llama-3.1-8b-instruct",
+        temperature=0.1,
         max_workers=100,
         worker_mode="thread",
-        temperature=0.1,
-        retry_until=None,
+        retry_until=parse_task_response_retry_until,
+        max_tokens=1000,
     )
 
 
@@ -25,12 +35,13 @@ def create_optimizer_llm():
     return LLMWorkerPool(
         name="optimizer_llm",
         worker_class="openrouter",
-        model_name="meta-llama/llama-3.1-70b-instruct",
         api_key=os.getenv("OPENROUTER_API_KEY"),
+        model_name="meta-llama/llama-3.1-70b-instruct",
+        temperature=1.0,
         max_workers=30,
         worker_mode="thread",
-        temperature=1.0,
         retry_until=None,
+        max_tokens=4096,
     )
 
 
@@ -38,12 +49,13 @@ def create_gradient_llm():
     return LLMWorkerPool(
         name="gradient_llm",
         worker_class="openrouter",
-        model_name="meta-llama/llama-3.1-70b-instruct",
         api_key=os.getenv("OPENROUTER_API_KEY"),
+        model_name="meta-llama/llama-3.1-70b-instruct",
+        temperature=0.1,
         max_workers=30,
         worker_mode="thread",
-        temperature=0.1,
         retry_until=None,
+        max_tokens=4096,
     )
 
 
@@ -51,12 +63,13 @@ def create_loss_llm():
     return LLMWorkerPool(
         name="loss_llm",
         worker_class="openrouter",
-        model_name="meta-llama/llama-3.1-70b-instruct",
         api_key=os.getenv("OPENROUTER_API_KEY"),
+        model_name="meta-llama/llama-3.1-70b-instruct",
+        temperature=0.1,
         max_workers=30,
         worker_mode="thread",
-        temperature=0.1,
         retry_until=None,
+        max_tokens=4096,
     )
 
 
