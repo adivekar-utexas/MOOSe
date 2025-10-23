@@ -11,9 +11,10 @@ from prompt_moo.prompt_template_utils import PromptTemplate
 from prompt_moo.task_predictor import parse_task_response
 
 
-def parse_task_response_retry_until(response: str) -> bool:
+def parse_task_response_retry_until(result: str, **context) -> bool:
+    """Retry until the task response is valid JSON."""
     try:
-        parse_task_response(response)
+        parse_task_response(result)
         return True
     except Exception:
         return False
@@ -28,6 +29,7 @@ def create_task_llm():
         temperature=0.1,
         max_workers=100,
         worker_mode="thread",
+        num_retries=5,
         retry_until=parse_task_response_retry_until,
         max_tokens=1000,
     )
@@ -42,6 +44,7 @@ def create_optimizer_llm():
         temperature=1.0,
         max_workers=30,
         worker_mode="thread",
+        num_retries=5,
         retry_until=None,
         max_tokens=4096,
     )
@@ -56,6 +59,7 @@ def create_gradient_llm():
         temperature=0.1,
         max_workers=30,
         worker_mode="thread",
+        num_retries=5,
         retry_until=None,
         max_tokens=4096,
     )
@@ -70,6 +74,7 @@ def create_loss_llm():
         temperature=0.1,
         max_workers=30,
         worker_mode="thread",
+        num_retries=5,
         retry_until=None,
         max_tokens=4096,
     )
