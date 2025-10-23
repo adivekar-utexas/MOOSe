@@ -603,13 +603,10 @@ class TextGrad(PromptAlgorithm):
         # TextGrad always uses textual feedback for all tasks
         loss_functions = {}
         for task in self.tasks:
-            if task.task_name in self.task_losses:
-                loss_functions[task.task_name] = {
-                    "use_textual": True,
-                    # TextGrad uses textual feedback by default
-                }
-            else:
-                raise ValueError(f"Unsupported task: {task.task_name}")
+            loss_functions[task.task_name] = {
+                "use_textual": True,
+                # TextGrad uses textual feedback by default
+            }
 
         context: Dict[str, Any] = {
             "algorithm": "textgrad",
