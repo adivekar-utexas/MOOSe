@@ -16,11 +16,12 @@ Key Components:
 """
 
 # Core algorithm classes
-from .algorithm import OPRO, PromptAlgorithm
+from .algorithm import GPO, OPRO, PromptAlgorithm, TextGrad
 
 # Data structures
 from .data_structures import (
     Batch,
+    CombinedFeedback,
     DatasetSample,
     NumericFeedback,
     PredictionResult,
@@ -35,12 +36,26 @@ from .llm_workers import LLMWorkerPool, OpenRouterLLMWorker
 # Pipeline components
 from .task_predictor import StandardTaskPredictor, TaskPredictor
 from .loss_computer import (
+    GPOLossComputer,
     LossComputer,
-    TaskLevelLossComputer,
     OPROLossComputer,
+    TaskLevelLossComputer,
+    TextGradLossComputer,
 )
-from .gradient_computer import GradientComputer, StandardGradientComputer, OPROGradientComputer
-from .prompt_optimizer import PromptOptimizer, LLMBasedOptimizer, OPROOptimizer
+from .gradient_computer import (
+    GradientComputer,
+    GPOGradientComputer,
+    OPROGradientComputer,
+    StandardGradientComputer,
+    TextGradGradientComputer,
+)
+from .prompt_optimizer import (
+    GPOOptimizer,
+    LLMBasedOptimizer,
+    OPROOptimizer,
+    PromptOptimizer,
+    TextGradOptimizer,
+)
 
 # Supporting modules
 from .data_input import Dataset
@@ -52,6 +67,8 @@ __all__ = [
     # Algorithms
     "PromptAlgorithm",
     "OPRO",
+    "GPO",
+    "TextGrad",
     # Data structures
     "Task",
     "DatasetSample",
@@ -59,6 +76,7 @@ __all__ = [
     "PredictionResult",
     "NumericFeedback",
     "TextualFeedback",
+    "CombinedFeedback",
     "TextGradient",
     # LLM infrastructure
     "LLMWorkerPool",
@@ -69,12 +87,18 @@ __all__ = [
     "LossComputer",
     "TaskLevelLossComputer",
     "OPROLossComputer",
+    "GPOLossComputer",
+    "TextGradLossComputer",
     "GradientComputer",
     "StandardGradientComputer",
     "OPROGradientComputer",
+    "GPOGradientComputer",
+    "TextGradGradientComputer",
     "PromptOptimizer",
     "LLMBasedOptimizer",
     "OPROOptimizer",
+    "GPOOptimizer",
+    "TextGradOptimizer",
     # Supporting
     "Dataset",
     "PromptTemplate",

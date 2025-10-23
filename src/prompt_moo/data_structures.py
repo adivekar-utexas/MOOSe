@@ -125,6 +125,26 @@ class TextualFeedback(Typed):
     feedback_prompt: Optional[str]
 
 
+class CombinedFeedback(Typed):
+    """Combined numeric and textual feedback for the same samples (used in GPO).
+
+    This represents both numeric metrics and textual feedback computed on the same
+    set of samples, allowing GPO to generate a single coherent gradient from both
+    types of information.
+
+    Attributes:
+        task_name: Name of the task this feedback is for
+        numeric_feedbacks: List of NumericFeedback objects (may be empty)
+        textual_feedbacks: List of TextualFeedback objects (may be empty)
+        aggregated_from_samples: List of sample IDs (union of all feedback samples)
+    """
+
+    task_name: str
+    numeric_feedbacks: List[NumericFeedback]
+    textual_feedbacks: List[TextualFeedback]
+    aggregated_from_samples: List[str]
+
+
 class TextGradient(Typed):
     """Suggested improvement direction for prompt.
 
