@@ -12,7 +12,7 @@ class Dataset(Typed, Registry, ABC):
     dataset_name: ClassVar[str]
     train_size: ClassVar[int]
     test_size: ClassVar[int]
-    pred_cols: ClassVar[List[str]]
+    input_cols: ClassVar[List[str]]
     gt_cols: ClassVar[List[str]]
     seed: ClassVar[int] = 42
 

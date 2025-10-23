@@ -22,7 +22,7 @@ def test_prompt_optimizer():
 
   for _, row in train_df.head(10).iterrows():
     input_dict: Dict[str, Dict[str, Any]] = {
-      "pred_cols": {col: row[col] for col in df_cls.pred_cols if col in row},
+      "input_cols": {col: row[col] for col in df_cls.input_cols if col in row},
       "gt_cols": {col: row[col] for col in df_cls.gt_cols if col in row},
     }
     prompt_predictions.append(PromptPrediction(input=input_dict))

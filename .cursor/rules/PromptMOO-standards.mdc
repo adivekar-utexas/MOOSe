@@ -1,0 +1,51 @@
+---
+alwaysApply: true
+---
+
+# Cursor Rules for PromptMOO
+
+## Code Quality Standards
+
+### Kwargs-Only Functions
+- **All functions with 3+ parameters MUST use kwargs-only syntax**
+- Place `*,` after `self` to enforce named arguments
+- This prevents parameter ordering issues when adding new parameters
+
+❌ Bad:
+```python
+def my_function(self, param1: str, param2: int, param3: bool):
+    pass
+
+# Call site - unclear what each argument means
+result = obj.my_function("value", 42, True)
+```
+
+✅ Good:
+```python
+def my_function(self, *, param1: str, param2: int, param3: bool):
+    pass
+
+# Call site - explicit and clear
+result = obj.my_function(param1="value", param2=42, param3=True)
+```
+
+### Type Hints
+- Always include type hints for all function parameters and return values
+- Use proper type annotations from `typing` module
+- Include type hints for class attributes
+
+### Exception Handling
+- **Never fail silently** - always raise exceptions for error conditions
+- Don't return empty strings or None as error indicators
+- Use descriptive exception messages
+
+### LLM Integration
+- Use `retry_until` validators for LLM calls that require parsing
+- Define parsing validators for each component that calls LLMs
+- Let retries handle transient parsing failures
+
+### Code Style
+- Follow PEP 8 style guidelines
+- Use descriptive variable names
+- Add comprehensive docstrings for all public APIs
+

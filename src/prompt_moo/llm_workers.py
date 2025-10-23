@@ -45,7 +45,7 @@ class LLMWorker(Worker, Typed, ABC):
 class OpenRouterLLMWorker(LLMWorker):
     """OpenRouter LLM implementation with rate limiting."""
 
-    def call_llm(self, prompt: str) -> str:
+    def call_llm(self, prompt: str, max_tokens: int) -> str:
         """Call OpenRouter LLM with rate limiting and retries.
 
         Args:
@@ -62,12 +62,9 @@ class OpenRouterLLMWorker(LLMWorker):
 
         # Estimate token usage for rate limiting
         input_tokens = estimate_tokens(prompt)
-        # Estimate max output tokens (adjust based on your needs)
-        output_tokens = 5_000
-
         # Acquire rate limits
         with self.limits.acquire(
-            requested={"input_tokens": input_tokens, "output_tokens": output_tokens}
+            requested={"input_tokens": input_tokens, "output_tokens": max_tokens}
         ) as acq:
             model = "openrouter/" + self.model_name
             litellm.api_key = self.api_key
@@ -78,19 +75,15 @@ class OpenRouterLLMWorker(LLMWorker):
                     messages=messages,
                     api_key=litellm.api_key,
                     temperature=self.temperature,
-                    max_tokens=output_tokens - 1,
+                    max_tokens=max_tokens - 1,
                 )
 
                 # Update actual token usage
-                actual_input = (
-                    response.usage.prompt_tokens
-                    if hasattr(response.usage, "prompt_tokens")
-                    else input_tokens
-                )
-                actual_output = (
-                    response.usage.completion_tokens
-                    if hasattr(response.usage, "completion_tokens")
-                    else len(response.choices[0].message.content) // 4
+                actual_input = getattr(response.usage, "prompt_tokens", input_tokens)
+                actual_output = getattr(
+                    response.usage,
+                    "completion_tokens",
+                    estimate_tokens(response.choices[0].message.content),
                 )
                 # print(f"Actual input tokens: {actual_input}, Actual output tokens: {actual_output}")
 
@@ -137,12 +130,13 @@ class LLMWorkerPool(Typed):
     input_tokens_per_minute: int = 10_000_000
     output_tokens_per_minute: int = 1_000_000
     temperature: float
+    max_tokens: int = 4096
     num_retries: int = 5
     retry_algorithm: RetryAlgorithm = RetryAlgorithm.Exponential
     retry_wait: float = 1.0
     retry_jitter: float = 0.3
     prompts: Dict[str, str] = {}
-    retry_until: Optional[Callable]
+    retry_until: Optional[Callable] = None
 
     _pool: Optional[Any] = None  # Worker pool instance
 
@@ -209,7 +203,7 @@ class LLMWorkerPool(Typed):
             return []
 
         futures = [
-            self._pool.call_llm(p)
+            self._pool.call_llm(p, max_tokens=self.max_tokens)
             for p in ProgressBar(prompts, desc="Submitting", disable=True)
         ]
         return [

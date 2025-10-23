@@ -55,7 +55,7 @@ def clear_worker_pools(*pools):
     """
     for pool in pools:
         try:
-            if hasattr(pool, '_pool') and pool._pool is not None:
+            if pool._pool is not None:
                 pool._pool.stop()
                 print(f"✓ Stopped worker pool: {pool.name}")
         except Exception as e:
