@@ -1,6 +1,6 @@
 import os
 from abc import ABC, abstractmethod
-from typing import ClassVar, List
+from typing import ClassVar, List, Optional
 
 import pandas as pd
 from morphic import Registry, Typed
@@ -23,14 +23,16 @@ class Dataset(Typed, Registry, ABC):
     def setup(cls, base_dir: str):
         pass
 
-    def train_path(self) -> str:
+    def train_path(self, base_dir: Optional[str] = None) -> str:
+        base_dir = base_dir or self.data_dir
         return os.path.join(
-            self.data_dir, self.dataset_name, f"{self.dataset_name}-train.parquet"
+            base_dir, self.dataset_name, f"{self.dataset_name}-train.parquet"
         )
 
-    def test_path(self) -> str:
+    def test_path(self, base_dir: Optional[str] = None) -> str:
+        base_dir = base_dir or self.data_dir
         return os.path.join(
-            self.data_dir, self.dataset_name, f"{self.dataset_name}-test.parquet"
+            base_dir, self.dataset_name, f"{self.dataset_name}-test.parquet"
         )
 
     def train(self) -> pd.DataFrame:

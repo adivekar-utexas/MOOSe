@@ -113,6 +113,27 @@ Format:
             "response_refusal_label": "accuracy",
         },
     },
+    "BRIGHTER": {
+        "skeleton": """
+Evaluate the emotion intensities in the text. Output JSON with intensity scores 0-3. Do NOT include reasoning or explanations.
+
+Format:
+{
+  "anger": 0|1|2|3,
+  "fear": 0|1|2|3,
+  "joy": 0|1|2|3,
+  "sadness": 0|1|2|3,
+  "surprise": 0|1|2|3
+}
+""",
+        "task_losses": {
+            "anger": "accuracy",
+            "fear": "accuracy",
+            "joy": "accuracy",
+            "sadness": "accuracy",
+            "surprise": "accuracy",
+        },
+    },
 }
 
 
