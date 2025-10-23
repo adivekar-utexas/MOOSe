@@ -10,9 +10,10 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 import pandas as pd
+from morphic import Registry, Typed
+
 # from concurry import ProgressBar
 from tqdm import tqdm as ProgressBar
-from morphic import Registry, Typed
 
 from .data_input import Dataset
 from .data_structures import Batch, DatasetSample, Task
@@ -79,7 +80,9 @@ class PromptAlgorithm(Typed, Registry, ABC):
         # Setup observability
         run_id = datetime.now().strftime("%Y%m%d_%H%M%S")
         if output_dir is None:
-            output_dir = f"outputs/{self.class_name}_{dataset.dataset_name}_{self.name}_{run_id}"
+            output_dir = (
+                f"outputs/{self.class_name}_{dataset.dataset_name}_{self.name}_{run_id}"
+            )
         os.makedirs(output_dir, exist_ok=True)
         print(f"Output directory: {output_dir}")
 
@@ -110,15 +113,15 @@ class PromptAlgorithm(Typed, Registry, ABC):
         train_data = dataset.train()
 
         for step in ProgressBar(list(range(self.steps)), desc="Training"):
-            #print(f"\n===== Step {step + 1}/{self.steps} =====")
+            # print(f"\n===== Step {step + 1}/{self.steps} =====")
             observer.log_step_start(step)
 
             # Sample batch
-            batch = self._sample_batch(train_data, dataset, step)
+            batch = self._sample_batch(data=train_data, dataset=dataset, step=step)
             observer.log_batch(batch)
 
             # Step 1: Predict
-            #print(f"Step 1: Predicting with {len(batch.samples)} samples...")
+            # print(f"Step 1: Predicting with {len(batch.samples)} samples...")
             predictions = predictor.predict(
                 batch,
                 current_prompt,
@@ -126,36 +129,36 @@ class PromptAlgorithm(Typed, Registry, ABC):
                 **self._get_algorithm_context(step),
             )
             observer.log_predictions(predictions)
-            #print(f"  Generated {len(predictions)} predictions")
+            # print(f"  Generated {len(predictions)} predictions")
 
             # Step 2: Compute losses/feedback
-            #print("Step 2: Computing losses...")
+            # print("Step 2: Computing losses...")
             feedbacks = loss_comp.compute(
-                predictions,
-                batch.samples,
-                self.tasks,
-                self.loss_llm,
-                self.loss_batch_size,
+                predictions=predictions,
+                ground_truths=batch.samples,
+                tasks=self.tasks,
+                llm_pool=self.loss_llm,
+                loss_batch_size=self.loss_batch_size,
                 **self._get_algorithm_context(step),
             )
             observer.log_feedbacks(feedbacks)
-            #print(f"  Computed feedbacks for {len(feedbacks)} tasks")
+            # print(f"  Computed feedbacks for {len(feedbacks)} tasks")
 
             # Step 3: Compute gradients
-            #print("Step 3: Computing gradients...")
+            # print("Step 3: Computing gradients...")
             gradients = grad_comp.compute(
-                feedbacks,
-                current_prompt,
-                self.tasks,
-                self.optimizer_llm,
-                self.gradient_batch_size,
+                feedbacks=feedbacks,
+                prompt_template=current_prompt,
+                tasks=self.tasks,
+                llm_pool=self.optimizer_llm,
+                gradient_batch_size=self.gradient_batch_size,
                 **self._get_algorithm_context(step),
             )
             observer.log_gradients(gradients)
-            #print(f"  Computed gradients for {len(gradients)} tasks")
+            # print(f"  Computed gradients for {len(gradients)} tasks")
 
             # Step 4: Optimize prompt
-            #print("Step 4: Optimizing prompt...")
+            # print("Step 4: Optimizing prompt...")
             candidates_context = self._get_algorithm_context(step=step, batch=batch)
             new_prompt = optimizer.optimize(
                 gradients,
@@ -165,19 +168,19 @@ class PromptAlgorithm(Typed, Registry, ABC):
                 **candidates_context,
             )
             observer.log_prompt_update(current_prompt, new_prompt)
-            #print("  Generated new prompt")
+            # print("  Generated new prompt")
 
             # Update algorithm state
             self._update_state(step, feedbacks, gradients, new_prompt)
             current_prompt = new_prompt
-            #print(current_prompt.to_str())
+            # print(current_prompt.to_str())
 
             # Evaluate if needed
             if step % self.eval_every == 0 or step == self.steps - 1:
-                #print(f"Evaluating at step {step}...")
+                # print(f"Evaluating at step {step}...")
                 eval_results = self.evaluate(dataset, current_prompt, step=step)
                 observer.log_evaluation(step, eval_results)
-                #print("  Evaluation complete")
+                # print("  Evaluation complete")
 
             observer.log_step_end(step)
 
@@ -198,7 +201,9 @@ class PromptAlgorithm(Typed, Registry, ABC):
         }
 
     @abstractmethod
-    def _get_algorithm_context(self, step: int, batch: Optional[Batch]=None) -> Dict[str, Any]:
+    def _get_algorithm_context(
+        self, step: int, batch: Optional[Batch] = None
+    ) -> Dict[str, Any]:
         """Get algorithm-specific context for components.
 
         Args:
@@ -223,7 +228,9 @@ class PromptAlgorithm(Typed, Registry, ABC):
         """
         pass
 
-    def _sample_batch(self, data: pd.DataFrame, dataset: Dataset, step: int, full: bool = False) -> Batch:
+    def _sample_batch(
+        self, *, data: pd.DataFrame, dataset: Dataset, step: int, full: bool = False
+    ) -> Batch:
         """Sample batch from dataset.
 
         Args:
@@ -263,7 +270,9 @@ class PromptAlgorithm(Typed, Registry, ABC):
 
         return Batch(step=step, samples=samples)
 
-    def evaluate(self, dataset: Dataset, prompt: PromptTemplate, step: int) -> Dict[str, Any]:
+    def evaluate(
+        self, dataset: Dataset, prompt: PromptTemplate, step: int
+    ) -> Dict[str, Any]:
         """Evaluate prompt on test set.
 
         Args:
@@ -276,23 +285,24 @@ class PromptAlgorithm(Typed, Registry, ABC):
         # Default implementation: return empty dict
         # Subclasses can override for actual evaluation
         test_data = dataset.test()
-        test_batch = self._sample_batch(test_data, dataset, step=step, full=True)
+        test_batch = self._sample_batch(
+            data=test_data, dataset=dataset, step=step, full=True
+        )
 
         predictor = TaskPredictor.of(self.task_predictor["name"])
-        #print(f"Evaluating {len(test_batch.samples)} samples using {self.task_predictor['name']} predictor")
+        # print(f"Evaluating {len(test_batch.samples)} samples using {self.task_predictor['name']} predictor")
 
-        context_kwargs = self._get_algorithm_context(step=step,
-                                                     batch=test_batch)
+        context_kwargs = self._get_algorithm_context(step=step, batch=test_batch)
         context_kwargs.pop("batch", None)
 
         predictions = predictor.predict(
             test_batch, prompt, self.task_llm, **context_kwargs
         )
 
-        #print(f"Generated {len(predictions)} predictions.")
+        # print(f"Generated {len(predictions)} predictions.")
 
         return {
-            "task_prompt" : prompt.to_str(),
+            "task_prompt": prompt.to_str(),
             "prompt_predictions": predictions,
             "dataset_inputs": test_batch.samples,
         }
@@ -323,7 +333,9 @@ class OPRO(PromptAlgorithm):
             self._trajectory = PromptTrajectory(k=self.k)
         return self._trajectory
 
-    def _get_algorithm_context(self, step: int, batch: Optional[Batch]=None) -> Dict[str, Any]:
+    def _get_algorithm_context(
+        self, step: int, batch: Optional[Batch] = None
+    ) -> Dict[str, Any]:
         """Get OPRO-specific context.
 
         Args:
@@ -391,6 +403,7 @@ class OPRO(PromptAlgorithm):
         )
         self.trajectory.push(element)
 
+
 class GPO(PromptAlgorithm):
     """
     GPO algorithm implementation.
@@ -400,21 +413,24 @@ class GPO(PromptAlgorithm):
     - Meta-prompt generation for candidate prompts
     - Candidate evaluation + best selection
     """
+
     aliases = ["gpo"]
 
     loss_computer: Dict[str, Any] = {"name": "gpo"}
     gradient_computer: Dict[str, Any] = {"name": "gpo"}
     prompt_optimizer: Dict[str, Any] = {"name": "gpo"}
 
-    k: int = 5 # Number of past prompts to  retrieve for update direction
+    k: int = 5  # Number of past prompts to  retrieve for update direction
     warmup_steps: int = 3
-    initial_step_size: int = 25 ## How much % of the initial instruction would be updated initially
-    final_step_size: int = 20   ## How much % of the instruction will be updated finally.
+    initial_step_size: int = (
+        25  ## How much % of the initial instruction would be updated initially
+    )
+    final_step_size: int = 20  ## How much % of the instruction will be updated finally.
     use_warmup: bool = True
-    task_losses : Dict[str, str] = {} # Map of task_name -> Metric Name
+    task_losses: Dict[str, str] = {}  # Map of task_name -> Metric Name
 
     # Trajectory
-    _trajectory : Optional[PromptTrajectory] = None
+    _trajectory: Optional[PromptTrajectory] = None
 
     @property
     def trajectory(self) -> PromptTrajectory:
@@ -423,7 +439,9 @@ class GPO(PromptAlgorithm):
             self._trajectory = PromptTrajectory(k=self.k)
         return self._trajectory
 
-    def _get_algorithm_context(self, step: int, batch: Optional[Batch]=None) -> Dict[str, Any]:
+    def _get_algorithm_context(
+        self, step: int, batch: Optional[Batch] = None
+    ) -> Dict[str, Any]:
         """
         Get GPO-specific context for loss, gradient, and optimizer components.
 
@@ -439,7 +457,7 @@ class GPO(PromptAlgorithm):
                     "use_textual": True,  # GPO may leverage textual signals
                 }
 
-        context : Dict[str, Any] = {
+        context: Dict[str, Any] = {
             "warmup_steps": self.warmup_steps,
             "total_steps": self.steps,
             "use_warmup": self.use_warmup,
@@ -553,8 +571,7 @@ class TextGrad(PromptAlgorithm):
         return context
 
     def _update_state(
-        self, step: int, feedbacks: Dict, gradients: Dict,
-        new_prompt: PromptTemplate
+        self, step: int, feedbacks: Dict, gradients: Dict, new_prompt: PromptTemplate
     ):
         """
         Update TextGrad state after each optimization step.

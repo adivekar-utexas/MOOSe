@@ -37,7 +37,7 @@ class LossComputer(Typed, Registry, ABC):
         ground_truths: List[DatasetSample],
         tasks: List[Task],
         llm_pool: Optional[LLMWorkerPool],
-        batch_size: int,
+        loss_batch_size: int,
         **kwargs,
     ) -> Dict[
         Union[str, Tuple[str, ...]], List[Union[NumericFeedback, TextualFeedback]]
@@ -49,7 +49,7 @@ class LossComputer(Typed, Registry, ABC):
             ground_truths: List of dataset samples with ground truth values
             tasks: List of tasks to compute losses for
             llm_pool: Optional LLM pool for computing textual feedback
-            batch_size: Batch size for grouping feedbacks
+            loss_batch_size: Batch size for grouping predictions/samples
             **kwargs: Algorithm-specific context (e.g., loss_functions config)
 
         Returns:
@@ -75,7 +75,7 @@ class TaskLevelLossComputer(LossComputer):
         ground_truths: List[DatasetSample],
         tasks: List[Task],
         llm_pool: Optional[LLMWorkerPool],
-        batch_size: int,
+        loss_batch_size: int,
         **kwargs,
     ) -> Dict[
         Union[str, Tuple[str, ...]], List[Union[NumericFeedback, TextualFeedback]]
@@ -87,7 +87,7 @@ class TaskLevelLossComputer(LossComputer):
             ground_truths: Ground truth samples
             tasks: Tasks to compute losses for
             llm_pool: Optional LLM for textual feedback
-            batch_size: Loss batch size
+            loss_batch_size: Loss batch size
             **kwargs: Must contain 'loss_functions' dict mapping task_name to config
 
         Returns:
@@ -104,7 +104,10 @@ class TaskLevelLossComputer(LossComputer):
 
             # Batch predictions for this task
             task_batches = self._batch_predictions(
-                predictions, ground_truths, task, batch_size
+                predictions=predictions,
+                ground_truths=ground_truths,
+                task=task,
+                batch_size=loss_batch_size,
             )
 
             feedbacks = []
@@ -113,7 +116,10 @@ class TaskLevelLossComputer(LossComputer):
             for pred_batch, gt_batch in task_batches:
                 # Compute numeric loss
                 numeric = self._compute_numeric_loss(
-                    pred_batch, gt_batch, task, loss_fn_config
+                    predictions=pred_batch,
+                    ground_truths=gt_batch,
+                    task=task,
+                    loss_fn_config=loss_fn_config,
                 )
                 if numeric is not None:
                     feedbacks.append(numeric)
@@ -122,11 +128,11 @@ class TaskLevelLossComputer(LossComputer):
                 if llm_pool is not None and loss_fn_config.get("use_textual", False):
                     future = self._task_worker.submit(
                         self._compute_textual_feedback,
-                        pred_batch,
-                        gt_batch,
-                        task,
-                        loss_fn_config,
-                        llm_pool,
+                        predictions=pred_batch,
+                        ground_truths=gt_batch,
+                        task=task,
+                        loss_fn_config=loss_fn_config,
+                        llm_pool=llm_pool,
                     )
                     textual_futures.append(future)
 
@@ -146,6 +152,7 @@ class TaskLevelLossComputer(LossComputer):
 
     def _batch_predictions(
         self,
+        *,
         predictions: List[PredictionResult],
         ground_truths: List[DatasetSample],
         task: Task,
@@ -165,6 +172,7 @@ class TaskLevelLossComputer(LossComputer):
 
     def _compute_numeric_loss(
         self,
+        *,
         predictions: List[PredictionResult],
         ground_truths: List[DatasetSample],
         task: Task,
@@ -267,6 +275,7 @@ class TaskLevelLossComputer(LossComputer):
 
     def _compute_textual_feedback(
         self,
+        *,
         predictions: List[PredictionResult],
         ground_truths: List[DatasetSample],
         task: Task,
@@ -287,7 +296,10 @@ class TaskLevelLossComputer(LossComputer):
         """
         # Build feedback prompt
         feedback_prompt = self._build_feedback_prompt(
-            predictions, ground_truths, task, loss_fn_config
+            predictions=predictions,
+            ground_truths=ground_truths,
+            task=task,
+            loss_fn_config=loss_fn_config,
         )
 
         try:
@@ -306,6 +318,7 @@ class TaskLevelLossComputer(LossComputer):
 
     def _build_feedback_prompt(
         self,
+        *,
         predictions: List[PredictionResult],
         ground_truths: List[DatasetSample],
         task: Task,
@@ -342,7 +355,7 @@ class OPROLossComputer(LossComputer):
         ground_truths: List[DatasetSample],
         tasks: List[Task],
         llm_pool: Optional[LLMWorkerPool],
-        batch_size: int,
+        loss_batch_size: int,
         **kwargs,
     ) -> Dict[
         Union[str, Tuple[str, ...]], List[Union[NumericFeedback, TextualFeedback]]
@@ -354,11 +367,11 @@ class OPROLossComputer(LossComputer):
             ground_truths: Ground truth samples
             tasks: Tasks to compute losses for
             llm_pool: Unused (OPRO doesn't use textual feedback)
-            batch_size: Unused (OPRO computes on full batch)
+            loss_batch_size: Batch size for processing predictions
             **kwargs: Must contain 'loss_functions' dict
 
         Returns:
-            Dict mapping task_name to list with single NumericFeedback
+            Dict mapping task_name to list of NumericFeedback objects
         """
         # OPRO doesn't use textual feedback
         if llm_pool is not None:
@@ -367,7 +380,7 @@ class OPROLossComputer(LossComputer):
         loss_functions = kwargs.get("loss_functions", {})
         result = {}
 
-        # Use TaskLevelLossComputer's numeric computation
+        # Use TaskLevelLossComputer's methods
         task_computer = TaskLevelLossComputer()
 
         for task in tasks:
@@ -376,15 +389,27 @@ class OPROLossComputer(LossComputer):
 
             loss_fn_config = loss_functions[task.task_name]
 
-            # Compute numeric loss on full batch
-            numeric = task_computer._compute_numeric_loss(
-                predictions, ground_truths, task, loss_fn_config
+            # Batch predictions for this task
+            task_batches = task_computer._batch_predictions(
+                predictions=predictions,
+                ground_truths=ground_truths,
+                task=task,
+                batch_size=loss_batch_size,
             )
 
-            if numeric is not None:
-                result[task.task_name] = [numeric]
-            else:
-                result[task.task_name] = []
+            feedbacks = []
+            for pred_batch, gt_batch in task_batches:
+                # Compute numeric loss for each batch
+                numeric = task_computer._compute_numeric_loss(
+                    predictions=pred_batch,
+                    ground_truths=gt_batch,
+                    task=task,
+                    loss_fn_config=loss_fn_config,
+                )
+                if numeric is not None:
+                    feedbacks.append(numeric)
+
+            result[task.task_name] = feedbacks
 
         return result
 
@@ -409,7 +434,7 @@ class GPOLossComputer(LossComputer):
         ground_truths: List[DatasetSample],
         tasks: List[Task],
         llm_pool: Optional[LLMWorkerPool],
-        batch_size: int,
+        loss_batch_size: int,
         **kwargs,
     ) -> Dict[
         Union[str, Tuple[str, ...]], List[Union[NumericFeedback, TextualFeedback]]
@@ -427,48 +452,58 @@ class GPOLossComputer(LossComputer):
         ] = {}
 
         task_computer = TaskLevelLossComputer()
-        textual_futures = {}
 
         for task in tasks:
             task_name = task.task_name
-            feedbacks: List[Union[NumericFeedback, TextualFeedback]] = []
 
             if task_name not in loss_functions:
                 continue
 
             loss_fn_config = loss_functions[task_name]
 
-            numeric_feedback = task_computer._compute_numeric_loss(
-                predictions, ground_truths, task, loss_fn_config
+            # Batch predictions for this task
+            task_batches = task_computer._batch_predictions(
+                predictions=predictions,
+                ground_truths=ground_truths,
+                task=task,
+                batch_size=loss_batch_size,
             )
 
-            # --- Numeric feedback ---
-            if numeric_feedback is not None:
-                feedbacks.append(numeric_feedback)
+            feedbacks = []
+            textual_futures = []
 
-            # Submit textual feedback computation in parallel
-            if llm_pool is not None and loss_fn_config.get("use_textual", False):
-                future = self._task_worker.submit(
-                    task_computer._compute_textual_feedback,
-                    predictions,
-                    ground_truths,
-                    task,
-                    loss_fn_config,
-                    llm_pool,
+            for pred_batch, gt_batch in task_batches:
+                # Compute numeric loss for each batch
+                numeric = task_computer._compute_numeric_loss(
+                    predictions=pred_batch,
+                    ground_truths=gt_batch,
+                    task=task,
+                    loss_fn_config=loss_fn_config,
                 )
-                textual_futures[task_name] = (future, feedbacks)
-            else:
-                result[task_name] = feedbacks
+                if numeric is not None:
+                    feedbacks.append(numeric)
 
-        # Collect textual feedback results
-        for task_name, (future, feedbacks) in textual_futures.items():
-            try:
-                textual_feedback = future.result(timeout=300)
-                if textual_feedback is not None:
-                    feedbacks.append(textual_feedback)
-            except Exception:
-                # Skip on error
-                pass
+                # Optionally compute textual feedback via LLM (in parallel)
+                if llm_pool is not None and loss_fn_config.get("use_textual", False):
+                    future = self._task_worker.submit(
+                        task_computer._compute_textual_feedback,
+                        predictions=pred_batch,
+                        ground_truths=gt_batch,
+                        task=task,
+                        loss_fn_config=loss_fn_config,
+                        llm_pool=llm_pool,
+                    )
+                    textual_futures.append(future)
+
+            # Collect textual feedback results
+            for future in textual_futures:
+                try:
+                    textual = future.result(timeout=300)
+                    if textual is not None:
+                        feedbacks.append(textual)
+                except Exception:
+                    # Skip this batch on error
+                    continue
 
             result[task_name] = feedbacks
 
@@ -495,7 +530,7 @@ class TextGradLossComputer(LossComputer):
         ground_truths: List[DatasetSample],
         tasks: List[Task],
         llm_pool: Optional[LLMWorkerPool],
-        batch_size: int,
+        loss_batch_size: int,
         **kwargs,
     ) -> Dict[
         Union[str, Tuple[str, ...]], List[Union[NumericFeedback, TextualFeedback]]
@@ -508,7 +543,7 @@ class TextGradLossComputer(LossComputer):
             ground_truths: Ground truth samples
             tasks: List of tasks to compute feedback for
             llm_pool: LLM worker pool for generating textual feedback
-            batch_size: Batch size for processing
+            loss_batch_size: Batch size for processing predictions
             **kwargs: Additional context (should contain 'loss_functions')
 
         Returns:
@@ -525,39 +560,48 @@ class TextGradLossComputer(LossComputer):
         ] = {}
 
         task_computer = TaskLevelLossComputer()
-        textual_futures = {}
 
-        # Submit all textual feedback computations in parallel
         for task in tasks:
             task_name = task.task_name
 
             if task_name not in loss_functions:
-                #print(f"Task {task_name} not found")
+                # print(f"Task {task_name} not found")
                 continue
 
             loss_fn_config = loss_functions[task_name]
 
-            # TextGrad only uses textual feedback - submit in parallel
-            future = self._task_worker.submit(
-                task_computer._compute_textual_feedback,
-                predictions,
-                ground_truths,
-                task,
-                loss_fn_config,
-                llm_pool,
+            # Batch predictions for this task
+            task_batches = task_computer._batch_predictions(
+                predictions=predictions,
+                ground_truths=ground_truths,
+                task=task,
+                batch_size=loss_batch_size,
             )
-            textual_futures[task_name] = future
 
-        # Collect results
-        for task_name, future in textual_futures.items():
+            textual_futures = []
+
+            # TextGrad only uses textual feedback - submit all batches in parallel
+            for pred_batch, gt_batch in task_batches:
+                future = self._task_worker.submit(
+                    task_computer._compute_textual_feedback,
+                    predictions=pred_batch,
+                    ground_truths=gt_batch,
+                    task=task,
+                    loss_fn_config=loss_fn_config,
+                    llm_pool=llm_pool,
+                )
+                textual_futures.append(future)
+
+            # Collect results for this task
             feedbacks: List[Union[NumericFeedback, TextualFeedback]] = []
-            try:
-                textual_feedback = future.result(timeout=300)
-                if textual_feedback is not None:
-                    feedbacks.append(textual_feedback)
-            except Exception:
-                # Skip on error
-                pass
+            for future in textual_futures:
+                try:
+                    textual = future.result(timeout=300)
+                    if textual is not None:
+                        feedbacks.append(textual)
+                except Exception:
+                    # Skip this batch on error
+                    continue
 
             result[task_name] = feedbacks
 

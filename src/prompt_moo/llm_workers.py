@@ -5,13 +5,13 @@ This module provides LLM workers with proper rate limiting, retries, and paralle
 """
 
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List, Optional, Callable
-from tqdm import tqdm as ProgressBar
+from typing import Any, Callable, Dict, List, Optional
 
 import litellm
 from concurry import CallLimit, LimitSet, RateLimit, RetryAlgorithm, Worker
 from morphic import Typed
 from morphic.registry import _str_normalize
+from tqdm import tqdm as ProgressBar
 
 
 def estimate_tokens(text: str, *, chars_per_token: float = 3.0) -> int:
@@ -78,7 +78,7 @@ class OpenRouterLLMWorker(LLMWorker):
                     messages=messages,
                     api_key=litellm.api_key,
                     temperature=self.temperature,
-                    max_tokens=output_tokens-1,
+                    max_tokens=output_tokens - 1,
                 )
 
                 # Update actual token usage
@@ -209,9 +209,12 @@ class LLMWorkerPool(Typed):
             return []
 
         futures = [
-            self._pool.call_llm(p) for p in ProgressBar(prompts, desc="Submitting", disable=True)
+            self._pool.call_llm(p)
+            for p in ProgressBar(prompts, desc="Submitting", disable=True)
         ]
-        return [f.result() for f in ProgressBar(futures, desc="Collecting", disable=True)]
+        return [
+            f.result() for f in ProgressBar(futures, desc="Collecting", disable=True)
+        ]
 
     def get_prompt(self, key: str, **kwargs) -> str:
         """Get a prompt template and format it with kwargs.
