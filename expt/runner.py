@@ -52,7 +52,7 @@ def create_task_llm(*, llm: str):
         max_workers=100,
         worker_mode="thread",
         num_retries=5,
-        retry_until=parse_task_response_retry_until,
+        retry_until=None,
         max_tokens=1000,
     )
 
