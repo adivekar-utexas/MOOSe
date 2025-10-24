@@ -275,6 +275,12 @@ Use these exact task names: {", ".join(task_names)}
             .removesuffix('"')
             .removeprefix('"')
             .removesuffix('"')
+            .removeprefix('"')
+            .removesuffix('"')
+            .removeprefix('"')
+            .removesuffix('"')
+            .removeprefix('"')
+            .removesuffix('"')
         )
         try:
             parsed = eval(json_str)
@@ -289,7 +295,7 @@ Use these exact task names: {", ".join(task_names)}
                 raise ValueError(f"Invalid response format: {response}")
         except Exception as e:
             raise ValueError(
-                f"Failed to parse JSON: {format_exception_msg(e)}. Response:\n{response}\nJSON:\n{json_str}"
+                f"Failed to parse JSON: {format_exception_msg(e)}. Response:\n{response}\nExtracted string:\n{json_str}"
             )
 
 
@@ -370,6 +376,12 @@ DO NOT include any explanations or text outside the JSON.
 
         json_str = (
             json_str[start:end]
+            .removeprefix('"')
+            .removesuffix('"')
+            .removeprefix('"')
+            .removesuffix('"')
+            .removeprefix('"')
+            .removesuffix('"')
             .removeprefix('"')
             .removesuffix('"')
             .removeprefix('"')
@@ -527,6 +539,12 @@ The JSON structure should be:
             .removesuffix('"')
             .removeprefix('"')
             .removesuffix('"')
+            .removeprefix('"')
+            .removesuffix('"')
+            .removeprefix('"')
+            .removesuffix('"')
+            .removeprefix('"')
+            .removesuffix('"')
         )
 
         try:
@@ -534,7 +552,7 @@ The JSON structure should be:
             candidate = response_json["instruction"]
         except Exception as e:
             raise ValueError(
-                f"[GPOOptimizer] Failed to parse JSON: {format_exception_msg(e)}. Extracted string:\n{json_str}"
+                f"[GPOOptimizer] Failed to parse JSON: {format_exception_msg(e)}. Response:\n{response}\nExtracted string:\n{json_str}"
             )
 
         if not isinstance(candidate, Dict):
@@ -670,13 +688,25 @@ The JSON structure should be:
             .removesuffix('"')
             .removeprefix('"')
             .removesuffix('"')
+            .removeprefix('"')
+            .removesuffix('"')
+            .removeprefix('"')
+            .removesuffix('"')
+            .removeprefix('"')
+            .removesuffix('"')
+            .removeprefix('"')
+            .removesuffix('"')
+            .removeprefix('"')
+            .removesuffix('"')
+            .removeprefix('"')
+            .removesuffix('"')
         )
         try:
             response_json = eval(json_str)
             candidate = response_json["instruction"]
         except Exception as e:
             raise ValueError(
-                f"[TextGradOptimizer] Failed to parse JSON: {format_exception_msg(e)}. Extracted string:\n{json_str}"
+                f"[TextGradOptimizer] Failed to parse JSON: {format_exception_msg(e)}.\Response:\n{response}\nExtracted string:\n{json_str}"
             )
 
         if not candidate or not isinstance(candidate, dict):
