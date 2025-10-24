@@ -62,6 +62,7 @@ class LossComputer(Typed, Registry, ABC):
         tasks: List[Task],
         llm_pool: Optional[LLMWorkerPool],
         loss_batch_size: int,
+        verbosity: int = 1,
         **kwargs,
     ) -> Dict[Task, List[Union[NumericFeedback, TextualFeedback]]]:
         """Compute feedback for predictions.
@@ -72,6 +73,7 @@ class LossComputer(Typed, Registry, ABC):
             tasks: List of tasks to compute losses for
             llm_pool: Optional LLM pool for computing textual feedback
             loss_batch_size: Batch size for grouping predictions/samples
+            verbosity: 0=silent, 1=default, 2=detailed, 3=debug (with LLM I/O)
             **kwargs: Algorithm-specific context (e.g., loss_functions config)
 
         Returns:
@@ -98,6 +100,7 @@ class TaskLevelLossComputer(LossComputer):
         tasks: List[Task],
         llm_pool: Optional[LLMWorkerPool],
         loss_batch_size: int,
+        verbosity: int = 1,
         **kwargs,
     ) -> Dict[Task, List[Union[NumericFeedback, TextualFeedback]]]:
         """Compute losses independently for each task.
@@ -108,6 +111,7 @@ class TaskLevelLossComputer(LossComputer):
             tasks: Tasks to compute losses for
             llm_pool: Optional LLM for textual feedback
             loss_batch_size: Loss batch size
+            verbosity: 0=silent, 1=default, 2=detailed, 3=debug (with LLM I/O)
             **kwargs: Must contain 'loss_functions' dict mapping task_name to config
 
         Returns:
@@ -153,6 +157,7 @@ class TaskLevelLossComputer(LossComputer):
                         task=task,
                         loss_fn_config=loss_fn_config,
                         llm_pool=llm_pool,
+                        verbosity=verbosity,
                     )
                     textual_futures.append(future)
 
@@ -301,6 +306,7 @@ class TaskLevelLossComputer(LossComputer):
         task: Task,
         loss_fn_config: dict,
         llm_pool: LLMWorkerPool,
+        verbosity: int = 1,
     ) -> Optional[TextualFeedback]:
         """Compute textual feedback using LLM.
 
@@ -310,6 +316,7 @@ class TaskLevelLossComputer(LossComputer):
             task: Task to compute feedback for
             loss_fn_config: Loss function configuration
             llm_pool: LLM pool for generating feedback
+            verbosity: 0=silent, 1=default, 2=detailed, 3=debug (with LLM I/O)
 
         Returns:
             TextualFeedback object or None if computation fails
@@ -323,7 +330,7 @@ class TaskLevelLossComputer(LossComputer):
         )
 
         try:
-            responses = llm_pool.call_batch([feedback_prompt])
+            responses = llm_pool.call_batch([feedback_prompt], verbosity=verbosity)
             if len(responses) == 0:
                 raise ValueError("No responses from LLM")
             feedback_text = responses[0]
@@ -378,6 +385,7 @@ class OPROLossComputer(LossComputer):
         tasks: List[Task],
         llm_pool: Optional[LLMWorkerPool],
         loss_batch_size: int,
+        verbosity: int = 1,
         **kwargs,
     ) -> Dict[Task, List[Union[NumericFeedback, TextualFeedback]]]:
         """Compute only numeric losses for OPRO.
@@ -388,6 +396,7 @@ class OPROLossComputer(LossComputer):
             tasks: Tasks to compute losses for
             llm_pool: Unused (OPRO doesn't use textual feedback)
             loss_batch_size: Batch size for processing predictions
+            verbosity: 0=silent, 1=default, 2=detailed, 3=debug (with LLM I/O)
             **kwargs: Must contain 'loss_functions' dict
 
         Returns:
@@ -455,6 +464,7 @@ class GPOLossComputer(LossComputer):
         tasks: List[Task],
         llm_pool: Optional[LLMWorkerPool],
         loss_batch_size: int,
+        verbosity: int = 1,
         **kwargs,
     ) -> Dict[Task, List[Union[NumericFeedback, TextualFeedback]]]:
         """
@@ -464,7 +474,8 @@ class GPOLossComputer(LossComputer):
         """
 
         loss_functions = kwargs.get("loss_functions", {})
-        # print(loss_functions)
+        if verbosity >= 2:
+            print(loss_functions)
         result: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]] = {}
 
         task_computer = TaskLevelLossComputer()
@@ -506,6 +517,7 @@ class GPOLossComputer(LossComputer):
                         task=task,
                         loss_fn_config=loss_fn_config,
                         llm_pool=llm_pool,
+                        verbosity=verbosity,
                     )
                     textual_futures.append(future)
 
@@ -545,6 +557,7 @@ class TextGradLossComputer(LossComputer):
         tasks: List[Task],
         llm_pool: Optional[LLMWorkerPool],
         loss_batch_size: int,
+        verbosity: int = 1,
         **kwargs,
     ) -> Dict[Task, List[Union[NumericFeedback, TextualFeedback]]]:
         """
@@ -556,6 +569,7 @@ class TextGradLossComputer(LossComputer):
             tasks: List of tasks to compute feedback for
             llm_pool: LLM worker pool for generating textual feedback
             loss_batch_size: Batch size for processing predictions
+            verbosity: 0=silent, 1=default, 2=detailed, 3=debug (with LLM I/O)
             **kwargs: Additional context (should contain 'loss_functions')
 
         Returns:
@@ -575,7 +589,8 @@ class TextGradLossComputer(LossComputer):
             task_name = task.task_name
 
             if task_name not in loss_functions:
-                # print(f"Task {task_name} not found")
+                if verbosity >= 2:
+                    print(f"Task {task_name} not found")
                 continue
 
             loss_fn_config = loss_functions[task_name]
@@ -599,6 +614,7 @@ class TextGradLossComputer(LossComputer):
                     task=task,
                     loss_fn_config=loss_fn_config,
                     llm_pool=llm_pool,
+                    verbosity=verbosity,
                 )
                 textual_futures.append(future)
 

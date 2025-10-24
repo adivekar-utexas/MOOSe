@@ -115,6 +115,7 @@ class PromptOptimizer(Typed, Registry, ABC):
         current_prompt: PromptTemplate,
         tasks: List[Task],
         llm_pool: LLMWorkerPool,
+        verbosity: int = 1,
         **kwargs,
     ) -> OptimizerResult:
         """Generate new prompt from gradients.
@@ -130,6 +131,7 @@ class PromptOptimizer(Typed, Registry, ABC):
             current_prompt: Current prompt template
             tasks: List of tasks
             llm_pool: LLM pool for optimization
+            verbosity: 0=silent, 1=default, 2=detailed, 3=debug (with LLM I/O)
             **kwargs: Algorithm-specific context
 
         Returns:
@@ -144,7 +146,7 @@ class PromptOptimizer(Typed, Registry, ABC):
         )
 
         # Call optimizer LLM
-        responses = llm_pool.call_batch([meta_prompt])
+        responses = llm_pool.call_batch([meta_prompt], verbosity=verbosity)
         if len(responses) == 0:
             raise ValueError(f"{self.__class__.__name__}: No responses from LLM")
         response = responses[0]

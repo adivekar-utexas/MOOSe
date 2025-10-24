@@ -213,6 +213,7 @@ def run_algorithm(
     algo_name: str,
     run_name: str = "run1",
     llm: str = "llama3.1",
+    verbosity: int = 1,
 ) -> Dict[str, Any]:
     """Run a single algorithm on a dataset.
 
@@ -221,6 +222,7 @@ def run_algorithm(
         algo_name: Algorithm name ("gpo", "opro", "textgrad")
         run_name: Name for this run
         llm: LLM family to use ("llama3.1", "qwen3")
+        verbosity: Logging verbosity (0=silent, 1=default, 2=detailed, 3=debug)
     """
     tasks = dataset.tasks
 
@@ -243,6 +245,7 @@ def run_algorithm(
         "loss_batch_size": int(os.getenv("LOSS_BATCH_SIZE")),
         "gradient_batch_size": int(os.getenv("GRADIENT_BATCH_SIZE")),
         "name": f"{dataset.dataset_name}_{algo_name}_{run_name}",
+        "verbosity": verbosity,
     }
 
     # Create algorithm instance
@@ -291,6 +294,7 @@ class AlgorithmRunner(Worker):
         algo_name: str,
         run_name: str = "run1",
         llm: str = "llama3.1",
+        verbosity: int = 1,
     ) -> Dict[str, Any]:
         """Run algorithm and return results.
 
@@ -299,6 +303,7 @@ class AlgorithmRunner(Worker):
             algo_name: Algorithm name ("gpo", "opro", "textgrad")
             run_name: Name for this run
             llm: LLM family to use ("llama3.1", "qwen3")
+            verbosity: Logging verbosity (0=silent, 1=default, 2=detailed, 3=debug)
         """
         print(
             f"[AlgorithmRunner] Starting {algo_name} on {dataset.dataset_name} (run: {run_name}, llm: {llm})"
@@ -310,6 +315,7 @@ class AlgorithmRunner(Worker):
                 algo_name=algo_name,
                 run_name=run_name,
                 llm=llm,
+                verbosity=verbosity,
             )
             print(f"[AlgorithmRunner] Completed {algo_name} on {dataset.dataset_name}")
             return {
@@ -342,6 +348,7 @@ def run_single_task(
     task: Task,
     initial_prompt: PromptTemplate,
     llm: str,
+    verbosity: int = 1,
 ) -> Dict[str, Any]:
     """Run algorithm on a single task (legacy function).
 
@@ -351,6 +358,7 @@ def run_single_task(
         task: Task to run
         initial_prompt: Initial prompt template
         llm: LLM family to use ("llama3.1", "qwen3")
+        verbosity: Logging verbosity (0=silent, 1=default, 2=detailed, 3=debug)
     """
     dataset = Dataset.of(dataset_name, data_dir=".")
 
@@ -380,6 +388,7 @@ def run_single_task(
             loss_batch_size=int(os.getenv("LOSS_BATCH_SIZE")),
             gradient_batch_size=int(os.getenv("GRADIENT_BATCH_SIZE")),
             name=f"run1_{task.task_name}",
+            verbosity=verbosity,
         )
     elif algo_name == "textgrad":
         algo = TextGrad(
@@ -394,6 +403,7 @@ def run_single_task(
             loss_batch_size=int(os.getenv("LOSS_BATCH_SIZE")),
             gradient_batch_size=int(os.getenv("GRADIENT_BATCH_SIZE")),
             name=f"run1_{task.task_name}",
+            verbosity=verbosity,
         )
     elif algo_name == "opro":
         algo = OPRO(
@@ -408,6 +418,7 @@ def run_single_task(
             loss_batch_size=int(os.getenv("LOSS_BATCH_SIZE")),
             gradient_batch_size=int(os.getenv("GRADIENT_BATCH_SIZE")),
             name=f"run1_{task.task_name}",
+            verbosity=verbosity,
         )
     else:
         raise ValueError(f"Unknown algorithm: {algo_name}")

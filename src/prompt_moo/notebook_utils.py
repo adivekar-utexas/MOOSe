@@ -11,42 +11,42 @@ from typing import List
 
 def reload_prompt_moo_modules():
     """Reload all prompt_moo modules to clear Registry state.
-    
+
     This is useful in Jupyter notebooks when you've modified code
     and want to reload it without restarting the kernel.
-    
+
     Usage:
         from prompt_moo.notebook_utils import reload_prompt_moo_modules
         reload_prompt_moo_modules()
     """
     # List of prompt_moo modules in dependency order
     modules_to_reload = [
-        'prompt_moo.data_structures',
-        'prompt_moo.tasks_utils',
-        'prompt_moo.llm_workers',
-        'prompt_moo.prompt_template_utils',
-        'prompt_moo.data_input',
-        'prompt_moo.task_predictor',
-        'prompt_moo.loss_computer',
-        'prompt_moo.gradient_computer',
-        'prompt_moo.prompt_optimizer',
-        'prompt_moo.observability',
-        'prompt_moo.prompt_trajectory',
-        'prompt_moo.algorithm',
+        "prompt_moo.data_structures",
+        "prompt_moo.tasks_utils",
+        "prompt_moo.llm_workers",
+        "prompt_moo.prompt_template_utils",
+        "prompt_moo.data_input",
+        "prompt_moo.task_predictor",
+        "prompt_moo.loss_computer",
+        "prompt_moo.gradient_computer",
+        "prompt_moo.prompt_optimizer",
+        "prompt_moo.observability",
+        "prompt_moo.prompt_trajectory",
+        "prompt_moo.algorithm",
     ]
-    
+
     for module_name in modules_to_reload:
         if module_name in sys.modules:
             importlib.reload(sys.modules[module_name])
-            #print(f"✓ Reloaded {module_name}")
+            # print(f"✓ Reloaded {module_name}")
 
 
 def clear_worker_pools(*pools):
     """Stop and cleanup LLMWorkerPool instances.
-    
+
     Args:
         *pools: Variable number of LLMWorkerPool instances to stop
-        
+
     Usage:
         task_llm = LLMWorkerPool(...)
         optimizer_llm = LLMWorkerPool(...)
@@ -60,4 +60,3 @@ def clear_worker_pools(*pools):
                 print(f"✓ Stopped worker pool: {pool.name}")
         except Exception as e:
             print(f"⚠ Error stopping pool {getattr(pool, 'name', 'unknown')}: {e}")
-
