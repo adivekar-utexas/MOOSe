@@ -269,6 +269,7 @@ Use these exact task names: {", ".join(task_names)}
 
         json_str = (
             json_str[start:end]
+            .strip()
             .removeprefix('"')
             .removesuffix('"')
             .removeprefix('"')
@@ -376,6 +377,7 @@ DO NOT include any explanations or text outside the JSON.
 
         json_str = (
             json_str[start:end]
+            .strip()
             .removeprefix('"')
             .removesuffix('"')
             .removeprefix('"')
@@ -533,6 +535,7 @@ The JSON structure should be:
 
         json_str = (
             json_str[start:end]
+            .strip()
             .removeprefix('"')
             .removesuffix('"')
             .removeprefix('"')
@@ -682,6 +685,7 @@ The JSON structure should be:
 
         json_str = (
             json_str[start:end]
+            .strip()
             .removeprefix('"')
             .removesuffix('"')
             .removeprefix('"')
@@ -706,7 +710,7 @@ The JSON structure should be:
             candidate = response_json["instruction"]
         except Exception as e:
             raise ValueError(
-                f"[TextGradOptimizer] Failed to parse JSON: {format_exception_msg(e)}.\Response:\n{response}\nExtracted string:\n{json_str}"
+                f"[TextGradOptimizer] Failed to parse JSON: {format_exception_msg(e)}.\nResponse:\n{response}\nExtracted string:\n{json_str}"
             )
 
         if not candidate or not isinstance(candidate, dict):
