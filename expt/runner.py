@@ -31,6 +31,10 @@ LLM_CONFIGS = {
         "task_model": "qwen/qwen3-8b",
         "other_model": "qwen/qwen3-vl-235b-a22b-thinking",
     },
+    "gpt4.1": {
+        "task_model": "openai/gpt-4.1-nano",
+        "other_model": "openai/gpt-4.1",
+    },
 }
 
 

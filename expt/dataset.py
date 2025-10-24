@@ -4,13 +4,10 @@ from typing import ClassVar, List, Optional
 
 import pandas as pd
 from datasets import load_dataset
-from dotenv import load_dotenv
 from huggingface_hub import login
 
 from prompt_moo.data_input import Dataset
 from prompt_moo.data_structures import Task
-
-load_dotenv("_env")
 
 
 class SummEval(Dataset):
