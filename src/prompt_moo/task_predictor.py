@@ -39,7 +39,7 @@ def parse_task_response(response: str, **context) -> dict:
     if start == -1 or end == 0:
         raise ValueError(f"No JSON found in response:\n{response}")
 
-    json_str = response[start:end]
+    json_str = response[start:end].removeprefix('"').removesuffix('"')
 
     try:
         return eval(json_str)
