@@ -34,7 +34,7 @@ def parse_task_response(response: str, **context) -> dict:
     # Extract JSON block from response
     response = response.strip().replace("{{", "{").replace("}}", "}")
     start = response.find("{")
-    end = response.rfind("}") + 1
+    end = response.find("}") + 1
 
     if start == -1 or end == 0:
         raise ValueError(f"No JSON found in response:\n{response}")

@@ -58,7 +58,7 @@ def create_task_llm(*, llm: str, api_key: Optional[str] = None):
         worker_mode="thread",
         num_retries=5,
         retry_until=None,
-        max_tokens=512,
+        max_tokens=64,
     )
 
 
