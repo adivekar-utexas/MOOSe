@@ -10,6 +10,7 @@ from typing import Dict, List, Union
 
 import numpy as np
 from morphic import Registry, Typed
+from morphic.typed import format_exception_msg
 
 from .data_structures import Batch, OptimizerResult, Task, TextGradient
 from .llm_workers import LLMWorkerPool
@@ -264,11 +265,19 @@ Use these exact task names: {", ".join(task_names)}
         end = response.rfind("}") + 1
 
         if start == -1 or end == 0:
-            raise ValueError(f"No JSON found in response: {response}")
+            raise ValueError(f"No JSON found in response:\n{response}")
 
-        json_str = response[start:end]
+        json_str = (
+            response[start:end]
+            .removeprefix('"')
+            .removesuffix('"')
+            .removeprefix('"')
+            .removesuffix('"')
+            .removeprefix('"')
+            .removesuffix('"')
+        )
         try:
-            parsed = json.loads(json_str)
+            parsed = eval(json_str)
 
             # Handle different response formats
             if "instructions" in parsed and isinstance(parsed["instructions"], dict):
@@ -278,8 +287,10 @@ Use these exact task names: {", ".join(task_names)}
                 return parsed
             else:
                 raise ValueError(f"Invalid response format: {response}")
-        except json.JSONDecodeError as e:
-            raise ValueError(f"Failed to parse JSON: {e}. Response: {response}")
+        except Exception as e:
+            raise ValueError(
+                f"Failed to parse JSON: {format_exception_msg(e)}. Response:\n{response}"
+            )
 
 
 class OPROOptimizer(PromptOptimizer):
@@ -355,19 +366,29 @@ DO NOT include any explanations or text outside the JSON.
         end = response.rfind("}") + 1
 
         if start == -1 or end == 0:
-            raise ValueError(f"No JSON found in response: {response}")
+            raise ValueError(f"No JSON found in response:\n{response}")
 
-        json_str = response[start:end]
+        json_str = (
+            response[start:end]
+            .removeprefix('"')
+            .removesuffix('"')
+            .removeprefix('"')
+            .removesuffix('"')
+            .removeprefix('"')
+            .removesuffix('"')
+        )
         try:
-            parsed = json.loads(json_str)
+            parsed = eval(json_str)
             if "instructions" in parsed and isinstance(parsed["instructions"], dict):
                 return parsed["instructions"]
             elif isinstance(parsed, dict):
                 return parsed
             else:
                 raise ValueError(f"Invalid response format: {response}")
-        except json.JSONDecodeError as e:
-            raise ValueError(f"Failed to parse JSON: {e}. Response: {response}")
+        except Exception as e:
+            raise ValueError(
+                f"Failed to parse JSON: {format_exception_msg(e)}. Response:\n{response}"
+            )
 
 
 class GPOOptimizer(PromptOptimizer):
@@ -490,24 +511,33 @@ The JSON structure should be:
             ValueError: If parsing fails
         """
         response = response.strip().replace("{{", "{").replace("}}", "}")
-        s = response.find("{")
-        e = response.rfind("}") + 1
+        start = response.find("{")
+        end = response.rfind("}") + 1
 
-        if s == -1 or e == 0:
+        if start == -1 or end == 0:
             raise ValueError(
-                f"[GPOOptimizer] No JSON object found in LLM output: {response}"
+                f"[GPOOptimizer] No JSON object found in LLM output:\n{response}"
             )
 
-        json_str = response[s:e]
+        json_str = (
+            response[start:end]
+            .removeprefix('"')
+            .removesuffix('"')
+            .removeprefix('"')
+            .removesuffix('"')
+            .removeprefix('"')
+            .removesuffix('"')
+        )
+
         try:
-            response_json = json.loads(json_str)
-            candidate = response_json.get("instruction", {})
-        except json.JSONDecodeError as ex:
+            response_json = eval(json_str)["instruction"]
+            candidate = response_json["instruction"]
+        except Exception as ex:
             raise ValueError(
-                f"[GPOOptimizer] Failed to parse JSON: {ex}. Extracted string: {json_str}"
+                f"[GPOOptimizer] Failed to parse JSON: {ex}. Extracted string:\n{json_str}"
             )
 
-        if not candidate or not isinstance(candidate, Dict):
+        if not isinstance(candidate, Dict):
             raise ValueError(
                 f"[GPOOptimizer] Failed to parse candidate instructions from response: {response}"
             )
@@ -624,19 +654,27 @@ The JSON structure should be:
             ValueError: If parsing fails
         """
         response = response.strip().replace("{{", "{").replace("}}", "}")
-        s = response.find("{")
-        e = response.rfind("}") + 1
+        start = response.find("{")
+        end = response.rfind("}") + 1
 
-        if s == -1 or e == 0:
+        if start == -1 or end == 0:
             raise ValueError(
                 f"[TextGradOptimizer] No JSON object found in LLM output:\n{response}"
             )
 
-        json_str = response[s:e]
+        json_str = (
+            response[start:end]
+            .removeprefix('"')
+            .removesuffix('"')
+            .removeprefix('"')
+            .removesuffix('"')
+            .removeprefix('"')
+            .removesuffix('"')
+        )
         try:
-            response_json = json.loads(json_str)
-            candidate = response_json.get("instruction", {})
-        except json.JSONDecodeError as ex:
+            response_json = eval(json_str)
+            candidate = response_json["instruction"]
+        except Exception as ex:
             raise ValueError(
                 f"[TextGradOptimizer] Failed to parse JSON: {ex}. Extracted string:\n{json_str}"
             )
