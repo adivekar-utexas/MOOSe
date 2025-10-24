@@ -35,11 +35,11 @@ class LLMWorker(Worker, Typed, ABC):
     """Base LLM worker with Concurry integration.
 
     This is a Concurry Worker that can be run in pools with rate limiting.
-    Uses async methods for better performance with litellm.
+    Uses synchronous litellm calls which work reliably with thread-based workers.
 
-    Note: We don't manage HTTP sessions manually - litellm handles its own
-    connection pooling internally. Manual session management causes event loop
-    conflicts when workers are stopped in different contexts.
+    Note: We use sync methods (not async) because thread-based workers create
+    separate event loops per thread, which causes event loop conflicts with
+    litellm's async HTTP cleanup. Sync methods avoid this issue entirely.
     """
 
     model_name: str
@@ -47,7 +47,7 @@ class LLMWorker(Worker, Typed, ABC):
     temperature: float
 
     @abstractmethod
-    async def call_llm(self, prompt: str, max_tokens: int) -> str:
+    def call_llm(self, prompt: str, max_tokens: int) -> str:
         """Single LLM call - implemented by subclasses.
 
         Args:
@@ -61,12 +61,13 @@ class LLMWorker(Worker, Typed, ABC):
 
 
 class OpenRouterLLMWorker(LLMWorker):
-    """OpenRouter LLM implementation with async rate limiting for better performance."""
+    """OpenRouter LLM implementation with rate limiting for thread-based execution."""
 
-    async def call_llm(self, prompt: str, max_tokens: int) -> str:
-        """Call OpenRouter LLM asynchronously with rate limiting and retries.
+    def call_llm(self, prompt: str, max_tokens: int) -> str:
+        """Call OpenRouter LLM synchronously with rate limiting and retries.
 
-        Uses litellm.acompletion which manages its own HTTP connection pooling internally.
+        Uses litellm.completion (sync) which works reliably with thread-based workers.
+        Litellm manages its own HTTP connection pooling internally.
 
         Args:
             prompt: Text prompt to send to LLM
@@ -95,8 +96,9 @@ class OpenRouterLLMWorker(LLMWorker):
             litellm.api_key = self.api_key
             messages = [{"role": "user", "content": prompt}]
             try:
-                # Use async completion - litellm manages HTTP connections internally
-                response = await litellm.acompletion(
+                # Use sync completion - works reliably with thread-based workers
+                # Litellm manages HTTP connections internally
+                response = litellm.completion(
                     model=model,
                     messages=messages,
                     api_key=litellm.api_key,
