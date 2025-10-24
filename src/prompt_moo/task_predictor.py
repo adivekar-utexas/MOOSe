@@ -122,7 +122,7 @@ class StandardTaskPredictor(TaskPredictor):
         prompt_template: PromptTemplate,
         llm_pool: LLMWorkerPool,
         verbosity: int = 1,
-        failure_tolerance: float = 0.2,
+        failure_tolerance: float = 0.4,
         **kwargs,
     ) -> List[PredictionResult]:
         """Generate predictions for batch using standard prompt formatting.
