@@ -551,7 +551,7 @@ The JSON structure should be:
         )
 
         try:
-            response_json = eval(json_str)["instruction"]
+            response_json = eval(json_str)
             candidate = response_json["instruction"]
         except Exception as e:
             raise ValueError(
