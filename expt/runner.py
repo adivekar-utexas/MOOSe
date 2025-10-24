@@ -1,5 +1,5 @@
 import os
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from concurry import Worker
 from morphic.typed import format_exception_msg
@@ -38,7 +38,7 @@ LLM_CONFIGS = {
 }
 
 
-def create_task_llm(*, llm: str):
+def create_task_llm(*, llm: str, api_key: Optional[str] = None):
     """Create task LLM worker pool.
 
     Args:
@@ -51,7 +51,7 @@ def create_task_llm(*, llm: str):
     return LLMWorkerPool(
         name="task_llm",
         worker_class="openrouter",
-        api_key=os.getenv("OPENROUTER_API_KEY"),
+        api_key=api_key or os.getenv("OPENROUTER_API_KEY"),
         model_name=model_name,
         temperature=0.1,
         max_workers=100,
@@ -62,7 +62,7 @@ def create_task_llm(*, llm: str):
     )
 
 
-def create_optimizer_llm(*, llm: str):
+def create_optimizer_llm(*, llm: str, api_key: Optional[str] = None):
     """Create optimizer LLM worker pool.
 
     Args:
@@ -75,7 +75,7 @@ def create_optimizer_llm(*, llm: str):
     return LLMWorkerPool(
         name="optimizer_llm",
         worker_class="openrouter",
-        api_key=os.getenv("OPENROUTER_API_KEY"),
+        api_key=api_key or os.getenv("OPENROUTER_API_KEY"),
         model_name=model_name,
         temperature=1.0,
         max_workers=5,
@@ -86,7 +86,7 @@ def create_optimizer_llm(*, llm: str):
     )
 
 
-def create_gradient_llm(*, llm: str):
+def create_gradient_llm(*, llm: str, api_key: Optional[str] = None):
     """Create gradient LLM worker pool.
 
     Args:
@@ -99,7 +99,7 @@ def create_gradient_llm(*, llm: str):
     return LLMWorkerPool(
         name="gradient_llm",
         worker_class="openrouter",
-        api_key=os.getenv("OPENROUTER_API_KEY"),
+        api_key=api_key or os.getenv("OPENROUTER_API_KEY"),
         model_name=model_name,
         temperature=0.1,
         max_workers=30,
@@ -110,7 +110,7 @@ def create_gradient_llm(*, llm: str):
     )
 
 
-def create_loss_llm(*, llm: str):
+def create_loss_llm(*, llm: str, api_key: Optional[str] = None):
     """Create loss LLM worker pool.
 
     Args:
@@ -123,7 +123,7 @@ def create_loss_llm(*, llm: str):
     return LLMWorkerPool(
         name="loss_llm",
         worker_class="openrouter",
-        api_key=os.getenv("OPENROUTER_API_KEY"),
+        api_key=api_key or os.getenv("OPENROUTER_API_KEY"),
         model_name=model_name,
         temperature=0.1,
         max_workers=30,
@@ -218,6 +218,7 @@ def run_algorithm(
     algo_name: str,
     run_name: str = "run1",
     llm: str = "llama3.1",
+    api_key: Optional[str] = None,
     verbosity: int = 1,
 ) -> Dict[str, Any]:
     """Run a single algorithm on a dataset.
@@ -236,10 +237,10 @@ def run_algorithm(
     task_losses = get_task_losses(dataset_name=dataset.dataset_name)
 
     # Create LLMs
-    task_llm = create_task_llm(llm=llm)
-    optimizer_llm = create_optimizer_llm(llm=llm)
-    gradient_llm = create_gradient_llm(llm=llm)
-    loss_llm = create_loss_llm(llm=llm)
+    task_llm = create_task_llm(llm=llm, api_key=api_key)
+    optimizer_llm = create_optimizer_llm(llm=llm, api_key=api_key)
+    gradient_llm = create_gradient_llm(llm=llm, api_key=api_key)
+    loss_llm = create_loss_llm(llm=llm, api_key=api_key)
 
     # Common parameters
     common_params = {
@@ -300,6 +301,7 @@ class AlgorithmRunner(Worker):
         run_name: str = "run1",
         llm: str = "llama3.1",
         verbosity: int = 1,
+        api_key: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Run algorithm and return results.
 
@@ -321,6 +323,7 @@ class AlgorithmRunner(Worker):
                 run_name=run_name,
                 llm=llm,
                 verbosity=verbosity,
+                api_key=api_key,
             )
             print(f"[AlgorithmRunner] Completed {algo_name} on {dataset.dataset_name}")
             return {

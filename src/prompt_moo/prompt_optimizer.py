@@ -5,6 +5,7 @@ This is Step 4 of the optimization pipeline.
 """
 
 import json
+import time
 from abc import ABC, abstractmethod
 from typing import Dict, List, Union
 
@@ -152,10 +153,28 @@ class PromptOptimizer(Typed, Registry, ABC):
             raise ValueError(f"{self.__class__.__name__}: No responses from LLM")
         response = responses[0]
 
-        # Parse response into new instructions
-        new_instructions = self.parse_meta_prompt_response(
-            response=response, tasks=tasks, **kwargs
-        )
+        # Parse response into new instructions with retry logic
+        max_retries = 5
+        last_exception = None
+        new_instructions = None
+        
+        for attempt in range(max_retries):
+            try:
+                new_instructions = self.parse_meta_prompt_response(
+                    response=response, tasks=tasks, **kwargs
+                )
+                break  # Success, exit retry loop
+            except Exception as e:
+                last_exception = e
+                if attempt < max_retries - 1:
+                    time.sleep(0.01)  # Wait before retrying
+                    
+        # If all retries failed, raise the last exception
+        if new_instructions is None:
+            raise ValueError(
+                f"{self.__class__.__name__}: Failed to parse response after {max_retries} attempts. "
+                f"Last error: {last_exception}"
+            )
 
         if len(new_instructions) == 0:
             raise ValueError(
@@ -269,6 +288,7 @@ Use these exact task names: {", ".join(task_names)}
 
         json_str = (
             json_str[start:end]
+            .replace("\n", " ")
             .strip()
             .removeprefix('"')
             .removesuffix('"')
@@ -377,6 +397,7 @@ DO NOT include any explanations or text outside the JSON.
 
         json_str = (
             json_str[start:end]
+            .replace("\n", " ")
             .strip()
             .removeprefix('"')
             .removesuffix('"')
@@ -535,6 +556,7 @@ The JSON structure should be:
 
         json_str = (
             json_str[start:end]
+            .replace("\n", " ")
             .strip()
             .removeprefix('"')
             .removesuffix('"')
@@ -685,6 +707,7 @@ The JSON structure should be:
 
         json_str = (
             json_str[start:end]
+            .replace("\n", " ")
             .strip()
             .removeprefix('"')
             .removesuffix('"')
