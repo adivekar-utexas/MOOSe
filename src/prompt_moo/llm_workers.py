@@ -265,7 +265,7 @@ class LLMWorkerPool(Typed):
 
         futures = [
             self._pool.call_llm(p, max_tokens=self.max_tokens)
-            for p in ProgressBar(prompts, desc="Submitting", disable=verbosity < 2)
+            for p in ProgressBar(prompts, desc="Submitting", disable=verbosity < 3)
         ]
         results: List[str] = gather(futures, progress=verbosity >= 2)
 
