@@ -365,6 +365,11 @@ def run_single_task(
     initial_prompt: PromptTemplate,
     llm: str,
     verbosity: int = 1,
+    api_key: Optional[str] = None,
+    batch_size: Optional[int] = None,
+    loss_batch_size: Optional[int] = None,
+    gradient_batch_size: Optional[int] = None,
+    eval_every: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Run algorithm on a single task (legacy function).
 
@@ -382,10 +387,10 @@ def run_single_task(
         task.task_name: "accuracy",
     }
 
-    task_llm = create_task_llm(llm=llm)
-    optimizer_llm = create_optimizer_llm(llm=llm)
-    gradient_llm = create_gradient_llm(llm=llm)
-    loss_llm = create_loss_llm(llm=llm)
+    task_llm = create_task_llm(llm=llm, api_key=api_key)
+    optimizer_llm = create_optimizer_llm(llm=llm, api_key=api_key)
+    gradient_llm = create_gradient_llm(llm=llm, api_key=api_key)
+    loss_llm = create_loss_llm(llm=llm, api_key=api_key)
 
     if algo_name == "gpo":
         algo = GPO(
@@ -395,13 +400,14 @@ def run_single_task(
             loss_llm=loss_llm,
             tasks=tasks,
             steps=101,
-            batch_size=int(os.getenv("BATCH_SIZE")),
+            batch_size=batch_size or int(os.getenv("BATCH_SIZE")),
             k=5,
             task_losses=task_losses,
-            eval_every=int(os.getenv("EVAL_EVERY")),
+            eval_every=eval_every or int(os.getenv("EVAL_EVERY")),
             warmup_steps=5,
-            loss_batch_size=int(os.getenv("LOSS_BATCH_SIZE")),
-            gradient_batch_size=int(os.getenv("GRADIENT_BATCH_SIZE")),
+            loss_batch_size=loss_batch_size or int(os.getenv("LOSS_BATCH_SIZE")),
+            gradient_batch_size=gradient_batch_size
+            or int(os.getenv("GRADIENT_BATCH_SIZE")),
             name=f"run1_{task.task_name}",
             verbosity=verbosity,
         )
@@ -413,10 +419,11 @@ def run_single_task(
             loss_llm=loss_llm,
             tasks=tasks,
             steps=101,
-            batch_size=int(os.getenv("BATCH_SIZE")),
-            eval_every=int(os.getenv("EVAL_EVERY")),
-            loss_batch_size=int(os.getenv("LOSS_BATCH_SIZE")),
-            gradient_batch_size=int(os.getenv("GRADIENT_BATCH_SIZE")),
+            batch_size=batch_size or int(os.getenv("BATCH_SIZE")),
+            eval_every=eval_every or int(os.getenv("EVAL_EVERY")),
+            loss_batch_size=loss_batch_size or int(os.getenv("LOSS_BATCH_SIZE")),
+            gradient_batch_size=gradient_batch_size
+            or int(os.getenv("GRADIENT_BATCH_SIZE")),
             name=f"run1_{task.task_name}",
             verbosity=verbosity,
         )
@@ -426,12 +433,13 @@ def run_single_task(
             optimizer_llm=optimizer_llm,
             tasks=tasks,
             steps=101,
-            batch_size=int(os.getenv("BATCH_SIZE")),
+            batch_size=batch_size or int(os.getenv("BATCH_SIZE")),
             k=5,
             task_losses=task_losses,
-            eval_every=int(os.getenv("EVAL_EVERY")),
-            loss_batch_size=int(os.getenv("LOSS_BATCH_SIZE")),
-            gradient_batch_size=int(os.getenv("GRADIENT_BATCH_SIZE")),
+            eval_every=eval_every or int(os.getenv("EVAL_EVERY")),
+            loss_batch_size=loss_batch_size or int(os.getenv("LOSS_BATCH_SIZE")),
+            gradient_batch_size=gradient_batch_size
+            or int(os.getenv("GRADIENT_BATCH_SIZE")),
             name=f"run1_{task.task_name}",
             verbosity=verbosity,
         )
