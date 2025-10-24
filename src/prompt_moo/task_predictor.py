@@ -9,6 +9,7 @@ from abc import ABC, abstractmethod
 from typing import List
 
 from morphic import Registry, Typed
+from morphic.typed import format_exception_msg
 
 from .data_structures import Batch, PredictionResult
 from .llm_workers import LLMWorkerPool
@@ -43,7 +44,9 @@ def parse_task_response(response: str, **context) -> dict:
     try:
         return json.loads(json_str)
     except json.JSONDecodeError as e:
-        raise ValueError(f"Failed to parse JSON: {e}. Response: {response[:200]}")
+        raise ValueError(
+            f"Failed to parse JSON: {format_exception_msg(e)}.\nResponse:\n{response}"
+        )
 
 
 def validate_task_response(result: str, **context) -> bool:
@@ -111,6 +114,7 @@ class StandardTaskPredictor(TaskPredictor):
         prompt_template: PromptTemplate,
         llm_pool: LLMWorkerPool,
         verbosity: int = 1,
+        failure_tolerance: float = 0.2,
         **kwargs,
     ) -> List[PredictionResult]:
         """Generate predictions for batch using standard prompt formatting.
@@ -139,8 +143,17 @@ class StandardTaskPredictor(TaskPredictor):
 
         # Parse responses into PredictionResult
         results = []
+        num_failed_parsing = 0
         for sample, prompt, response in zip(batch.samples, prompts, responses):
-            outputs = parse_task_response(response)
+            try:
+                outputs = parse_task_response(response)
+            except ValueError as e:
+                num_failed_parsing += 1
+                if verbosity >= 1:
+                    print(
+                        f"Failed to parse task response for sample {sample.sample_id}:\n{format_exception_msg(e)}"
+                    )
+                continue
             results.append(
                 PredictionResult(
                     sample_id=sample.sample_id,
@@ -153,5 +166,9 @@ class StandardTaskPredictor(TaskPredictor):
                     raw_response=response,
                     prompt=prompt,  # Store the LLM input for observability
                 )
+            )
+        if num_failed_parsing >= len(batch.samples) * failure_tolerance:
+            raise ValueError(
+                f"Too many task responses failed to parse: {num_failed_parsing} out of {len(batch.samples)}"
             )
         return results
