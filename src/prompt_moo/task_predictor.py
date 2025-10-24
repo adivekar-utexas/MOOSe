@@ -37,12 +37,12 @@ def parse_task_response(response: str, **context) -> dict:
     end = response.rfind("}") + 1
 
     if start == -1 or end == 0:
-        raise ValueError(f"No JSON found in response: {response[:200]}")
+        raise ValueError(f"No JSON found in response:\n{response}")
 
     json_str = response[start:end]
 
     try:
-        return json.loads(json_str)
+        return eval(json_str)
     except json.JSONDecodeError as e:
         raise ValueError(
             f"Failed to parse JSON: {format_exception_msg(e)}.\nResponse:\n{response}"
