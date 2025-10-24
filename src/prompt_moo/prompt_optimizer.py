@@ -158,7 +158,7 @@ class PromptOptimizer(Typed, Registry, ABC):
 
         if len(new_instructions) == 0:
             raise ValueError(
-                f"{self.__class__.__name__}: Failed to parse any instructions from response: {response[:200]}"
+                f"{self.__class__.__name__}: Failed to parse any instructions from response: {response}"
             )
 
         # Update tasks with new instructions
@@ -264,7 +264,7 @@ Use these exact task names: {", ".join(task_names)}
         end = response.rfind("}") + 1
 
         if start == -1 or end == 0:
-            raise ValueError(f"No JSON found in response: {response[:200]}")
+            raise ValueError(f"No JSON found in response: {response}")
 
         json_str = response[start:end]
         try:
@@ -277,9 +277,9 @@ Use these exact task names: {", ".join(task_names)}
                 # Assume top-level keys are task names
                 return parsed
             else:
-                raise ValueError(f"Invalid response format: {response[:200]}")
+                raise ValueError(f"Invalid response format: {response}")
         except json.JSONDecodeError as e:
-            raise ValueError(f"Failed to parse JSON: {e}. Response: {response[:200]}")
+            raise ValueError(f"Failed to parse JSON: {e}. Response: {response}")
 
 
 class OPROOptimizer(PromptOptimizer):
@@ -355,7 +355,7 @@ DO NOT include any explanations or text outside the JSON.
         end = response.rfind("}") + 1
 
         if start == -1 or end == 0:
-            raise ValueError(f"No JSON found in response: {response[:200]}")
+            raise ValueError(f"No JSON found in response: {response}")
 
         json_str = response[start:end]
         try:
@@ -365,9 +365,9 @@ DO NOT include any explanations or text outside the JSON.
             elif isinstance(parsed, dict):
                 return parsed
             else:
-                raise ValueError(f"Invalid response format: {response[:200]}")
+                raise ValueError(f"Invalid response format: {response}")
         except json.JSONDecodeError as e:
-            raise ValueError(f"Failed to parse JSON: {e}. Response: {response[:200]}")
+            raise ValueError(f"Failed to parse JSON: {e}. Response: {response}")
 
 
 class GPOOptimizer(PromptOptimizer):
@@ -495,7 +495,7 @@ The JSON structure should be:
 
         if s == -1 or e == 0:
             raise ValueError(
-                f"[GPOOptimizer] No JSON object found in LLM output: {response[:200]}"
+                f"[GPOOptimizer] No JSON object found in LLM output: {response}"
             )
 
         json_str = response[s:e]
@@ -504,12 +504,12 @@ The JSON structure should be:
             candidate = response_json.get("instruction", {})
         except json.JSONDecodeError as ex:
             raise ValueError(
-                f"[GPOOptimizer] Failed to parse JSON: {ex}. Extracted string: {json_str[:200]}"
+                f"[GPOOptimizer] Failed to parse JSON: {ex}. Extracted string: {json_str}"
             )
 
         if not candidate or not isinstance(candidate, Dict):
             raise ValueError(
-                f"[GPOOptimizer] Failed to parse candidate instructions from response: {response[:200]}"
+                f"[GPOOptimizer] Failed to parse candidate instructions from response: {response}"
             )
 
         # Return instructions for each task
@@ -629,7 +629,7 @@ The JSON structure should be:
 
         if s == -1 or e == 0:
             raise ValueError(
-                f"[TextGradOptimizer] No JSON object found in LLM output: {response[:200]}"
+                f"[TextGradOptimizer] No JSON object found in LLM output:\n{response}"
             )
 
         json_str = response[s:e]
@@ -638,12 +638,12 @@ The JSON structure should be:
             candidate = response_json.get("instruction", {})
         except json.JSONDecodeError as ex:
             raise ValueError(
-                f"[TextGradOptimizer] Failed to parse JSON: {ex}. Extracted string: {json_str[:200]}"
+                f"[TextGradOptimizer] Failed to parse JSON: {ex}. Extracted string:\n{json_str}"
             )
 
         if not candidate or not isinstance(candidate, dict):
             raise ValueError(
-                f"[TextGradOptimizer] Failed to parse candidate instructions from response: {response[:200]}"
+                f"[TextGradOptimizer] Failed to parse candidate instructions from response:\n{response}"
             )
 
         # Return instructions for each task
