@@ -344,7 +344,7 @@ class AlgorithmRunner(Worker):
 # Legacy function for single task runs
 def run_single_task(
     *,
-    dataset_name: str,
+    dataset: Dataset,
     algo_name: str,
     task: Task,
     initial_prompt: PromptTemplate,
@@ -354,14 +354,13 @@ def run_single_task(
     """Run algorithm on a single task (legacy function).
 
     Args:
-        dataset_name: Name of the dataset
+        dataset: Dataset to run on
         algo_name: Algorithm name ("gpo", "opro", "textgrad")
         task: Task to run
         initial_prompt: Initial prompt template
         llm: LLM family to use ("llama3.1", "qwen3")
         verbosity: Logging verbosity (0=silent, 1=default, 2=detailed, 3=debug)
     """
-    dataset = Dataset.of(dataset_name, data_dir=".")
 
     tasks = [task]
     task_losses = {
