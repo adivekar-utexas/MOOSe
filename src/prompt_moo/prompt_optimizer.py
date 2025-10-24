@@ -260,15 +260,15 @@ Use these exact task names: {", ".join(task_names)}
         Raises:
             ValueError: If parsing fails
         """
-        response = response.strip().replace("{{", "{").replace("}}", "}")
-        start = response.find("{")
-        end = response.rfind("}") + 1
+        json_str = response.strip().replace("{{", "{").replace("}}", "}")
+        start = json_str.find("{")
+        end = json_str.rfind("}") + 1
 
         if start == -1 or end == 0:
             raise ValueError(f"No JSON found in response:\n{response}")
 
         json_str = (
-            response[start:end]
+            json_str[start:end]
             .removeprefix('"')
             .removesuffix('"')
             .removeprefix('"')
@@ -289,7 +289,7 @@ Use these exact task names: {", ".join(task_names)}
                 raise ValueError(f"Invalid response format: {response}")
         except Exception as e:
             raise ValueError(
-                f"Failed to parse JSON: {format_exception_msg(e)}. Response:\n{response}"
+                f"Failed to parse JSON: {format_exception_msg(e)}. Response:\n{response}\nJSON:\n{json_str}"
             )
 
 
@@ -361,15 +361,15 @@ DO NOT include any explanations or text outside the JSON.
         Raises:
             ValueError: If parsing fails
         """
-        response = response.strip().replace("{{", "{").replace("}}", "}")
-        start = response.find("{")
-        end = response.rfind("}") + 1
+        json_str = response.strip().replace("{{", "{").replace("}}", "}")
+        start = json_str.find("{")
+        end = json_str.rfind("}") + 1
 
         if start == -1 or end == 0:
             raise ValueError(f"No JSON found in response:\n{response}")
 
         json_str = (
-            response[start:end]
+            json_str[start:end]
             .removeprefix('"')
             .removesuffix('"')
             .removeprefix('"')
@@ -510,9 +510,9 @@ The JSON structure should be:
         Raises:
             ValueError: If parsing fails
         """
-        response = response.strip().replace("{{", "{").replace("}}", "}")
-        start = response.find("{")
-        end = response.rfind("}") + 1
+        json_str = response.strip().replace("{{", "{").replace("}}", "}")
+        start = json_str.find("{")
+        end = json_str.rfind("}") + 1
 
         if start == -1 or end == 0:
             raise ValueError(
@@ -520,7 +520,7 @@ The JSON structure should be:
             )
 
         json_str = (
-            response[start:end]
+            json_str[start:end]
             .removeprefix('"')
             .removesuffix('"')
             .removeprefix('"')
@@ -532,9 +532,9 @@ The JSON structure should be:
         try:
             response_json = eval(json_str)["instruction"]
             candidate = response_json["instruction"]
-        except Exception as ex:
+        except Exception as e:
             raise ValueError(
-                f"[GPOOptimizer] Failed to parse JSON: {ex}. Extracted string:\n{json_str}"
+                f"[GPOOptimizer] Failed to parse JSON: {format_exception_msg(e)}. Extracted string:\n{json_str}"
             )
 
         if not isinstance(candidate, Dict):
@@ -653,9 +653,9 @@ The JSON structure should be:
         Raises:
             ValueError: If parsing fails
         """
-        response = response.strip().replace("{{", "{").replace("}}", "}")
-        start = response.find("{")
-        end = response.rfind("}") + 1
+        json_str = response.strip().replace("{{", "{").replace("}}", "}")
+        start = json_str.find("{")
+        end = json_str.rfind("}") + 1
 
         if start == -1 or end == 0:
             raise ValueError(
@@ -663,7 +663,7 @@ The JSON structure should be:
             )
 
         json_str = (
-            response[start:end]
+            json_str[start:end]
             .removeprefix('"')
             .removesuffix('"')
             .removeprefix('"')
@@ -674,9 +674,9 @@ The JSON structure should be:
         try:
             response_json = eval(json_str)
             candidate = response_json["instruction"]
-        except Exception as ex:
+        except Exception as e:
             raise ValueError(
-                f"[TextGradOptimizer] Failed to parse JSON: {ex}. Extracted string:\n{json_str}"
+                f"[TextGradOptimizer] Failed to parse JSON: {format_exception_msg(e)}. Extracted string:\n{json_str}"
             )
 
         if not candidate or not isinstance(candidate, dict):
