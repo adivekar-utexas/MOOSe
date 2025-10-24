@@ -187,7 +187,7 @@ class LLMWorkerPool(Typed):
     api_key: str
     max_workers: int = 100
     worker_mode: str = "thread"
-    calls_per_minute: int = 10_000
+    calls_per_minute: int = 1_000
     input_tokens_per_minute: int = 10_000_000
     output_tokens_per_minute: int = 1_000_000
     temperature: float
