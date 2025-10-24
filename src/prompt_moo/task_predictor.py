@@ -39,11 +39,19 @@ def parse_task_response(response: str, **context) -> dict:
     if start == -1 or end == 0:
         raise ValueError(f"No JSON found in response:\n{response}")
 
-    json_str = response[start:end].removeprefix('"').removesuffix('"')
+    json_str = (
+        response[start:end]
+        .removeprefix('"')
+        .removesuffix('"')
+        .removeprefix('"')
+        .removesuffix('"')
+        .removeprefix('"')
+        .removesuffix('"')
+    )
 
     try:
         return eval(json_str)
-    except json.JSONDecodeError as e:
+    except Exception as e:
         raise ValueError(
             f"Failed to parse JSON: {format_exception_msg(e)}.\nResponse:\n{response}"
         )
