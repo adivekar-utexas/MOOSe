@@ -2,6 +2,7 @@ import os
 from typing import Any, Dict, List
 
 from concurry import Worker
+from morphic.typed import format_exception_msg
 
 from prompt_moo.algorithm import GPO, OPRO, TextGrad
 from prompt_moo.data_input import Dataset
@@ -328,7 +329,7 @@ class AlgorithmRunner(Worker):
             }
         except Exception as e:
             print(
-                f"[AlgorithmRunner] Failed {algo_name} on {dataset.dataset_name}: {e}"
+                f"[AlgorithmRunner] Failed {algo_name} on {dataset.dataset_name}:\n{format_exception_msg(e)}"
             )
             return {
                 "status": "error",
