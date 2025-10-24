@@ -10,10 +10,10 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 import pandas as pd
-from morphic import Registry, Typed
 
-# from concurry import ProgressBar
-from tqdm import tqdm as ProgressBar
+# from tqdm import tqdm as ProgressBar
+from concurry import ProgressBar
+from morphic import Registry, Typed
 
 from .data_input import Dataset
 from .data_structures import (
