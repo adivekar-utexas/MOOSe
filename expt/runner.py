@@ -51,7 +51,7 @@ def create_task_llm(*, llm: str):
         temperature=0.1,
         max_workers=100,
         worker_mode="thread",
-        num_retries=5,
+        num_retries=3,
         retry_until=None,
         max_tokens=1000,
     )
@@ -75,7 +75,7 @@ def create_optimizer_llm(*, llm: str):
         temperature=1.0,
         max_workers=30,
         worker_mode="thread",
-        num_retries=5,
+        num_retries=3,
         retry_until=None,
         max_tokens=4096,
     )
@@ -99,7 +99,7 @@ def create_gradient_llm(*, llm: str):
         temperature=0.1,
         max_workers=30,
         worker_mode="thread",
-        num_retries=5,
+        num_retries=3,
         retry_until=None,
         max_tokens=4096,
     )
@@ -123,7 +123,7 @@ def create_loss_llm(*, llm: str):
         temperature=0.1,
         max_workers=30,
         worker_mode="thread",
-        num_retries=5,
+        num_retries=3,
         retry_until=None,
         max_tokens=4096,
     )
