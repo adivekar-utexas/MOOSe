@@ -50,12 +50,3 @@ class Dataset(Typed, Registry, ABC):
             .reset_index(drop=True)
             .head(self.test_size)
         )
-
-
-if __name__ == "__main__":
-    dataset = Dataset.of("WildGuard", data_dir="../expt/")
-    dataset.setup()
-    train = dataset.train()  ## Returns a DataFrame
-    test = dataset.test()  ## Returns a DataFrame
-    print(train.info())
-    print(test.info())

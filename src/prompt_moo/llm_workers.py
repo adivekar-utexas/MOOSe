@@ -13,6 +13,9 @@ from morphic import Typed
 from morphic.registry import _str_normalize
 from tqdm import tqdm as ProgressBar
 
+# Suppress litellm's verbose info messages (empty lines and help URLs)
+litellm.suppress_debug_info = True
+
 
 def estimate_tokens(text: str, *, chars_per_token: float = 3.0) -> int:
     """Rough estimate of token count."""
@@ -67,6 +70,7 @@ class OpenRouterLLMWorker(LLMWorker):
             requested={"input_tokens": input_tokens, "output_tokens": max_tokens}
         ) as acq:
             model = "openrouter/" + self.model_name
+            litellm.suppress_debug_info = True
             litellm.api_key = self.api_key
             messages = [{"role": "user", "content": prompt}]
             try:
