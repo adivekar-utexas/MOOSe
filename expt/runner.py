@@ -50,11 +50,11 @@ def create_task_llm(*, llm: str):
         api_key=os.getenv("OPENROUTER_API_KEY"),
         model_name=model_name,
         temperature=0.1,
-        max_workers=30,
+        max_workers=100,
         worker_mode="thread",
         num_retries=5,
         retry_until=None,
-        max_tokens=1000,
+        max_tokens=512,
     )
 
 

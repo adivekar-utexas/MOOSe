@@ -214,7 +214,9 @@ class PromptAlgorithm(Typed, Registry, ABC):
             # Log updated algorithm state
             observer.log_algorithm_state(self._get_algorithm_state())
             if self.verbosity >= 2:
+                print("=" * 80)
                 print(current_prompt.to_str())
+                print("=" * 80)
 
             # Evaluate if needed
             if step % self.eval_every == 0 or step == self.steps - 1:
