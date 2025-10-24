@@ -10,7 +10,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 import aiohttp
 import litellm
-from concurry import CallLimit, LimitSet, RateLimit, RetryAlgorithm, Worker
+from concurry import CallLimit, LimitSet, RateLimit, RetryAlgorithm, Worker, gather
 from morphic import Typed
 from morphic.registry import _str_normalize
 from tqdm import tqdm as ProgressBar
@@ -267,9 +267,7 @@ class LLMWorkerPool(Typed):
             self._pool.call_llm(p, max_tokens=self.max_tokens)
             for p in ProgressBar(prompts, desc="Submitting", disable=verbosity < 2)
         ]
-        results = [
-            f.result() for f in ProgressBar(futures, desc="Collecting", disable=verbosity < 2)
-        ]
+        results: List[str] = gather(futures, progress=verbosity >= 2)
 
         # Log outputs if verbosity is 3
         if verbosity >= 3:
