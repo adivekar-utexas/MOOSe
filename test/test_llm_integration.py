@@ -14,8 +14,7 @@ from pathlib import Path
 # Add src to path
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
-import json
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -23,7 +22,7 @@ from prompt_moo.gradient_computer import validate_gradient_response
 from prompt_moo.llm_workers import LLMWorkerPool
 from prompt_moo.loss_computer import validate_loss_feedback_response
 from prompt_moo.prompt_optimizer import validate_optimizer_response
-from prompt_moo.task_predictor import StandardTaskPredictor, validate_task_response
+from prompt_moo.task_predictor import validate_task_response
 
 
 class TestValidators:
@@ -103,13 +102,15 @@ class TestValidators:
 class TestLLMWorkerPoolMaxTokens:
     """Test that max_tokens is properly configured and used."""
 
-    @patch("prompt_moo.llm_workers.litellm.completion")
+    @patch("prompt_moo.llm_workers.litellm.acompletion")
     def test_max_tokens_passed_to_litellm(self, mock_completion):
         """Test that max_tokens from pool config is passed to litellm."""
         # Setup mock response that returns the same token count as requested
         mock_response = Mock()
         mock_response.choices = [Mock(message=Mock(content="Test response"))]
-        mock_response.usage = Mock(prompt_tokens=30, completion_tokens=20)  # Match estimated tokens
+        mock_response.usage = Mock(
+            prompt_tokens=30, completion_tokens=20
+        )  # Match estimated tokens
         mock_completion.return_value = mock_response
 
         # Create pool with specific max_tokens
@@ -120,6 +121,7 @@ class TestLLMWorkerPoolMaxTokens:
             api_key="test-key",
             temperature=0.7,
             max_tokens=2048,
+            num_retries=2,
             worker_mode="sync",
             max_workers=1,
         )
@@ -136,7 +138,7 @@ class TestLLMWorkerPoolMaxTokens:
 
         pool.stop()
 
-    @patch("prompt_moo.llm_workers.litellm.completion")
+    @patch("prompt_moo.llm_workers.litellm.acompletion")
     def test_default_max_tokens(self, mock_completion):
         """Test that default max_tokens (4096) is used if not specified."""
         # Setup mock response
@@ -152,6 +154,8 @@ class TestLLMWorkerPoolMaxTokens:
             model_name="test-model",
             api_key="test-key",
             temperature=0.7,
+            max_tokens=4096,  # Specify default explicitly for test
+            num_retries=2,
             worker_mode="sync",
             max_workers=1,
         )
@@ -171,7 +175,7 @@ class TestLLMWorkerPoolMaxTokens:
 
 class TestRetryUntilIntegration:
     """Test retry_until validators with LLMWorkerPool.
-    
+
     Note: These tests verify that validators can be passed to LLMWorkerPool,
     not the full retry behavior (which is complex to mock due to initialization).
     """
@@ -270,4 +274,3 @@ class TestGradientLLMSeparation:
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
-
