@@ -10,6 +10,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 import aiohttp
 import litellm
+from aiohttp import ClientTimeout
 from concurry import (
     CallLimit,
     LimitSet,
@@ -43,6 +44,7 @@ class LLMWorker(Worker, Typed, ABC):
     model_name: str
     api_key: str
     temperature: float
+    client_timeout: int = 60
     _session: Optional[aiohttp.ClientSession] = None
 
     async def _get_session(self) -> aiohttp.ClientSession:
@@ -53,7 +55,9 @@ class LLMWorker(Worker, Typed, ABC):
         during worker initialization.
         """
         if self._session is None or self._session.closed:
-            self._session = aiohttp.ClientSession()
+            self._session = aiohttp.ClientSession(
+                timeout=ClientTimeout(total=self.client_timeout)
+            )
         return self._session
 
     def pre_stop(self):
@@ -276,6 +280,7 @@ class LLMWorkerPool(Typed):
             self._pool.call_llm(p, max_tokens=self.max_tokens)
             for p in ProgressBar(prompts, desc="Submitting", disable=verbosity < 3)
         ]
+        ## 2 min timeout for each LLM call
         results: List[str] = gather(futures, progress=verbosity >= 2)
 
         # Log outputs if verbosity is 3
