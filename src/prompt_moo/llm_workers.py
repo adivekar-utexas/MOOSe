@@ -10,10 +10,19 @@ from typing import Any, Callable, Dict, List, Optional
 
 import aiohttp
 import litellm
-from concurry import CallLimit, LimitSet, RateLimit, RetryAlgorithm, Worker, gather
+from concurry import (
+    CallLimit,
+    LimitSet,
+    ProgressBar,
+    RateLimit,
+    RetryAlgorithm,
+    Worker,
+    gather,
+)
 from morphic import Typed
 from morphic.registry import _str_normalize
-from tqdm import tqdm as ProgressBar
+
+# from tqdm import tqdm as ProgressBar
 
 # Suppress litellm's verbose info messages (empty lines and help URLs)
 litellm.suppress_debug_info = True
