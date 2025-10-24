@@ -524,7 +524,7 @@ The JSON structure should be:
         formatted = []
         for task, grad_list in gradients.items():
             gtext = " ".join(g.gradient_text for g in grad_list)
-            formatted.append(f"Task {task}: {gtext}")
+            formatted.append(f"Task {task.task_name}: {gtext}")
         return "\n".join(formatted)
 
 
@@ -658,7 +658,6 @@ The JSON structure should be:
         """Format gradients into readable text for meta-prompt."""
         formatted = []
         for task, grad_list in gradients.items():
-            task_name = task if isinstance(task, str) else ", ".join(task)
             gtext = " ".join(g.gradient_text for g in grad_list)
-            formatted.append(f"Task '{task_name}':\n  {gtext}")
+            formatted.append(f"Task '{task.task_name}':\n  {gtext}")
         return "\n\n".join(formatted)

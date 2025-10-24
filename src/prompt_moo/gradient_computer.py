@@ -245,7 +245,7 @@ class StandardGradientComputer(GradientComputer):
 
         Args:
             feedbacks: Batch of feedbacks
-            task: Task object (string or tuple)
+            task: Task object
             prompt_template: Current prompt template
             tasks: List of all tasks
 
