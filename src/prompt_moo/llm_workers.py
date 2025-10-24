@@ -265,10 +265,10 @@ class LLMWorkerPool(Typed):
 
         futures = [
             self._pool.call_llm(p, max_tokens=self.max_tokens)
-            for p in ProgressBar(prompts, desc="Submitting", disable=True)
+            for p in ProgressBar(prompts, desc="Submitting", disable=verbosity < 2)
         ]
         results = [
-            f.result() for f in ProgressBar(futures, desc="Collecting", disable=True)
+            f.result() for f in ProgressBar(futures, desc="Collecting", disable=verbosity < 2)
         ]
 
         # Log outputs if verbosity is 3
