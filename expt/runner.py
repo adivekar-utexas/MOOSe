@@ -220,6 +220,11 @@ def run_algorithm(
     llm: str = "llama3.1",
     api_key: Optional[str] = None,
     verbosity: int = 1,
+    batch_size: Optional[int] = None,
+    loss_batch_size: Optional[int] = None,
+    gradient_batch_size: Optional[int] = None,
+    eval_every: Optional[int] = None,
+    **kwargs,
 ) -> Dict[str, Any]:
     """Run a single algorithm on a dataset.
 
@@ -246,10 +251,11 @@ def run_algorithm(
     common_params = {
         "tasks": tasks,
         "steps": 101,
-        "batch_size": int(os.getenv("BATCH_SIZE")),
-        "eval_every": int(os.getenv("EVAL_EVERY")),
-        "loss_batch_size": int(os.getenv("LOSS_BATCH_SIZE")),
-        "gradient_batch_size": int(os.getenv("GRADIENT_BATCH_SIZE")),
+        "batch_size": batch_size or int(os.getenv("BATCH_SIZE")),
+        "loss_batch_size": loss_batch_size or int(os.getenv("LOSS_BATCH_SIZE")),
+        "gradient_batch_size": gradient_batch_size
+        or int(os.getenv("GRADIENT_BATCH_SIZE")),
+        "eval_every": eval_every or int(os.getenv("EVAL_EVERY")),
         "name": f"{dataset.dataset_name}_{algo_name}_{run_name}",
         "verbosity": verbosity,
     }
@@ -301,7 +307,7 @@ class AlgorithmRunner(Worker):
         run_name: str = "run1",
         llm: str = "llama3.1",
         verbosity: int = 1,
-        api_key: Optional[str] = None,
+        **kwargs,
     ) -> Dict[str, Any]:
         """Run algorithm and return results.
 
@@ -323,7 +329,7 @@ class AlgorithmRunner(Worker):
                 run_name=run_name,
                 llm=llm,
                 verbosity=verbosity,
-                api_key=api_key,
+                **kwargs,
             )
             print(f"[AlgorithmRunner] Completed {algo_name} on {dataset.dataset_name}")
             return {
@@ -333,6 +339,7 @@ class AlgorithmRunner(Worker):
                 "run_name": run_name,
                 "llm": llm,
                 "results": results,
+                **kwargs,
             }
         except Exception as e:
             print(
@@ -345,6 +352,7 @@ class AlgorithmRunner(Worker):
                 "run_name": run_name,
                 "llm": llm,
                 "error": str(e),
+                **kwargs,
             }
 
 
