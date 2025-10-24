@@ -82,6 +82,7 @@ class TaskPredictor(Typed, Registry, ABC):
         batch: Batch,
         prompt_template: PromptTemplate,
         llm_pool: LLMWorkerPool,
+        verbosity: int = 1,
         **kwargs,
     ) -> List[PredictionResult]:
         """Generate predictions for batch.
@@ -90,6 +91,7 @@ class TaskPredictor(Typed, Registry, ABC):
             batch: Batch of dataset samples to predict on
             prompt_template: Current prompt template to use
             llm_pool: LLM worker pool for making predictions
+            verbosity: 0=silent, 1=default, 2=detailed, 3=debug (with LLM I/O)
             **kwargs: Algorithm-specific context (e.g., trajectory)
 
         Returns:
@@ -108,6 +110,7 @@ class StandardTaskPredictor(TaskPredictor):
         batch: Batch,
         prompt_template: PromptTemplate,
         llm_pool: LLMWorkerPool,
+        verbosity: int = 1,
         **kwargs,
     ) -> List[PredictionResult]:
         """Generate predictions for batch using standard prompt formatting.
@@ -116,6 +119,7 @@ class StandardTaskPredictor(TaskPredictor):
             batch: Batch of dataset samples
             prompt_template: Current prompt template
             llm_pool: LLM worker pool
+            verbosity: 0=silent, 1=default, 2=detailed, 3=debug (with LLM I/O)
             **kwargs: Unused, for compatibility
 
         Returns:
@@ -131,7 +135,7 @@ class StandardTaskPredictor(TaskPredictor):
             prompts.append(prompt)
 
         # Parallel LLM calls
-        responses = llm_pool.call_batch(prompts)
+        responses = llm_pool.call_batch(prompts, verbosity=verbosity)
 
         # Parse responses into PredictionResult
         results = []

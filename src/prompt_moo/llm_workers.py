@@ -242,11 +242,12 @@ class LLMWorkerPool(Typed):
 
         return self
 
-    def call_batch(self, prompts: List[str]) -> List[str]:
+    def call_batch(self, prompts: List[str], verbosity: int = 1) -> List[str]:
         """Call LLM on batch of prompts in parallel.
 
         Args:
             prompts: List of text prompts to send to LLM
+            verbosity: 0=silent, 1=default, 2=detailed, 3=debug (with LLM I/O)
 
         Returns:
             List of text responses from LLM (same order as input)
@@ -254,13 +255,31 @@ class LLMWorkerPool(Typed):
         if len(prompts) == 0:
             return []
 
+        # Log inputs if verbosity is 3
+        if verbosity >= 3:
+            print(f"\n[{self.name}] Sending {len(prompts)} prompts to LLM:")
+            for i, prompt in enumerate(prompts):
+                print(
+                    f"  Prompt {i + 1}:\n{prompt[:500]}{'...' if len(prompt) > 500 else ''}\n"
+                )
+
         futures = [
             self._pool.call_llm(p, max_tokens=self.max_tokens)
             for p in ProgressBar(prompts, desc="Submitting", disable=True)
         ]
-        return [
+        results = [
             f.result() for f in ProgressBar(futures, desc="Collecting", disable=True)
         ]
+
+        # Log outputs if verbosity is 3
+        if verbosity >= 3:
+            print(f"\n[{self.name}] Received {len(results)} responses from LLM:")
+            for i, response in enumerate(results):
+                print(
+                    f"  Response {i + 1}:\n{response[:500]}{'...' if len(response) > 500 else ''}\n"
+                )
+
+        return results
 
     def get_prompt(self, key: str, **kwargs) -> str:
         """Get a prompt template and format it with kwargs.

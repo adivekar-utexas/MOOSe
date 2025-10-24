@@ -61,6 +61,7 @@ class GradientComputer(Typed, Registry, ABC):
         tasks: List[Task],
         llm_pool: LLMWorkerPool,
         gradient_batch_size: int,
+        verbosity: int = 1,
         **kwargs,
     ) -> Dict[Task, List[TextGradient]]:
         """Compute text gradients from feedbacks.
@@ -71,6 +72,7 @@ class GradientComputer(Typed, Registry, ABC):
             tasks: List of tasks
             llm_pool: LLM pool for gradient generation
             gradient_batch_size: Batch size for grouping feedbacks
+            verbosity: 0=silent, 1=default, 2=detailed, 3=debug (with LLM I/O)
             **kwargs: Algorithm-specific context
 
         Returns:
@@ -120,6 +122,7 @@ class StandardGradientComputer(GradientComputer):
         tasks: List[Task],
         llm_pool: LLMWorkerPool,
         gradient_batch_size: int,
+        verbosity: int = 1,
         **kwargs,
     ) -> Dict[Task, List[TextGradient]]:
         """Compute gradients using LLM for improvement suggestions.
@@ -130,6 +133,7 @@ class StandardGradientComputer(GradientComputer):
             tasks: List of tasks
             llm_pool: LLM pool
             gradient_batch_size: Gradient batch size
+            verbosity: 0=silent, 1=default, 2=detailed, 3=debug (with LLM I/O)
             **kwargs: Unused
 
         Returns:
@@ -157,6 +161,7 @@ class StandardGradientComputer(GradientComputer):
                     prompt_template=prompt_template,
                     tasks=tasks,
                     llm_pool=llm_pool,
+                    verbosity=verbosity,
                 )
                 futures.append(future)
 
@@ -183,6 +188,7 @@ class StandardGradientComputer(GradientComputer):
         prompt_template: PromptTemplate,
         tasks: List[Task],
         llm_pool: LLMWorkerPool,
+        verbosity: int = 1,
     ) -> Union[TextGradient, None]:
         """Process a single feedback batch and generate gradient.
 
@@ -192,6 +198,7 @@ class StandardGradientComputer(GradientComputer):
             prompt_template: Current prompt template
             tasks: List of tasks
             llm_pool: LLM pool
+            verbosity: 0=silent, 1=default, 2=detailed, 3=debug (with LLM I/O)
 
         Returns:
             TextGradient or None if processing fails
@@ -206,7 +213,7 @@ class StandardGradientComputer(GradientComputer):
             )
 
             # Call LLM
-            responses = llm_pool.call_batch([grad_prompt])
+            responses = llm_pool.call_batch([grad_prompt], verbosity=verbosity)
             if len(responses) == 0:
                 raise ValueError("No responses from LLM")
             gradient_text = responses[0]
@@ -278,6 +285,7 @@ class OPROGradientComputer(GradientComputer):
         tasks: List[Task],
         llm_pool: LLMWorkerPool,
         gradient_batch_size: int,
+        verbosity: int = 1,
         **kwargs,
     ) -> Dict[Task, List[TextGradient]]:
         """Convert numeric feedbacks to summary gradients (no LLM calls).
@@ -291,6 +299,7 @@ class OPROGradientComputer(GradientComputer):
             tasks: List of tasks (unused)
             llm_pool: LLM pool (unused)
             gradient_batch_size: Batch size (unused - OPRO aggregates all feedbacks)
+            verbosity: 0=silent, 1=default, 2=detailed, 3=debug (with LLM I/O)
             **kwargs: Unused
 
         Returns:
@@ -337,6 +346,7 @@ class GPOGradientComputer(GradientComputer):
         tasks: List[Task],
         llm_pool: LLMWorkerPool,
         gradient_batch_size: int,
+        verbosity: int = 1,
         **kwargs,
     ) -> Dict[Task, List[TextGradient]]:
         """Compute GPO-style gradients from feedbacks.
@@ -347,6 +357,7 @@ class GPOGradientComputer(GradientComputer):
             tasks: Task definitions
             llm_pool: LLM pool to generate textual gradients
             gradient_batch_size: Number of feedbacks per gradient computation
+            verbosity: 0=silent, 1=default, 2=detailed, 3=debug (with LLM I/O)
             **kwargs: Algorithm-specific context (e.g., trajectory)
 
         Returns:
@@ -379,6 +390,7 @@ class GPOGradientComputer(GradientComputer):
                     prompt_template=prompt_template,
                     tasks=tasks,
                     llm_pool=llm_pool,
+                    verbosity=verbosity,
                 )
                 futures.append(future)
 
@@ -482,6 +494,7 @@ class GPOGradientComputer(GradientComputer):
         prompt_template: PromptTemplate,
         tasks: List[Task],
         llm_pool: LLMWorkerPool,
+        verbosity: int = 1,
     ) -> Union[TextGradient, None]:
         """Process gradient computation for a single task using combined feedbacks.
 
@@ -491,6 +504,7 @@ class GPOGradientComputer(GradientComputer):
             prompt_template: Current prompt template
             tasks: List of tasks
             llm_pool: LLM pool
+            verbosity: 0=silent, 1=default, 2=detailed, 3=debug (with LLM I/O)
 
         Returns:
             TextGradient or None if processing fails
@@ -505,7 +519,7 @@ class GPOGradientComputer(GradientComputer):
             )
 
             # Call the LLM to compute a text gradient
-            responses = llm_pool.call_batch([grad_prompt])
+            responses = llm_pool.call_batch([grad_prompt], verbosity=verbosity)
             if len(responses) == 0:
                 raise ValueError("No responses from LLM")
             gradient_text = responses[0]
@@ -600,6 +614,7 @@ class TextGradGradientComputer(GradientComputer):
         tasks: List[Task],
         llm_pool: LLMWorkerPool,
         gradient_batch_size: int,
+        verbosity: int = 1,
         **kwargs,
     ) -> Dict[Task, List[TextGradient]]:
         """
@@ -611,6 +626,7 @@ class TextGradGradientComputer(GradientComputer):
             tasks: Task definitions
             llm_pool: LLM pool to generate textual gradients
             gradient_batch_size: Number of feedbacks per gradient computation
+            verbosity: 0=silent, 1=default, 2=detailed, 3=debug (with LLM I/O)
             **kwargs: Algorithm-specific context
 
         Returns:
@@ -639,6 +655,7 @@ class TextGradGradientComputer(GradientComputer):
                     prompt_template=prompt_template,
                     tasks=tasks,
                     llm_pool=llm_pool,
+                    verbosity=verbosity,
                 )
                 futures.append(future)
 
@@ -667,6 +684,7 @@ class TextGradGradientComputer(GradientComputer):
         prompt_template: PromptTemplate,
         tasks: List[Task],
         llm_pool: LLMWorkerPool,
+        verbosity: int = 1,
     ) -> Union[TextGradient, None]:
         """Process gradient computation for a single task.
 
@@ -676,6 +694,7 @@ class TextGradGradientComputer(GradientComputer):
             prompt_template: Current prompt template
             tasks: List of tasks
             llm_pool: LLM pool
+            verbosity: 0=silent, 1=default, 2=detailed, 3=debug (with LLM I/O)
 
         Returns:
             TextGradient or None if processing fails
@@ -690,7 +709,7 @@ class TextGradGradientComputer(GradientComputer):
             )
 
             # Call the LLM to compute a text gradient
-            responses = llm_pool.call_batch([grad_prompt])
+            responses = llm_pool.call_batch([grad_prompt], verbosity=verbosity)
             if len(responses) == 0:
                 raise ValueError("No responses from LLM")
             gradient_text = responses[0]
