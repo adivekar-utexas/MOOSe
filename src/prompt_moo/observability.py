@@ -20,7 +20,7 @@ class ObservabilityManager:
 
     Attributes:
         output_dir: Directory for storing all output files
-        jsonl_path: Path to JSONL file with step-by-step logs
+        parquet_path: Path to Parquet file with step-by-step logs
         summary_path: Path to summary JSON file
         prompts_dir: Directory for storing prompt text files
         run_data: List of step data dictionaries
@@ -34,7 +34,7 @@ class ObservabilityManager:
             output_dir: Directory to store all outputs
         """
         self.output_dir = output_dir
-        self.jsonl_path = os.path.join(output_dir, "run_logs.jsonl")
+        self.parquet_path = os.path.join(output_dir, "run_logs.parquet")
         self.summary_path = os.path.join(output_dir, "run_summary.json")
         self.prompts_dir = os.path.join(output_dir, "prompts")
 
@@ -306,11 +306,9 @@ class ObservabilityManager:
         Args:
             step: Step number
         """
-        # Write step to JSONL
-        with open(self.jsonl_path, "a") as f:
-            f.write(json.dumps(self.current_step_data) + "\n")
-
         self.run_data.append(self.current_step_data)
+        pd.DataFrame(self.run_data).to_parquet(self.parquet_path, engine="fastparquet")
+        print(f"[Observer] Saved run logs → {self.parquet_path}")
         self.current_step_data = {}
 
     def finalize(self):
