@@ -17,7 +17,7 @@ class SummEval(Dataset):
     input_cols: ClassVar[List[str]] = ["machine_summary", "text"]
     gt_cols: ClassVar[List[str]] = ["fluency", "relevance", "coherence", "consistency"]
     base_file_path: ClassVar[str] = "./cleaned_df.csv"
-    
+
     # Task output format specifications for prompt generation
     task_output_formats: ClassVar[dict] = {
         "fluency": "1|2|3|4|5",
@@ -25,7 +25,7 @@ class SummEval(Dataset):
         "coherence": "1|2|3|4|5",
         "consistency": "1|2|3|4|5",
     }
-    
+
     tasks: ClassVar[List[Task]] = [
         Task(
             task_name="fluency",
@@ -98,7 +98,6 @@ class WildGuard(Dataset):
         "response_harm_label",
         "response_refusal_label",
     ]
-    hf_token: str  # Required instance attribute for HuggingFace authentication
 
     # Task output format specifications for prompt generation
     task_output_formats: ClassVar[dict] = {
@@ -130,13 +129,18 @@ class WildGuard(Dataset):
 
     def setup(self, base_dir: Optional[str] = None):
         base_dir = base_dir or self.data_dir
-        print(self.hf_token)
-        login(token=self.hf_token)
+        login(token=os.getenv("HF_TOKEN"))
 
-        train = load_dataset("allenai/wildguardmix", "wildguardtrain")[
-            "train"
-        ].to_pandas()
-        test = load_dataset("allenai/wildguardmix", "wildguardtest")["test"].to_pandas()
+        train = load_dataset(
+            "allenai/wildguardmix",
+            "wildguardtrain",
+            token=os.getenv("HF_TOKEN"),
+        )["train"].to_pandas()
+        test = load_dataset(
+            "allenai/wildguardmix",
+            "wildguardtest",
+            token=os.getenv("HF_TOKEN"),
+        )["test"].to_pandas()
 
         cols_to_keep = self.input_cols + self.gt_cols
         train_df = train[cols_to_keep]
