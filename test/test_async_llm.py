@@ -8,7 +8,6 @@ This test verifies that:
 4. Worker lifecycle (initialization and cleanup) works correctly
 """
 
-import os
 import sys
 import time
 from pathlib import Path
@@ -17,7 +16,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
 import pytest
-from dotenv import load_dotenv
 from concurry import CallLimit, LimitSet, RateLimit
 
 from prompt_moo.llm_workers import LLM

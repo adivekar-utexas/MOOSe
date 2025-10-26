@@ -39,7 +39,7 @@ LLM_CONFIGS = {
 
 
 @validate
-def create_task_llm(*, llm: str, api_key: str, limits: Optional[LimitSet] = None):
+def create_task_llm(*, llm: str, api_key: str, limits: Optional[Any] = None):
     """Create task LLM (AsyncIO worker for concurrent calls).
 
     Args:
@@ -65,7 +65,7 @@ def create_task_llm(*, llm: str, api_key: str, limits: Optional[LimitSet] = None
 
 
 @validate
-def create_optimizer_llm(*, llm: str, api_key: str, limits: Optional[LimitSet] = None):
+def create_optimizer_llm(*, llm: str, api_key: str, limits: Optional[Any] = None):
     """Create optimizer LLM (AsyncIO worker for concurrent calls).
 
     Args:
@@ -91,7 +91,7 @@ def create_optimizer_llm(*, llm: str, api_key: str, limits: Optional[LimitSet] =
 
 
 @validate
-def create_gradient_llm(*, llm: str, api_key: str, limits: Optional[LimitSet] = None):
+def create_gradient_llm(*, llm: str, api_key: str, limits: Optional[Any] = None):
     """Create gradient LLM (AsyncIO worker for concurrent calls).
 
     Args:
@@ -117,7 +117,7 @@ def create_gradient_llm(*, llm: str, api_key: str, limits: Optional[LimitSet] = 
 
 
 @validate
-def create_loss_llm(*, llm: str, api_key: str, limits: Optional[LimitSet] = None):
+def create_loss_llm(*, llm: str, api_key: str, limits: Optional[Any] = None):
     """Create loss LLM (AsyncIO worker for concurrent calls).
 
     Args:
