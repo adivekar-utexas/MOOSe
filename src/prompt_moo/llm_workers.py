@@ -97,10 +97,7 @@ class LLM(Worker, Typed):
 
         if verbosity >= 3:
             print(f"\n[{self.name}] Received response from LLM:")
-            print(
-                f"  Input tokens: {input_tokens}\n"
-                f"  Output tokens: {output_tokens}\n"
-            )
+            print(f"  Input tokens: {input_tokens}\n  Output tokens: {output_tokens}\n")
 
         return {
             "response": response.choices[0].message.content,
@@ -134,11 +131,14 @@ class LLM(Worker, Typed):
                 print(f"  Prompt {i + 1}:\n{prompt}\n")
 
         # Estimate token usage for the ENTIRE batch upfront
-        # Add 2.5x safety margin to account for message structure and tokenizer variations
+        # Add significant safety margin to account for message structure, system prompts, and tokenizer variations
+        # LiteLLM adds substantial overhead (system messages, formatting, etc.)
         batch_input_tokens = 0
         for prompt in prompts:
             estimated = estimate_tokens(prompt)
-            batch_input_tokens += int(estimated * 2.5) + 10
+            # Use 5x multiplier + 50 tokens base overhead per message for safety
+            # This accounts for: system messages, JSON formatting, role tags, etc.
+            batch_input_tokens += int(estimated * 5.0) + 50
 
         batch_output_tokens = len(prompts) * self.max_tokens
 
@@ -148,6 +148,7 @@ class LLM(Worker, Typed):
             requested={
                 "input_tokens": batch_input_tokens,
                 "output_tokens": batch_output_tokens,
+                "call_limit": len(prompts),
             }
         ) as acq:
             try:
