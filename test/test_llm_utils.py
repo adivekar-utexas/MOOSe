@@ -10,7 +10,7 @@ from prompt_moo.data_input import Dataset
 
 
 @pytest.mark.integration
-def test_summar_eval_llm_batch():
+def test_summar_eval_llm_batch(openrouter_api_key):
     # Load dataset
     df_cls = Dataset.get_subclass("SummEval")
     train_df = df_cls.train("../expt/")
@@ -72,11 +72,13 @@ def test_summar_eval_llm_batch():
     )
 
     # Initialize LLM
-    api_key = os.getenv("OPENROUTER_API_KEY")
+    if openrouter_api_key is None:
+        pytest.skip("OPENROUTER_API_KEY not found in _env file")
+    
     llm = LLM.of(
         "openrouter",
         model_name="meta-llama/llama-3.1-8b-instruct",
-        api_key=api_key,
+        api_key=openrouter_api_key,
         temperature=0.3,
     )
 

@@ -26,19 +26,10 @@ from prompt_moo.llm_workers import LLM
 class TestAsyncLLMIntegration:
     """Test async LLM calls with real OpenRouter API."""
 
-    @classmethod
-    def setup_class(cls):
-        """Load environment variables from _env file."""
-        # Load from _env file in the project root
-        env_path = Path(__file__).parent.parent / "_env"
-        load_dotenv(env_path)
-        cls.api_key = os.getenv("OPENROUTER_API_KEY")
-
-        if cls.api_key is None:
-            pytest.skip("OPENROUTER_API_KEY not found in _env file")
-
-    def test_async_single_call(self):
+    def test_async_single_call(self, openrouter_api_key):
         """Test a single async LLM call with external limits."""
+        if openrouter_api_key is None:
+            pytest.skip("OPENROUTER_API_KEY not found in _env file")
         # Create shared LimitSet (best practice for production)
         limits = LimitSet(
             limits=[
@@ -58,7 +49,7 @@ class TestAsyncLLMIntegration:
         ).init(
             name="test_async_single",
             model_name="meta-llama/llama-3.1-8b-instruct",
-            api_key=self.api_key,
+            api_key=openrouter_api_key,
             temperature=0.0,
             max_tokens=50,
         )
@@ -79,8 +70,10 @@ class TestAsyncLLMIntegration:
 
         llm.stop()
 
-    def test_async_batch_calls(self):
+    def test_async_batch_calls(self, openrouter_api_key):
         """Test multiple async LLM calls in parallel with shared limits."""
+        if openrouter_api_key is None:
+            pytest.skip("OPENROUTER_API_KEY not found in _env file")
         # Create shared LimitSet
         limits = LimitSet(
             limits=[
@@ -100,7 +93,7 @@ class TestAsyncLLMIntegration:
         ).init(
             name="test_async_batch",
             model_name="meta-llama/llama-3.1-8b-instruct",
-            api_key=self.api_key,
+            api_key=openrouter_api_key,
             temperature=0.0,
             max_tokens=50,
         )
@@ -131,8 +124,10 @@ class TestAsyncLLMIntegration:
 
         llm.stop()
 
-    def test_async_performance_comparison(self):
+    def test_async_performance_comparison(self, openrouter_api_key):
         """Test that async calls are faster than sequential would be."""
+        if openrouter_api_key is None:
+            pytest.skip("OPENROUTER_API_KEY not found in _env file")
         # Create shared LimitSet
         limits = LimitSet(
             limits=[
@@ -152,7 +147,7 @@ class TestAsyncLLMIntegration:
         ).init(
             name="test_perf",
             model_name="meta-llama/llama-3.1-8b-instruct",
-            api_key=self.api_key,
+            api_key=openrouter_api_key,
             temperature=0.0,
             max_tokens=30,
         )
@@ -179,8 +174,10 @@ class TestAsyncLLMIntegration:
 
         llm.stop()
 
-    def test_session_cleanup(self):
+    def test_session_cleanup(self, openrouter_api_key):
         """Test that the async worker is properly cleaned up."""
+        if openrouter_api_key is None:
+            pytest.skip("OPENROUTER_API_KEY not found in _env file")
         # Create shared LimitSet (reused across iterations)
         limits = LimitSet(
             limits=[
@@ -201,7 +198,7 @@ class TestAsyncLLMIntegration:
             ).init(
                 name=f"test_cleanup_{i}",
                 model_name="meta-llama/llama-3.1-8b-instruct",
-                api_key=self.api_key,
+                api_key=openrouter_api_key,
                 temperature=0.0,
                 max_tokens=20,
             )

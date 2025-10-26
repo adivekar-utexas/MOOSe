@@ -83,9 +83,9 @@ class LLM(Worker, Typed):
         )
 
         # Extract actual token usage from litellm response
-        usage = response.usage if hasattr(response, "usage") else None
-        input_tokens = getattr(usage, "prompt_tokens", 0) if usage else 0
-        output_tokens = getattr(usage, "completion_tokens", 0) if usage else 0
+        # The response object from litellm always has usage attribute
+        input_tokens = response.usage.prompt_tokens if response.usage is not None else 0
+        output_tokens = response.usage.completion_tokens if response.usage is not None else 0
 
         # If no usage info, estimate as fallback
         if input_tokens == 0:

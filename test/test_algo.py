@@ -8,7 +8,7 @@ from typing import List, Dict, Optional
 
 
 @pytest.mark.integration
-def test_opro():
+def test_opro(openrouter_api_key):
     data_file_path = "../expt/summeval/cleaned_train_df.parquet"
 
     df = Dataset.of(
@@ -58,18 +58,20 @@ Do NOT include any other component other than the JSON format, no explanation.
     tasks = [task_flu, task_coh, task_rel, task_cons]
     instructions = {task.task_name: task.task_instruction for task in tasks}
 
-    api_key = os.getenv("OPENROUTER_API_KEY")
+    if openrouter_api_key is None:
+        pytest.skip("OPENROUTER_API_KEY not found in _env file")
+    
     task_llm = LLM.of(
         "openrouter",
         model_name="meta-llama/llama-3.1-8b-instruct",
-        api_key=api_key,
+        api_key=openrouter_api_key,
         temperature=0.2,
     )
 
     optim_llm = LLM.of(
         "openrouter",
         model_name="meta-llama/llama-3.1-8b-instruct",
-        api_key=api_key,
+        api_key=openrouter_api_key,
         temperature=0.2,
     )
 
