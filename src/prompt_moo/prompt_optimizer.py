@@ -7,14 +7,13 @@ This is Step 4 of the optimization pipeline.
 import json
 import time
 from abc import ABC, abstractmethod
-from typing import Dict, List, Union
+from typing import Dict, List, Union, Any
 
 import numpy as np
 from morphic import Registry, Typed
 from morphic.typed import format_exception_msg
 
 from .data_structures import Batch, OptimizerResult, Task, TextGradient
-from .llm_workers import LLM
 from .prompt_template_utils import PromptTemplate
 from .prompt_trajectory import PromptTrajectory
 
@@ -116,7 +115,7 @@ class PromptOptimizer(Typed, Registry, ABC):
         gradients: Dict[Task, List[TextGradient]],
         current_prompt: PromptTemplate,
         tasks: List[Task],
-        llm_pool: LLM,
+        llm_pool: Any,
         verbosity: int = 1,
         **kwargs,
     ) -> OptimizerResult:
