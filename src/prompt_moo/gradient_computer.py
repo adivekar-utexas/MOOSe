@@ -7,7 +7,6 @@ This is Step 3 of the optimization pipeline.
 from abc import ABC, abstractmethod
 from typing import Dict, List, Union
 
-from concurry import TaskWorker
 from morphic import Registry, Typed
 
 from .data_structures import (
@@ -17,7 +16,7 @@ from .data_structures import (
     TextGradient,
     TextualFeedback,
 )
-from .llm_workers import LLMWorkerPool
+from .llm_workers import LLM
 from .prompt_template_utils import PromptTemplate
 
 # Export validator for use when creating LLM pools
@@ -59,7 +58,7 @@ class GradientComputer(Typed, Registry, ABC):
         feedbacks: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]],
         prompt_template: PromptTemplate,
         tasks: List[Task],
-        llm_pool: LLMWorkerPool,
+        llm_pool: LLM,
         gradient_batch_size: int,
         verbosity: int = 1,
         **kwargs,
@@ -111,16 +110,12 @@ class StandardGradientComputer(GradientComputer):
 
     aliases = ["standard", "default"]
 
-    def post_initialize(self) -> None:
-        """Initialize with TaskWorker for parallel LLM calls."""
-        self._task_worker = TaskWorker.options(mode="thread", max_workers=100).init()
-
     def compute(
         self,
         feedbacks: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]],
         prompt_template: PromptTemplate,
         tasks: List[Task],
-        llm_pool: LLMWorkerPool,
+        llm_pool: LLM,
         gradient_batch_size: int,
         verbosity: int = 1,
         **kwargs,
@@ -151,26 +146,37 @@ class StandardGradientComputer(GradientComputer):
                 batch_size=gradient_batch_size,
             )
 
-            # Submit all batches in parallel
+            # Call LLM for all batches - returns futures since LLM is AsyncIO worker
             futures = []
             for fb_batch in feedback_batches:
-                future = self._task_worker.submit(
-                    self._process_gradient_batch,
-                    fb_batch=fb_batch,
+                # Build gradient prompt
+                grad_prompt = self._build_gradient_prompt(
+                    feedbacks=fb_batch,
                     task=task,
                     prompt_template=prompt_template,
                     tasks=tasks,
-                    llm_pool=llm_pool,
-                    verbosity=verbosity,
                 )
-                futures.append(future)
+                # Call LLM - returns future
+                future = llm_pool.call_batch([grad_prompt], verbosity=verbosity)
+                futures.append((future, fb_batch))
 
             # Collect results
             gradients = []
-            for future in futures:
+            for future, fb_batch in futures:
                 try:
-                    gradient = future.result(timeout=300)
-                    if gradient is not None:
+                    responses = future.result(timeout=300)
+                    if len(responses) > 0:
+                        # Create TextGradient
+                        feedback_ids = []
+                        for fb in fb_batch:
+                            feedback_ids.extend(fb.aggregated_from_samples)
+
+                        gradient = TextGradient(
+                            task_name=task.task_name,
+                            gradient_text=responses[0],
+                            based_on_feedbacks=feedback_ids,
+                            gradient_prompt=None,  # Not storing prompt for brevity
+                        )
                         gradients.append(gradient)
                 except Exception:
                     # Skip this batch on error
@@ -179,59 +185,6 @@ class StandardGradientComputer(GradientComputer):
             result[task] = gradients
 
         return result
-
-    def _process_gradient_batch(
-        self,
-        *,
-        fb_batch: List[Union[NumericFeedback, TextualFeedback]],
-        task: Task,
-        prompt_template: PromptTemplate,
-        tasks: List[Task],
-        llm_pool: LLMWorkerPool,
-        verbosity: int = 1,
-    ) -> Union[TextGradient, None]:
-        """Process a single feedback batch and generate gradient.
-
-        Args:
-            fb_batch: Batch of feedbacks
-            task: Task object
-            prompt_template: Current prompt template
-            tasks: List of tasks
-            llm_pool: LLM pool
-            verbosity: 0=silent, 1=default, 2=detailed, 3=debug (with LLM I/O)
-
-        Returns:
-            TextGradient or None if processing fails
-        """
-        try:
-            # Build gradient prompt
-            grad_prompt = self._build_gradient_prompt(
-                feedbacks=fb_batch,
-                task=task,
-                prompt_template=prompt_template,
-                tasks=tasks,
-            )
-
-            # Call LLM
-            responses = llm_pool.call_batch([grad_prompt], verbosity=verbosity)
-            if len(responses) == 0:
-                raise ValueError("No responses from LLM")
-            gradient_text = responses[0]
-
-            # Create TextGradient
-            feedback_ids = []
-            for fb in fb_batch:
-                feedback_ids.extend(fb.aggregated_from_samples)
-
-            gradient = TextGradient(
-                task_name=task.task_name,
-                gradient_text=gradient_text,
-                based_on_feedbacks=feedback_ids,
-                gradient_prompt=grad_prompt,
-            )
-            return gradient
-        except Exception:
-            return None
 
     def _build_gradient_prompt(
         self,
@@ -283,7 +236,7 @@ class OPROGradientComputer(GradientComputer):
         feedbacks: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]],
         prompt_template: PromptTemplate,
         tasks: List[Task],
-        llm_pool: LLMWorkerPool,
+        llm_pool: LLM,
         gradient_batch_size: int,
         verbosity: int = 1,
         **kwargs,
@@ -335,16 +288,12 @@ class GPOGradientComputer(GradientComputer):
 
     aliases = ["gpo"]
 
-    def post_initialize(self) -> None:
-        """Initialize with TaskWorker for parallel LLM calls."""
-        self._task_worker = TaskWorker.options(mode="thread", max_workers=100).init()
-
     def compute(
         self,
         feedbacks: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]],
         prompt_template: PromptTemplate,
         tasks: List[Task],
-        llm_pool: LLMWorkerPool,
+        llm_pool: LLM,
         gradient_batch_size: int,
         verbosity: int = 1,
         **kwargs,
@@ -380,26 +329,39 @@ class GPOGradientComputer(GradientComputer):
                 feedbacks=combined_feedbacks, batch_size=gradient_batch_size
             )
 
-            # Submit all batches in parallel
+            # Call LLM for all batches - returns futures since LLM is AsyncIO worker
             futures = []
             for fb_batch in feedback_batches:
-                future = self._task_worker.submit(
-                    self._process_task_gradient,
-                    fb_batch=fb_batch,
+                # Build gradient prompt
+                grad_prompt = self._build_gradient_prompt(
+                    feedbacks=fb_batch,
                     task=task,
                     prompt_template=prompt_template,
                     tasks=tasks,
-                    llm_pool=llm_pool,
-                    verbosity=verbosity,
                 )
-                futures.append(future)
+                # Call LLM - returns future
+                future = llm_pool.call_batch([grad_prompt], verbosity=verbosity)
+                futures.append((future, fb_batch))
 
             # Collect results
             gradients = []
-            for future in futures:
+            for future, fb_batch in futures:
                 try:
-                    gradient = future.result(timeout=300)
-                    if gradient is not None:
+                    responses = future.result(timeout=300)
+                    if len(responses) > 0:
+                        # Aggregate feedback IDs from all combined feedbacks
+                        feedback_ids = []
+                        for combined_fb in fb_batch:
+                            if len(combined_fb.aggregated_from_samples) > 0:
+                                feedback_ids.extend(combined_fb.aggregated_from_samples)
+
+                        # Create and store the gradient
+                        gradient = TextGradient(
+                            task_name=task.task_name,
+                            gradient_text=responses[0],
+                            based_on_feedbacks=feedback_ids,
+                            gradient_prompt=None,  # Not storing prompt for brevity
+                        )
                         gradients.append(gradient)
                 except Exception as e:
                     print(
@@ -486,61 +448,6 @@ class GPOGradientComputer(GradientComputer):
             batches.append(feedbacks[i : i + batch_size])
         return batches
 
-    def _process_task_gradient(
-        self,
-        *,
-        fb_batch: List[CombinedFeedback],
-        task: Task,
-        prompt_template: PromptTemplate,
-        tasks: List[Task],
-        llm_pool: LLMWorkerPool,
-        verbosity: int = 1,
-    ) -> Union[TextGradient, None]:
-        """Process gradient computation for a single task using combined feedbacks.
-
-        Args:
-            fb_batch: List of CombinedFeedback objects for this task
-            task: Task object
-            prompt_template: Current prompt template
-            tasks: List of tasks
-            llm_pool: LLM pool
-            verbosity: 0=silent, 1=default, 2=detailed, 3=debug (with LLM I/O)
-
-        Returns:
-            TextGradient or None if processing fails
-        """
-        try:
-            # Build the gradient-generation prompt using the helper
-            grad_prompt = self._build_gradient_prompt(
-                feedbacks=fb_batch,
-                task=task,
-                prompt_template=prompt_template,
-                tasks=tasks,
-            )
-
-            # Call the LLM to compute a text gradient
-            responses = llm_pool.call_batch([grad_prompt], verbosity=verbosity)
-            if len(responses) == 0:
-                raise ValueError("No responses from LLM")
-            gradient_text = responses[0]
-
-            # Aggregate feedback IDs from all combined feedbacks
-            feedback_ids = []
-            for combined_fb in fb_batch:
-                if len(combined_fb.aggregated_from_samples) > 0:
-                    feedback_ids.extend(combined_fb.aggregated_from_samples)
-
-            # Create and store the gradient
-            gradient = TextGradient(
-                task_name=task.task_name,
-                gradient_text=gradient_text,
-                based_on_feedbacks=feedback_ids,
-                gradient_prompt=grad_prompt,
-            )
-            return gradient
-        except Exception:
-            return None
-
     def _build_gradient_prompt(
         self,
         *,
@@ -603,16 +510,12 @@ class TextGradGradientComputer(GradientComputer):
 
     aliases = ["textgrad"]
 
-    def post_initialize(self) -> None:
-        """Initialize with TaskWorker for parallel LLM calls."""
-        self._task_worker = TaskWorker.options(mode="thread", max_workers=100).init()
-
     def compute(
         self,
         feedbacks: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]],
         prompt_template: PromptTemplate,
         tasks: List[Task],
-        llm_pool: LLMWorkerPool,
+        llm_pool: LLM,
         gradient_batch_size: int,
         verbosity: int = 1,
         **kwargs,
@@ -645,26 +548,39 @@ class TextGradGradientComputer(GradientComputer):
                 batch_size=gradient_batch_size,
             )
 
-            # Submit all batches in parallel
+            # Call LLM for all batches - returns futures since LLM is AsyncIO worker
             futures = []
             for fb_batch in feedback_batches:
-                future = self._task_worker.submit(
-                    self._process_task_gradient,
-                    fb_batch=fb_batch,
+                # Build gradient prompt
+                grad_prompt = self._build_gradient_prompt(
+                    feedbacks=fb_batch,
                     task=task,
                     prompt_template=prompt_template,
                     tasks=tasks,
-                    llm_pool=llm_pool,
-                    verbosity=verbosity,
                 )
-                futures.append(future)
+                # Call LLM - returns future
+                future = llm_pool.call_batch([grad_prompt], verbosity=verbosity)
+                futures.append((future, fb_batch))
 
             # Collect results
             gradients = []
-            for future in futures:
+            for future, fb_batch in futures:
                 try:
-                    gradient = future.result(timeout=300)
-                    if gradient is not None:
+                    responses = future.result(timeout=300)
+                    if len(responses) > 0:
+                        # Aggregate feedback IDs
+                        feedback_ids = []
+                        for fb in fb_batch:
+                            if len(fb.aggregated_from_samples) > 0:
+                                feedback_ids.extend(fb.aggregated_from_samples)
+
+                        # Create and store the gradient
+                        gradient = TextGradient(
+                            task_name=task.task_name,
+                            gradient_text=responses[0],
+                            based_on_feedbacks=feedback_ids,
+                            gradient_prompt=None,  # Not storing prompt for brevity
+                        )
                         gradients.append(gradient)
                 except Exception as e:
                     print(
@@ -675,61 +591,6 @@ class TextGradGradientComputer(GradientComputer):
             result[task] = gradients
 
         return result
-
-    def _process_task_gradient(
-        self,
-        *,
-        fb_batch: List[Union[NumericFeedback, TextualFeedback]],
-        task: Task,
-        prompt_template: PromptTemplate,
-        tasks: List[Task],
-        llm_pool: LLMWorkerPool,
-        verbosity: int = 1,
-    ) -> Union[TextGradient, None]:
-        """Process gradient computation for a single task.
-
-        Args:
-            fb_batch: List of feedbacks for this task
-            task: Task object
-            prompt_template: Current prompt template
-            tasks: List of tasks
-            llm_pool: LLM pool
-            verbosity: 0=silent, 1=default, 2=detailed, 3=debug (with LLM I/O)
-
-        Returns:
-            TextGradient or None if processing fails
-        """
-        try:
-            # Build the gradient-generation prompt using the helper
-            grad_prompt = self._build_gradient_prompt(
-                feedbacks=fb_batch,
-                task=task,
-                prompt_template=prompt_template,
-                tasks=tasks,
-            )
-
-            # Call the LLM to compute a text gradient
-            responses = llm_pool.call_batch([grad_prompt], verbosity=verbosity)
-            if len(responses) == 0:
-                raise ValueError("No responses from LLM")
-            gradient_text = responses[0]
-
-            # Aggregate feedback IDs
-            feedback_ids = []
-            for fb in fb_batch:
-                if len(fb.aggregated_from_samples) > 0:
-                    feedback_ids.extend(fb.aggregated_from_samples)
-
-            # Create and store the gradient
-            gradient = TextGradient(
-                task_name=task.task_name,
-                gradient_text=gradient_text,
-                based_on_feedbacks=feedback_ids,
-                gradient_prompt=grad_prompt,
-            )
-            return gradient
-        except Exception:
-            return None
 
     def _build_gradient_prompt(
         self,

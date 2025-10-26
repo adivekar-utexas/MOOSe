@@ -1,8 +1,8 @@
-concurry==0.7.3
+concurry[all]==0.*
 datasets==4.0.0
 dotenv
-litellm==1.78.2
-morphic==0.1.6
+litellm==1.*
+morphic==0.*
 numpy==2.3.4
 openai==2.4.0
 pandas==2.3.3

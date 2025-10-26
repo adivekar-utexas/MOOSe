@@ -19,7 +19,7 @@ from unittest.mock import Mock, patch
 import pytest
 
 from prompt_moo.gradient_computer import validate_gradient_response
-from prompt_moo.llm_workers import LLMWorkerPool
+from prompt_moo.llm_workers import LLM
 from prompt_moo.loss_computer import validate_loss_feedback_response
 from prompt_moo.prompt_optimizer import validate_optimizer_response
 from prompt_moo.task_predictor import validate_task_response
@@ -99,89 +99,92 @@ class TestValidators:
         assert validate_loss_feedback_response(response) is False
 
 
-class TestLLMWorkerPoolMaxTokens:
+class TestLLMMaxTokens:
     """Test that max_tokens is properly configured and used."""
 
     @patch("prompt_moo.llm_workers.litellm.acompletion")
     def test_max_tokens_passed_to_litellm(self, mock_completion):
-        """Test that max_tokens from pool config is passed to litellm."""
+        """Test that max_tokens from LLM config is passed to litellm."""
         # Setup mock response that returns the same token count as requested
         mock_response = Mock()
         mock_response.choices = [Mock(message=Mock(content="Test response"))]
         mock_response.usage = Mock(
             prompt_tokens=30, completion_tokens=20
         )  # Match estimated tokens
-        mock_completion.return_value = mock_response
 
-        # Create pool with specific max_tokens
-        pool = LLMWorkerPool(
-            name="test_pool",
-            worker_class="openrouter",
+        # Make acompletion async
+        async def mock_acompletion(*args, **kwargs):
+            return mock_response
+
+        mock_completion.side_effect = mock_acompletion
+
+        # Create LLM with specific max_tokens (AsyncIO mode)
+        llm = LLM.options(mode="asyncio").init(
+            name="test_llm",
             model_name="test-model",
             api_key="test-key",
             temperature=0.7,
             max_tokens=2048,
             num_retries=2,
-            worker_mode="sync",
-            max_workers=1,
         )
-        pool.post_initialize()
 
-        # Call the pool with a longer prompt to get better token estimate
+        # Call the LLM with a longer prompt to get better token estimate
         prompt = "This is a longer test prompt to ensure proper token estimation " * 3
-        results = pool.call_batch([prompt])
+        future = llm.call_batch(prompts=[prompt], verbosity=0)
+        _results = future.result()
 
         # Verify max_tokens was passed correctly (minus 1 as per implementation)
         assert len(mock_completion.call_args_list) == 1
         call_kwargs = mock_completion.call_args_list[0][1]
         assert call_kwargs["max_tokens"] == 2047  # 2048 - 1
 
-        pool.stop()
+        llm.stop()
 
     @patch("prompt_moo.llm_workers.litellm.acompletion")
     def test_default_max_tokens(self, mock_completion):
-        """Test that default max_tokens (4096) is used if not specified."""
+        """Test that default max_tokens is used if not specified."""
         # Setup mock response
         mock_response = Mock()
         mock_response.choices = [Mock(message=Mock(content="Test response"))]
         mock_response.usage = Mock(prompt_tokens=30, completion_tokens=20)
-        mock_completion.return_value = mock_response
 
-        # Create pool without specifying max_tokens
-        pool = LLMWorkerPool(
-            name="test_pool",
-            worker_class="openrouter",
+        # Make acompletion async
+        async def mock_acompletion(*args, **kwargs):
+            return mock_response
+
+        mock_completion.side_effect = mock_acompletion
+
+        # Create LLM without specifying max_tokens (defaults to 1000)
+        llm = LLM.options(mode="asyncio").init(
+            name="test_llm",
             model_name="test-model",
             api_key="test-key",
             temperature=0.7,
-            max_tokens=4096,  # Specify default explicitly for test
             num_retries=2,
-            worker_mode="sync",
-            max_workers=1,
         )
-        pool.post_initialize()
 
-        # Call the pool with a longer prompt
+        # Call the LLM with a longer prompt
         prompt = "This is a longer test prompt to ensure proper token estimation " * 3
-        results = pool.call_batch([prompt])
+        future = llm.call_batch(prompts=[prompt], verbosity=0)
+        _results = future.result()
 
-        # Verify default max_tokens was used
+        # Verify default max_tokens was used (minus 1 as per implementation)
         assert len(mock_completion.call_args_list) == 1
         call_kwargs = mock_completion.call_args_list[0][1]
-        assert call_kwargs["max_tokens"] == 4095  # 4096 - 1
+        assert call_kwargs["max_tokens"] == 999  # 1000 - 1 (default)
 
-        pool.stop()
+        llm.stop()
 
 
 class TestRetryUntilIntegration:
-    """Test retry_until validators with LLMWorkerPool.
+    """Test retry_until validators with LLM.
 
-    Note: These tests verify that validators can be passed to LLMWorkerPool,
+    Note: These tests verify that validators can be passed to LLM,
     not the full retry behavior (which is complex to mock due to initialization).
     """
 
     def test_validators_can_be_passed_to_pool(self):
-        """Test that retry_until validators can be configured on LLMWorkerPool."""
+        """Test that retry_until validators can be configured on LLM."""
         # Just verify we can create a pool with validators
         # (Full retry testing requires integration tests, not unit tests)
         assert callable(validate_task_response)

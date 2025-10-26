@@ -12,7 +12,7 @@ load_dotenv("_env")
 
 # Import the classes
 from prompt_moo.algorithm import OPRO
-from prompt_moo.llm_workers import LLMWorkerPool
+from prompt_moo.llm_workers import LLM
 from prompt_moo.tasks_utils import Task
 from prompt_moo.prompt_template_utils import PromptTemplate
 
@@ -31,25 +31,23 @@ print(f"✓ Task created: {task.task_name}")
 print(f"  Task type: {type(task)}")
 print(f"  Task module: {type(task).__module__}")
 
-# 2. Create LLM pools
-print("\n2. Creating LLM Worker Pools...")
-task_llm = LLMWorkerPool(
+# 2. Create LLM orchestrators
+print("\n2. Creating LLM Orchestrators...")
+task_llm = LLM.options(mode="ray").init(
     name="task_llm",
-    worker_class="openrouter",
     model_name="meta-llama/llama-3.1-8b-instruct",
     api_key=os.getenv("OPENROUTER_API_KEY"),
     max_workers=10
 )
-print(f"✓ Task LLM pool created: {task_llm.name}")
+print(f"✓ Task LLM orchestrator created: {task_llm.name}")
 
-optimizer_llm = LLMWorkerPool(
+optimizer_llm = LLM.options(mode="ray").init(
     name="optimizer_llm",
-    worker_class="openrouter",
     model_name="meta-llama/llama-3.1-8b-instruct",
     api_key=os.getenv("OPENROUTER_API_KEY"),
     max_workers=5
 )
-print(f"✓ Optimizer LLM pool created: {optimizer_llm.name}")
+print(f"✓ Optimizer LLM orchestrator created: {optimizer_llm.name}")
 
 # 3. Create initial prompt
 print("\n3. Creating Initial Prompt...")

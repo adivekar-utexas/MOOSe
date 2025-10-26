@@ -8,6 +8,7 @@ from prompt_moo.prompt_template_utils import PromptTemplate
 from prompt_moo.tasks_utils import Task
 from prompt_moo.data_input import Dataset
 
+
 @pytest.mark.integration
 def test_summar_eval_llm_batch():
     # Load dataset
@@ -16,11 +17,11 @@ def test_summar_eval_llm_batch():
 
     prompt_predictions: List[PromptPrediction] = []
     for _, row in train_df.head(20).iterrows():
-      input_dict : Dict[str, Dict[str, Any]] = {
-        "input_cols" : {col: row[col] for col in df_cls.input_cols if col in row},
-        "gt_cols" : {col: row[col] for col in df_cls.gt_cols if col in row}
-      }
-      prompt_predictions.append(PromptPrediction(input=input_dict))
+        input_dict: Dict[str, Dict[str, Any]] = {
+            "input_cols": {col: row[col] for col in df_cls.input_cols if col in row},
+            "gt_cols": {col: row[col] for col in df_cls.gt_cols if col in row},
+        }
+        prompt_predictions.append(PromptPrediction(input=input_dict))
 
     # Define evaluation skeleton and tasks
     evaluation_skeleton = """
@@ -40,19 +41,34 @@ def test_summar_eval_llm_batch():
     """
 
     tasks: List[Task] = [
-        Task(task_name="fluency", task_description="1–5, grammar and readability.", task_instruction="Check grammar, clarity, and readability."),
-        Task(task_name="coherence", task_description="1–5, clarity and narrative flow.", task_instruction="Assess the logical flow and connectedness of sentences."),
-        Task(task_name="relevance", task_description="1–5, capturing all key points.", task_instruction="Focus on capturing all key points and essential information."),
-        Task(task_name="consistency", task_description="1–5, accuracy and factual truth.", task_instruction="Evaluate the factual correctness of the summary."),
+        Task(
+            task_name="fluency",
+            task_description="1–5, grammar and readability.",
+            task_instruction="Check grammar, clarity, and readability.",
+        ),
+        Task(
+            task_name="coherence",
+            task_description="1–5, clarity and narrative flow.",
+            task_instruction="Assess the logical flow and connectedness of sentences.",
+        ),
+        Task(
+            task_name="relevance",
+            task_description="1–5, capturing all key points.",
+            task_instruction="Focus on capturing all key points and essential information.",
+        ),
+        Task(
+            task_name="consistency",
+            task_description="1–5, accuracy and factual truth.",
+            task_instruction="Evaluate the factual correctness of the summary.",
+        ),
     ]
 
-    instructions: Dict[str, str] = {task.task_name: task.task_description for task in tasks}
+    instructions: Dict[str, str] = {
+        task.task_name: task.task_description for task in tasks
+    }
 
     task_prompt_template = PromptTemplate.of(
-        "multi",
-        skeleton=evaluation_skeleton,
-        instruction=instructions,
-        tasks=tasks
+        "multi", skeleton=evaluation_skeleton, instruction=instructions, tasks=tasks
     )
 
     # Initialize LLM
@@ -61,11 +77,11 @@ def test_summar_eval_llm_batch():
         "openrouter",
         model_name="meta-llama/llama-3.1-8b-instruct",
         api_key=api_key,
-        temperature=0.3
+        temperature=0.3,
     )
 
     # Call LLM batch
-    results : List[Dict[str, Any]] = llm.call_llm_batch(
+    results: List[Dict[str, Any]] = llm.call_llm_batch(
         prompt_template=task_prompt_template,
         prompt_predictions=prompt_predictions,
         df=df_cls,

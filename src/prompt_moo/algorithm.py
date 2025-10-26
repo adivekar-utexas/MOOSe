@@ -23,7 +23,7 @@ from .data_structures import (
     Task,
 )
 from .gradient_computer import GradientComputer
-from .llm_workers import LLMWorkerPool
+from .llm_workers import LLM
 from .loss_computer import LossComputer
 from .observability import ObservabilityManager
 from .prompt_optimizer import PromptOptimizer
@@ -50,11 +50,11 @@ class PromptAlgorithm(Typed, Registry, ABC):
     gradient_computer: Dict[str, Any]
     prompt_optimizer: Dict[str, Any]
 
-    # LLM pools (configured as LLMWorkerPool objects)
-    task_llm: LLMWorkerPool
-    gradient_llm: Optional[LLMWorkerPool] = None  # For gradient computation
-    optimizer_llm: LLMWorkerPool  # For prompt optimization
-    loss_llm: Optional[LLMWorkerPool] = None  # For textual feedback
+    # LLM workers (Ray workers with AsyncIO pools)
+    task_llm: LLM
+    gradient_llm: Optional[LLM] = None  # For gradient computation
+    optimizer_llm: LLM  # For prompt optimization
+    loss_llm: Optional[LLM] = None  # For textual feedback
 
     # Training hyperparameters
     steps: int

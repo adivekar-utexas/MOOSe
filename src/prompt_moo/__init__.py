@@ -31,7 +31,7 @@ from .data_structures import (
 )
 
 # LLM infrastructure
-from .llm_workers import LLMWorkerPool, OpenRouterLLMWorker
+from .llm_workers import LLM
 
 # Pipeline components
 from .task_predictor import StandardTaskPredictor, TaskPredictor
@@ -79,8 +79,7 @@ __all__ = [
     "CombinedFeedback",
     "TextGradient",
     # LLM infrastructure
-    "LLMWorkerPool",
-    "OpenRouterLLMWorker",
+    "LLM",
     # Pipeline components
     "TaskPredictor",
     "StandardTaskPredictor",

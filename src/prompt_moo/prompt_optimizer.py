@@ -14,7 +14,7 @@ from morphic import Registry, Typed
 from morphic.typed import format_exception_msg
 
 from .data_structures import Batch, OptimizerResult, Task, TextGradient
-from .llm_workers import LLMWorkerPool
+from .llm_workers import LLM
 from .prompt_template_utils import PromptTemplate
 from .prompt_trajectory import PromptTrajectory
 
@@ -116,7 +116,7 @@ class PromptOptimizer(Typed, Registry, ABC):
         gradients: Dict[Task, List[TextGradient]],
         current_prompt: PromptTemplate,
         tasks: List[Task],
-        llm_pool: LLMWorkerPool,
+        llm_pool: LLM,
         verbosity: int = 1,
         **kwargs,
     ) -> OptimizerResult:
@@ -157,7 +157,7 @@ class PromptOptimizer(Typed, Registry, ABC):
         max_retries = 5
         last_exception = None
         new_instructions = None
-        
+
         for attempt in range(max_retries):
             try:
                 new_instructions = self.parse_meta_prompt_response(
@@ -168,7 +168,7 @@ class PromptOptimizer(Typed, Registry, ABC):
                 last_exception = e
                 if attempt < max_retries - 1:
                     time.sleep(0.01)  # Wait before retrying
-                    
+
         # If all retries failed, raise the last exception
         if new_instructions is None:
             raise ValueError(
