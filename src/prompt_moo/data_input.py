@@ -16,6 +16,10 @@ class Dataset(Typed, Registry, ABC):
     gt_cols: ClassVar[List[str]]
     seed: ClassVar[int] = 42
 
+    # Task output format specifications for dynamic prompt generation
+    # Maps task_name -> output format string (e.g., "1|2|3|4|5" or '"option1" | "option2"')
+    task_output_formats: ClassVar[dict] = {}
+
     data_dir: str
 
     @classmethod

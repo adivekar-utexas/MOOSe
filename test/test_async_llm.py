@@ -49,7 +49,7 @@ class TestAsyncLLMIntegration:
             shared=True,
             mode="asyncio",
         )
-        
+
         # Create LLM worker with shared limits
         llm = LLM.options(
             mode="asyncio",
@@ -91,7 +91,7 @@ class TestAsyncLLMIntegration:
             shared=True,
             mode="asyncio",
         )
-        
+
         # Create LLM worker with shared limits
         llm = LLM.options(
             mode="asyncio",
@@ -143,7 +143,7 @@ class TestAsyncLLMIntegration:
             shared=True,
             mode="asyncio",
         )
-        
+
         # Create LLM worker with shared limits
         llm = LLM.options(
             mode="asyncio",
@@ -191,7 +191,7 @@ class TestAsyncLLMIntegration:
             shared=True,
             mode="asyncio",
         )
-        
+
         # Create and destroy LLM worker multiple times to test cleanup
         for i in range(3):
             llm = LLM.options(
