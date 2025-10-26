@@ -147,7 +147,7 @@ class LLM(Worker, Typed):
             requested={
                 "input_tokens": batch_input_tokens,
                 "output_tokens": batch_output_tokens,
-                "call_limit": len(prompts),
+                "call_count": len(prompts),
             }
         ) as acq:
             try:
