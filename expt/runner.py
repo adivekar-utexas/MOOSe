@@ -374,12 +374,12 @@ class AlgorithmRunner(Worker):
                     RateLimit(
                         key="input_tokens",
                         window_seconds=60,
-                        capacity=10_000_000,  # 10M input tokens/min
+                        capacity=100_000,  # 100k input tokens/min
                     ),
                     RateLimit(
                         key="output_tokens",
                         window_seconds=60,
-                        capacity=1_000_000,  # 1M output tokens/min
+                        capacity=100_000,  # 100k output tokens/min
                     ),
                 ],
                 shared=True,  # Shared across all LLM workers

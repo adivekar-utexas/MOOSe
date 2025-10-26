@@ -52,7 +52,7 @@ class LLM(Worker, Typed):
     temperature: float = Field(default=0.7, ge=0.0, le=2.0)
     max_tokens: int = Field(default=1000, ge=1)
 
-    async def call_llm(self, *, prompt: str) -> Dict[str, Any]:
+    async def call_llm(self, prompt: str) -> Dict[str, Any]:
         """Execute a single async LLM call.
 
         Args:
@@ -100,7 +100,7 @@ class LLM(Worker, Typed):
             "output_tokens": output_tokens,
         }
 
-    async def call_batch(self, *, prompts: List[str], verbosity: int = 1) -> List[str]:
+    async def call_batch(self, prompts: List[str], *, verbosity: int = 1) -> List[str]:
         """Execute a batch of LLM calls with single limit acquisition.
 
         This method:

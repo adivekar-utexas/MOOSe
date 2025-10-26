@@ -7,7 +7,7 @@ This is Step 4 of the optimization pipeline.
 import json
 import time
 from abc import ABC, abstractmethod
-from typing import Dict, List, Union, Any
+from typing import Any, Dict, List, Union
 
 import numpy as np
 from morphic import Registry, Typed
@@ -147,7 +147,9 @@ class PromptOptimizer(Typed, Registry, ABC):
         )
 
         # Call optimizer LLM
-        responses = llm_pool.call_batch([meta_prompt], verbosity=verbosity)
+        responses = llm_pool.call_batch([meta_prompt], verbosity=verbosity).result(
+            timeout=300
+        )
         if len(responses) == 0:
             raise ValueError(f"{self.__class__.__name__}: No responses from LLM")
         response = responses[0]
