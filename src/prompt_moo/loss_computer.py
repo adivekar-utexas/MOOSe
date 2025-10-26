@@ -5,7 +5,7 @@ This is Step 2 of the optimization pipeline.
 """
 
 from abc import ABC, abstractmethod
-from typing import Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 import numpy as np
 from morphic import Registry, Typed
@@ -18,7 +18,6 @@ from .data_structures import (
     Task,
     TextualFeedback,
 )
-from .llm_workers import LLM
 
 # Export validator for use when creating LLM pools
 __all__ = [
@@ -59,7 +58,7 @@ class LossComputer(Typed, Registry, ABC):
         predictions: List[PredictionResult],
         ground_truths: List[DatasetSample],
         tasks: List[Task],
-        llm_pool: Optional[LLM],
+        llm_pool: Optional[Any],
         loss_batch_size: int,
         verbosity: int = 1,
         **kwargs,
@@ -93,7 +92,7 @@ class TaskLevelLossComputer(LossComputer):
         predictions: List[PredictionResult],
         ground_truths: List[DatasetSample],
         tasks: List[Task],
-        llm_pool: Optional[LLM],
+        llm_pool: Optional[Any],
         loss_batch_size: int,
         verbosity: int = 1,
         **kwargs,
@@ -339,7 +338,7 @@ class OPROLossComputer(LossComputer):
         predictions: List[PredictionResult],
         ground_truths: List[DatasetSample],
         tasks: List[Task],
-        llm_pool: Optional[LLM],
+        llm_pool: Optional[Any],
         loss_batch_size: int,
         verbosity: int = 1,
         **kwargs,
@@ -414,7 +413,7 @@ class GPOLossComputer(LossComputer):
         predictions: List[PredictionResult],
         ground_truths: List[DatasetSample],
         tasks: List[Task],
-        llm_pool: Optional[LLM],
+        llm_pool: Optional[Any],
         loss_batch_size: int,
         verbosity: int = 1,
         **kwargs,
@@ -511,7 +510,7 @@ class TextGradLossComputer(LossComputer):
         predictions: List[PredictionResult],
         ground_truths: List[DatasetSample],
         tasks: List[Task],
-        llm_pool: Optional[LLM],
+        llm_pool: Optional[Any],
         loss_batch_size: int,
         verbosity: int = 1,
         **kwargs,

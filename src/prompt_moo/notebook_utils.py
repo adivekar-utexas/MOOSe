@@ -6,7 +6,6 @@ and Registry cleanup in interactive environments like Jupyter notebooks.
 
 import importlib
 import sys
-from typing import List
 
 
 def reload_prompt_moo_modules():

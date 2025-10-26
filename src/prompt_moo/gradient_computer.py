@@ -5,7 +5,7 @@ This is Step 3 of the optimization pipeline.
 """
 
 from abc import ABC, abstractmethod
-from typing import Dict, List, Union
+from typing import Any, Dict, List, Union
 
 from morphic import Registry, Typed
 
@@ -16,7 +16,6 @@ from .data_structures import (
     TextGradient,
     TextualFeedback,
 )
-from .llm_workers import LLM
 from .prompt_template_utils import PromptTemplate
 
 # Export validator for use when creating LLM pools
@@ -58,7 +57,7 @@ class GradientComputer(Typed, Registry, ABC):
         feedbacks: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]],
         prompt_template: PromptTemplate,
         tasks: List[Task],
-        llm_pool: LLM,
+        llm_pool: Any,
         gradient_batch_size: int,
         verbosity: int = 1,
         **kwargs,
@@ -115,7 +114,7 @@ class StandardGradientComputer(GradientComputer):
         feedbacks: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]],
         prompt_template: PromptTemplate,
         tasks: List[Task],
-        llm_pool: LLM,
+        llm_pool: Any,
         gradient_batch_size: int,
         verbosity: int = 1,
         **kwargs,
@@ -236,7 +235,7 @@ class OPROGradientComputer(GradientComputer):
         feedbacks: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]],
         prompt_template: PromptTemplate,
         tasks: List[Task],
-        llm_pool: LLM,
+        llm_pool: Any,
         gradient_batch_size: int,
         verbosity: int = 1,
         **kwargs,
@@ -293,7 +292,7 @@ class GPOGradientComputer(GradientComputer):
         feedbacks: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]],
         prompt_template: PromptTemplate,
         tasks: List[Task],
-        llm_pool: LLM,
+        llm_pool: Any,
         gradient_batch_size: int,
         verbosity: int = 1,
         **kwargs,
@@ -515,7 +514,7 @@ class TextGradGradientComputer(GradientComputer):
         feedbacks: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]],
         prompt_template: PromptTemplate,
         tasks: List[Task],
-        llm_pool: LLM,
+        llm_pool: Any,
         gradient_batch_size: int,
         verbosity: int = 1,
         **kwargs,
