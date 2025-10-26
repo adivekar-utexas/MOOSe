@@ -11,7 +11,7 @@ from prompt_moo.loss_fn_utils import LossFunction, AccuracyLoss, LCELoss, F1Loss
 
 
 @pytest.mark.integration
-def test_end_to_end_loss_fn_pipeline():
+def test_end_to_end_loss_fn_pipeline(openrouter_api_key):
     df_cls = Dataset.get_subclass("SummEval")
     train_df = df_cls.train("../expt/")
 
@@ -73,11 +73,13 @@ def test_end_to_end_loss_fn_pipeline():
     )
 
     # Initialize LLM
-    api_key = os.getenv("OPENROUTER_API_KEY")
+    if openrouter_api_key is None:
+        pytest.skip("OPENROUTER_API_KEY not found in _env file")
+    
     llm = LLM.of(
         "openrouter",
         model_name="meta-llama/llama-3.1-8b-instruct",
-        api_key=api_key,
+        api_key=openrouter_api_key,
         temperature=0.3,
     )
 

@@ -1,7 +1,7 @@
-import os
 from typing import Any, Dict, List, Optional
 
 from concurry import CallLimit, LimitSet, RateLimit, Worker
+from morphic import validate
 from morphic.typed import format_exception_msg
 
 from prompt_moo.algorithm import GPO, OPRO, TextGrad
@@ -38,14 +38,13 @@ LLM_CONFIGS = {
 }
 
 
-def create_task_llm(
-    *, llm: str, api_key: Optional[str] = None, limits: Optional[LimitSet] = None
-):
+@validate
+def create_task_llm(*, llm: str, api_key: str, limits: Optional[LimitSet] = None):
     """Create task LLM (AsyncIO worker for concurrent calls).
 
     Args:
         llm: LLM family to use. Options: "llama3.1", "qwen3", "gpt4.1"
-        api_key: API key for LLM service
+        api_key: API key for LLM service (required)
         limits: Shared LimitSet for rate limiting (should be shared across all LLMs)
     """
     if llm not in LLM_CONFIGS:
@@ -59,20 +58,19 @@ def create_task_llm(
     ).init(
         name="task_llm",
         model_name=model_name,
-        api_key=api_key or os.getenv("OPENROUTER_API_KEY"),
+        api_key=api_key,
         temperature=0.1,
         max_tokens=256,
     )
 
 
-def create_optimizer_llm(
-    *, llm: str, api_key: Optional[str] = None, limits: Optional[LimitSet] = None
-):
+@validate
+def create_optimizer_llm(*, llm: str, api_key: str, limits: Optional[LimitSet] = None):
     """Create optimizer LLM (AsyncIO worker for concurrent calls).
 
     Args:
         llm: LLM family to use. Options: "llama3.1", "qwen3", "gpt4.1"
-        api_key: API key for LLM service
+        api_key: API key for LLM service (required)
         limits: Shared LimitSet for rate limiting (should be shared across all LLMs)
     """
     if llm not in LLM_CONFIGS:
@@ -86,20 +84,19 @@ def create_optimizer_llm(
     ).init(
         name="optimizer_llm",
         model_name=model_name,
-        api_key=api_key or os.getenv("OPENROUTER_API_KEY"),
+        api_key=api_key,
         temperature=1.0,
         max_tokens=4096,
     )
 
 
-def create_gradient_llm(
-    *, llm: str, api_key: Optional[str] = None, limits: Optional[LimitSet] = None
-):
+@validate
+def create_gradient_llm(*, llm: str, api_key: str, limits: Optional[LimitSet] = None):
     """Create gradient LLM (AsyncIO worker for concurrent calls).
 
     Args:
         llm: LLM family to use. Options: "llama3.1", "qwen3", "gpt4.1"
-        api_key: API key for LLM service
+        api_key: API key for LLM service (required)
         limits: Shared LimitSet for rate limiting (should be shared across all LLMs)
     """
     if llm not in LLM_CONFIGS:
@@ -113,20 +110,19 @@ def create_gradient_llm(
     ).init(
         name="gradient_llm",
         model_name=model_name,
-        api_key=api_key or os.getenv("OPENROUTER_API_KEY"),
+        api_key=api_key,
         temperature=0.1,
         max_tokens=4096,
     )
 
 
-def create_loss_llm(
-    *, llm: str, api_key: Optional[str] = None, limits: Optional[LimitSet] = None
-):
+@validate
+def create_loss_llm(*, llm: str, api_key: str, limits: Optional[LimitSet] = None):
     """Create loss LLM (AsyncIO worker for concurrent calls).
 
     Args:
         llm: LLM family to use. Options: "llama3.1", "qwen3", "gpt4.1"
-        api_key: API key for LLM service
+        api_key: API key for LLM service (required)
         limits: Shared LimitSet for rate limiting (should be shared across all LLMs)
     """
     if llm not in LLM_CONFIGS:
@@ -140,7 +136,7 @@ def create_loss_llm(
     ).init(
         name="loss_llm",
         model_name=model_name,
-        api_key=api_key or os.getenv("OPENROUTER_API_KEY"),
+        api_key=api_key,
         temperature=0.1,
         max_tokens=4096,
     )
@@ -196,6 +192,7 @@ DATASET_CONFIGS = {
 }
 
 
+@validate
 def build_prompt_skeleton(
     *,
     dataset_name: str,
@@ -203,23 +200,23 @@ def build_prompt_skeleton(
     task_output_formats: Optional[Dict[str, str]] = None,
 ) -> str:
     """Build prompt skeleton dynamically based on selected tasks.
-    
+
     Args:
         dataset_name: Name of the dataset
         tasks: List of tasks to include in the prompt
         task_output_formats: Optional dict mapping task names to output format specs.
             If not provided, will use DATASET_CONFIGS.
-        
+
     Returns:
         Complete prompt skeleton with dynamic JSON format section
     """
     config = DATASET_CONFIGS[dataset_name]
     prompt_prefix = config["prompt_prefix"]
-    
+
     # Use provided task_output_formats, or fall back to DATASET_CONFIGS
     if task_output_formats is None:
         task_output_formats = config["task_output_formats"]
-    
+
     # Build JSON format section with only the selected tasks
     json_lines = []
     for task in tasks:
@@ -230,18 +227,19 @@ def build_prompt_skeleton(
             )
         output_format = task_output_formats[task_name]
         json_lines.append(f'  "{task_name}": {output_format}')
-    
+
     json_format = "{\n" + ",\n".join(json_lines) + "\n}"
-    
+
     # Combine into full skeleton
     skeleton = f"""{prompt_prefix}
 Output format (follow this EXACTLY. "|" indicates you must select the most appropriate option)
 {json_format}
 """
-    
+
     return skeleton
 
 
+@validate
 def get_initial_prompt(
     *,
     dataset_name: str,
@@ -249,15 +247,15 @@ def get_initial_prompt(
     task_output_formats: Optional[Dict[str, str]] = None,
 ) -> PromptTemplate:
     """Get initial prompt for a dataset with specified tasks.
-    
+
     The prompt skeleton is dynamically generated to include only the selected tasks.
-    
+
     Args:
         dataset_name: Name of the dataset
         tasks: List of tasks to include in the prompt
         task_output_formats: Optional dict mapping task names to output format specs.
             If not provided, will use DATASET_CONFIGS.
-        
+
     Returns:
         PromptTemplate configured for the specified tasks
     """
@@ -274,11 +272,13 @@ def get_initial_prompt(
     )
 
 
+@validate
 def get_task_losses(*, dataset_name: str) -> Dict[str, str]:
     """Get task losses for a dataset."""
     return DATASET_CONFIGS[dataset_name]["task_losses"]
 
 
+@validate
 def get_single_task_prompt(
     *,
     task: Task,
@@ -286,17 +286,17 @@ def get_single_task_prompt(
     task_output_formats: Optional[Dict[str, str]] = None,
 ) -> PromptTemplate:
     """Get initial prompt for a single task.
-    
+
     This is useful for running algorithms on individual tasks rather than
     all tasks in a dataset simultaneously. The prompt skeleton will only
     show the selected task in the JSON format section.
-    
+
     Args:
         task: The task to create a prompt for
         dataset_name: Name of the dataset (to get the skeleton format)
         task_output_formats: Optional dict mapping task names to output format specs.
             If not provided, will use DATASET_CONFIGS.
-        
+
     Returns:
         PromptTemplate configured for this single task
     """
@@ -325,14 +325,14 @@ class AlgorithmRunner(Worker):
         *,
         dataset: Dataset,
         algo_name: str,
+        api_key: str,
+        batch_size: int,
+        loss_batch_size: int,
+        gradient_batch_size: int,
+        eval_every: int,
         run_name: str = "run1",
         llm: str = "llama3.1",
-        api_key: Optional[str] = None,
         verbosity: int = 1,
-        batch_size: Optional[int] = None,
-        loss_batch_size: Optional[int] = None,
-        gradient_batch_size: Optional[int] = None,
-        eval_every: Optional[int] = None,
         **kwargs,
     ) -> Dict[str, Any]:
         """Run algorithm and return results.
@@ -340,14 +340,14 @@ class AlgorithmRunner(Worker):
         Args:
             dataset: Dataset to run on
             algo_name: Algorithm name ("gpo", "opro", "textgrad")
-            run_name: Name for this run
-            llm: LLM family to use ("llama3.1", "qwen3", "gpt4.1")
-            api_key: API key for LLM service
-            verbosity: Logging verbosity (0=silent, 1=default, 2=detailed, 3=debug)
-            batch_size: Batch size for training
-            loss_batch_size: Batch size for loss computation
-            gradient_batch_size: Batch size for gradient computation
-            eval_every: Evaluate every N steps
+            api_key: API key for LLM service (required)
+            batch_size: Batch size for training (required)
+            loss_batch_size: Batch size for loss computation (required)
+            gradient_batch_size: Batch size for gradient computation (required)
+            eval_every: Evaluate every N steps (required)
+            run_name: Name for this run (default: "run1")
+            llm: LLM family to use ("llama3.1", "qwen3", "gpt4.1") (default: "llama3.1")
+            verbosity: Logging verbosity (0=silent, 1=default, 2=detailed, 3=debug) (default: 1)
         """
         print(
             f"[AlgorithmRunner] Starting {algo_name} on {dataset.dataset_name} (run: {run_name}, llm: {llm})"
@@ -358,7 +358,11 @@ class AlgorithmRunner(Worker):
 
             # Get configuration
             # Use task_output_formats from dataset if available, otherwise fall back to DATASET_CONFIGS
-            task_output_formats = getattr(dataset, "task_output_formats", None)
+            task_output_formats = (
+                dataset.task_output_formats
+                if len(dataset.task_output_formats) > 0
+                else None
+            )
             initial_prompt = get_initial_prompt(
                 dataset_name=dataset.dataset_name,
                 tasks=tasks,
@@ -400,11 +404,10 @@ class AlgorithmRunner(Worker):
             common_params = {
                 "tasks": tasks,
                 "steps": 101,
-                "batch_size": batch_size or int(os.getenv("BATCH_SIZE")),
-                "loss_batch_size": loss_batch_size or int(os.getenv("LOSS_BATCH_SIZE")),
-                "gradient_batch_size": gradient_batch_size
-                or int(os.getenv("GRADIENT_BATCH_SIZE")),
-                "eval_every": eval_every or int(os.getenv("EVAL_EVERY")),
+                "batch_size": batch_size,
+                "loss_batch_size": loss_batch_size,
+                "gradient_batch_size": gradient_batch_size,
+                "eval_every": eval_every,
                 "name": f"{dataset.dataset_name}_{algo_name}_{run_name}",
                 "verbosity": verbosity,
             }

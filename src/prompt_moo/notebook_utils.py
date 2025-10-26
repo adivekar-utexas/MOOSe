@@ -57,4 +57,6 @@ def clear_worker_pools(*pools):
             pool.stop()
             print(f"✓ Stopped LLM: {pool.name}")
         except Exception as e:
-            print(f"⚠ Error stopping LLM {getattr(pool, 'name', 'unknown')}: {e}")
+            # pool.name should always exist for LLM instances
+            pool_name = pool.name if pool is not None else 'unknown'
+            print(f"⚠ Error stopping LLM {pool_name}: {e}")

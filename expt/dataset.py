@@ -98,7 +98,7 @@ class WildGuard(Dataset):
         "response_harm_label",
         "response_refusal_label",
     ]
-    api_key: ClassVar[str] = os.getenv("HF_TOKEN")
+    hf_token: str  # Required instance attribute for HuggingFace authentication
 
     # Task output format specifications for prompt generation
     task_output_formats: ClassVar[dict] = {
@@ -130,8 +130,8 @@ class WildGuard(Dataset):
 
     def setup(self, base_dir: Optional[str] = None):
         base_dir = base_dir or self.data_dir
-        print(self.api_key)
-        login(token=self.api_key)
+        print(self.hf_token)
+        login(token=self.hf_token)
 
         train = load_dataset("allenai/wildguardmix", "wildguardtrain")[
             "train"

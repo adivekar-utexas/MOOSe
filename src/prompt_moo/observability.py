@@ -234,9 +234,9 @@ class ObservabilityManager:
         self.current_step_data["prompt_update"] = {
             "old_prompt_file": f"prompts/step_{step}_old.txt",
             "new_prompt_file": f"prompts/step_{step}_new.txt",
-            "old_instruction": getattr(old_prompt, "instruction", {}),
-            "new_instruction": getattr(new_prompt, "instruction", {}),
-            "instructions_changed": getattr(new_prompt, "instruction", {}),
+            "old_instruction": old_prompt.instruction,
+            "new_instruction": new_prompt.instruction,
+            "instructions_changed": new_prompt.instruction,
             "meta_prompt": meta_prompt,
             "optimizer_response": optimizer_response,
             "meta_prompt_file": f"prompts/step_{step}_meta_prompt.txt"
@@ -268,19 +268,19 @@ class ObservabilityManager:
             pred_outputs = pred_obj.task_outputs if pred_obj else {}
 
             # Flatten ground_truths into separate columns
-            ground_truths = getattr(sample, "ground_truths", {})
+            ground_truths = sample.ground_truths
             ground_truth_flat = {f"gt_{k}": v for k, v in ground_truths.items()}
 
             # Flatten predicted outputs if they are dict-like (e.g., {"taskA": "...", "taskB": "..."})
             pred_flat = {f"pred_{k}": v for k, v in pred_outputs.items()}
 
-            raw_response = getattr(pred_obj, "raw_response", None) if pred_obj else None
+            raw_response = pred_obj.raw_response if pred_obj else None
 
             row = {
                 "step": step,
                 "sample_id": sid,
                 "task_prompt": prompt,
-                "inputs": getattr(sample, "inputs", {}),
+                "inputs": sample.inputs,
                 "prediction_score": raw_response,
             }
 

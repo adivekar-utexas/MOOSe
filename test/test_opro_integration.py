@@ -54,11 +54,10 @@ class MockDataset(Dataset):
 
 
 @pytest.mark.integration
-@pytest.mark.skipif(
-    not os.getenv("OPENROUTER_API_KEY"), reason="OpenRouter API key not set"
-)
-def test_opro_full_run():
+def test_opro_full_run(openrouter_api_key):
     """Test full OPRO run with all components."""
+    if openrouter_api_key is None:
+        pytest.skip("OPENROUTER_API_KEY not found in _env file")
 
     # Create tasks
     task_flu = Task(
@@ -99,12 +98,10 @@ Do NOT include any other component other than the JSON format, no explanation.
     )
 
     # Create LLM orchestrators with smaller limits for testing
-    api_key = os.getenv("OPENROUTER_API_KEY")
-
     task_llm = LLM.options(mode="ray").init(
         name="task_llm",
         model_name="meta-llama/llama-3.1-8b-instruct",
-        api_key=api_key,
+        api_key=openrouter_api_key,
         max_workers=5,
         calls_per_minute=100,
         input_tokens_per_minute=10000,
@@ -115,7 +112,7 @@ Do NOT include any other component other than the JSON format, no explanation.
     optimizer_llm = LLM.options(mode="ray").init(
         name="optimizer_llm",
         model_name="meta-llama/llama-3.1-8b-instruct",
-        api_key=api_key,
+        api_key=openrouter_api_key,
         max_workers=2,
         calls_per_minute=20,
         input_tokens_per_minute=5000,

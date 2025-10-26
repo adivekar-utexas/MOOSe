@@ -13,7 +13,7 @@ from prompt_moo.tasks_utils import Task
 
 
 @pytest.mark.integration
-def test_prompt_optimizer():
+def test_prompt_optimizer(openrouter_api_key):
     """Integration test for computing textual instruction gradients."""
 
     df_cls = Dataset.get_subclass("SummEval")
@@ -77,13 +77,13 @@ def test_prompt_optimizer():
     )
 
     # Initialize LLM
-    api_key = os.getenv("OPENROUTER_API_KEY")
-    assert api_key is not None, "OPENROUTER_API_KEY not found in environment"
+    if openrouter_api_key is None:
+        pytest.skip("OPENROUTER_API_KEY not found in _env file")
 
     llm = LLM.of(
         "openrouter",
         model_name="meta-llama/llama-3.1-8b-instruct",
-        api_key=api_key,
+        api_key=openrouter_api_key,
         temperature=0.3,
     )
 
