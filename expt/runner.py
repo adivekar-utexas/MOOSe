@@ -221,6 +221,28 @@ def get_task_losses(*, dataset_name: str) -> Dict[str, str]:
     return DATASET_CONFIGS[dataset_name]["task_losses"]
 
 
+def get_single_task_prompt(*, task: Task, dataset_name: str) -> PromptTemplate:
+    """Get initial prompt for a single task.
+    
+    This is useful for running algorithms on individual tasks rather than
+    all tasks in a dataset simultaneously.
+    
+    Args:
+        task: The task to create a prompt for
+        dataset_name: Name of the dataset (to get the skeleton format)
+        
+    Returns:
+        PromptTemplate configured for this single task
+    """
+    config = DATASET_CONFIGS[dataset_name]
+    return PromptTemplate.of(
+        "multi",
+        skeleton=config["skeleton"],
+        instruction={task.task_name: task.task_instruction},
+        tasks=[task],
+    )
+
+
 class AlgorithmRunner(Worker):
     """Ray-based worker for running algorithms in parallel.
 
