@@ -7,11 +7,10 @@ Architecture:
 - Handles rate limiting and token tracking via shared LimitSet
 """
 
-import asyncio
 from typing import Any, Dict, List
 
 import litellm
-from concurry import Worker
+from concurry import Worker, gather
 from morphic import Typed
 from pydantic import Field
 
@@ -52,7 +51,7 @@ class LLM(Worker, Typed):
     temperature: float = Field(default=0.7, ge=0.0, le=2.0)
     max_tokens: int = Field(default=1000, ge=1)
 
-    async def call_llm(self, prompt: str) -> Dict[str, Any]:
+    async def call_llm(self, prompt: str, *, verbosity: int = 1) -> Dict[str, Any]:
         """Execute a single async LLM call.
 
         Args:
@@ -84,8 +83,9 @@ class LLM(Worker, Typed):
 
         # Extract actual token usage from litellm response
         # The response object from litellm always has usage attribute
-        input_tokens = response.usage.prompt_tokens if response.usage is not None else 0
-        output_tokens = response.usage.completion_tokens if response.usage is not None else 0
+        usage = response.usage if hasattr(response, "usage") else None
+        input_tokens = getattr(usage, "prompt_tokens", 0) if usage else 0
+        output_tokens = getattr(usage, "completion_tokens", 0) if usage else 0
 
         # If no usage info, estimate as fallback
         if input_tokens == 0:
@@ -94,19 +94,27 @@ class LLM(Worker, Typed):
             content = response.choices[0].message.content
             output_tokens = estimate_tokens(content)
 
+        if verbosity >= 3:
+            print(f"\n[{self.name}] Received response from LLM:")
+            print(
+                f"  Response time: {response.usage.completion_time} seconds\n"
+                f"  Input tokens: {input_tokens}\n"
+                f"  Output tokens: {output_tokens}\n"
+            )
+
         return {
             "response": response.choices[0].message.content,
             "input_tokens": input_tokens,
             "output_tokens": output_tokens,
         }
 
-    async def call_batch(self, prompts: List[str], *, verbosity: int = 1) -> List[str]:
+    def call_batch(self, prompts: List[str], *, verbosity: int = 1) -> List[str]:
         """Execute a batch of LLM calls with single limit acquisition.
 
         This method:
         1. Estimates token usage for the entire batch (for upfront limit acquisition)
         2. Acquires rate limits once (not per call)
-        3. Executes all calls concurrently using asyncio.gather
+        3. Executes all calls concurrently
         4. Updates limits with actual token counts from litellm responses
 
         Args:
@@ -123,9 +131,7 @@ class LLM(Worker, Typed):
         if verbosity >= 3:
             print(f"\n[{self.name}] Sending {len(prompts)} prompts to LLM:")
             for i, prompt in enumerate(prompts):
-                print(
-                    f"  Prompt {i + 1}:\n{prompt[:500]}{'...' if len(prompt) > 500 else ''}\n"
-                )
+                print(f"  Prompt {i + 1}:\n{prompt}\n")
 
         # Estimate token usage for the ENTIRE batch upfront
         # Add 2.5x safety margin to account for message structure and tokenizer variations
@@ -145,10 +151,11 @@ class LLM(Worker, Typed):
             }
         ) as acq:
             try:
-                # Execute all calls concurrently using asyncio.gather
                 # This provides 10-50x speedup for I/O-bound LLM calls
-                tasks = [self.call_llm(prompt=p) for p in prompts]
-                result_dicts: List[Dict[str, Any]] = await asyncio.gather(*tasks)
+                tasks = [
+                    self.call_llm(prompt, verbosity=verbosity) for prompt in prompts
+                ]
+                result_dicts: List[Dict[str, Any]] = gather(tasks)
 
                 # Calculate actual token usage from litellm responses
                 actual_input_tokens = 0
@@ -178,9 +185,7 @@ class LLM(Worker, Typed):
                         f"   Actual token usage: {actual_input_tokens} input + {actual_output_tokens} output"
                     )
                     for i, response in enumerate(responses):
-                        print(
-                            f"  Response {i + 1}:\n{response[:500]}{'...' if len(response) > 500 else ''}\n"
-                        )
+                        print(f"  Response {i + 1}:\n{response}\n")
 
                 return responses
 
