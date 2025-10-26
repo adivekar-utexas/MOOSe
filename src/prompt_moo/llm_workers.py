@@ -7,11 +7,10 @@ Architecture:
 - Handles rate limiting and token tracking via shared LimitSet
 """
 
-import asyncio
 from typing import Any, Dict, List
 
 import litellm
-from concurry import Worker
+from concurry import Worker, gather
 from morphic import Typed
 from pydantic import Field
 
@@ -157,7 +156,9 @@ class LLM(Worker, Typed):
                 tasks = [
                     self.call_llm(prompt, verbosity=verbosity) for prompt in prompts
                 ]
-                result_dicts: List[Dict[str, Any]] = await asyncio.gather(*tasks)
+                result_dicts: List[Dict[str, Any]] = gather(
+                    tasks, progress=verbosity >= 2
+                )
 
                 # Calculate actual token usage from litellm responses
                 actual_input_tokens = 0
