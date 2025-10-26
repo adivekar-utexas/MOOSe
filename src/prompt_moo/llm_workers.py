@@ -7,10 +7,11 @@ Architecture:
 - Handles rate limiting and token tracking via shared LimitSet
 """
 
+import asyncio
 from typing import Any, Dict, List
 
 import litellm
-from concurry import Worker, gather
+from concurry import Worker
 from morphic import Typed
 from pydantic import Field
 
@@ -97,7 +98,6 @@ class LLM(Worker, Typed):
         if verbosity >= 3:
             print(f"\n[{self.name}] Received response from LLM:")
             print(
-                f"  Response time: {response.usage.completion_time} seconds\n"
                 f"  Input tokens: {input_tokens}\n"
                 f"  Output tokens: {output_tokens}\n"
             )
@@ -108,13 +108,13 @@ class LLM(Worker, Typed):
             "output_tokens": output_tokens,
         }
 
-    def call_batch(self, prompts: List[str], *, verbosity: int = 1) -> List[str]:
+    async def call_batch(self, prompts: List[str], *, verbosity: int = 1) -> List[str]:
         """Execute a batch of LLM calls with single limit acquisition.
 
         This method:
         1. Estimates token usage for the entire batch (for upfront limit acquisition)
         2. Acquires rate limits once (not per call)
-        3. Executes all calls concurrently
+        3. Executes all calls concurrently using asyncio.gather
         4. Updates limits with actual token counts from litellm responses
 
         Args:
@@ -151,11 +151,12 @@ class LLM(Worker, Typed):
             }
         ) as acq:
             try:
+                # Execute all calls concurrently using asyncio.gather
                 # This provides 10-50x speedup for I/O-bound LLM calls
                 tasks = [
                     self.call_llm(prompt, verbosity=verbosity) for prompt in prompts
                 ]
-                result_dicts: List[Dict[str, Any]] = gather(tasks)
+                result_dicts: List[Dict[str, Any]] = await asyncio.gather(*tasks)
 
                 # Calculate actual token usage from litellm responses
                 actual_input_tokens = 0
