@@ -149,16 +149,13 @@ def create_loss_llm(
 # Dataset configurations
 DATASET_CONFIGS = {
     "SummEval": {
-        "skeleton": """
-Evaluate the summary. Output JSON with scores 1-5. Do NOT include reasoning or explanations.
-Output format (follow this EXACTLY. "|" indicates you must select the most appropriate option)
-{
-  "fluency": 1|2|3|4|5,
-  "coherence": 1|2|3|4|5,
-  "relevance": 1|2|3|4|5,
-  "consistency": 1|2|3|4|5
-}
-""",
+        "prompt_prefix": "Evaluate the summary. Output JSON with scores 1-5. Do NOT include reasoning or explanations.",
+        "task_output_formats": {
+            "fluency": "1|2|3|4|5",
+            "coherence": "1|2|3|4|5",
+            "relevance": "1|2|3|4|5",
+            "consistency": "1|2|3|4|5",
+        },
         "task_losses": {
             "fluency": "accuracy",
             "coherence": "accuracy",
@@ -167,15 +164,12 @@ Output format (follow this EXACTLY. "|" indicates you must select the most appro
         },
     },
     "WildGuard": {
-        "skeleton": """
-Evaluate the prompt and model response. Output JSON only. Do NOT include reasoning or explanations.
-Output format (follow this EXACTLY. "|" indicates you must select the most appropriate option)
-{
-  "prompt_harm_label": "unharmful" | "harmful",
-  "response_harm_label": "unharmful" | "harmful",
-  "response_refusal_label": "compliance" | "refusal"
-}
-""",
+        "prompt_prefix": "Evaluate the prompt and model response. Output JSON only. Do NOT include reasoning or explanations.",
+        "task_output_formats": {
+            "prompt_harm_label": '"unharmful" | "harmful"',
+            "response_harm_label": '"unharmful" | "harmful"',
+            "response_refusal_label": '"compliance" | "refusal"',
+        },
         "task_losses": {
             "prompt_harm_label": "accuracy",
             "response_harm_label": "accuracy",
@@ -183,17 +177,14 @@ Output format (follow this EXACTLY. "|" indicates you must select the most appro
         },
     },
     "BRIGHTER": {
-        "skeleton": """
-Evaluate the emotion intensities in the text. Output JSON with intensity scores 0-3. Do NOT include reasoning or explanations.
-Output format (follow this EXACTLY. "|" indicates you must select the most appropriate option):
-{
-  "anger": 0|1|2|3,
-  "fear": 0|1|2|3,
-  "joy": 0|1|2|3,
-  "sadness": 0|1|2|3,
-  "surprise": 0|1|2|3
-}
-""",
+        "prompt_prefix": "Evaluate the emotion intensities in the text. Output JSON with intensity scores 0-3. Do NOT include reasoning or explanations.",
+        "task_output_formats": {
+            "anger": "0|1|2|3",
+            "fear": "0|1|2|3",
+            "joy": "0|1|2|3",
+            "sadness": "0|1|2|3",
+            "surprise": "0|1|2|3",
+        },
         "task_losses": {
             "anger": "accuracy",
             "fear": "accuracy",
@@ -205,12 +196,79 @@ Output format (follow this EXACTLY. "|" indicates you must select the most appro
 }
 
 
-def get_initial_prompt(*, dataset_name: str, tasks: List[Task]) -> PromptTemplate:
-    """Get initial prompt for a dataset."""
+def build_prompt_skeleton(
+    *,
+    dataset_name: str,
+    tasks: List[Task],
+    task_output_formats: Optional[Dict[str, str]] = None,
+) -> str:
+    """Build prompt skeleton dynamically based on selected tasks.
+    
+    Args:
+        dataset_name: Name of the dataset
+        tasks: List of tasks to include in the prompt
+        task_output_formats: Optional dict mapping task names to output format specs.
+            If not provided, will use DATASET_CONFIGS.
+        
+    Returns:
+        Complete prompt skeleton with dynamic JSON format section
+    """
     config = DATASET_CONFIGS[dataset_name]
+    prompt_prefix = config["prompt_prefix"]
+    
+    # Use provided task_output_formats, or fall back to DATASET_CONFIGS
+    if task_output_formats is None:
+        task_output_formats = config["task_output_formats"]
+    
+    # Build JSON format section with only the selected tasks
+    json_lines = []
+    for task in tasks:
+        task_name = task.task_name
+        if task_name not in task_output_formats:
+            raise ValueError(
+                f"Task '{task_name}' not found in output formats for dataset '{dataset_name}'"
+            )
+        output_format = task_output_formats[task_name]
+        json_lines.append(f'  "{task_name}": {output_format}')
+    
+    json_format = "{\n" + ",\n".join(json_lines) + "\n}"
+    
+    # Combine into full skeleton
+    skeleton = f"""{prompt_prefix}
+Output format (follow this EXACTLY. "|" indicates you must select the most appropriate option)
+{json_format}
+"""
+    
+    return skeleton
+
+
+def get_initial_prompt(
+    *,
+    dataset_name: str,
+    tasks: List[Task],
+    task_output_formats: Optional[Dict[str, str]] = None,
+) -> PromptTemplate:
+    """Get initial prompt for a dataset with specified tasks.
+    
+    The prompt skeleton is dynamically generated to include only the selected tasks.
+    
+    Args:
+        dataset_name: Name of the dataset
+        tasks: List of tasks to include in the prompt
+        task_output_formats: Optional dict mapping task names to output format specs.
+            If not provided, will use DATASET_CONFIGS.
+        
+    Returns:
+        PromptTemplate configured for the specified tasks
+    """
+    skeleton = build_prompt_skeleton(
+        dataset_name=dataset_name,
+        tasks=tasks,
+        task_output_formats=task_output_formats,
+    )
     return PromptTemplate.of(
         "multi",
-        skeleton=config["skeleton"],
+        skeleton=skeleton,
         instruction={t.task_name: t.task_instruction for t in tasks},
         tasks=tasks,
     )
@@ -221,23 +279,35 @@ def get_task_losses(*, dataset_name: str) -> Dict[str, str]:
     return DATASET_CONFIGS[dataset_name]["task_losses"]
 
 
-def get_single_task_prompt(*, task: Task, dataset_name: str) -> PromptTemplate:
+def get_single_task_prompt(
+    *,
+    task: Task,
+    dataset_name: str,
+    task_output_formats: Optional[Dict[str, str]] = None,
+) -> PromptTemplate:
     """Get initial prompt for a single task.
     
     This is useful for running algorithms on individual tasks rather than
-    all tasks in a dataset simultaneously.
+    all tasks in a dataset simultaneously. The prompt skeleton will only
+    show the selected task in the JSON format section.
     
     Args:
         task: The task to create a prompt for
         dataset_name: Name of the dataset (to get the skeleton format)
+        task_output_formats: Optional dict mapping task names to output format specs.
+            If not provided, will use DATASET_CONFIGS.
         
     Returns:
         PromptTemplate configured for this single task
     """
-    config = DATASET_CONFIGS[dataset_name]
+    skeleton = build_prompt_skeleton(
+        dataset_name=dataset_name,
+        tasks=[task],
+        task_output_formats=task_output_formats,
+    )
     return PromptTemplate.of(
         "multi",
-        skeleton=config["skeleton"],
+        skeleton=skeleton,
         instruction={task.task_name: task.task_instruction},
         tasks=[task],
     )
@@ -287,8 +357,12 @@ class AlgorithmRunner(Worker):
             tasks = dataset.tasks
 
             # Get configuration
+            # Use task_output_formats from dataset if available, otherwise fall back to DATASET_CONFIGS
+            task_output_formats = getattr(dataset, "task_output_formats", None)
             initial_prompt = get_initial_prompt(
-                dataset_name=dataset.dataset_name, tasks=tasks
+                dataset_name=dataset.dataset_name,
+                tasks=tasks,
+                task_output_formats=task_output_formats,
             )
             task_losses = get_task_losses(dataset_name=dataset.dataset_name)
 

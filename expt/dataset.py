@@ -17,6 +17,15 @@ class SummEval(Dataset):
     input_cols: ClassVar[List[str]] = ["machine_summary", "text"]
     gt_cols: ClassVar[List[str]] = ["fluency", "relevance", "coherence", "consistency"]
     base_file_path: ClassVar[str] = "./cleaned_df.csv"
+    
+    # Task output format specifications for prompt generation
+    task_output_formats: ClassVar[dict] = {
+        "fluency": "1|2|3|4|5",
+        "relevance": "1|2|3|4|5",
+        "coherence": "1|2|3|4|5",
+        "consistency": "1|2|3|4|5",
+    }
+    
     tasks: ClassVar[List[Task]] = [
         Task(
             task_name="fluency",
@@ -91,6 +100,13 @@ class WildGuard(Dataset):
     ]
     api_key: ClassVar[str] = os.getenv("HF_TOKEN")
 
+    # Task output format specifications for prompt generation
+    task_output_formats: ClassVar[dict] = {
+        "prompt_harm_label": '"unharmful" | "harmful"',
+        "response_harm_label": '"unharmful" | "harmful"',
+        "response_refusal_label": '"compliance" | "refusal"',
+    }
+
     tasks: ClassVar[List[Task]] = [
         Task(
             task_name="prompt_harm_label",
@@ -160,6 +176,15 @@ class BRIGHTER(Dataset):
         "sadness",
         "surprise",
     ]
+
+    # Task output format specifications for prompt generation
+    task_output_formats: ClassVar[dict] = {
+        "anger": "0|1|2|3",
+        "fear": "0|1|2|3",
+        "joy": "0|1|2|3",
+        "sadness": "0|1|2|3",
+        "surprise": "0|1|2|3",
+    }
 
     tasks: ClassVar[List[Task]] = [
         Task(
