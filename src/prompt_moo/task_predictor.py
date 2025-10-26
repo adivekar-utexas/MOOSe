@@ -12,7 +12,7 @@ from morphic import Registry, Typed
 from morphic.typed import format_exception_msg
 
 from .data_structures import Batch, PredictionResult
-from .llm_workers import LLMWorkerPool
+from .llm_workers import LLM
 from .prompt_template_utils import PromptTemplate
 
 # Export validator for use when creating LLM pools
@@ -92,7 +92,7 @@ class TaskPredictor(Typed, Registry, ABC):
         self,
         batch: Batch,
         prompt_template: PromptTemplate,
-        llm_pool: LLMWorkerPool,
+        llm_pool: LLM,
         verbosity: int = 1,
         **kwargs,
     ) -> List[PredictionResult]:
@@ -120,7 +120,7 @@ class StandardTaskPredictor(TaskPredictor):
         self,
         batch: Batch,
         prompt_template: PromptTemplate,
-        llm_pool: LLMWorkerPool,
+        llm_pool: LLM,
         verbosity: int = 1,
         failure_tolerance: float = 0.4,
         **kwargs,

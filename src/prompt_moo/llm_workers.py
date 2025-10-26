@@ -1,28 +1,21 @@
 """
-LLM Worker Pool implementation using Concurry for parallel execution.
+LLM Worker: AsyncIO-based worker for high-throughput LLM calls.
 
-This module provides LLM workers with proper rate limiting, retries, and parallel execution.
+Architecture:
+- LLM: AsyncIO worker with async methods for concurrent LLM calls
+- Uses litellm.acompletion for async API calls
+- Handles rate limiting and token tracking via shared LimitSet
 """
 
-from abc import ABC, abstractmethod
-from typing import Any, Callable, Dict, List, Optional
+import asyncio
+from typing import Any, Dict, List
 
 import litellm
-from concurry import (
-    CallLimit,
-    LimitSet,
-    ProgressBar,
-    RateLimit,
-    RetryAlgorithm,
-    Worker,
-    gather,
-)
+from concurry import Worker
 from morphic import Typed
-from morphic.registry import _str_normalize
+from pydantic import Field
 
-# from tqdm import tqdm as ProgressBar
-
-# Suppress litellm's verbose info messages (empty lines and help URLs)
+# Suppress litellm's verbose info messages
 litellm.suppress_debug_info = True
 
 
@@ -31,194 +24,90 @@ def estimate_tokens(text: str, *, chars_per_token: float = 3.0) -> int:
     return int(len(text) // chars_per_token)
 
 
-class LLMWorker(Worker, Typed, ABC):
-    """Base LLM worker with Concurry integration.
+class LLM(Worker, Typed):
+    """AsyncIO worker for concurrent LLM calls with shared rate limiting.
 
-    This is a Concurry Worker that can be run in pools with rate limiting.
-    Uses synchronous litellm calls which work reliably with thread-based workers.
+    This worker:
+    - Uses async methods for 10-50x speedup on I/O-bound LLM calls
+    - Uses shared limits (passed via .options(limits=...)) across all LLM instances
+    - Acquires rate limits once per batch (not per call)
+    - Estimates token usage upfront for batch limit acquisition
+    - Updates limits with actual token counts from litellm after completion
 
-    Note: We use sync methods (not async) because thread-based workers create
-    separate event loops per thread, which causes event loop conflicts with
-    litellm's async HTTP cleanup. Sync methods avoid this issue entirely.
+    Attributes:
+        name: Descriptive name for this LLM (e.g., "task_llm", "optimizer_llm")
+        model_name: LLM model identifier (e.g., "meta-llama/llama-3.1-8b-instruct")
+        api_key: API key for LLM service
+        temperature: Sampling temperature (default: 0.7)
+        max_tokens: Maximum tokens per generation (default: 1000)
+
+    Note:
+        Rate limits should be created externally and passed via .options(limits=...)
+        to enable sharing limits across multiple LLM instances.
     """
 
-    model_name: str
-    api_key: str
-    temperature: float
+    name: str = Field(..., description="LLM name")
+    model_name: str = Field(..., description="LLM model identifier")
+    api_key: str = Field(..., description="API key for LLM service")
+    temperature: float = Field(default=0.7, ge=0.0, le=2.0)
+    max_tokens: int = Field(default=1000, ge=1)
 
-    @abstractmethod
-    def call_llm(self, prompt: str, max_tokens: int) -> str:
-        """Single LLM call - implemented by subclasses.
-
-        Args:
-            prompt: Text prompt to send to LLM
-            max_tokens: Maximum tokens to generate
-
-        Returns:
-            Text response from LLM
-        """
-        pass
-
-
-class OpenRouterLLMWorker(LLMWorker):
-    """OpenRouter LLM implementation with rate limiting for thread-based execution."""
-
-    def call_llm(self, prompt: str, max_tokens: int) -> str:
-        """Call OpenRouter LLM synchronously with rate limiting and retries.
-
-        Uses litellm.completion (sync) which works reliably with thread-based workers.
-        Litellm manages its own HTTP connection pooling internally.
+    async def call_llm(self, *, prompt: str) -> Dict[str, Any]:
+        """Execute a single async LLM call.
 
         Args:
             prompt: Text prompt to send to LLM
-            max_tokens: Maximum tokens to generate
 
         Returns:
-            Text response from LLM
+            Dictionary with:
+                - response: Text response from LLM
+                - input_tokens: Actual input tokens used
+                - output_tokens: Actual output tokens generated
 
         Raises:
-            Exception: If all retries fail
+            Exception: If LLM call fails after retries
         """
         if not self.api_key:
             raise ValueError("API key not set")
 
-        # Estimate token usage for rate limiting
-        # Add 2.5x safety margin to account for message structure overhead and tokenizer variations
-        estimated_tokens = estimate_tokens(prompt)
-        input_tokens = int(estimated_tokens * 2.5) + 10  # Add extra buffer
+        model = "openrouter/" + self.model_name
+        messages = [{"role": "user", "content": prompt}]
 
-        # Acquire rate limits
-        with self.limits.acquire(
-            requested={"input_tokens": input_tokens, "output_tokens": max_tokens}
-        ) as acq:
-            model = "openrouter/" + self.model_name
-            litellm.suppress_debug_info = True
-            litellm.api_key = self.api_key
-            messages = [{"role": "user", "content": prompt}]
-            try:
-                # Use sync completion - works reliably with thread-based workers
-                # Litellm manages HTTP connections internally
-                response = litellm.completion(
-                    model=model,
-                    messages=messages,
-                    api_key=litellm.api_key,
-                    temperature=self.temperature,
-                    max_tokens=max_tokens - 1,
-                )
-
-                # Update actual token usage
-                actual_input = getattr(response.usage, "prompt_tokens", input_tokens)
-                actual_output = getattr(
-                    response.usage,
-                    "completion_tokens",
-                    estimate_tokens(response.choices[0].message.content),
-                )
-
-                acq.update(
-                    usage={
-                        "input_tokens": actual_input,
-                        "output_tokens": actual_output,
-                    }
-                )
-
-                return response.choices[0].message.content
-
-            except Exception as e:
-                acq.update(usage={"input_tokens": input_tokens, "output_tokens": 0})
-                raise e
-
-
-class LLMWorkerPool(Typed):
-    """Manages a pool of LLM workers with specific configuration.
-
-    This class creates and manages a Concurry worker pool with proper rate limiting.
-    Each LLM pool can have its own prompts for different roles (task prediction, reflection, etc.).
-
-    Attributes:
-        name: Descriptive name like "task_llm", "optimizer_llm"
-        worker_class: Registry key for worker type (e.g., "openrouter")
-        model_name: Name of the LLM model
-        api_key: API key for the LLM service
-        max_workers: Maximum number of concurrent workers
-        calls_per_minute: Rate limit for API calls
-        input_tokens_per_minute: Rate limit for input tokens
-        output_tokens_per_minute: Rate limit for output tokens
-        temperature: Sampling temperature
-        prompts: Dictionary of prompt templates for this LLM's role
-    """
-
-    name: str
-    worker_class: str
-    model_name: str
-    api_key: str
-    max_workers: int = 100
-    worker_mode: str = "thread"
-    calls_per_minute: int = 1_000
-    input_tokens_per_minute: int = 10_000_000
-    output_tokens_per_minute: int = 1_000_000
-    temperature: float
-    max_tokens: int
-    num_retries: int
-    retry_algorithm: RetryAlgorithm = RetryAlgorithm.Exponential
-    retry_wait: float = 1.0
-    retry_jitter: float = 0.3
-    prompts: Dict[str, str] = {}
-    retry_until: Optional[Callable] = None
-
-    _pool: Optional[Any] = None  # Worker pool instance
-
-    def post_initialize(self):
-        """Initialize the worker pool with rate limiting."""
-        if self._pool is not None:
-            return self
-
-        # Create LimitSet with rate limits
-        limits = LimitSet(
-            limits=[
-                CallLimit(window_seconds=60, capacity=self.calls_per_minute),
-                RateLimit(
-                    key="input_tokens",
-                    window_seconds=60,
-                    capacity=self.input_tokens_per_minute,
-                ),
-                RateLimit(
-                    key="output_tokens",
-                    window_seconds=60,
-                    capacity=self.output_tokens_per_minute,
-                ),
-            ],
-            shared=True,
-            mode=self.worker_mode,
-        )
-
-        # Create worker pool with Concurry
-        # Uses thread pool with rate limiting and automatic retries
-        if _str_normalize(self.worker_class) == "openrouter":
-            worker_cls = OpenRouterLLMWorker
-        else:
-            raise ValueError(f"Unknown worker class: {self.worker_class}")
-        self._pool = worker_cls.options(
-            mode=self.worker_mode,
-            max_workers=self.max_workers,
-            limits=limits,
-            num_retries=self.num_retries,  # 2 retries as specified in requirements
-            retry_algorithm=self.retry_algorithm,
-            retry_until=self.retry_until,
-            retry_wait=self.retry_wait,
-            retry_jitter=self.retry_jitter,
-            retry_on=[
-                Exception
-            ],  # Retry on any exception (network errors, API errors, etc.)
-        ).init(
-            model_name=self.model_name,
+        # Use async completion for concurrent execution
+        response = await litellm.acompletion(
+            model=model,
+            messages=messages,
             api_key=self.api_key,
             temperature=self.temperature,
+            max_tokens=self.max_tokens - 1,
         )
 
-        return self
+        # Extract actual token usage from litellm response
+        usage = response.usage if hasattr(response, "usage") else None
+        input_tokens = getattr(usage, "prompt_tokens", 0) if usage else 0
+        output_tokens = getattr(usage, "completion_tokens", 0) if usage else 0
 
-    def call_batch(self, prompts: List[str], verbosity: int = 1) -> List[str]:
-        """Call LLM on batch of prompts in parallel.
+        # If no usage info, estimate as fallback
+        if input_tokens == 0:
+            input_tokens = estimate_tokens(prompt)
+        if output_tokens == 0:
+            content = response.choices[0].message.content
+            output_tokens = estimate_tokens(content)
+
+        return {
+            "response": response.choices[0].message.content,
+            "input_tokens": input_tokens,
+            "output_tokens": output_tokens,
+        }
+
+    async def call_batch(self, *, prompts: List[str], verbosity: int = 1) -> List[str]:
+        """Execute a batch of LLM calls with single limit acquisition.
+
+        This method:
+        1. Estimates token usage for the entire batch (for upfront limit acquisition)
+        2. Acquires rate limits once (not per call)
+        3. Executes all calls concurrently using asyncio.gather
+        4. Updates limits with actual token counts from litellm responses
 
         Args:
             prompts: List of text prompts to send to LLM
@@ -238,43 +127,69 @@ class LLMWorkerPool(Typed):
                     f"  Prompt {i + 1}:\n{prompt[:500]}{'...' if len(prompt) > 500 else ''}\n"
                 )
 
-        futures = [
-            self._pool.call_llm(p, max_tokens=self.max_tokens)
-            for p in ProgressBar(prompts, desc="Submitting", disable=verbosity < 3)
-        ]
-        ## 2 min timeout for each LLM call
-        results: List[str] = gather(futures, progress=verbosity >= 2)
+        # Estimate token usage for the ENTIRE batch upfront
+        # Add 2.5x safety margin to account for message structure and tokenizer variations
+        batch_input_tokens = 0
+        for prompt in prompts:
+            estimated = estimate_tokens(prompt)
+            batch_input_tokens += int(estimated * 2.5) + 10
 
-        # Log outputs if verbosity is 3
-        if verbosity >= 3:
-            print(f"\n[{self.name}] Received {len(results)} responses from LLM:")
-            for i, response in enumerate(results):
-                print(
-                    f"  Response {i + 1}:\n{response[:500]}{'...' if len(response) > 500 else ''}\n"
+        batch_output_tokens = len(prompts) * self.max_tokens
+
+        # Acquire limits ONCE for the entire batch (from shared LimitSet)
+        # self.limits is provided by Worker infrastructure (passed via .options(limits=...))
+        with self.limits.acquire(
+            requested={
+                "input_tokens": batch_input_tokens,
+                "output_tokens": batch_output_tokens,
+            }
+        ) as acq:
+            try:
+                # Execute all calls concurrently using asyncio.gather
+                # This provides 10-50x speedup for I/O-bound LLM calls
+                tasks = [self.call_llm(prompt=p) for p in prompts]
+                result_dicts: List[Dict[str, Any]] = await asyncio.gather(*tasks)
+
+                # Calculate actual token usage from litellm responses
+                actual_input_tokens = 0
+                actual_output_tokens = 0
+
+                for result_dict in result_dicts:
+                    actual_input_tokens += result_dict["input_tokens"]
+                    actual_output_tokens += result_dict["output_tokens"]
+
+                # Update limits with actual usage from litellm
+                acq.update(
+                    usage={
+                        "input_tokens": actual_input_tokens,
+                        "output_tokens": actual_output_tokens,
+                    }
                 )
 
-        return results
+                # Extract text responses for return value
+                responses = [result_dict["response"] for result_dict in result_dicts]
 
-    def get_prompt(self, key: str, **kwargs) -> str:
-        """Get a prompt template and format it with kwargs.
+                # Log outputs if verbosity is 3
+                if verbosity >= 3:
+                    print(
+                        f"\n[{self.name}] Received {len(responses)} responses from LLM:"
+                    )
+                    print(
+                        f"   Actual token usage: {actual_input_tokens} input + {actual_output_tokens} output"
+                    )
+                    for i, response in enumerate(responses):
+                        print(
+                            f"  Response {i + 1}:\n{response[:500]}{'...' if len(response) > 500 else ''}\n"
+                        )
 
-        Args:
-            key: Key for the prompt template
-            **kwargs: Values to format into the template
+                return responses
 
-        Returns:
-            Formatted prompt string
-
-        Raises:
-            KeyError: If prompt key not found
-        """
-        if key not in self.prompts:
-            raise KeyError(
-                f"Prompt '{key}' not found in {self.name} prompts. Available: {list(self.prompts.keys())}"
-            )
-        return self.prompts[key].format(**kwargs)
-
-    def stop(self):
-        """Stop the worker pool and clean up resources."""
-        if self._pool is not None:
-            self._pool.stop()
+            except Exception as e:
+                # On error, update with estimated usage
+                acq.update(
+                    usage={
+                        "input_tokens": batch_input_tokens,
+                        "output_tokens": 0,
+                    }
+                )
+                raise e

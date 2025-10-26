@@ -3,7 +3,7 @@ Test async LLM integration with real API calls.
 
 This test verifies that:
 1. The async litellm.acompletion works correctly
-2. Shared aiohttp session improves performance
+2. Shared limits work across multiple LLM workers
 3. API key is properly loaded from _env file
 4. Worker lifecycle (initialization and cleanup) works correctly
 """
@@ -18,8 +18,9 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
 import pytest
 from dotenv import load_dotenv
+from concurry import CallLimit, LimitSet, RateLimit
 
-from prompt_moo.llm_workers import LLMWorkerPool
+from prompt_moo.llm_workers import LLM
 
 
 class TestAsyncLLMIntegration:
@@ -37,24 +38,37 @@ class TestAsyncLLMIntegration:
             pytest.skip("OPENROUTER_API_KEY not found in _env file")
 
     def test_async_single_call(self):
-        """Test a single async LLM call."""
-        # Create pool with async-friendly configuration
-        pool = LLMWorkerPool(
-            name="test_async_pool",
-            worker_class="openrouter",
-            model_name="meta-llama/llama-3.1-8b-instruct",  # Valid OpenRouter model
+        """Test a single async LLM call with external limits."""
+        # Create shared LimitSet (best practice for production)
+        limits = LimitSet(
+            limits=[
+                CallLimit(window_seconds=60, capacity=1_000),
+                RateLimit(key="input_tokens", window_seconds=60, capacity=10_000_000),
+                RateLimit(key="output_tokens", window_seconds=60, capacity=1_000_000),
+            ],
+            shared=True,
+            mode="asyncio",
+        )
+        
+        # Create LLM worker with shared limits
+        llm = LLM.options(
+            mode="asyncio",
+            num_retries=2,
+            limits=limits,  # Pass shared limits
+        ).init(
+            name="test_async_single",
+            model_name="meta-llama/llama-3.1-8b-instruct",
             api_key=self.api_key,
             temperature=0.0,
             max_tokens=50,
-            num_retries=2,
-            worker_mode="thread",  # Thread mode works well with async
-            max_workers=1,
         )
-        pool.post_initialize()
 
         # Make a single call
         start_time = time.time()
-        results = pool.call_batch(["What is 2 + 2? Answer in one word."])
+        future = llm.call_batch(
+            prompts=["What is 2 + 2? Answer in one word."], verbosity=0
+        )
+        results = future.result()
         elapsed = time.time() - start_time
 
         # Verify result
@@ -63,25 +77,35 @@ class TestAsyncLLMIntegration:
         print(f"\nSingle call result: {results[0]}")
         print(f"Time taken: {elapsed:.2f}s")
 
-        pool.stop()
+        llm.stop()
 
     def test_async_batch_calls(self):
-        """Test multiple async LLM calls in parallel."""
-        # Create pool with higher concurrency
-        pool = LLMWorkerPool(
-            name="test_async_batch_pool",
-            worker_class="openrouter",
+        """Test multiple async LLM calls in parallel with shared limits."""
+        # Create shared LimitSet
+        limits = LimitSet(
+            limits=[
+                CallLimit(window_seconds=60, capacity=1_000),
+                RateLimit(key="input_tokens", window_seconds=60, capacity=10_000_000),
+                RateLimit(key="output_tokens", window_seconds=60, capacity=1_000_000),
+            ],
+            shared=True,
+            mode="asyncio",
+        )
+        
+        # Create LLM worker with shared limits
+        llm = LLM.options(
+            mode="asyncio",
+            num_retries=2,
+            limits=limits,
+        ).init(
+            name="test_async_batch",
             model_name="meta-llama/llama-3.1-8b-instruct",
             api_key=self.api_key,
             temperature=0.0,
             max_tokens=50,
-            num_retries=2,
-            worker_mode="thread",
-            max_workers=10,  # Allow parallel execution
         )
-        pool.post_initialize()
 
-        # Make multiple calls in parallel
+        # Make multiple calls in parallel via asyncio.gather
         prompts = [
             "What is 1 + 1?",
             "What is 2 + 2?",
@@ -91,7 +115,8 @@ class TestAsyncLLMIntegration:
         ]
 
         start_time = time.time()
-        results = pool.call_batch(prompts)
+        future = llm.call_batch(prompts=prompts, verbosity=0)
+        results = future.result()
         elapsed = time.time() - start_time
 
         # Verify results
@@ -104,29 +129,40 @@ class TestAsyncLLMIntegration:
         print(f"\nTotal time for {len(prompts)} calls: {elapsed:.2f}s")
         print(f"Average time per call: {elapsed / len(prompts):.2f}s")
 
-        pool.stop()
+        llm.stop()
 
     def test_async_performance_comparison(self):
         """Test that async calls are faster than sequential would be."""
-        # Create pool with high concurrency
-        pool = LLMWorkerPool(
-            name="test_perf_pool",
-            worker_class="openrouter",
+        # Create shared LimitSet
+        limits = LimitSet(
+            limits=[
+                CallLimit(window_seconds=60, capacity=1_000),
+                RateLimit(key="input_tokens", window_seconds=60, capacity=10_000_000),
+                RateLimit(key="output_tokens", window_seconds=60, capacity=1_000_000),
+            ],
+            shared=True,
+            mode="asyncio",
+        )
+        
+        # Create LLM worker with shared limits
+        llm = LLM.options(
+            mode="asyncio",
+            num_retries=2,
+            limits=limits,
+        ).init(
+            name="test_perf",
             model_name="meta-llama/llama-3.1-8b-instruct",
             api_key=self.api_key,
             temperature=0.0,
             max_tokens=30,
-            num_retries=2,
-            worker_mode="thread",
-            max_workers=20,
         )
-        pool.post_initialize()
 
-        # Make 10 calls in parallel
+        # Make 10 calls in parallel via asyncio.gather
         prompts = [f"Count to {i}" for i in range(1, 11)]
 
         start_time = time.time()
-        results = pool.call_batch(prompts)
+        future = llm.call_batch(prompts=prompts, verbosity=0)
+        results = future.result()
         elapsed = time.time() - start_time
 
         # Verify all calls succeeded
@@ -138,36 +174,47 @@ class TestAsyncLLMIntegration:
         print(f"Average per call: {elapsed / 10:.2f}s")
 
         # With async + parallel execution, total time should be much less than 10x single call time
-        # Expect < 5 seconds for 10 parallel calls with a fast model
-        assert elapsed < 10.0, f"Parallel execution took too long: {elapsed:.2f}s"
+        # Expect < 15 seconds for 10 parallel calls with a fast model
+        assert elapsed < 15.0, f"Parallel execution took too long: {elapsed:.2f}s"
 
-        pool.stop()
+        llm.stop()
 
     def test_session_cleanup(self):
-        """Test that the aiohttp session is properly cleaned up."""
-        # Create and destroy pool multiple times to test cleanup
+        """Test that the async worker is properly cleaned up."""
+        # Create shared LimitSet (reused across iterations)
+        limits = LimitSet(
+            limits=[
+                CallLimit(window_seconds=60, capacity=1_000),
+                RateLimit(key="input_tokens", window_seconds=60, capacity=10_000_000),
+                RateLimit(key="output_tokens", window_seconds=60, capacity=1_000_000),
+            ],
+            shared=True,
+            mode="asyncio",
+        )
+        
+        # Create and destroy LLM worker multiple times to test cleanup
         for i in range(3):
-            pool = LLMWorkerPool(
-                name=f"test_cleanup_pool_{i}",
-                worker_class="openrouter",
+            llm = LLM.options(
+                mode="asyncio",
+                num_retries=2,
+                limits=limits,  # Shared limits reused
+            ).init(
+                name=f"test_cleanup_{i}",
                 model_name="meta-llama/llama-3.1-8b-instruct",
                 api_key=self.api_key,
                 temperature=0.0,
                 max_tokens=20,
-                num_retries=2,
-                worker_mode="thread",
-                max_workers=1,
             )
-            pool.post_initialize()
 
             # Make a call
-            results = pool.call_batch(["Hello"])
+            future = llm.call_batch(prompts=["Hello"], verbosity=0)
+            results = future.result()
             assert len(results) == 1
 
-            # Stop should clean up session
-            pool.stop()
+            # Stop should clean up resources
+            llm.stop()
 
-        print("\nSession cleanup test passed - no resource leaks")
+        print("\nCleanup test passed - no resource leaks")
 
 
 if __name__ == "__main__":

@@ -42,21 +42,20 @@ def reload_prompt_moo_modules():
 
 
 def clear_worker_pools(*pools):
-    """Stop and cleanup LLMWorkerPool instances.
+    """Stop and cleanup LLM instances.
 
     Args:
-        *pools: Variable number of LLMWorkerPool instances to stop
+        *pools: Variable number of LLM instances to stop
 
     Usage:
-        task_llm = LLMWorkerPool(...)
-        optimizer_llm = LLMWorkerPool(...)
-        # ... use pools ...
+        task_llm = LLM.options(mode="ray").init(...)
+        optimizer_llm = LLM.options(mode="ray").init(...)
+        # ... use LLMs ...
         clear_worker_pools(task_llm, optimizer_llm)
     """
     for pool in pools:
         try:
-            if pool._pool is not None:
-                pool._pool.stop()
-                print(f"✓ Stopped worker pool: {pool.name}")
+            pool.stop()
+            print(f"✓ Stopped LLM: {pool.name}")
         except Exception as e:
-            print(f"⚠ Error stopping pool {getattr(pool, 'name', 'unknown')}: {e}")
+            print(f"⚠ Error stopping LLM {getattr(pool, 'name', 'unknown')}: {e}")
