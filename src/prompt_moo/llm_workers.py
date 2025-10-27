@@ -10,7 +10,7 @@ Architecture:
 from typing import Any, Dict, List
 
 import litellm
-from concurry import Worker, gather
+from concurry import Worker, async_gather
 from morphic import Typed
 from pydantic import Field
 
@@ -78,7 +78,7 @@ class LLM(Worker, Typed):
             messages=messages,
             api_key=self.api_key,
             temperature=self.temperature,
-            max_tokens=self.max_tokens - 1,
+            max_tokens=self.max_tokens,
         )
 
         # Extract actual token usage from litellm response
@@ -143,21 +143,25 @@ class LLM(Worker, Typed):
 
         # Acquire limits ONCE for the entire batch (from shared LimitSet)
         # self.limits is provided by Worker infrastructure (passed via .options(limits=...))
-        with self.limits.acquire(
-            requested={
-                "input_tokens": batch_input_tokens,
-                "output_tokens": batch_output_tokens,
-                "call_count": len(prompts),
-            }
-        ) as acq:
+        requested_usage = {
+            "input_tokens": batch_input_tokens,
+            "output_tokens": batch_output_tokens,
+            "call_count": len(prompts),
+        }
+        if verbosity >= 3:
+            print(f"[{self.name}] Requesting resources: {requested_usage}")
+        with self.limits.acquire(requested=requested_usage) as acq:
+            if verbosity >= 3:
+                print(f"[{self.name}] Acquired resources: {requested_usage}")
             try:
-                # Execute all calls concurrently using asyncio.gather
+                # Execute all calls concurrently using async_gather
                 # This provides 10-50x speedup for I/O-bound LLM calls
                 tasks = [
                     self.call_llm(prompt, verbosity=verbosity) for prompt in prompts
                 ]
-                result_dicts: List[Dict[str, Any]] = gather(
-                    tasks, progress=verbosity >= 2
+                result_dicts: List[Dict[str, Any]] = await async_gather(
+                    tasks,
+                    progress=verbosity >= 2,
                 )
 
                 # Calculate actual token usage from litellm responses
@@ -173,6 +177,7 @@ class LLM(Worker, Typed):
                     usage={
                         "input_tokens": actual_input_tokens,
                         "output_tokens": actual_output_tokens,
+                        "call_count": len(prompts),
                     }
                 )
 
@@ -198,6 +203,7 @@ class LLM(Worker, Typed):
                     usage={
                         "input_tokens": batch_input_tokens,
                         "output_tokens": 0,
+                        "call_count": 0,
                     }
                 )
                 raise e

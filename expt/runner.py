@@ -378,7 +378,7 @@ class AlgorithmRunner(Worker):
                     RateLimit(
                         key="input_tokens",
                         window_seconds=60,
-                        capacity=100_000,  # 100k input tokens/min
+                        capacity=10_000_000,  # 10M input tokens/min
                     ),
                     RateLimit(
                         key="output_tokens",
