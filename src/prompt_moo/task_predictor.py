@@ -121,7 +121,7 @@ class StandardTaskPredictor(TaskPredictor):
         prompt_template: PromptTemplate,
         llm_pool: Any,
         verbosity: int = 1,
-        failure_tolerance: float = 0.4,
+        failure_tolerance: float = 0.05,
         **kwargs,
     ) -> List[PredictionResult]:
         """Generate predictions for batch using standard prompt formatting.
@@ -146,7 +146,10 @@ class StandardTaskPredictor(TaskPredictor):
             prompts.append(prompt)
 
         # Parallel LLM calls
-        responses = llm_pool.call_llm_batch(prompts=prompts, verbosity=verbosity).result(
+        responses = llm_pool.call_llm_batch(
+            prompts=prompts, 
+            verbosity=verbosity,
+        ).result(
             timeout=300
         )
 
