@@ -125,18 +125,18 @@ class TestLLMMaxTokens:
             api_key="test-key",
             temperature=0.7,
             max_tokens=2048,
-            num_retries=2,
+            timeout=120.0,
         )
 
         # Call the LLM with a longer prompt to get better token estimate
         prompt = "This is a longer test prompt to ensure proper token estimation " * 3
-        future = llm.call_batch(prompts=[prompt], verbosity=0)
+        future = llm.call_llm_batch(prompts=[prompt], verbosity=0)
         _results = future.result()
 
-        # Verify max_tokens was passed correctly (minus 1 as per implementation)
+        # Verify max_tokens was passed correctly
         assert len(mock_completion.call_args_list) == 1
         call_kwargs = mock_completion.call_args_list[0][1]
-        assert call_kwargs["max_tokens"] == 2047  # 2048 - 1
+        assert call_kwargs["max_tokens"] == 2048
 
         llm.stop()
 
@@ -160,18 +160,18 @@ class TestLLMMaxTokens:
             model_name="test-model",
             api_key="test-key",
             temperature=0.7,
-            num_retries=2,
+            timeout=120.0,
         )
 
         # Call the LLM with a longer prompt
         prompt = "This is a longer test prompt to ensure proper token estimation " * 3
-        future = llm.call_batch(prompts=[prompt], verbosity=0)
+        future = llm.call_llm_batch(prompts=[prompt], verbosity=0)
         _results = future.result()
 
-        # Verify default max_tokens was used (minus 1 as per implementation)
+        # Verify default max_tokens was used
         assert len(mock_completion.call_args_list) == 1
         call_kwargs = mock_completion.call_args_list[0][1]
-        assert call_kwargs["max_tokens"] == 999  # 1000 - 1 (default)
+        assert call_kwargs["max_tokens"] == 1000  # default
 
         llm.stop()
 

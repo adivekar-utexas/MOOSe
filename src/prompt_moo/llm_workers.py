@@ -1,21 +1,90 @@
 """
-LLM Worker: AsyncIO-based worker for high-throughput LLM calls.
+LLM Worker: AsyncIO-based worker for high-throughput LLM calls with structured parsing.
 
 Architecture:
 - LLM: AsyncIO worker with async methods for concurrent LLM calls
 - Uses litellm.acompletion for async API calls
 - Handles rate limiting and token tracking via shared LimitSet
+- Supports structured output parsing into Pydantic models with automatic retry on parse failures
+
+Key Features:
+1. Async Execution: 10-50x speedup for I/O-bound LLM calls
+2. Rate Limiting: Shared limits across multiple LLM instances via LimitSet
+3. Structured Parsing: Automatic JSON extraction and validation into Pydantic models
+4. Automatic Retries: Parsing failures trigger ValueError for retry_on handling
+
+Usage Example with Structured Parsing:
+    from pydantic import BaseModel
+    from concurry import RateLimit, LimitSet, CallLimit
+    import asyncio
+
+    # Define structured output schema
+    class Analysis(BaseModel):
+        sentiment: str
+        score: float
+        summary: str
+
+
+    # Initialize LLM with retry on parsing failures
+    llm = LLM.options(
+        retry_on={
+            # Retry on parsing failures (ValueError) or timeout errors:
+            "call_llm": [ValueError, asyncio.TimeoutError],
+            "*": []
+        },
+        num_retries={"call_llm": 3, "*": 0},  # Up to 3 retries for parsing
+        # Create shared rate limits
+        limits=LimitSet(
+            limits=[
+                # 500 calls/min (Provider Limit)
+                CallLimit(window_seconds=60, capacity=500),
+                # 10M input tokens/min (Cost Control)
+                RateLimit(key="input_tokens", window_seconds=60, capacity=10_000_000),
+                # 1M output tokens/min (Cost Control)
+                RateLimit(key="output_tokens", window_seconds=60, capacity=1_000_000),
+            ],
+            mode="asyncio",
+            shared=True,
+        )
+    ).init(
+        name="analyzer",
+        model_name="gpt-4o",
+        api_key="sk-...",
+        temperature=0.1,
+        max_tokens=512,
+        timeout=120.0,
+        verbosity=1,
+    )
+
+    # Call LLM with structured output (returns parsed Pydantic model)
+    result = llm.call_llm(
+        prompt="Analyze this review: The movie was great!",
+        response_model=Analysis
+    ).result()
+
+    print(f"Sentiment: {result.sentiment}, Score: {result.score}")
+
+    llm.stop()
 """
 
-from typing import Any, Dict, List
+import asyncio
+import logging
+from typing import Any, List, Optional, Type, TypeVar
 
 import litellm
-from concurry import Worker, async_gather
+from concurry import async_gather, worker
+from instructor.utils import extract_json_from_codeblock
 from morphic import Typed
-from pydantic import Field
+from pydantic import BaseModel, Field
 
-# Suppress litellm's verbose info messages
+# Suppress litellm's verbose info messages and logging
 litellm.suppress_debug_info = True
+litellm.set_verbose = False
+logging.getLogger("LiteLLM").setLevel(logging.ERROR)
+logging.getLogger("litellm").setLevel(logging.ERROR)
+
+# Generic type for Pydantic models
+T = TypeVar("T", bound=BaseModel)
 
 
 def estimate_tokens(text: str, *, chars_per_token: float = 3.0) -> int:
@@ -23,11 +92,13 @@ def estimate_tokens(text: str, *, chars_per_token: float = 3.0) -> int:
     return int(len(text) // chars_per_token)
 
 
-class LLM(Worker, Typed):
-    """AsyncIO worker for concurrent LLM calls with shared rate limiting.
+@worker(mode="asyncio")
+class LLM(Typed):
+    """AsyncIO worker for concurrent LLM calls with rate limiting and structured parsing.
 
     This worker:
     - Uses async methods for 10-50x speedup on I/O-bound LLM calls
+    - Supports structured output parsing into Pydantic models with automatic retry on parse failures
     - Uses shared limits (passed via .options(limits=...)) across all LLM instances
     - Acquires rate limits once per batch (not per call)
     - Estimates token usage upfront for batch limit acquisition
@@ -39,10 +110,73 @@ class LLM(Worker, Typed):
         api_key: API key for LLM service
         temperature: Sampling temperature (default: 0.7)
         max_tokens: Maximum tokens per generation (default: 1000)
+        timeout: Timeout in seconds for API calls (default: 120.0)
+
+    Structured Parsing:
+        Pass a Pydantic model class via response_model parameter to automatically parse LLM output.
+        On parsing failure, raises ValueError which triggers automatic retry via retry_on.
+
+        Example with structured parsing:
+            from pydantic import BaseModel
+
+            class Analysis(BaseModel):
+                sentiment: str
+                score: float
+                summary: str
+
+            llm = LLM.options(
+                mode="asyncio",
+                retry_on={
+                    "call_llm": [ValueError],  # Retry on parsing failures
+                    "*": []
+                },
+                num_retries={"call_llm": 3, "*": 0},  # Up to 3 retries for parsing
+                limits=limits
+            ).init(
+                name="analyzer",
+                model_name="gpt-4o",
+                api_key="sk-...",
+                temperature=0.1,
+                max_tokens=512
+            )
+
+            # Returns parsed Pydantic model (retries automatically on parse failure)
+            result = llm.call_llm(
+                prompt="Analyze this review: ...",
+                response_model=Analysis
+            ).result()
 
     Note:
         Rate limits should be created externally and passed via .options(limits=...)
         to enable sharing limits across multiple LLM instances.
+
+        For initialization with .options(), see concurry Worker Pools documentation.
+
+    Example:
+        # Initialize with .options() (recommended for pools and rate limiting)
+        from concurry import RateLimit, LimitSet, CallLimit
+
+        limits = LimitSet(
+            limits=[
+                CallLimit(window_seconds=60, capacity=500),
+                RateLimit(key="input_tokens", window_seconds=60, capacity=10_000_000),
+                RateLimit(key="output_tokens", window_seconds=60, capacity=1_000_000),
+            ],
+            shared=True,
+            mode="asyncio"
+        )
+
+        llm = LLM.options(
+            mode="asyncio",
+            num_retries=5,
+            limits=limits
+        ).init(
+            name="task_llm",
+            model_name="gpt-4o",
+            api_key="sk-...",
+            temperature=0.1,
+            max_tokens=256
+        )
     """
 
     name: str = Field(..., description="LLM name")
@@ -50,160 +184,217 @@ class LLM(Worker, Typed):
     api_key: str = Field(..., description="API key for LLM service")
     temperature: float = Field(default=0.7, ge=0.0, le=2.0)
     max_tokens: int = Field(default=1000, ge=1)
+    timeout: float = Field(default=120.0, gt=0.0)
 
-    async def call_llm(self, prompt: str, *, verbosity: int = 1) -> Dict[str, Any]:
-        """Execute a single async LLM call.
+    async def call_llm(
+        self,
+        *,
+        prompt: str,
+        response_model: Optional[Type[T]] = None,
+        system_prompt: Optional[str] = None,
+        verbosity: int = 1,
+    ) -> Any:
+        """Execute async LLM call with optional structured parsing and rate limiting.
+
+        This unified method handles:
+        1. Text queries with optional system prompt
+        2. Token usage estimation and rate limit acquisition
+        3. API call to LiteLLM with proper message formatting
+        4. Structured output parsing into Pydantic models (if requested)
+        5. Token usage tracking and limit updates
 
         Args:
             prompt: Text prompt to send to LLM
+            response_model: Optional Pydantic model class for structured output parsing
+            system_prompt: Optional system message
+            verbosity: 0=silent, 1=default, 2=detailed, 3=debug (with LLM I/O)
 
         Returns:
-            Dictionary with:
-                - response: Text response from LLM
-                - input_tokens: Actual input tokens used
-                - output_tokens: Actual output tokens generated
+            Text response (str) OR parsed Pydantic model (if response_model provided)
 
         Raises:
-            Exception: If LLM call fails after retries
+            ValueError: If response_model provided and parsing fails (triggers retry)
+            Exception: If LLM API call fails
         """
         if not self.api_key:
             raise ValueError("API key not set")
 
-        model = "openrouter/" + self.model_name
-        messages = [{"role": "user", "content": prompt}]
+        # === Build Messages ===
+        messages = []
 
-        # Use async completion for concurrent execution
-        response = await litellm.acompletion(
-            model=model,
-            messages=messages,
-            api_key=self.api_key,
-            temperature=self.temperature,
-            max_tokens=self.max_tokens,
-        )
+        # Add system message if provided
+        if system_prompt is not None:
+            messages.append({"role": "system", "content": system_prompt})
 
-        # Extract actual token usage from litellm response
-        # The response object from litellm always has usage attribute
-        usage = response.usage if hasattr(response, "usage") else None
-        input_tokens = getattr(usage, "prompt_tokens", 0) if usage else 0
-        output_tokens = getattr(usage, "completion_tokens", 0) if usage else 0
+        # Text-only message format
+        messages.append({"role": "user", "content": prompt})
 
-        # If no usage info, estimate as fallback
-        if input_tokens == 0:
-            input_tokens = estimate_tokens(prompt)
-        if output_tokens == 0:
-            content = response.choices[0].message.content
-            output_tokens = estimate_tokens(content)
+        # === Estimate Token Usage ===
+        estimated_text = estimate_tokens(prompt)
+        if system_prompt is not None:
+            estimated_text += estimate_tokens(system_prompt)
 
-        if verbosity >= 3:
-            print(f"\n[{self.name}] Received response from LLM:")
-            print(f"  Input tokens: {input_tokens}\n  Output tokens: {output_tokens}\n")
+        # Use 5x multiplier + 50 tokens base overhead per message for safety
+        # This accounts for: system messages, JSON formatting, role tags, etc.
+        estimated_input_tokens = int(estimated_text * 5.0) + 50
+        estimated_output_tokens = self.max_tokens
 
-        return {
-            "response": response.choices[0].message.content,
-            "input_tokens": input_tokens,
-            "output_tokens": output_tokens,
+        # === Acquire Rate Limits ===
+        requested_usage = {
+            "input_tokens": estimated_input_tokens,
+            "output_tokens": estimated_output_tokens,
+            "call_count": 1,
         }
+        if verbosity >= 3:
+            print(f"[{self.name}] Requesting resources: {requested_usage}")
 
-    async def call_batch(self, prompts: List[str], *, verbosity: int = 1) -> List[str]:
-        """Execute a batch of LLM calls with single limit acquisition.
+        with self.limits.acquire(
+            requested=requested_usage,
+        ) as acq:
+            if verbosity >= 3:
+                print(f"[{self.name}] Acquired resources")
 
-        This method:
-        1. Estimates token usage for the entire batch (for upfront limit acquisition)
-        2. Acquires rate limits once (not per call)
-        3. Executes all calls concurrently using asyncio.gather
-        4. Updates limits with actual token counts from litellm responses
+            try:
+                # === Prepare Model Name ===
+                # Only use openrouter prefix if not a standard OpenAI/Anthropic model
+                if (
+                    self.model_name.startswith("gpt-")
+                    or self.model_name.startswith("claude-")
+                    or self.model_name.startswith("o1-")
+                ):
+                    model = self.model_name
+                else:
+                    model = "openrouter/" + self.model_name
+
+                # === Execute LLM Call ===
+                litellm.drop_params = True
+                response = await asyncio.wait_for(
+                    litellm.acompletion(
+                        model=model,
+                        messages=messages,
+                        api_key=self.api_key,
+                        temperature=self.temperature,
+                        max_tokens=self.max_tokens,
+                    ),
+                    timeout=self.timeout,
+                )
+
+                # === Extract Token Usage ===
+                input_tokens = response.usage.prompt_tokens
+                output_tokens = response.usage.completion_tokens
+
+                if verbosity >= 3:
+                    print(f"\n[{self.name}] Received response from LLM:")
+                    print(
+                        f"  Input tokens: {input_tokens}\n  Output tokens: {output_tokens}\n"
+                    )
+
+                # === Extract Response Text ===
+                response_text = response.choices[0].message.content
+
+                # === Parse into Pydantic Model (if requested) ===
+                parsed_response = response_text
+                if response_model is not None:
+                    try:
+                        # 1. Extract JSON (handles markdown code fences)
+                        json_str = extract_json_from_codeblock(response_text)
+                        # 2. Validate against schema
+                        parsed_response = response_model.model_validate_json(json_str)
+
+                        if verbosity >= 3:
+                            print(
+                                f"[{self.name}] Successfully parsed response into {response_model.__name__}"
+                            )
+                    except Exception as e:
+                        # Parsing failed - raise ValueError to trigger automatic retry
+                        if verbosity >= 2:
+                            print(
+                                f"[{self.name}] Parsing failed for {response_model.__name__}: {e}"
+                            )
+                            print(
+                                f"[{self.name}] Raw response: {response_text[:200]}..."
+                            )
+                        raise ValueError(
+                            f"Failed to parse LLM response into {response_model.__name__}: {e}"
+                        ) from e
+
+                # === Update Limits with Actual Usage ===
+                # API call succeeded - update with actual token counts
+                acq.update(
+                    usage={
+                        "input_tokens": input_tokens,
+                        "output_tokens": output_tokens,
+                        "call_count": 1,
+                    }
+                )
+
+                return parsed_response
+
+            except ValueError as e:
+                # Parsing failed, but API call succeeded - update with actual usage before re-raising
+                if "Failed to parse LLM response" in str(e):
+                    acq.update(
+                        usage={
+                            "input_tokens": input_tokens,
+                            "output_tokens": output_tokens,
+                            "call_count": 1,
+                        }
+                    )
+                raise e
+            except Exception as e:
+                # API call failed - update with estimated usage only
+                acq.update(
+                    usage={
+                        "input_tokens": estimated_input_tokens,
+                        "output_tokens": 0,
+                        "call_count": 1,
+                    }
+                )
+                raise e
+
+    async def call_llm_batch(
+        self,
+        *,
+        prompts: List[str],
+        response_model: Optional[Type[T]] = None,
+        system_prompt: Optional[str] = None,
+        verbosity: int = 1,
+    ) -> List[Any]:
+        """Execute multiple LLM calls concurrently.
 
         Args:
-            prompts: List of text prompts to send to LLM
-            verbosity: 0=silent, 1=default, 2=detailed, 3=debug (with LLM I/O)
+            prompts: List of text prompts
+            response_model: Optional Pydantic model class for structured output parsing
+            system_prompt: Optional system message (applied to all queries)
+            verbosity: 0=silent, 1=default, 2=detailed, 3=debug
 
         Returns:
-            List of text responses from LLM (same order as input)
+            List of text responses (str) or parsed Pydantic models if response_model provided
         """
         if len(prompts) == 0:
             return []
 
-        # Log inputs if verbosity is 3
+        # Log batch details if verbosity is high
         if verbosity >= 3:
-            print(f"\n[{self.name}] Sending {len(prompts)} prompts to LLM:")
-            for i, prompt in enumerate(prompts):
-                print(f"  Prompt {i + 1}:\n{prompt}\n")
+            print(f"\n[{self.name}] Sending {len(prompts)} prompts to LLM")
 
-        # Estimate token usage for the ENTIRE batch upfront
-        # Add significant safety margin to account for message structure, system prompts, and tokenizer variations
-        # LiteLLM adds substantial overhead (system messages, formatting, etc.)
-        batch_input_tokens = 0
-        for prompt in prompts:
-            estimated = estimate_tokens(prompt)
-            # Use 5x multiplier + 50 tokens base overhead per message for safety
-            # This accounts for: system messages, JSON formatting, role tags, etc.
-            batch_input_tokens += int(estimated * 5.0) + 50
+        # Execute all calls concurrently
+        tasks = [
+            self.call_llm(
+                prompt=prompt,
+                response_model=response_model,
+                system_prompt=system_prompt,
+                verbosity=verbosity,
+            )
+            for prompt in prompts
+        ]
 
-        batch_output_tokens = len(prompts) * self.max_tokens
+        responses: List[Any] = await async_gather(
+            tasks,
+            progress=verbosity >= 2,
+        )
 
-        # Acquire limits ONCE for the entire batch (from shared LimitSet)
-        # self.limits is provided by Worker infrastructure (passed via .options(limits=...))
-        requested_usage = {
-            "input_tokens": batch_input_tokens,
-            "output_tokens": batch_output_tokens,
-            "call_count": len(prompts),
-        }
         if verbosity >= 3:
-            print(f"[{self.name}] Requesting resources: {requested_usage}")
-        with self.limits.acquire(requested=requested_usage) as acq:
-            if verbosity >= 3:
-                print(f"[{self.name}] Acquired resources: {requested_usage}")
-            try:
-                # Execute all calls concurrently using async_gather
-                # This provides 10-50x speedup for I/O-bound LLM calls
-                tasks = [
-                    self.call_llm(prompt, verbosity=verbosity) for prompt in prompts
-                ]
-                result_dicts: List[Dict[str, Any]] = await async_gather(
-                    tasks,
-                    progress=verbosity >= 2,
-                )
+            print(f"\n[{self.name}] Received {len(responses)} responses from LLM")
 
-                # Calculate actual token usage from litellm responses
-                actual_input_tokens = 0
-                actual_output_tokens = 0
-
-                for result_dict in result_dicts:
-                    actual_input_tokens += result_dict["input_tokens"]
-                    actual_output_tokens += result_dict["output_tokens"]
-
-                # Update limits with actual usage from litellm
-                acq.update(
-                    usage={
-                        "input_tokens": actual_input_tokens,
-                        "output_tokens": actual_output_tokens,
-                        "call_count": len(prompts),
-                    }
-                )
-
-                # Extract text responses for return value
-                responses = [result_dict["response"] for result_dict in result_dicts]
-
-                # Log outputs if verbosity is 3
-                if verbosity >= 3:
-                    print(
-                        f"\n[{self.name}] Received {len(responses)} responses from LLM:"
-                    )
-                    print(
-                        f"   Actual token usage: {actual_input_tokens} input + {actual_output_tokens} output"
-                    )
-                    for i, response in enumerate(responses):
-                        print(f"  Response {i + 1}:\n{response}\n")
-
-                return responses
-
-            except Exception as e:
-                # On error, update with estimated usage
-                acq.update(
-                    usage={
-                        "input_tokens": batch_input_tokens,
-                        "output_tokens": 0,
-                        "call_count": 0,
-                    }
-                )
-                raise e
+        return responses

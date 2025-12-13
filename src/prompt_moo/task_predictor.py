@@ -146,7 +146,7 @@ class StandardTaskPredictor(TaskPredictor):
             prompts.append(prompt)
 
         # Parallel LLM calls
-        responses = llm_pool.call_batch(prompts, verbosity=verbosity).result(
+        responses = llm_pool.call_llm_batch(prompts=prompts, verbosity=verbosity).result(
             timeout=300
         )
 
