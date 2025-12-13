@@ -5,7 +5,7 @@ This is Step 2 of the optimization pipeline.
 """
 
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, ClassVar, Dict, List, Optional, Tuple, Union
 
 import numpy as np
 from morphic import Registry, Typed
@@ -18,6 +18,7 @@ from .data_structures import (
     Task,
     TextualFeedback,
 )
+from .llm_workers import LLM
 
 # Export validator for use when creating LLM pools
 __all__ = [
@@ -50,7 +51,7 @@ class LossComputer(Typed, Registry, ABC):
     This is a transformer component that computes losses/feedback for predictions.
     """
 
-    _allow_subclass_override = True
+    _allow_subclass_override: ClassVar[bool] = True
 
     @abstractmethod
     def compute(
@@ -58,10 +59,10 @@ class LossComputer(Typed, Registry, ABC):
         predictions: List[PredictionResult],
         ground_truths: List[DatasetSample],
         tasks: List[Task],
-        llm_pool: Optional[Any],
+        llm_pool: Optional[LLM],
         loss_batch_size: int,
         verbosity: int = 1,
-        **kwargs,
+        **kwargs: Dict[str, Any],
     ) -> Dict[Task, List[Union[NumericFeedback, TextualFeedback]]]:
         """Compute feedback for predictions.
 

@@ -7,12 +7,20 @@ This module handles all logging, file storage, and output generation for researc
 import json
 import os
 from datetime import datetime
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional, Union
 
 import pandas as pd
 
-from .data_structures import Batch, PredictionResult
+from .data_structures import (
+    Batch,
+    NumericFeedback,
+    PredictionResult,
+    Task,
+    TextGradient,
+    TextualFeedback,
+)
 from .prompt_template_utils import PromptTemplate
+from .prompt_trajectory import PromptTrajectory
 
 
 class ObservabilityManager:
@@ -27,7 +35,14 @@ class ObservabilityManager:
         current_step_data: Current step's data being accumulated
     """
 
-    def __init__(self, output_dir: str):
+    output_dir: str
+    parquet_path: str
+    summary_path: str
+    prompts_dir: str
+    run_data: List[Dict[str, Any]]
+    current_step_data: Dict[str, Any]
+
+    def __init__(self, output_dir: str) -> None:
         """Initialize observability manager.
 
         Args:
@@ -41,10 +56,10 @@ class ObservabilityManager:
         # Create directories
         os.makedirs(self.prompts_dir, exist_ok=True)
 
-        self.run_data: List[Dict[str, Any]] = []
-        self.current_step_data: Dict[str, Any] = {}
+        self.run_data = []
+        self.current_step_data = {}
 
-    def log_config(self, config: Dict[str, Any]):
+    def log_config(self, config: Dict[str, Any]) -> None:
         """Log run configuration.
 
         Args:
@@ -62,7 +77,7 @@ class ObservabilityManager:
                 indent=2,
             )
 
-    def log_step_start(self, step: int):
+    def log_step_start(self, step: int) -> None:
         """Log the start of a step.
 
         Args:
@@ -70,7 +85,7 @@ class ObservabilityManager:
         """
         self.current_step_data = {"step": step, "timestamp": datetime.now().isoformat()}
 
-    def log_batch(self, batch: Batch):
+    def log_batch(self, batch: Batch) -> None:
         """Log the batch samples.
 
         Args:
@@ -82,7 +97,7 @@ class ObservabilityManager:
             "samples": [s.model_dump() for s in batch.samples],
         }
 
-    def log_predictions(self, predictions: List[PredictionResult]):
+    def log_predictions(self, predictions: List[PredictionResult]) -> None:
         """Log prediction results.
 
         Args:
@@ -93,13 +108,16 @@ class ObservabilityManager:
             "predictions": [p.model_dump() for p in predictions],
         }
 
-    def log_feedbacks(self, feedbacks: Dict):
+    def log_feedbacks(
+        self,
+        feedbacks: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]],
+    ) -> None:
         """Log feedback/loss computations.
 
         Args:
             feedbacks: Dict of feedbacks from loss computer (keys are Task objects)
         """
-        serialized_feedbacks = {}
+        serialized_feedbacks: Dict[str, List[Dict[str, Any]]] = {}
         for task, feedback_list in feedbacks.items():
             serialized_feedbacks[task.task_name] = [
                 fb.model_dump() for fb in feedback_list
@@ -110,13 +128,16 @@ class ObservabilityManager:
             "feedbacks": serialized_feedbacks,
         }
 
-    def log_gradients(self, gradients: Dict):
+    def log_gradients(
+        self,
+        gradients: Dict[Task, List[TextGradient]],
+    ) -> None:
         """Log gradient computations including LLM prompts and responses.
 
         Args:
             gradients: Dict of gradients from gradient computer (keys are Task objects)
         """
-        serialized_gradients = {}
+        serialized_gradients: Dict[str, List[Dict[str, Any]]] = {}
         for task, gradient_list in gradients.items():
             serialized_gradients[task.task_name] = [
                 g.model_dump() for g in gradient_list
@@ -127,17 +148,18 @@ class ObservabilityManager:
             "gradients": serialized_gradients,
         }
 
-    def log_algorithm_context(self, context: Dict[str, Any]):
+    def log_algorithm_context(self, context: Dict[str, Any]) -> None:
         """Log algorithm-specific context passed to components.
 
         Args:
             context: Algorithm context dict (e.g., loss_functions, trajectory, etc.)
         """
         # Serialize trajectory if present
-        serialized_context = {}
+        serialized_context: Dict[str, Any] = {}
         for key, value in context.items():
             if key == "trajectory" and value is not None:
                 # Serialize trajectory as list of elements
+                trajectory: PromptTrajectory = value
                 try:
                     serialized_context["trajectory"] = [
                         {
@@ -147,9 +169,9 @@ class ObservabilityManager:
                             "instructions": elem.instructions,
                             "ranking_metric": elem.ranking_metric(),
                         }
-                        for elem in value.get_topk()
+                        for elem in trajectory.get_topk()
                     ]
-                    serialized_context["trajectory_k"] = value.k
+                    serialized_context["trajectory_k"] = trajectory.k
                 except Exception:
                     serialized_context["trajectory"] = str(value)
             elif key == "batch":
@@ -160,16 +182,17 @@ class ObservabilityManager:
 
         self.current_step_data["algorithm_context"] = serialized_context
 
-    def log_algorithm_state(self, state: Dict[str, Any]):
+    def log_algorithm_state(self, state: Dict[str, Any]) -> None:
         """Log algorithm-specific state after updates.
 
         Args:
             state: Algorithm state dict (e.g., trajectory, previous_instructions, etc.)
         """
         # Similar serialization as context
-        serialized_state = {}
+        serialized_state: Dict[str, Any] = {}
         for key, value in state.items():
             if key == "trajectory" and value is not None:
+                trajectory: PromptTrajectory = value
                 try:
                     serialized_state["trajectory"] = [
                         {
@@ -179,10 +202,10 @@ class ObservabilityManager:
                             "instructions": elem.instructions,
                             "ranking_metric": elem.ranking_metric(),
                         }
-                        for elem in value.get_topk()
+                        for elem in trajectory.get_topk()
                     ]
-                    serialized_state["trajectory_k"] = value.k
-                    serialized_state["trajectory_size"] = len(value)
+                    serialized_state["trajectory_k"] = trajectory.k
+                    serialized_state["trajectory_size"] = len(trajectory)
                 except Exception:
                     serialized_state["trajectory"] = str(value)
             else:
@@ -194,9 +217,9 @@ class ObservabilityManager:
         self,
         old_prompt: PromptTemplate,
         new_prompt: PromptTemplate,
-        meta_prompt: str = None,
-        optimizer_response: str = None,
-    ):
+        meta_prompt: Optional[str] = None,
+        optimizer_response: Optional[str] = None,
+    ) -> None:
         """Log prompt update with full text storage including optimizer LLM calls.
 
         Args:
@@ -247,16 +270,16 @@ class ObservabilityManager:
             else None,
         }
 
-    def log_evaluation(self, step: int, results: Dict[str, Any]):
+    def log_evaluation(self, step: int, results: Dict[str, Any]) -> None:
         """Log evaluation results.
 
         Args:
             step: Step number
             results: Evaluation results dictionary
         """
-        prompt = results.get("task_prompt", "")
-        preds = results.get("prompt_predictions", [])
-        inputs = results.get("dataset_inputs", [])
+        prompt: str = results.get("task_prompt", "")
+        preds: List[PredictionResult] = results.get("prompt_predictions", [])
+        inputs: List[Any] = results.get("dataset_inputs", [])
 
         pred_map = {p.sample_id: p for p in preds}
         input_map = {s.sample_id: s for s in inputs}
@@ -300,7 +323,7 @@ class ObservabilityManager:
             # "results_df": df,
         }
 
-    def log_step_end(self, step: int):
+    def log_step_end(self, step: int) -> None:
         """Finalize and write step data.
 
         Args:
@@ -311,7 +334,7 @@ class ObservabilityManager:
         print(f"[Observer] Saved run logs → {self.parquet_path}")
         self.current_step_data = {}
 
-    def finalize(self):
+    def finalize(self) -> None:
         """Finalize the run and write summary."""
         # Read existing summary
         with open(self.summary_path, "r") as f:
