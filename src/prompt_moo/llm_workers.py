@@ -25,11 +25,11 @@ Usage Example with Structured Parsing:
         summary: str
 
 
-    # Initialize LLM with retry on parsing failures
+    # Initialize LLM with retry on parsing failures and transient API errors
     llm = LLM.options(
         retry_on={
-            # Retry on parsing failures (ValueError) or timeout errors:
-            "call_llm": [ValueError, asyncio.TimeoutError],
+            # Retry on parsing failures, timeouts, and transient API errors:
+            "call_llm": [ValueError, asyncio.TimeoutError, litellm.APIError, litellm.RateLimitError],
             "*": []
         },
         num_retries={"call_llm": 3, "*": 0},  # Up to 3 retries for parsing
@@ -127,7 +127,8 @@ class LLM(Typed):
             llm = LLM.options(
                 mode="asyncio",
                 retry_on={
-                    "call_llm": [ValueError],  # Retry on parsing failures
+                    # Retry on parsing failures and transient API errors:
+                    "call_llm": [ValueError, litellm.APIError, litellm.RateLimitError],
                     "*": []
                 },
                 num_retries={"call_llm": 3, "*": 0},  # Up to 3 retries for parsing

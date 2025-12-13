@@ -16,6 +16,7 @@ from pathlib import Path
 # Add src to path
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
+import litellm
 import pytest
 from concurry import CallLimit, LimitSet, RateLimit
 
@@ -44,7 +45,16 @@ class TestAsyncLLMIntegration:
         llm = LLM.options(
             mode="asyncio",
             num_retries={"call_llm": 2, "*": 0},
-            retry_on={"call_llm": [ValueError, asyncio.TimeoutError], "*": []},
+            retry_on={
+                "call_llm": [
+                    ValueError,
+                    asyncio.TimeoutError,
+                    litellm.APIError,
+                    litellm.RateLimitError,
+                    litellm.ServiceUnavailableError,
+                ],
+                "*": [],
+            },
             limits=limits,
         ).init(
             name="test_async_single",
@@ -90,7 +100,16 @@ class TestAsyncLLMIntegration:
         llm = LLM.options(
             mode="asyncio",
             num_retries={"call_llm": 2, "*": 0},
-            retry_on={"call_llm": [ValueError, asyncio.TimeoutError], "*": []},
+            retry_on={
+                "call_llm": [
+                    ValueError,
+                    asyncio.TimeoutError,
+                    litellm.APIError,
+                    litellm.RateLimitError,
+                    litellm.ServiceUnavailableError,
+                ],
+                "*": [],
+            },
             limits=limits,
         ).init(
             name="test_async_batch",
@@ -146,7 +165,16 @@ class TestAsyncLLMIntegration:
         llm = LLM.options(
             mode="asyncio",
             num_retries={"call_llm": 2, "*": 0},
-            retry_on={"call_llm": [ValueError, asyncio.TimeoutError], "*": []},
+            retry_on={
+                "call_llm": [
+                    ValueError,
+                    asyncio.TimeoutError,
+                    litellm.APIError,
+                    litellm.RateLimitError,
+                    litellm.ServiceUnavailableError,
+                ],
+                "*": [],
+            },
             limits=limits,
         ).init(
             name="test_perf",
@@ -199,7 +227,16 @@ class TestAsyncLLMIntegration:
             llm = LLM.options(
                 mode="asyncio",
                 num_retries={"call_llm": 2, "*": 0},
-                retry_on={"call_llm": [ValueError, asyncio.TimeoutError], "*": []},
+                retry_on={
+                    "call_llm": [
+                        ValueError,
+                        asyncio.TimeoutError,
+                        litellm.APIError,
+                        litellm.RateLimitError,
+                        litellm.ServiceUnavailableError,
+                    ],
+                    "*": [],
+                },
                 limits=limits,
             ).init(
                 name=f"test_cleanup_{i}",

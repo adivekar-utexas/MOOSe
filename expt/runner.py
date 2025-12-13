@@ -2,6 +2,7 @@ import asyncio
 import json
 from typing import Any, Dict, List, Optional
 
+import litellm
 from concurry import CallLimit, LimitSet, RateLimit, Worker
 from concurry.core.limit.limit_set import BaseLimitSet
 from morphic import validate
@@ -78,7 +79,13 @@ def create_task_llm(*, llm: str, api_key: str, limits: Optional[Any] = None):
         mode="asyncio",
         num_retries={"call_llm": 5, "*": 0},
         retry_on={
-            "call_llm": [ValueError, asyncio.TimeoutError],
+            "call_llm": [
+                ValueError,
+                asyncio.TimeoutError,
+                litellm.APIError,
+                litellm.RateLimitError,
+                litellm.ServiceUnavailableError,
+            ],
             "*": [],
         },
         limits=limits,
@@ -111,7 +118,13 @@ def create_optimizer_llm(
         mode="asyncio",
         num_retries={"call_llm": 3, "*": 0},
         retry_on={
-            "call_llm": [ValueError, asyncio.TimeoutError],
+            "call_llm": [
+                ValueError,
+                asyncio.TimeoutError,
+                litellm.APIError,
+                litellm.RateLimitError,
+                litellm.ServiceUnavailableError,
+            ],
             "*": [],
         },
         limits=limits,
@@ -144,7 +157,13 @@ def create_gradient_llm(
         mode="asyncio",
         num_retries={"call_llm": 3, "*": 0},
         retry_on={
-            "call_llm": [ValueError, asyncio.TimeoutError],
+            "call_llm": [
+                ValueError,
+                asyncio.TimeoutError,
+                litellm.APIError,
+                litellm.RateLimitError,
+                litellm.ServiceUnavailableError,
+            ],
             "*": [],
         },
         limits=limits,
@@ -175,7 +194,13 @@ def create_loss_llm(*, llm: str, api_key: str, limits: Optional[BaseLimitSet] = 
         mode="asyncio",
         num_retries={"call_llm": 3, "*": 0},
         retry_on={
-            "call_llm": [ValueError, asyncio.TimeoutError],
+            "call_llm": [
+                ValueError,
+                asyncio.TimeoutError,
+                litellm.APIError,
+                litellm.RateLimitError,
+                litellm.ServiceUnavailableError,
+            ],
             "*": [],
         },
         limits=limits,
