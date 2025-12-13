@@ -69,7 +69,7 @@ Usage Example with Structured Parsing:
 
 import asyncio
 import logging
-from typing import Any, List, Optional, Type, TypeVar
+from typing import Any, List, Optional, Type, TypeVar, Union
 
 import litellm
 from concurry import async_gather, worker
@@ -193,7 +193,7 @@ class LLM(Typed):
         response_model: Optional[Type[T]] = None,
         system_prompt: Optional[str] = None,
         verbosity: int = 1,
-    ) -> Any:
+    ) -> Union[str, T]:
         """Execute async LLM call with optional structured parsing and rate limiting.
 
         This unified method handles:
@@ -256,15 +256,7 @@ class LLM(Typed):
 
             try:
                 # === Prepare Model Name ===
-                # Only use openrouter prefix if not a standard OpenAI/Anthropic model
-                if (
-                    self.model_name.startswith("gpt-")
-                    or self.model_name.startswith("claude-")
-                    or self.model_name.startswith("o1-")
-                ):
-                    model = self.model_name
-                else:
-                    model = "openrouter/" + self.model_name
+                model = "openrouter/" + self.model_name
 
                 # === Execute LLM Call ===
                 litellm.drop_params = True
@@ -359,7 +351,7 @@ class LLM(Typed):
         response_model: Optional[Type[T]] = None,
         system_prompt: Optional[str] = None,
         verbosity: int = 1,
-    ) -> List[Any]:
+    ) -> List[Union[str, T]]:
         """Execute multiple LLM calls concurrently.
 
         Args:
@@ -391,7 +383,11 @@ class LLM(Typed):
 
         responses: List[Any] = await async_gather(
             tasks,
-            progress=verbosity >= 2,
+            progress=dict(
+                disable=verbosity < 2,
+                desc=f"{self.model_name}",
+                miniters=max(len(prompts) // 2, 1),
+            ),
         )
 
         if verbosity >= 3:

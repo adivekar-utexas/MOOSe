@@ -5,8 +5,9 @@ This is Step 3 of the optimization pipeline.
 """
 
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List, Union
+from typing import Any, ClassVar, Dict, List, Optional, Union
 
+from concurry import BaseFuture
 from morphic import Registry, Typed
 
 from .data_structures import (
@@ -16,6 +17,7 @@ from .data_structures import (
     TextGradient,
     TextualFeedback,
 )
+from .llm_workers import LLM
 from .prompt_template_utils import PromptTemplate
 
 # Export validator for use when creating LLM pools
@@ -49,7 +51,7 @@ class GradientComputer(Typed, Registry, ABC):
     This is a transformer component that generates improvement suggestions from feedback.
     """
 
-    _allow_subclass_override = True
+    _allow_subclass_override: ClassVar[bool] = True
 
     @abstractmethod
     def compute(
@@ -57,10 +59,10 @@ class GradientComputer(Typed, Registry, ABC):
         feedbacks: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]],
         prompt_template: PromptTemplate,
         tasks: List[Task],
-        llm_pool: Any,
+        llm_pool: Optional[LLM],
         gradient_batch_size: int,
         verbosity: int = 1,
-        **kwargs,
+        **kwargs: Dict,
     ) -> Dict[Task, List[TextGradient]]:
         """Compute text gradients from feedbacks.
 

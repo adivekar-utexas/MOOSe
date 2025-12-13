@@ -7,13 +7,14 @@ This is Step 4 of the optimization pipeline.
 import json
 import time
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List, Union
+from typing import Any, ClassVar, Dict, List, Optional
 
 import numpy as np
 from morphic import Registry, Typed
 from morphic.typed import format_exception_msg
 
 from .data_structures import Batch, OptimizerResult, Task, TextGradient
+from .llm_workers import LLM
 from .prompt_template_utils import PromptTemplate
 from .prompt_trajectory import PromptTrajectory
 
@@ -67,7 +68,7 @@ class PromptOptimizer(Typed, Registry, ABC):
     - parse_meta_prompt_response(): Parse the LLM response into instructions
     """
 
-    _allow_subclass_override = True
+    _allow_subclass_override: ClassVar[bool] = True
 
     @abstractmethod
     def create_meta_prompt(
@@ -76,7 +77,7 @@ class PromptOptimizer(Typed, Registry, ABC):
         gradients: Dict[Task, List[TextGradient]],
         current_prompt: PromptTemplate,
         tasks: List[Task],
-        **kwargs,
+        **kwargs: Dict[str, Any],
     ) -> str:
         """Create meta-prompt for prompt optimization.
 
@@ -93,7 +94,7 @@ class PromptOptimizer(Typed, Registry, ABC):
 
     @abstractmethod
     def parse_meta_prompt_response(
-        self, *, response: str, tasks: List[Task], **kwargs
+        self, *, response: str, tasks: List[Task], **kwargs: Dict[str, Any]
     ) -> Dict[str, str]:
         """Parse LLM response into task instructions.
 
@@ -115,9 +116,9 @@ class PromptOptimizer(Typed, Registry, ABC):
         gradients: Dict[Task, List[TextGradient]],
         current_prompt: PromptTemplate,
         tasks: List[Task],
-        llm_pool: Any,
+        llm_pool: LLM,
         verbosity: int = 1,
-        **kwargs,
+        **kwargs: Dict[str, Any],
     ) -> OptimizerResult:
         """Generate new prompt from gradients.
 
@@ -147,9 +148,9 @@ class PromptOptimizer(Typed, Registry, ABC):
         )
 
         # Call optimizer LLM
-        responses = llm_pool.call_llm_batch(prompts=[meta_prompt], verbosity=verbosity).result(
-            timeout=300
-        )
+        responses = llm_pool.call_llm_batch(
+            prompts=[meta_prompt], verbosity=verbosity
+        ).result(timeout=300)
         if len(responses) == 0:
             raise ValueError(f"{self.__class__.__name__}: No responses from LLM")
         response = responses[0]
@@ -215,7 +216,7 @@ class PromptOptimizer(Typed, Registry, ABC):
 class LLMBasedOptimizer(PromptOptimizer):
     """Use LLM to generate improved prompt."""
 
-    aliases = ["llm-based", "meta-prompt"]
+    aliases: ClassVar[List[str]] = ["llm-based", "meta-prompt"]
 
     def create_meta_prompt(
         self,
@@ -223,7 +224,7 @@ class LLMBasedOptimizer(PromptOptimizer):
         gradients: Dict[Task, List[TextGradient]],
         current_prompt: PromptTemplate,
         tasks: List[Task],
-        **kwargs,
+        **kwargs: Dict[str, Any],
     ) -> str:
         """Build meta-prompt for optimization.
 
@@ -265,7 +266,11 @@ Use these exact task names: {", ".join(task_names)}
         return prompt
 
     def parse_meta_prompt_response(
-        self, *, response: str, tasks: List[Task], **kwargs
+        self,
+        *,
+        response: str,
+        tasks: List[Task],
+        **kwargs: Dict[str, Any],
     ) -> Dict[str, str]:
         """Parse instructions from LLM response.
 
@@ -305,7 +310,7 @@ Use these exact task names: {", ".join(task_names)}
             .removesuffix('"')
         )
         try:
-            parsed = eval(json_str)
+            parsed: Dict[str, Any] = eval(json_str)
 
             # Handle different response formats
             if "instructions" in parsed and isinstance(parsed["instructions"], dict):
@@ -324,7 +329,7 @@ Use these exact task names: {", ".join(task_names)}
 class OPROOptimizer(PromptOptimizer):
     """OPRO-specific: Use top-k trajectory."""
 
-    aliases = ["opro"]
+    aliases: ClassVar[List[str]] = ["opro"]
 
     def create_meta_prompt(
         self,
@@ -332,7 +337,7 @@ class OPROOptimizer(PromptOptimizer):
         gradients: Dict[Task, List[TextGradient]],
         current_prompt: PromptTemplate,
         tasks: List[Task],
-        **kwargs,
+        **kwargs: Dict[str, Any],
     ) -> str:
         """Create meta-prompt using OPRO's top-k trajectory approach.
 
@@ -346,14 +351,14 @@ class OPROOptimizer(PromptOptimizer):
             Meta-prompt string
         """
         # Get trajectory from kwargs
-        trajectory = kwargs.get("trajectory")
+        trajectory: Optional[PromptTrajectory] = kwargs.get("trajectory")
 
         # Build meta-prompt with top-k
-        top_k_str = ""
+        top_k_str: str = ""
         if trajectory is not None and len(trajectory) > 0:
             top_k_str = trajectory.get_top_k_str()
 
-        task_names = [t.task_name for t in tasks]
+        task_names: List[str] = [t.task_name for t in tasks]
 
         meta_prompt = f"""Generate improved instructions in JSON format, based on the previous performances:
 
@@ -374,7 +379,11 @@ DO NOT include any explanations or text outside the JSON.
         return meta_prompt
 
     def parse_meta_prompt_response(
-        self, *, response: str, tasks: List[Task], **kwargs
+        self,
+        *,
+        response: str,
+        tasks: List[Task],
+        **kwargs: Dict[str, Any],
     ) -> Dict[str, str]:
         """Parse JSON response from LLM.
 
@@ -414,7 +423,7 @@ DO NOT include any explanations or text outside the JSON.
             .removesuffix('"')
         )
         try:
-            parsed = eval(json_str)
+            parsed: Dict[str, Any] = eval(json_str)
             if "instructions" in parsed and isinstance(parsed["instructions"], dict):
                 return parsed["instructions"]
             elif isinstance(parsed, dict):
@@ -436,9 +445,9 @@ class GPOOptimizer(PromptOptimizer):
     4. Select best candidate and push to trajectory.
     """
 
-    aliases = ["gpo"]
+    aliases: ClassVar[List[str]] = ["gpo"]
 
-    def _calculate_step_size(self, step: int, **kwargs) -> Union[int, float]:
+    def _calculate_step_size(self, step: int, **kwargs: Dict[str, Any]) -> float:
         use_warmup = kwargs.get("use_warmup", True)
         warmup_steps = kwargs.get("warmup_steps", 3)
         total_steps = kwargs.get("total_steps", 10)
@@ -466,7 +475,7 @@ class GPOOptimizer(PromptOptimizer):
         gradients: Dict[Task, List[TextGradient]],
         current_prompt: PromptTemplate,
         tasks: List[Task],
-        **kwargs,
+        **kwargs: Dict[str, Any],
     ) -> str:
         """Build GPO meta-prompt with trajectory and step-size scheduling.
 
@@ -482,11 +491,11 @@ class GPOOptimizer(PromptOptimizer):
         Raises:
             ValueError: If 'batch' is missing from kwargs
         """
-        batch: Batch = kwargs.get("batch")
+        batch: Optional[Batch] = kwargs.get("batch")
         if batch is None:
             raise ValueError("[GPOOptimizer] Missing required 'batch' in kwargs")
 
-        trajectory: PromptTrajectory = kwargs.get("trajectory")
+        trajectory: Optional[PromptTrajectory] = kwargs.get("trajectory")
         step: int = batch.step
 
         ## Cosine decay update percentage
@@ -531,7 +540,11 @@ The JSON structure should be:
         return meta_prompt
 
     def parse_meta_prompt_response(
-        self, *, response: str, tasks: List[Task], **kwargs
+        self,
+        *,
+        response: str,
+        tasks: List[Task],
+        **kwargs: Dict[str, Any],
     ) -> Dict[str, str]:
         """Parse GPO meta-prompt response.
 
@@ -574,14 +587,14 @@ The JSON structure should be:
         )
 
         try:
-            response_json = eval(json_str)
-            candidate = response_json["instruction"]
+            response_json: Dict[str, Any] = eval(json_str)
+            candidate: Dict[str, str] = response_json["instruction"]
         except Exception as e:
             raise ValueError(
                 f"[GPOOptimizer] Failed to parse JSON: {format_exception_msg(e)}. Response:\n{response}\nExtracted string:\n{json_str}"
             )
 
-        if not isinstance(candidate, Dict):
+        if not isinstance(candidate, dict):
             raise ValueError(
                 f"[GPOOptimizer] Failed to parse candidate instructions from response: {response}"
             )
@@ -595,7 +608,15 @@ The JSON structure should be:
     def _format_gradients_for_meta_prompt(
         self, gradients: Dict[Task, List[TextGradient]]
     ) -> str:
-        formatted = []
+        """Format gradients into readable text for meta-prompt.
+
+        Args:
+            gradients: Dict mapping tasks to their gradients
+
+        Returns:
+            Formatted string of gradients
+        """
+        formatted: List[str] = []
         for task, grad_list in gradients.items():
             gtext = " ".join(g.gradient_text for g in grad_list)
             formatted.append(f"Task {task.task_name}: {gtext}")
@@ -613,7 +634,7 @@ class TextGradOptimizer(PromptOptimizer):
     natural language criticism without trajectory or step size scheduling.
     """
 
-    aliases = ["textgrad"]
+    aliases: ClassVar[List[str]] = ["textgrad"]
 
     def create_meta_prompt(
         self,
@@ -621,7 +642,7 @@ class TextGradOptimizer(PromptOptimizer):
         gradients: Dict[Task, List[TextGradient]],
         current_prompt: PromptTemplate,
         tasks: List[Task],
-        **kwargs,
+        **kwargs: Dict[str, Any],
     ) -> str:
         """Create TextGrad meta-prompt based on current instructions and gradients.
 
@@ -682,7 +703,11 @@ The JSON structure should be:
         return meta_prompt
 
     def parse_meta_prompt_response(
-        self, *, response: str, tasks: List[Task], **kwargs
+        self,
+        *,
+        response: str,
+        tasks: List[Task],
+        **kwargs: Dict[str, Any],
     ) -> Dict[str, str]:
         """Parse TextGrad meta-prompt response.
 
@@ -730,14 +755,14 @@ The JSON structure should be:
             .removesuffix('"')
         )
         try:
-            response_json = eval(json_str)
-            candidate = response_json["instruction"]
+            response_json: Dict[str, Any] = eval(json_str)
+            candidate: Dict[str, str] = response_json["instruction"]
         except Exception as e:
             raise ValueError(
                 f"[TextGradOptimizer] Failed to parse JSON: {format_exception_msg(e)}.\nResponse:\n{response}\nExtracted string:\n{json_str}"
             )
 
-        if not candidate or not isinstance(candidate, dict):
+        if len(candidate) == 0 or not isinstance(candidate, dict):
             raise ValueError(
                 f"[TextGradOptimizer] Failed to parse candidate instructions from response:\n{response}"
             )
@@ -749,10 +774,18 @@ The JSON structure should be:
         }
 
     def _format_gradients_for_meta_prompt(
-        self, gradients: Dict[Task, List[TextGradient]]
+        self,
+        gradients: Dict[Task, List[TextGradient]],
     ) -> str:
-        """Format gradients into readable text for meta-prompt."""
-        formatted = []
+        """Format gradients into readable text for meta-prompt.
+
+        Args:
+            gradients: Dict mapping tasks to their gradients
+
+        Returns:
+            Formatted string of gradients
+        """
+        formatted: List[str] = []
         for task, grad_list in gradients.items():
             gtext = " ".join(g.gradient_text for g in grad_list)
             formatted.append(f"Task '{task.task_name}':\n  {gtext}")

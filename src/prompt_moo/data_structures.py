@@ -2,11 +2,25 @@
 Immutable data structures for prompt optimization framework.
 
 All classes use Morphic's Typed pattern for immutability and validation.
+
+This module contains:
+- Task: Represents an evaluation task
+- DatasetSample: Single sample from dataset
+- Batch: Collection of samples for one optimization step
+- PredictionResult: LLM prediction result for a sample
+- NumericFeedback: Numeric loss/score for evaluation
+- TextualFeedback: Textual description of errors/issues
+- CombinedFeedback: Combined numeric and textual feedback (for GPO)
+- TextGradient: Suggested improvement direction for prompt
+- OptimizerResult: Result from prompt optimizer
 """
 
-from typing import Any, Dict, List, Literal, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Literal, Optional
 
 from morphic import Typed
+
+if TYPE_CHECKING:
+    from .prompt_template_utils import PromptTemplate
 
 
 class Task(Typed):  # Subclassing Typed makes Task immutable
@@ -170,6 +184,6 @@ class OptimizerResult(Typed):
         raw_response: The raw response from the optimizer LLM
     """
 
-    new_prompt: Any  # PromptTemplate (can't import due to circular dependency)
+    new_prompt: "PromptTemplate"  # Forward reference to avoid circular import
     meta_prompt: str
     raw_response: str
