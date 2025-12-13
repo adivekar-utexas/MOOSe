@@ -1,4 +1,5 @@
 import asyncio
+import json
 from typing import Any, Dict, List, Optional
 
 from concurry import CallLimit, LimitSet, RateLimit, Worker
@@ -478,7 +479,12 @@ class AlgorithmRunner(Worker):
             # Run training
             results = algo.train(dataset=dataset, initial_prompt=initial_prompt)
 
-            print(f"[AlgorithmRunner] Completed {algo_name} on {dataset.dataset_name}")
+            print(
+                f"[AlgorithmRunner] Completed {algo_name} on {dataset.dataset_name}:\n{json.dumps(results, indent=2)}"
+            )
+            print("#" * 80)
+            print("#" * 80)
+            print("#" * 80)
             return {
                 "status": "success",
                 "dataset": dataset.dataset_name,
@@ -497,6 +503,9 @@ class AlgorithmRunner(Worker):
             print(
                 f"[AlgorithmRunner] Failed {algo_name} on {dataset.dataset_name}:\n{format_exception_msg(e)}"
             )
+            print("#" * 80)
+            print("#" * 80)
+            print("#" * 80)
             return {
                 "status": "error",
                 "dataset": dataset.dataset_name,
