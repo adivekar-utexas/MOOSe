@@ -156,7 +156,7 @@ class StandardGradientComputer(GradientComputer):
                     tasks=tasks,
                 )
                 # Call LLM - returns future
-                future = llm_pool.call_batch([grad_prompt], verbosity=verbosity)
+                future = llm_pool.call_llm_batch(prompts=[grad_prompt], verbosity=verbosity)
                 futures.append((future, fb_batch))
 
             # Collect results
@@ -339,7 +339,7 @@ class GPOGradientComputer(GradientComputer):
                     tasks=tasks,
                 )
                 # Call LLM - returns future
-                future = llm_pool.call_batch([grad_prompt], verbosity=verbosity)
+                future = llm_pool.call_llm_batch(prompts=[grad_prompt], verbosity=verbosity)
                 futures.append((future, fb_batch))
 
             # Collect results
@@ -558,7 +558,7 @@ class TextGradGradientComputer(GradientComputer):
                     tasks=tasks,
                 )
                 # Call LLM - returns future
-                future = llm_pool.call_batch([grad_prompt], verbosity=verbosity)
+                future = llm_pool.call_llm_batch(prompts=[grad_prompt], verbosity=verbosity)
                 futures.append((future, fb_batch))
 
             # Collect results

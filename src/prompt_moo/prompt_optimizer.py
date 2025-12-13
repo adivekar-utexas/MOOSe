@@ -147,7 +147,7 @@ class PromptOptimizer(Typed, Registry, ABC):
         )
 
         # Call optimizer LLM
-        responses = llm_pool.call_batch([meta_prompt], verbosity=verbosity).result(
+        responses = llm_pool.call_llm_batch(prompts=[meta_prompt], verbosity=verbosity).result(
             timeout=300
         )
         if len(responses) == 0:

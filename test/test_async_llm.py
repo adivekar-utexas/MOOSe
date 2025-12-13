@@ -8,6 +8,7 @@ This test verifies that:
 4. Worker lifecycle (initialization and cleanup) works correctly
 """
 
+import asyncio
 import sys
 import time
 from pathlib import Path
@@ -31,7 +32,7 @@ class TestAsyncLLMIntegration:
         # Create shared LimitSet (best practice for production)
         limits = LimitSet(
             limits=[
-                CallLimit(window_seconds=60, capacity=1_000),
+                CallLimit(window_seconds=60, capacity=500),
                 RateLimit(key="input_tokens", window_seconds=60, capacity=10_000_000),
                 RateLimit(key="output_tokens", window_seconds=60, capacity=1_000_000),
             ],
@@ -42,19 +43,21 @@ class TestAsyncLLMIntegration:
         # Create LLM worker with shared limits
         llm = LLM.options(
             mode="asyncio",
-            num_retries=2,
-            limits=limits,  # Pass shared limits
+            num_retries={"call_llm": 2, "*": 0},
+            retry_on={"call_llm": [ValueError, asyncio.TimeoutError], "*": []},
+            limits=limits,
         ).init(
             name="test_async_single",
             model_name="meta-llama/llama-3.1-8b-instruct",
             api_key=openrouter_api_key,
             temperature=0.0,
             max_tokens=50,
+            timeout=120.0,
         )
 
         # Make a single call
         start_time = time.time()
-        future = llm.call_batch(
+        future = llm.call_llm_batch(
             prompts=["What is 2 + 2? Answer in one word."], verbosity=0
         )
         results = future.result()
@@ -75,7 +78,7 @@ class TestAsyncLLMIntegration:
         # Create shared LimitSet
         limits = LimitSet(
             limits=[
-                CallLimit(window_seconds=60, capacity=1_000),
+                CallLimit(window_seconds=60, capacity=500),
                 RateLimit(key="input_tokens", window_seconds=60, capacity=10_000_000),
                 RateLimit(key="output_tokens", window_seconds=60, capacity=1_000_000),
             ],
@@ -86,7 +89,8 @@ class TestAsyncLLMIntegration:
         # Create LLM worker with shared limits
         llm = LLM.options(
             mode="asyncio",
-            num_retries=2,
+            num_retries={"call_llm": 2, "*": 0},
+            retry_on={"call_llm": [ValueError, asyncio.TimeoutError], "*": []},
             limits=limits,
         ).init(
             name="test_async_batch",
@@ -94,6 +98,7 @@ class TestAsyncLLMIntegration:
             api_key=openrouter_api_key,
             temperature=0.0,
             max_tokens=50,
+            timeout=120.0,
         )
 
         # Make multiple calls in parallel via asyncio.gather
@@ -106,7 +111,7 @@ class TestAsyncLLMIntegration:
         ]
 
         start_time = time.time()
-        future = llm.call_batch(prompts=prompts, verbosity=0)
+        future = llm.call_llm_batch(prompts=prompts, verbosity=0)
         results = future.result()
         elapsed = time.time() - start_time
 
@@ -129,7 +134,7 @@ class TestAsyncLLMIntegration:
         # Create shared LimitSet
         limits = LimitSet(
             limits=[
-                CallLimit(window_seconds=60, capacity=1_000),
+                CallLimit(window_seconds=60, capacity=500),
                 RateLimit(key="input_tokens", window_seconds=60, capacity=10_000_000),
                 RateLimit(key="output_tokens", window_seconds=60, capacity=1_000_000),
             ],
@@ -140,7 +145,8 @@ class TestAsyncLLMIntegration:
         # Create LLM worker with shared limits
         llm = LLM.options(
             mode="asyncio",
-            num_retries=2,
+            num_retries={"call_llm": 2, "*": 0},
+            retry_on={"call_llm": [ValueError, asyncio.TimeoutError], "*": []},
             limits=limits,
         ).init(
             name="test_perf",
@@ -148,13 +154,14 @@ class TestAsyncLLMIntegration:
             api_key=openrouter_api_key,
             temperature=0.0,
             max_tokens=30,
+            timeout=120.0,
         )
 
         # Make 10 calls in parallel via asyncio.gather
         prompts = [f"Count to {i}" for i in range(1, 11)]
 
         start_time = time.time()
-        future = llm.call_batch(prompts=prompts, verbosity=0)
+        future = llm.call_llm_batch(prompts=prompts, verbosity=0)
         results = future.result()
         elapsed = time.time() - start_time
 
@@ -179,7 +186,7 @@ class TestAsyncLLMIntegration:
         # Create shared LimitSet (reused across iterations)
         limits = LimitSet(
             limits=[
-                CallLimit(window_seconds=60, capacity=1_000),
+                CallLimit(window_seconds=60, capacity=500),
                 RateLimit(key="input_tokens", window_seconds=60, capacity=10_000_000),
                 RateLimit(key="output_tokens", window_seconds=60, capacity=1_000_000),
             ],
@@ -191,18 +198,20 @@ class TestAsyncLLMIntegration:
         for i in range(3):
             llm = LLM.options(
                 mode="asyncio",
-                num_retries=2,
-                limits=limits,  # Shared limits reused
+                num_retries={"call_llm": 2, "*": 0},
+                retry_on={"call_llm": [ValueError, asyncio.TimeoutError], "*": []},
+                limits=limits,
             ).init(
                 name=f"test_cleanup_{i}",
                 model_name="meta-llama/llama-3.1-8b-instruct",
                 api_key=openrouter_api_key,
                 temperature=0.0,
                 max_tokens=20,
+                timeout=120.0,
             )
 
             # Make a call
-            future = llm.call_batch(prompts=["Hello"], verbosity=0)
+            future = llm.call_llm_batch(prompts=["Hello"], verbosity=0)
             results = future.result()
             assert len(results) == 1
 

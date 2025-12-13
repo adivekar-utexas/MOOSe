@@ -143,7 +143,6 @@ class TaskLevelLossComputer(LossComputer):
                     feedbacks.append(numeric)
 
                 # Optionally compute textual feedback via LLM (in parallel)
-                # llm_pool.call_batch returns a future (since LLM is AsyncIO worker)
                 if llm_pool is not None and loss_fn_config.get("use_textual", False):
                     # Build prompt
                     feedback_prompt = self._build_feedback_prompt(
@@ -153,7 +152,9 @@ class TaskLevelLossComputer(LossComputer):
                         loss_fn_config=loss_fn_config,
                     )
                     # Call LLM - returns future
-                    future = llm_pool.call_batch([feedback_prompt], verbosity=verbosity)
+                    future = llm_pool.call_llm_batch(
+                        prompts=[feedback_prompt], verbosity=verbosity
+                    )
                     textual_futures.append((future, pred_batch))
 
             # Collect textual feedback results
@@ -460,7 +461,6 @@ class GPOLossComputer(LossComputer):
                     feedbacks.append(numeric)
 
                 # Optionally compute textual feedback via LLM (in parallel)
-                # llm_pool.call_batch returns a future (since LLM is AsyncIO worker)
                 if llm_pool is not None and loss_fn_config.get("use_textual", False):
                     # Build prompt
                     feedback_prompt = task_computer._build_feedback_prompt(
@@ -470,7 +470,9 @@ class GPOLossComputer(LossComputer):
                         loss_fn_config=loss_fn_config,
                     )
                     # Call LLM - returns future
-                    future = llm_pool.call_batch([feedback_prompt], verbosity=verbosity)
+                    future = llm_pool.call_llm_batch(
+                        prompts=[feedback_prompt], verbosity=verbosity
+                    )
                     textual_futures.append((future, pred_batch))
 
             # Collect textual feedback results
@@ -561,7 +563,6 @@ class TextGradLossComputer(LossComputer):
             textual_futures = []
 
             # TextGrad only uses textual feedback - call LLM for all batches in parallel
-            # llm_pool.call_batch returns a future (since LLM is AsyncIO worker)
             for pred_batch, gt_batch in task_batches:
                 # Build prompt
                 feedback_prompt = task_computer._build_feedback_prompt(
@@ -571,7 +572,9 @@ class TextGradLossComputer(LossComputer):
                     loss_fn_config=loss_fn_config,
                 )
                 # Call LLM - returns future
-                future = llm_pool.call_batch([feedback_prompt], verbosity=verbosity)
+                future = llm_pool.call_llm_batch(
+                    prompts=[feedback_prompt], verbosity=verbosity
+                )
                 textual_futures.append((future, pred_batch))
 
             # Collect results for this task

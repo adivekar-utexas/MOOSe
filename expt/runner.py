@@ -1,3 +1,4 @@
+import asyncio
 from typing import Any, Dict, List, Optional
 
 from concurry import CallLimit, LimitSet, RateLimit, Worker
@@ -38,8 +39,28 @@ LLM_CONFIGS = {
 }
 
 
+def create_shared_limits() -> LimitSet:
+    """Create shared LimitSet for all LLM workers.
+
+    Returns:
+        LimitSet configured for rate limiting across all LLM workers.
+    """
+    return LimitSet(
+        limits=[
+            # 500 calls/min (Provider Limit)
+            CallLimit(window_seconds=60, capacity=500),
+            # 10M input tokens/min (Cost Control)
+            RateLimit(key="input_tokens", window_seconds=60, capacity=10_000_000),
+            # 1M output tokens/min (Cost Control)
+            RateLimit(key="output_tokens", window_seconds=60, capacity=1_000_000),
+        ],
+        mode="asyncio",
+        shared=True,
+    )
+
+
 @validate
-def create_task_llm(*, llm: str, api_key: str, limits: Optional[Any] = None):
+def create_task_llm(*, llm: str, api_key: str, limits: Optional[LimitSet] = None):
     """Create task LLM (AsyncIO worker for concurrent calls).
 
     Args:
@@ -53,19 +74,24 @@ def create_task_llm(*, llm: str, api_key: str, limits: Optional[Any] = None):
     model_name = LLM_CONFIGS[llm]["task_model"]
     return LLM.options(
         mode="asyncio",
-        num_retries=5,
-        limits=limits,  # Pass shared limits
+        num_retries={"call_llm": 5, "*": 0},
+        retry_on={
+            "call_llm": [ValueError, asyncio.TimeoutError],
+            "*": [],
+        },
+        limits=limits,
     ).init(
         name="task_llm",
         model_name=model_name,
         api_key=api_key,
         temperature=0.1,
         max_tokens=256,
+        timeout=120.0,
     )
 
 
 @validate
-def create_optimizer_llm(*, llm: str, api_key: str, limits: Optional[Any] = None):
+def create_optimizer_llm(*, llm: str, api_key: str, limits: Optional[LimitSet] = None):
     """Create optimizer LLM (AsyncIO worker for concurrent calls).
 
     Args:
@@ -79,19 +105,24 @@ def create_optimizer_llm(*, llm: str, api_key: str, limits: Optional[Any] = None
     model_name = LLM_CONFIGS[llm]["other_model"]
     return LLM.options(
         mode="asyncio",
-        num_retries=3,
-        limits=limits,  # Pass shared limits
+        num_retries={"call_llm": 3, "*": 0},
+        retry_on={
+            "call_llm": [ValueError, asyncio.TimeoutError],
+            "*": [],
+        },
+        limits=limits,
     ).init(
         name="optimizer_llm",
         model_name=model_name,
         api_key=api_key,
         temperature=1.0,
         max_tokens=4096,
+        timeout=120.0,
     )
 
 
 @validate
-def create_gradient_llm(*, llm: str, api_key: str, limits: Optional[Any] = None):
+def create_gradient_llm(*, llm: str, api_key: str, limits: Optional[LimitSet] = None):
     """Create gradient LLM (AsyncIO worker for concurrent calls).
 
     Args:
@@ -105,19 +136,24 @@ def create_gradient_llm(*, llm: str, api_key: str, limits: Optional[Any] = None)
     model_name = LLM_CONFIGS[llm]["other_model"]
     return LLM.options(
         mode="asyncio",
-        num_retries=3,
-        limits=limits,  # Pass shared limits
+        num_retries={"call_llm": 3, "*": 0},
+        retry_on={
+            "call_llm": [ValueError, asyncio.TimeoutError],
+            "*": [],
+        },
+        limits=limits,
     ).init(
         name="gradient_llm",
         model_name=model_name,
         api_key=api_key,
         temperature=0.1,
         max_tokens=4096,
+        timeout=120.0,
     )
 
 
 @validate
-def create_loss_llm(*, llm: str, api_key: str, limits: Optional[Any] = None):
+def create_loss_llm(*, llm: str, api_key: str, limits: Optional[LimitSet] = None):
     """Create loss LLM (AsyncIO worker for concurrent calls).
 
     Args:
@@ -131,14 +167,19 @@ def create_loss_llm(*, llm: str, api_key: str, limits: Optional[Any] = None):
     model_name = LLM_CONFIGS[llm]["other_model"]
     return LLM.options(
         mode="asyncio",
-        num_retries=3,
-        limits=limits,  # Pass shared limits
+        num_retries={"call_llm": 3, "*": 0},
+        retry_on={
+            "call_llm": [ValueError, asyncio.TimeoutError],
+            "*": [],
+        },
+        limits=limits,
     ).init(
         name="loss_llm",
         model_name=model_name,
         api_key=api_key,
         temperature=0.1,
         max_tokens=4096,
+        timeout=120.0,
     )
 
 
@@ -372,23 +413,7 @@ class AlgorithmRunner(Worker):
 
             # Create shared LimitSet for all LLMs in this runner instance
             # All LLM workers will share these limits for efficient rate limiting
-            shared_limits = LimitSet(
-                limits=[
-                    CallLimit(window_seconds=60, capacity=1_000),  # 1000 calls/min
-                    RateLimit(
-                        key="input_tokens",
-                        window_seconds=60,
-                        capacity=10_000_000,  # 10M input tokens/min
-                    ),
-                    RateLimit(
-                        key="output_tokens",
-                        window_seconds=60,
-                        capacity=100_000,  # 100k output tokens/min
-                    ),
-                ],
-                shared=True,  # Shared across all LLM workers
-                mode="asyncio",  # Match LLM worker mode
-            )
+            shared_limits = create_shared_limits()
 
             # Create LLMs with shared limits
             task_llm = create_task_llm(llm=llm, api_key=api_key, limits=shared_limits)
