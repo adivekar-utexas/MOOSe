@@ -15,12 +15,9 @@ This module contains:
 - OptimizerResult: Result from prompt optimizer
 """
 
-from typing import TYPE_CHECKING, Any, Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from morphic import Typed
-
-if TYPE_CHECKING:
-    from .prompt_template_utils import PromptTemplate
 
 
 class Task(Typed):  # Subclassing Typed makes Task immutable
@@ -179,11 +176,11 @@ class OptimizerResult(Typed):
     """Result from prompt optimizer including LLM interaction details.
 
     Attributes:
-        new_prompt: The updated prompt template
+        new_prompt: The updated prompt template (PromptTemplate instance)
         meta_prompt: The meta-prompt sent to the optimizer LLM
         raw_response: The raw response from the optimizer LLM
     """
 
-    new_prompt: "PromptTemplate"  # Forward reference to avoid circular import
+    new_prompt: Any  # PromptTemplate - using Any to avoid circular import issues
     meta_prompt: str
     raw_response: str

@@ -387,6 +387,7 @@ class LLM(Typed):
                 disable=verbosity < 2,
                 desc=f"{self.model_name}",
                 miniters=max(len(prompts) // 2, 1),
+                style="std",  # Force standard tqdm to avoid duplicate output in JupyterLab
             ),
         )
 
