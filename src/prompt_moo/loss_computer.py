@@ -129,10 +129,9 @@ class TaskLevelLossComputer(LossComputer):
             )
 
             feedbacks = []
-            textual_futures = []
 
+            # First compute all numeric losses
             for pred_batch, gt_batch in task_batches:
-                # Compute numeric loss
                 numeric = self._compute_numeric_loss(
                     predictions=pred_batch,
                     ground_truths=gt_batch,
@@ -142,37 +141,40 @@ class TaskLevelLossComputer(LossComputer):
                 if numeric is not None:
                     feedbacks.append(numeric)
 
-                # Optionally compute textual feedback via LLM (in parallel)
-                if llm_pool is not None and loss_fn_config.get("use_textual", False):
-                    # Build prompt
+            # Optionally compute textual feedback via LLM (batched)
+            if llm_pool is not None and loss_fn_config.get("use_textual", False):
+                # Build all prompts first
+                prompts = []
+                for pred_batch, gt_batch in task_batches:
                     feedback_prompt = self._build_feedback_prompt(
                         predictions=pred_batch,
                         ground_truths=gt_batch,
                         task=task,
                         loss_fn_config=loss_fn_config,
                     )
-                    # Call LLM - returns future
-                    future = llm_pool.call_llm_batch(
-                        prompts=[feedback_prompt], verbosity=verbosity
-                    )
-                    textual_futures.append((future, pred_batch))
+                    prompts.append(feedback_prompt)
 
-            # Collect textual feedback results
-            for future, pred_batch in textual_futures:
-                try:
-                    responses = future.result(timeout=300)
-                    if len(responses) > 0:
-                        sample_ids = [p.sample_id for p in pred_batch]
-                        textual = TextualFeedback(
-                            task_name=task.task_name,
-                            feedback_text=responses[0],
-                            aggregated_from_samples=sample_ids,
-                            feedback_prompt=None,  # Not storing prompt for brevity
-                        )
-                        feedbacks.append(textual)
-                except Exception:
-                    # Skip this batch on error
-                    continue
+                # Call LLM with all prompts in a single batch
+                if len(prompts) > 0:
+                    try:
+                        responses = llm_pool.call_llm_batch(
+                            prompts=prompts, verbosity=verbosity
+                        ).result(timeout=300)
+
+                        for (pred_batch, _gt_batch), response in zip(
+                            task_batches, responses
+                        ):
+                            sample_ids = [p.sample_id for p in pred_batch]
+                            textual = TextualFeedback(
+                                task_name=task.task_name,
+                                feedback_text=response,
+                                aggregated_from_samples=sample_ids,
+                                feedback_prompt=None,  # Not storing prompt for brevity
+                            )
+                            feedbacks.append(textual)
+                    except Exception:
+                        # Skip all textual feedback on error
+                        pass
 
             result[task] = feedbacks
 
@@ -447,10 +449,9 @@ class GPOLossComputer(LossComputer):
             )
 
             feedbacks = []
-            textual_futures = []
 
+            # First compute all numeric losses
             for pred_batch, gt_batch in task_batches:
-                # Compute numeric loss for each batch
                 numeric = task_computer._compute_numeric_loss(
                     predictions=pred_batch,
                     ground_truths=gt_batch,
@@ -460,37 +461,40 @@ class GPOLossComputer(LossComputer):
                 if numeric is not None:
                     feedbacks.append(numeric)
 
-                # Optionally compute textual feedback via LLM (in parallel)
-                if llm_pool is not None and loss_fn_config.get("use_textual", False):
-                    # Build prompt
+            # Optionally compute textual feedback via LLM (batched)
+            if llm_pool is not None and loss_fn_config.get("use_textual", False):
+                # Build all prompts first
+                prompts = []
+                for pred_batch, gt_batch in task_batches:
                     feedback_prompt = task_computer._build_feedback_prompt(
                         predictions=pred_batch,
                         ground_truths=gt_batch,
                         task=task,
                         loss_fn_config=loss_fn_config,
                     )
-                    # Call LLM - returns future
-                    future = llm_pool.call_llm_batch(
-                        prompts=[feedback_prompt], verbosity=verbosity
-                    )
-                    textual_futures.append((future, pred_batch))
+                    prompts.append(feedback_prompt)
 
-            # Collect textual feedback results
-            for future, pred_batch in textual_futures:
-                try:
-                    responses = future.result(timeout=300)
-                    if len(responses) > 0:
-                        sample_ids = [p.sample_id for p in pred_batch]
-                        textual = TextualFeedback(
-                            task_name=task.task_name,
-                            feedback_text=responses[0],
-                            aggregated_from_samples=sample_ids,
-                            feedback_prompt=None,  # Not storing prompt for brevity
-                        )
-                        feedbacks.append(textual)
-                except Exception:
-                    # Skip this batch on error
-                    continue
+                # Call LLM with all prompts in a single batch
+                if len(prompts) > 0:
+                    try:
+                        responses = llm_pool.call_llm_batch(
+                            prompts=prompts, verbosity=verbosity
+                        ).result(timeout=300)
+
+                        for (pred_batch, _gt_batch), response in zip(
+                            task_batches, responses
+                        ):
+                            sample_ids = [p.sample_id for p in pred_batch]
+                            textual = TextualFeedback(
+                                task_name=task.task_name,
+                                feedback_text=response,
+                                aggregated_from_samples=sample_ids,
+                                feedback_prompt=None,  # Not storing prompt for brevity
+                            )
+                            feedbacks.append(textual)
+                    except Exception:
+                        # Skip all textual feedback on error
+                        pass
 
             result[task] = feedbacks
 
@@ -560,40 +564,39 @@ class TextGradLossComputer(LossComputer):
                 batch_size=loss_batch_size,
             )
 
-            textual_futures = []
-
-            # TextGrad only uses textual feedback - call LLM for all batches in parallel
+            # TextGrad only uses textual feedback - build all prompts first
+            prompts = []
             for pred_batch, gt_batch in task_batches:
-                # Build prompt
                 feedback_prompt = task_computer._build_feedback_prompt(
                     predictions=pred_batch,
                     ground_truths=gt_batch,
                     task=task,
                     loss_fn_config=loss_fn_config,
                 )
-                # Call LLM - returns future
-                future = llm_pool.call_llm_batch(
-                    prompts=[feedback_prompt], verbosity=verbosity
-                )
-                textual_futures.append((future, pred_batch))
+                prompts.append(feedback_prompt)
 
-            # Collect results for this task
+            # Call LLM with all prompts in a single batch
             feedbacks: List[Union[NumericFeedback, TextualFeedback]] = []
-            for future, pred_batch in textual_futures:
+            if len(prompts) > 0:
                 try:
-                    responses = future.result(timeout=300)
-                    if len(responses) > 0:
+                    responses = llm_pool.call_llm_batch(
+                        prompts=prompts, verbosity=verbosity
+                    ).result(timeout=300)
+
+                    for (pred_batch, _gt_batch), response in zip(
+                        task_batches, responses
+                    ):
                         sample_ids = [p.sample_id for p in pred_batch]
                         textual = TextualFeedback(
                             task_name=task.task_name,
-                            feedback_text=responses[0],
+                            feedback_text=response,
                             aggregated_from_samples=sample_ids,
                             feedback_prompt=None,  # Not storing prompt for brevity
                         )
                         feedbacks.append(textual)
                 except Exception:
-                    # Skip this batch on error
-                    continue
+                    # Skip all textual feedback on error
+                    pass
 
             result[task] = feedbacks
 
