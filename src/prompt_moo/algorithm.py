@@ -4,7 +4,6 @@ Main Algorithm Implementation: Core prompt optimization loop.
 This module implements the base algorithm class and specific algorithm implementations like OPRO.
 """
 
-import json
 import os
 from abc import ABC, abstractmethod
 from datetime import datetime
@@ -226,7 +225,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
             if step % self.eval_every == 0 or step == self.steps - 1:
                 if self.verbosity >= 2:
                     print(f"\n{step_prefix} Evaluating...")
-                eval_results = self.evaluate(
+                eval_results: Dict[str, Any] = self.evaluate(
                     dataset=dataset,
                     prompt=current_prompt,
                     step=step,
@@ -234,7 +233,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
                 observer.log_evaluation(step, eval_results)
                 if self.verbosity >= 2:
                     print(
-                        f"  Evaluation complete:\n{json.dumps(eval_results, indent=2)}"
+                        f"  Evaluation complete on {len(eval_results['prompt_predictions'])} predictions"
                     )
 
             observer.log_step_end(step)

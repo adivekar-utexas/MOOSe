@@ -480,7 +480,7 @@ class AlgorithmRunner(Worker):
             results = algo.train(dataset=dataset, initial_prompt=initial_prompt)
 
             print(
-                f"[AlgorithmRunner] Completed {algo_name} on {dataset.dataset_name}:\n{json.dumps(results, indent=2)}"
+                f"[AlgorithmRunner] Completed {algo_name} on {dataset.dataset_name}"
             )
             print("#" * 80)
             print("#" * 80)
