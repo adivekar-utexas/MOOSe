@@ -367,6 +367,7 @@ class AlgorithmRunner(Worker):
         dataset: Dataset,
         algo_name: str,
         api_key: str,
+        steps: int,
         batch_size: int,
         loss_batch_size: int,
         gradient_batch_size: int,
@@ -382,6 +383,7 @@ class AlgorithmRunner(Worker):
             dataset: Dataset to run on
             algo_name: Algorithm name ("gpo", "opro", "textgrad")
             api_key: API key for LLM service (required)
+            steps: Number of training steps (required)
             batch_size: Batch size for training (required)
             loss_batch_size: Batch size for loss computation (required)
             gradient_batch_size: Batch size for gradient computation (required)
@@ -428,7 +430,7 @@ class AlgorithmRunner(Worker):
             # Common parameters
             common_params = {
                 "tasks": tasks,
-                "steps": 101,
+                "steps": steps,
                 "batch_size": batch_size,
                 "loss_batch_size": loss_batch_size,
                 "gradient_batch_size": gradient_batch_size,
@@ -478,6 +480,11 @@ class AlgorithmRunner(Worker):
                 "algorithm": algo_name,
                 "run_name": run_name,
                 "llm": llm,
+                "steps": steps,
+                "batch_size": batch_size,
+                "loss_batch_size": loss_batch_size,
+                "gradient_batch_size": gradient_batch_size,
+                "eval_every": eval_every,
                 "results": results,
                 **kwargs,
             }
@@ -491,6 +498,11 @@ class AlgorithmRunner(Worker):
                 "algorithm": algo_name,
                 "run_name": run_name,
                 "llm": llm,
+                "steps": steps,
+                "batch_size": batch_size,
+                "loss_batch_size": loss_batch_size,
+                "gradient_batch_size": gradient_batch_size,
+                "eval_every": eval_every,
                 "error": str(e),
                 **kwargs,
             }
