@@ -2,6 +2,7 @@ import asyncio
 from typing import Any, Dict, List, Optional
 
 from concurry import CallLimit, LimitSet, RateLimit, Worker
+from concurry.core.limit.limit_set import BaseLimitSet
 from morphic import validate
 from morphic.typed import format_exception_msg
 
@@ -39,7 +40,7 @@ LLM_CONFIGS = {
 }
 
 
-def create_shared_limits() -> LimitSet:
+def create_shared_limits() -> BaseLimitSet:
     """Create shared LimitSet for all LLM workers.
 
     Returns:
@@ -48,7 +49,7 @@ def create_shared_limits() -> LimitSet:
     return LimitSet(
         limits=[
             # 500 calls/min (Provider Limit)
-            CallLimit(window_seconds=60, capacity=500),
+            CallLimit(window_seconds=60, capacity=1000),
             # 10M input tokens/min (Cost Control)
             RateLimit(key="input_tokens", window_seconds=60, capacity=10_000_000),
             # 1M output tokens/min (Cost Control)
@@ -60,7 +61,7 @@ def create_shared_limits() -> LimitSet:
 
 
 @validate
-def create_task_llm(*, llm: str, api_key: str, limits: Optional[LimitSet] = None):
+def create_task_llm(*, llm: str, api_key: str, limits: Optional[Any] = None):
     """Create task LLM (AsyncIO worker for concurrent calls).
 
     Args:
@@ -91,7 +92,9 @@ def create_task_llm(*, llm: str, api_key: str, limits: Optional[LimitSet] = None
 
 
 @validate
-def create_optimizer_llm(*, llm: str, api_key: str, limits: Optional[LimitSet] = None):
+def create_optimizer_llm(
+    *, llm: str, api_key: str, limits: Optional[BaseLimitSet] = None
+):
     """Create optimizer LLM (AsyncIO worker for concurrent calls).
 
     Args:
@@ -122,7 +125,9 @@ def create_optimizer_llm(*, llm: str, api_key: str, limits: Optional[LimitSet] =
 
 
 @validate
-def create_gradient_llm(*, llm: str, api_key: str, limits: Optional[LimitSet] = None):
+def create_gradient_llm(
+    *, llm: str, api_key: str, limits: Optional[BaseLimitSet] = None
+):
     """Create gradient LLM (AsyncIO worker for concurrent calls).
 
     Args:
@@ -153,7 +158,7 @@ def create_gradient_llm(*, llm: str, api_key: str, limits: Optional[LimitSet] = 
 
 
 @validate
-def create_loss_llm(*, llm: str, api_key: str, limits: Optional[LimitSet] = None):
+def create_loss_llm(*, llm: str, api_key: str, limits: Optional[BaseLimitSet] = None):
     """Create loss LLM (AsyncIO worker for concurrent calls).
 
     Args:
