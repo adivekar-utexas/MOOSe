@@ -4,6 +4,7 @@ Main Algorithm Implementation: Core prompt optimization loop.
 This module implements the base algorithm class and specific algorithm implementations like OPRO.
 """
 
+import json
 import os
 from abc import ABC, abstractmethod
 from datetime import datetime
@@ -134,9 +135,13 @@ class PromptAlgorithm(Typed, Registry, ABC):
             batch = self._sample_batch(data=train_data, dataset=dataset, step=step)
             observer.log_batch(batch)
 
+            step_prefix = f"[Step {step + 1}/{self.steps}]"
+
             # Step 1: Predict
             if self.verbosity >= 2:
-                print(f"Step 1: Predicting with {len(batch.samples)} samples...")
+                print(
+                    f"\n{step_prefix} 1/4: Predicting with {len(batch.samples)} samples..."
+                )
             predictions = predictor.predict(
                 batch,
                 current_prompt,
@@ -154,7 +159,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
 
             # Step 2: Compute losses/feedback
             if self.verbosity >= 2:
-                print("Step 2: Computing losses...")
+                print(f"\n{step_prefix} 2/4: Computing losses...")
             feedbacks = loss_comp.compute(
                 predictions=predictions,
                 ground_truths=batch.samples,
@@ -170,7 +175,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
 
             # Step 3: Compute gradients
             if self.verbosity >= 2:
-                print("Step 3: Computing gradients...")
+                print(f"\n{step_prefix} 3/4: Computing gradients...")
             gradients = grad_comp.compute(
                 feedbacks=feedbacks,
                 prompt_template=current_prompt,
@@ -186,7 +191,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
 
             # Step 4: Optimize prompt
             if self.verbosity >= 2:
-                print("Step 4: Optimizing prompt...")
+                print(f"\n{step_prefix} 4/4: Optimizing prompt...")
             candidates_context = self._get_algorithm_context(step=step, batch=batch)
             optimizer_result = optimizer.optimize(
                 gradients,
@@ -220,11 +225,17 @@ class PromptAlgorithm(Typed, Registry, ABC):
             # Evaluate if needed
             if step % self.eval_every == 0 or step == self.steps - 1:
                 if self.verbosity >= 2:
-                    print(f"Evaluating at step {step}...")
-                eval_results = self.evaluate(dataset, current_prompt, step=step)
+                    print(f"\n{step_prefix} Evaluating...")
+                eval_results = self.evaluate(
+                    dataset=dataset,
+                    prompt=current_prompt,
+                    step=step,
+                )
                 observer.log_evaluation(step, eval_results)
                 if self.verbosity >= 2:
-                    print("  Evaluation complete")
+                    print(
+                        f"  Evaluation complete:\n{json.dumps(eval_results, indent=2)}"
+                    )
 
             observer.log_step_end(step)
 
@@ -325,7 +336,11 @@ class PromptAlgorithm(Typed, Registry, ABC):
         return Batch(step=step, samples=samples)
 
     def evaluate(
-        self, dataset: Dataset, prompt: PromptTemplate, step: int
+        self,
+        dataset: Dataset,
+        prompt: PromptTemplate,
+        step: int,
+        **kwargs,
     ) -> Dict[str, Any]:
         """Evaluate prompt on test set.
 
