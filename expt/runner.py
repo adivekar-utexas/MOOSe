@@ -51,7 +51,7 @@ def create_shared_limits() -> BaseLimitSet:
     return LimitSet(
         limits=[
             # Calls/min (Provider Limit)
-            CallLimit(window_seconds=60, capacity=500),
+            CallLimit(window_seconds=60, capacity=300),
             # Input tokens/min (Cost Control)
             RateLimit(key="input_tokens", window_seconds=60, capacity=10_000_000),
             # Output tokens/min (Cost Control)
