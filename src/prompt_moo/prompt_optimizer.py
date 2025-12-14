@@ -756,7 +756,7 @@ The JSON structure should be:
         )
         try:
             response_json: Dict[str, Any] = eval(json_str)
-            candidate: Dict[str, str] = response_json["instruction"]
+            candidate: Dict[str, str] = response_json["instructions"]
         except Exception as e:
             raise ValueError(
                 f"[TextGradOptimizer] Failed to parse JSON: {format_exception_msg(e)}.\nResponse:\n{response}\nExtracted string:\n{json_str}"
