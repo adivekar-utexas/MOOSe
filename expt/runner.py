@@ -77,7 +77,7 @@ def create_task_llm(*, llm: str, api_key: str, limits: Optional[Any] = None):
     model_name = LLM_CONFIGS[llm]["task_model"]
     return LLM.options(
         mode="asyncio",
-        num_retries={"call_llm": 5, "*": 0},
+        num_retries={"call_llm": 15, "*": 0},
         retry_on={
             "call_llm": [
                 ValueError,
@@ -116,7 +116,7 @@ def create_optimizer_llm(
     model_name = LLM_CONFIGS[llm]["other_model"]
     return LLM.options(
         mode="asyncio",
-        num_retries={"call_llm": 3, "*": 0},
+        num_retries={"call_llm": 15, "*": 0},
         retry_on={
             "call_llm": [
                 ValueError,
@@ -155,7 +155,7 @@ def create_gradient_llm(
     model_name = LLM_CONFIGS[llm]["other_model"]
     return LLM.options(
         mode="asyncio",
-        num_retries={"call_llm": 3, "*": 0},
+        num_retries={"call_llm": 15, "*": 0},
         retry_on={
             "call_llm": [
                 ValueError,
@@ -192,7 +192,7 @@ def create_loss_llm(*, llm: str, api_key: str, limits: Optional[BaseLimitSet] = 
     model_name = LLM_CONFIGS[llm]["other_model"]
     return LLM.options(
         mode="asyncio",
-        num_retries={"call_llm": 3, "*": 0},
+        num_retries={"call_llm": 15, "*": 0},
         retry_on={
             "call_llm": [
                 ValueError,
