@@ -92,7 +92,8 @@ def estimate_tokens(text: str, *, chars_per_token: float = 3.0) -> int:
     return int(len(text) // chars_per_token)
 
 
-@worker(mode="asyncio")
+#@worker(mode="asyncio")
+@worker
 class LLM(Typed):
     """AsyncIO worker for concurrent LLM calls with rate limiting and structured parsing.
 
