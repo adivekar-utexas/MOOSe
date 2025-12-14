@@ -531,7 +531,7 @@ Do not include any text outside the JSON.
 
 The JSON structure should be:
 {{
-  "instruction": {{
+  "instructions": {{
 {example_instruction}
   }}
 }}
@@ -588,7 +588,7 @@ The JSON structure should be:
 
         try:
             response_json: Dict[str, Any] = eval(json_str)
-            candidate: Dict[str, str] = response_json["instruction"]
+            candidate: Dict[str, str] = response_json["instructions"]
         except Exception as e:
             raise ValueError(
                 f"[GPOOptimizer] Failed to parse JSON: {format_exception_msg(e)}. Response:\n{response}\nExtracted string:\n{json_str}"
@@ -694,7 +694,7 @@ Do not include any text outside the JSON.
 
 The JSON structure should be:
 {{
-  "instruction": {{
+  "instructions": {{
 {example_instruction}
   }}
 }}
