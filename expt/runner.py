@@ -51,7 +51,7 @@ def create_shared_limits() -> BaseLimitSet:
     return LimitSet(
         limits=[
             # Calls/min (Provider Limit)
-            CallLimit(window_seconds=60, capacity=300),
+            CallLimit(window_seconds=60, capacity=275),
             # Input tokens/min (Cost Control)
             RateLimit(key="input_tokens", window_seconds=60, capacity=10_000_000),
             # Output tokens/min (Cost Control)
@@ -77,7 +77,8 @@ def create_task_llm(*, llm: str, api_key: str, limits: Optional[Any] = None):
     model_name = LLM_CONFIGS[llm]["task_model"]
     return LLM.options(
         mode="asyncio",
-        num_retries={"call_llm": 7, "*": 0},
+        num_retries={"call_llm": 5, "*": 0},
+        retry_wait={"call_llm": 2, "*": 1},
         retry_on={
             "call_llm": [
                 ValueError,
@@ -116,7 +117,8 @@ def create_optimizer_llm(
     model_name = LLM_CONFIGS[llm]["other_model"]
     return LLM.options(
         mode="asyncio",
-        num_retries={"call_llm": 7, "*": 0},
+        num_retries={"call_llm": 5, "*": 0},
+        retry_wait={"call_llm": 2, "*": 1},
         retry_on={
             "call_llm": [
                 ValueError,
@@ -155,7 +157,8 @@ def create_gradient_llm(
     model_name = LLM_CONFIGS[llm]["other_model"]
     return LLM.options(
         mode="asyncio",
-        num_retries={"call_llm": 7, "*": 0},
+        num_retries={"call_llm": 5, "*": 0},
+        retry_wait={"call_llm": 2, "*": 1},
         retry_on={
             "call_llm": [
                 ValueError,
@@ -192,7 +195,8 @@ def create_loss_llm(*, llm: str, api_key: str, limits: Optional[BaseLimitSet] = 
     model_name = LLM_CONFIGS[llm]["other_model"]
     return LLM.options(
         mode="asyncio",
-        num_retries={"call_llm": 7, "*": 0},
+        num_retries={"call_llm": 5, "*": 0},
+        retry_wait={"call_llm": 2, "*": 1},
         retry_on={
             "call_llm": [
                 ValueError,
