@@ -5,6 +5,7 @@ This module implements the base algorithm class and specific algorithm implement
 """
 
 import os
+import time
 from abc import ABC, abstractmethod
 from datetime import datetime
 from typing import Any, Dict, List, Optional
@@ -65,6 +66,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
     verbosity: int = (
         1  # 0=silent, 1=default (progress bar), 2=detailed, 3=debug (with LLM I/O)
     )
+    substep_delay: float = 1.5  # Delay in seconds between substeps (for rate limiting)
 
     # Tasks
     tasks: List[Task]
@@ -156,6 +158,10 @@ class PromptAlgorithm(Typed, Registry, ABC):
             algorithm_context = self._get_algorithm_context(step)
             observer.log_algorithm_context(algorithm_context)
 
+            # Delay between substeps for rate limiting
+            if self.substep_delay > 0:
+                time.sleep(self.substep_delay)
+
             # Step 2: Compute losses/feedback
             if self.verbosity >= 2:
                 print(f"\n{step_prefix} 2/4: Computing losses...")
@@ -172,6 +178,10 @@ class PromptAlgorithm(Typed, Registry, ABC):
             if self.verbosity >= 2:
                 print(f"  Computed feedbacks for {len(feedbacks)} tasks")
 
+            # Delay between substeps for rate limiting
+            if self.substep_delay > 0:
+                time.sleep(self.substep_delay)
+
             # Step 3: Compute gradients
             if self.verbosity >= 2:
                 print(f"\n{step_prefix} 3/4: Computing gradients...")
@@ -187,6 +197,10 @@ class PromptAlgorithm(Typed, Registry, ABC):
             observer.log_gradients(gradients)
             if self.verbosity >= 2:
                 print(f"  Computed gradients for {len(gradients)} tasks")
+
+            # Delay between substeps for rate limiting
+            if self.substep_delay > 0:
+                time.sleep(self.substep_delay)
 
             # Step 4: Optimize prompt
             if self.verbosity >= 2:
