@@ -3,7 +3,7 @@ import json
 from typing import Any, Dict, List, Optional
 
 import litellm
-from concurry import CallLimit, LimitSet, RateLimit, Worker
+from concurry import CallLimit, LimitSet, RateLimit, RetryAlgorithm, Worker
 from concurry.core.limit.limit_set import BaseLimitSet
 from morphic import validate
 from morphic.typed import format_exception_msg
@@ -51,7 +51,7 @@ def create_shared_limits() -> BaseLimitSet:
     return LimitSet(
         limits=[
             # Calls/min (Provider Limit)
-            CallLimit(window_seconds=60, capacity=275),
+            CallLimit(window_seconds=60, capacity=400),
             # Input tokens/min (Cost Control)
             RateLimit(key="input_tokens", window_seconds=60, capacity=10_000_000),
             # Output tokens/min (Cost Control)
@@ -77,8 +77,10 @@ def create_task_llm(*, llm: str, api_key: str, limits: Optional[Any] = None):
     model_name = LLM_CONFIGS[llm]["task_model"]
     return LLM.options(
         mode="asyncio",
-        num_retries={"call_llm": 5, "*": 0},
+        num_retries={"call_llm": 10, "*": 0},
         retry_wait={"call_llm": 2, "*": 1},
+        retry_algorithm={"call_llm": RetryAlgorithm.Fibonacci, "*": RetryAlgorithm.Exponential},
+        retry_jitter={"call_llm": 0.3, "*": 0},
         retry_on={
             "call_llm": [
                 ValueError,
@@ -117,8 +119,10 @@ def create_optimizer_llm(
     model_name = LLM_CONFIGS[llm]["other_model"]
     return LLM.options(
         mode="asyncio",
-        num_retries={"call_llm": 5, "*": 0},
+        num_retries={"call_llm": 10, "*": 0},
         retry_wait={"call_llm": 2, "*": 1},
+        retry_algorithm={"call_llm": RetryAlgorithm.Fibonacci, "*": RetryAlgorithm.Exponential},
+        retry_jitter={"call_llm": 0.3, "*": 0},
         retry_on={
             "call_llm": [
                 ValueError,
@@ -157,8 +161,10 @@ def create_gradient_llm(
     model_name = LLM_CONFIGS[llm]["other_model"]
     return LLM.options(
         mode="asyncio",
-        num_retries={"call_llm": 5, "*": 0},
+        num_retries={"call_llm": 10, "*": 0},
         retry_wait={"call_llm": 2, "*": 1},
+        retry_algorithm={"call_llm": RetryAlgorithm.Fibonacci, "*": RetryAlgorithm.Exponential},
+        retry_jitter={"call_llm": 0.3, "*": 0},
         retry_on={
             "call_llm": [
                 ValueError,
@@ -195,8 +201,10 @@ def create_loss_llm(*, llm: str, api_key: str, limits: Optional[BaseLimitSet] = 
     model_name = LLM_CONFIGS[llm]["other_model"]
     return LLM.options(
         mode="asyncio",
-        num_retries={"call_llm": 5, "*": 0},
+        num_retries={"call_llm": 10, "*": 0},
         retry_wait={"call_llm": 2, "*": 1},
+        retry_algorithm={"call_llm": RetryAlgorithm.Fibonacci, "*": RetryAlgorithm.Exponential},
+        retry_jitter={"call_llm": 0.3, "*": 0},
         retry_on={
             "call_llm": [
                 ValueError,
