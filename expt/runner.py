@@ -30,14 +30,26 @@ LLM_CONFIGS = {
     "llama3.1": {
         "task_model": "meta-llama/llama-3.1-8b-instruct",
         "other_model": "meta-llama/llama-3.1-70b-instruct",
+        "provider_order": {
+            "meta-llama/llama-3.1-8b-instruct": ["deepinfra/turbo", "novita/fp8", "nebius/fp8", "deepinfra/bf16"],
+            "meta-llama/llama-3.1-70b-instruct": ["deepinfra/turbo", "novita/fp8", "nebius/fp8", "deepinfra/bf16"],
+        }
     },
     "qwen3": {
         "task_model": "qwen/qwen3-8b",
         "other_model": "qwen/qwen3-vl-235b-a22b-thinking",
+        "provider_order" : {
+            "qwen/qwen3-8b": ["novita/fp8", "fireworks"],
+            "qwen/qwen3-vl-235b-a22b-thinking": ["novita/fp8", "fireworks"],
+        }
     },
     "gpt4.1": {
         "task_model": "openai/gpt-4.1-nano",
         "other_model": "openai/gpt-4.1",
+        "provider_order": {
+            "openai/gpt-4.1-nano": ["openai", "azure"],
+            "openai/gpt-4.1": ["openai", "azure"],
+        }
     },
 }
 
