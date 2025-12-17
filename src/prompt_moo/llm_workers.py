@@ -187,6 +187,7 @@ class LLM(Typed):
     temperature: float = Field(default=0.7, ge=0.0, le=2.0)
     max_tokens: int = Field(default=1000, ge=1)
     timeout: float = Field(default=120.0, gt=0.0)
+    provider_order: Optional[List[str]] = Field(default=None, description="Order of providers to try")
 
     async def call_llm(
         self,
@@ -269,6 +270,7 @@ class LLM(Typed):
                         api_key=self.api_key,
                         temperature=self.temperature,
                         max_tokens=self.max_tokens,
+                        extra_body=self._build_extra_body(),
                     ),
                     timeout=self.timeout,
                 )
@@ -397,3 +399,9 @@ class LLM(Typed):
             print(f"\n[{self.name}] Received {len(responses)} responses from LLM")
 
         return responses
+
+    def _build_extra_body(self) -> Optional[dict]:
+        """Build extra_body for litellm with OpenRouter provider preferences."""
+        if self.provider_order is None:
+            return None
+        return {"provider": {"order": self.provider_order, "allow_fallbacks": True}}
