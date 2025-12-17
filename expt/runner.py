@@ -31,8 +31,8 @@ LLM_CONFIGS = {
         "task_model": "meta-llama/llama-3.1-8b-instruct",
         "other_model": "meta-llama/llama-3.1-70b-instruct",
         "provider_order": {
-            "meta-llama/llama-3.1-8b-instruct": ["deepinfra/turbo", "novita/fp8", "nebius/fp8", "deepinfra/bf16"],
-            "meta-llama/llama-3.1-70b-instruct": ["deepinfra/turbo", "novita/fp8", "nebius/fp8", "deepinfra/bf16"],
+            "meta-llama/llama-3.1-8b-instruct": ["novita/fp8", "nebius/fp8", "deepinfra/bf16", "nebius/fast",],
+            "meta-llama/llama-3.1-70b-instruct": ["novita/fp8", "nebius/fp8", "deepinfra/bf16", "nebius/fast",],
         }
     },
     "qwen3": {

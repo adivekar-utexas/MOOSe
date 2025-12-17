@@ -72,6 +72,7 @@ import logging
 from typing import Any, List, Optional, Type, TypeVar, Union
 
 import litellm
+import httpx
 from concurry import async_gather, worker
 from instructor.utils import extract_json_from_codeblock
 from morphic import Typed
@@ -261,6 +262,9 @@ class LLM(Typed):
                 # === Prepare Model Name ===
                 model = "openrouter/" + self.model_name
 
+                # === HTTPX ===
+                custom_client = httpx.Client(http2=False)
+
                 # === Execute LLM Call ===
                 litellm.drop_params = True
                 response = await asyncio.wait_for(
@@ -272,6 +276,8 @@ class LLM(Typed):
                         max_tokens=self.max_tokens,
                         extra_body=self._build_extra_body(),
                         num_retries=0,
+                        timeout=self.timeout - 1,
+                        client=custom_client,
                     ),
                     timeout=self.timeout,
                 )
