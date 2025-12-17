@@ -66,7 +66,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
     verbosity: int = (
         1  # 0=silent, 1=default (progress bar), 2=detailed, 3=debug (with LLM I/O)
     )
-    # substep_delay: float = 1.5  # Delay in seconds between substeps (for rate limiting)
+    substep_delay: float = 1.5  # Delay in seconds between substeps (for rate limiting)
 
     # Tasks
     tasks: List[Task]
@@ -159,8 +159,8 @@ class PromptAlgorithm(Typed, Registry, ABC):
             observer.log_algorithm_context(algorithm_context)
 
             # Delay between substeps for rate limiting
-            # if self.substep_delay > 0:
-            #     time.sleep(self.substep_delay)
+            if self.substep_delay > 0:
+                time.sleep(self.substep_delay)
 
             # Step 2: Compute losses/feedback
             if self.verbosity >= 2:
@@ -179,8 +179,8 @@ class PromptAlgorithm(Typed, Registry, ABC):
                 print(f"  Computed feedbacks for {len(feedbacks)} tasks")
 
             # Delay between substeps for rate limiting
-            # if self.substep_delay > 0:
-            #     time.sleep(self.substep_delay)
+            if self.substep_delay > 0:
+                time.sleep(self.substep_delay)
 
             # Step 3: Compute gradients
             if self.verbosity >= 2:
@@ -199,8 +199,8 @@ class PromptAlgorithm(Typed, Registry, ABC):
                 print(f"  Computed gradients for {len(gradients)} tasks")
 
             # Delay between substeps for rate limiting
-            # if self.substep_delay > 0:
-            #     time.sleep(self.substep_delay)
+            if self.substep_delay > 0:
+                time.sleep(self.substep_delay)
 
             # Step 4: Optimize prompt
             if self.verbosity >= 2:

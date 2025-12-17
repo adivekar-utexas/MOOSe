@@ -271,6 +271,7 @@ class LLM(Typed):
                         temperature=self.temperature,
                         max_tokens=self.max_tokens,
                         extra_body=self._build_extra_body(),
+                        num_retries=0,
                     ),
                     timeout=self.timeout,
                 )
