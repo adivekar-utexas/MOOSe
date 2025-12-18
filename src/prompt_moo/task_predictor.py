@@ -49,7 +49,7 @@ def parse_task_response(response: str, **context) -> dict:
     )
 
     try:
-        return eval(json_str)
+        return json.loads(json_str)
     except Exception as e:
         raise ValueError(
             f"Failed to parse JSON: {format_exception_msg(e)}.\nResponse:\n{response}"

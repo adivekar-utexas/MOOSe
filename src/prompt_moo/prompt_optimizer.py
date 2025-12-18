@@ -310,7 +310,7 @@ Use these exact task names: {", ".join(task_names)}
             .removesuffix('"')
         )
         try:
-            parsed: Dict[str, Any] = eval(json_str)
+            parsed: Dict[str, Any] = json.loads(json_str)
 
             # Handle different response formats
             if "instructions" in parsed and isinstance(parsed["instructions"], dict):
@@ -423,7 +423,7 @@ DO NOT include any explanations or text outside the JSON.
             .removesuffix('"')
         )
         try:
-            parsed: Dict[str, Any] = eval(json_str)
+            parsed: Dict[str, Any] = json.loads(json_str)
             if "instructions" in parsed and isinstance(parsed["instructions"], dict):
                 return parsed["instructions"]
             elif isinstance(parsed, dict):
@@ -587,7 +587,7 @@ The JSON structure should be:
         )
 
         try:
-            response_json: Dict[str, Any] = eval(json_str)
+            response_json: Dict[str, Any] = json.loads(json_str)
             candidate: Dict[str, str] = response_json["instructions"]
         except Exception as e:
             raise ValueError(
@@ -755,7 +755,7 @@ The JSON structure should be:
             .removesuffix('"')
         )
         try:
-            response_json: Dict[str, Any] = eval(json_str)
+            response_json: Dict[str, Any] = json.loads(json_str)
             candidate: Dict[str, str] = response_json["instructions"]
         except Exception as e:
             raise ValueError(
