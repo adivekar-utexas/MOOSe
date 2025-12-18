@@ -328,7 +328,7 @@ def build_prompt_skeleton(
 
     # Combine into full skeleton
     skeleton = f"""{prompt_prefix}
-Output format (follow this EXACTLY. "|" indicates you must select the most appropriate option)
+Output format (follow this EXACTLY):
 {json_format}
 """
 
