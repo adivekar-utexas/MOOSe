@@ -241,7 +241,7 @@ def create_loss_llm(*, llm: str, api_key: str, limits: Optional[BaseLimitSet] = 
 # Dataset configurations
 DATASET_CONFIGS = {
     "SummEval": {
-        "prompt_prefix": "Evaluate the summary. Output JSON with scores 1-5. Do NOT include reasoning or explanations.",
+        "prompt_prefix": "Evaluate the summary. Output JSON with scores 1-5. Do NOT include reasoning or explanations. Each entry of fluency, coherence, relevance and consistency should contain a single integer that is between 1 and 5. So output format like '4/5' or '4|5' are invalid",
         "task_output_formats": {
             "fluency": "1|2|3|4|5",
             "coherence": "1|2|3|4|5",
@@ -269,7 +269,7 @@ DATASET_CONFIGS = {
         },
     },
     "BRIGHTER": {
-        "prompt_prefix": "Evaluate the emotion intensities in the text. Output JSON with intensity scores 0-3. Do NOT include reasoning or explanations.",
+        "prompt_prefix": "Evaluate the emotion intensities in the text. Output JSON with intensity scores 0-3. Do NOT include reasoning or explanations. Each entry of anger, fear, joy, sadness, surprise should contain a single integer between 0 and 3. So entries like '0/3' or '0|3' or '0.5' are invalid.",
         "task_output_formats": {
             "anger": "0|1|2|3",
             "fear": "0|1|2|3",
