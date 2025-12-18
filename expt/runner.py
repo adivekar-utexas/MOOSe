@@ -63,7 +63,7 @@ def create_shared_limits() -> BaseLimitSet:
     return LimitSet(
         limits=[
             # Calls/min (Provider Limit)
-            CallLimit(window_seconds=60, capacity=400),
+            CallLimit(window_seconds=60, capacity=500),
             # Input tokens/min (Cost Control)
             RateLimit(key="input_tokens", window_seconds=60, capacity=10_000_000),
             # Output tokens/min (Cost Control)
@@ -243,10 +243,10 @@ DATASET_CONFIGS = {
     "SummEval": {
         "prompt_prefix": "Evaluate the summary. Output JSON with scores 1-5. Do NOT include reasoning or explanations. Each entry of fluency, coherence, relevance and consistency should contain a single integer that is between 1 and 5. So output format like '4/5' or '4|5' are invalid",
         "task_output_formats": {
-            "fluency": "1|2|3|4|5",
-            "coherence": "1|2|3|4|5",
-            "relevance": "1|2|3|4|5",
-            "consistency": "1|2|3|4|5",
+            "fluency": "An integer between 1 to 5",                         # "1|2|3|4|5",
+            "coherence": "An integer between 1 to 5",                       # "1|2|3|4|5",
+            "relevance": "An integer between 1 to 5",                       # "1|2|3|4|5",
+            "consistency": "An integer between 1 to 5",                     # "1|2|3|4|5",
         },
         "task_losses": {
             "fluency": "accuracy",
@@ -271,11 +271,11 @@ DATASET_CONFIGS = {
     "BRIGHTER": {
         "prompt_prefix": "Evaluate the emotion intensities in the text. Output JSON with intensity scores 0-3. Do NOT include reasoning or explanations. Each entry of anger, fear, joy, sadness, surprise should contain a single integer between 0 and 3. So entries like '0/3' or '0|3' or '0.5' are invalid.",
         "task_output_formats": {
-            "anger": "0|1|2|3",
-            "fear": "0|1|2|3",
-            "joy": "0|1|2|3",
-            "sadness": "0|1|2|3",
-            "surprise": "0|1|2|3",
+            "anger": "An integer between 0 to 3",                       # "0|1|2|3",
+            "fear": "An integer between 0 to 3",                        # "0|1|2|3",
+            "joy": "An integer between 0 to 3",                         # "0|1|2|3",
+            "sadness": "An integer between 0 to 3",                     # "0|1|2|3",
+            "surprise": "An integer between 0 to 3",                    # "0|1|2|3",
         },
         "task_losses": {
             "anger": "accuracy",
