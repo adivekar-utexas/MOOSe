@@ -526,7 +526,11 @@ class AlgorithmRunner(Worker):
                 raise ValueError(f"Unknown algorithm: {algo_name}")
 
             # Run training
-            results = algo.train(dataset=dataset, initial_prompt=initial_prompt)
+            results = algo.train(
+                dataset=dataset,
+                initial_prompt=initial_prompt,
+                output_dir=kwargs.get("output_dir"),
+            )
 
             print(
                 f"[AlgorithmRunner] Completed {algo_name} on {dataset.dataset_name}"
