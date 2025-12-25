@@ -491,6 +491,16 @@ class OPRO(PromptAlgorithm):
             loss_fns=loss_fns, scores=scores, grads=grads, instructions=instructions
         )
         self.trajectory.push(element)
+        
+        # Debug output when verbosity >= 2
+        if self.verbosity >= 2:
+            top_k_str = self.trajectory.get_top_k_str()
+            print(f"\\n[OPRO Debug] Trajectory top-k string length: {len(top_k_str)} chars")
+            print(f"[OPRO Debug] Trajectory element count: {len(self.trajectory)}/{self.k}")
+            print(f"[OPRO Debug] Top-k string preview (first 500 chars):")
+            print(top_k_str[:500])
+            print(f"[OPRO Debug] Top-k string preview (last 500 chars):")
+            print(top_k_str[-500:])
 
     def _get_algorithm_state(self) -> Dict[str, Any]:
         """Get OPRO algorithm state.
@@ -622,6 +632,16 @@ class GPO(PromptAlgorithm):
             loss_fns=loss_fns, scores=scores, grads=grads, instructions=instructions
         )
         self.trajectory.push(element)
+        
+        # Debug output when verbosity >= 2
+        if self.verbosity >= 2:
+            top_k_str = self.trajectory.get_top_k_str()
+            print(f"\\n[GPO Debug] Trajectory top-k string length: {len(top_k_str)} chars")
+            print(f"[GPO Debug] Trajectory element count: {len(self.trajectory)}/{self.k}")
+            print(f"[GPO Debug] Top-k string preview (first 500 chars):")
+            print(top_k_str[:500])
+            print(f"[GPO Debug] Top-k string preview (last 500 chars):")
+            print(top_k_str[-500:])
 
     def _get_algorithm_state(self) -> Dict[str, Any]:
         """Get GPO algorithm state.
