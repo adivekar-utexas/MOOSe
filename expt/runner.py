@@ -369,9 +369,25 @@ def get_initial_prompt(
 
 
 @validate
-def get_task_losses(*, dataset_name: str) -> Dict[str, str]:
-    """Get task losses for a dataset."""
-    return DATASET_CONFIGS[dataset_name]["task_losses"]
+def get_task_losses(*, dataset_name: str, tasks: Optional[List[Task]] = None) -> Dict[str, str]:
+    """Get task losses for a dataset.
+    
+    Args:
+        dataset_name: Name of the dataset
+        tasks: Optional list of tasks to filter losses for. If None, returns all losses.
+    
+    Returns:
+        Dict mapping task names to loss function names
+    """
+    all_losses = DATASET_CONFIGS[dataset_name]["task_losses"]
+    
+    # If tasks specified, filter to only those tasks
+    if tasks is not None:
+        task_names = {t.task_name for t in tasks}
+        return {k: v for k, v in all_losses.items() if k in task_names}
+    
+    return all_losses
+
 
 
 @validate
@@ -466,7 +482,7 @@ class AlgorithmRunner(Worker):
                 tasks=tasks,
                 task_output_formats=task_output_formats,
             )
-            task_losses = get_task_losses(dataset_name=dataset.dataset_name)
+            task_losses = get_task_losses(dataset_name=dataset.dataset_name, tasks=tasks)
 
             # Create shared LimitSet for all LLMs in this runner instance
             # All LLM workers will share these limits for efficient rate limiting
