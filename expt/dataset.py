@@ -20,10 +20,10 @@ class SummEval(Dataset):
 
     # Task output format specifications for prompt generation
     task_output_formats: ClassVar[dict] = {
-        "fluency": "1|2|3|4|5",
-        "relevance": "1|2|3|4|5",
-        "coherence": "1|2|3|4|5",
-        "consistency": "1|2|3|4|5",
+        "fluency": "An Integer between 1 to 5",                             # "1|2|3|4|5",
+        "relevance": "An Integer between 1 to 5",                           # "1|2|3|4|5",
+        "coherence": "An Integer between 1 to 5",                           # "1|2|3|4|5",
+        "consistency": "An Integer between 1 to 5",                         # "1|2|3|4|5",
     }
 
     tasks: ClassVar[List[Task]] = [
@@ -183,11 +183,11 @@ class BRIGHTER(Dataset):
 
     # Task output format specifications for prompt generation
     task_output_formats: ClassVar[dict] = {
-        "anger": "0|1|2|3",
-        "fear": "0|1|2|3",
-        "joy": "0|1|2|3",
-        "sadness": "0|1|2|3",
-        "surprise": "0|1|2|3",
+        "anger": "An Integer between 0 to 3",                              # "0|1|2|3",
+        "fear": "An Integer between 0 to 3",                               # "0|1|2|3",
+        "joy": "An Integer between 0 to 3",                                # "0|1|2|3",
+        "sadness": "An Integer between 0 to 3",                            # "0|1|2|3",
+        "surprise": "An Integer between 0 to 3",                           # "0|1|2|3",
     }
 
     tasks: ClassVar[List[Task]] = [
