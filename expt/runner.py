@@ -241,7 +241,7 @@ def create_loss_llm(*, llm: str, api_key: str, limits: Optional[BaseLimitSet] = 
 # Dataset configurations
 DATASET_CONFIGS = {
     "SummEval": {
-        "prompt_prefix": "Evaluate the summary. Output JSON with scores 1-5. Do NOT include reasoning or explanations. Each entry of fluency, coherence, relevance and consistency should contain a single integer that is between 1 and 5. So output format like '4/5' or '4|5' are invalid",
+        "prompt_prefix": "Evaluate the summary. Output JSON with the requested metric scores. Do NOT include reasoning or explanations. Each metric should contain a single integer. Formats like '4/5' or '4|5' are invalid.",
         "task_output_formats": {
             "fluency": "An integer between 1 to 5",                         # "1|2|3|4|5",
             "coherence": "An integer between 1 to 5",                       # "1|2|3|4|5",
@@ -313,6 +313,13 @@ def build_prompt_skeleton(
     if task_output_formats is None:
         task_output_formats = config["task_output_formats"]
 
+    # Build dynamic task list for the prompt
+    task_names = [task.task_name for task in tasks]
+    if len(task_names) == 1:
+        task_list_str = f"Output ONLY the '{task_names[0]}' metric."
+    else:
+        task_list_str = f"Output the following metrics: {', '.join(task_names)}."
+
     # Build JSON format section with only the selected tasks
     json_lines = []
     for task in tasks:
@@ -328,6 +335,7 @@ def build_prompt_skeleton(
 
     # Combine into full skeleton
     skeleton = f"""{prompt_prefix}
+{task_list_str}
 Output format (follow this EXACTLY):
 {json_format}
 """
