@@ -76,6 +76,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
         dataset: Dataset,
         initial_prompt: PromptTemplate,
         output_dir: Optional[str] = None,
+        start_step: int = 0 ## Resume from this step
     ) -> Dict[str, Any]:
         """Main training loop.
 
@@ -83,6 +84,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
             dataset: Dataset object with train/test data
             initial_prompt: Initial prompt template
             output_dir: Optional output directory (auto-generated if None)
+            start_step: Step to start/resume training from (default: 0)
 
         Returns:
             Dict with final_prompt, output_dir, and run_id
@@ -110,6 +112,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
             "eval_every": self.eval_every,
             "tasks": [t.model_dump() for t in self.tasks],
             "initial_prompt": initial_prompt.to_str(),
+            "start_step" : start_step
         }
         observer = ObservabilityManager(output_dir)
         observer.log_config(run_config)
@@ -125,149 +128,155 @@ class PromptAlgorithm(Typed, Registry, ABC):
 
         # Control progress bar based on verbosity
         disable_progress_bar = self.verbosity == 0
-        for step in ProgressBar(
-            list(range(self.steps)), desc="Training", disable=disable_progress_bar
-        ):
-            if self.verbosity >= 2:
-                print(f"\n===== Step {step + 1}/{self.steps} =====")
-            observer.log_step_start(step)
-
-            # Sample batch
-            batch = self._sample_batch(data=train_data, dataset=dataset, step=step)
-            observer.log_batch(batch)
-
-            step_prefix = f"[Step {step + 1}/{self.steps}]"
-
-            # Step 1: Predict
-            if self.verbosity >= 2:
-                print(
-                    f"\n{step_prefix} 1/4: Predicting with {len(batch.samples)} samples..."
-                )
-            predictions = predictor.predict(
-                batch,
-                current_prompt,
-                self.task_llm,
-                verbosity=self.verbosity,
-                **self._get_algorithm_context(step),
-            )
-            observer.log_predictions(predictions)
-            if self.verbosity >= 2:
-                print(f"  Generated {len(predictions)} predictions")
-
-            # Log algorithm context used for this step
-            algorithm_context = self._get_algorithm_context(step)
-            observer.log_algorithm_context(algorithm_context)
-
-            # Delay between substeps for rate limiting
-            if self.substep_delay > 0:
-                time.sleep(self.substep_delay)
-
-            # Step 2: Compute losses/feedback
-            if self.verbosity >= 2:
-                print(f"\n{step_prefix} 2/4: Computing losses...")
-            feedbacks = loss_comp.compute(
-                predictions=predictions,
-                ground_truths=batch.samples,
-                tasks=self.tasks,
-                llm_pool=self.loss_llm,
-                loss_batch_size=self.loss_batch_size,
-                verbosity=self.verbosity,
-                **algorithm_context,
-            )
-            observer.log_feedbacks(feedbacks)
-            if self.verbosity >= 2:
-                print(f"  Computed feedbacks for {len(feedbacks)} tasks")
-
-            # Delay between substeps for rate limiting
-            if self.substep_delay > 0:
-                time.sleep(self.substep_delay)
-
-            # Step 3: Compute gradients
-            if self.verbosity >= 2:
-                print(f"\n{step_prefix} 3/4: Computing gradients...")
-            gradients = grad_comp.compute(
-                feedbacks=feedbacks,
-                prompt_template=current_prompt,
-                tasks=self.tasks,
-                llm_pool=self.gradient_llm,
-                gradient_batch_size=self.gradient_batch_size,
-                verbosity=self.verbosity,
-                **self._get_algorithm_context(step),
-            )
-            observer.log_gradients(gradients)
-            if self.verbosity >= 2:
-                print(f"  Computed gradients for {len(gradients)} tasks")
-
-            # Delay between substeps for rate limiting
-            if self.substep_delay > 0:
-                time.sleep(self.substep_delay)
-
-            # Step 4: Optimize prompt
-            if self.verbosity >= 2:
-                print(f"\n{step_prefix} 4/4: Optimizing prompt...")
-            candidates_context = self._get_algorithm_context(step=step, batch=batch)
-            optimizer_result = optimizer.optimize(
-                gradients,
-                current_prompt,
-                self.tasks,
-                self.optimizer_llm,
-                verbosity=self.verbosity,
-                **candidates_context,
-            )
-            new_prompt = optimizer_result.new_prompt
-            observer.log_prompt_update(
-                current_prompt,
-                new_prompt,
-                meta_prompt=optimizer_result.meta_prompt,
-                optimizer_response=optimizer_result.raw_response,
-            )
-            if self.verbosity >= 2:
-                print("  Generated new prompt")
-
-            # Update algorithm state
-            self._update_state(step, feedbacks, gradients, new_prompt)
-            current_prompt = new_prompt
-
-            # Log updated algorithm state
-            observer.log_algorithm_state(self._get_algorithm_state())
-            if self.verbosity >= 2:
-                print("=" * 80)
-                print(current_prompt.to_str())
-                print("=" * 80)
-
-            # Evaluate if needed
-            if step % self.eval_every == 0 or step == self.steps - 1:
+        current_step = start_step
+        try: 
+            for step in ProgressBar(
+                list(range(start_step, self.steps)), desc="Training", disable=disable_progress_bar
+            ):
+                current_step = step
                 if self.verbosity >= 2:
-                    print(f"\n{step_prefix} Evaluating...")
-                eval_results: Dict[str, Any] = self.evaluate(
-                    dataset=dataset,
-                    prompt=current_prompt,
-                    step=step,
-                )
-                observer.log_evaluation(step, eval_results)
+                    print(f"\n===== Step {step + 1}/{self.steps} =====")
+                observer.log_step_start(step)
+
+                # Sample batch
+                batch = self._sample_batch(data=train_data, dataset=dataset, step=step)
+                observer.log_batch(batch)
+
+                step_prefix = f"[Step {step + 1}/{self.steps}]"
+
+                # Step 1: Predict
                 if self.verbosity >= 2:
                     print(
-                        f"  Evaluation complete on {len(eval_results['prompt_predictions'])} predictions"
+                        f"\n{step_prefix} 1/4: Predicting with {len(batch.samples)} samples..."
                     )
+                predictions = predictor.predict(
+                    batch,
+                    current_prompt,
+                    self.task_llm,
+                    verbosity=self.verbosity,
+                    **self._get_algorithm_context(step),
+                )
+                observer.log_predictions(predictions)
+                if self.verbosity >= 2:
+                    print(f"  Generated {len(predictions)} predictions")
 
-            observer.log_step_end(step)
+                # Log algorithm context used for this step
+                algorithm_context = self._get_algorithm_context(step)
+                observer.log_algorithm_context(algorithm_context)
 
-        # Finalize
-        observer.finalize()
-        if self.verbosity >= 1:
-            print(f"\nTraining complete! Results saved to: {output_dir}")
-        run_logs = pd.DataFrame(observer.run_data)
-        run_logs.to_parquet(
-            os.path.join(output_dir, "run_logs.parquet"), engine="fastparquet"
-        )
+                # Delay between substeps for rate limiting
+                if self.substep_delay > 0:
+                    time.sleep(self.substep_delay)
 
-        return {
-            "run_id": run_id,
-            "run_config": run_config,
-            "output_dir": output_dir,
-            "final_prompt": current_prompt,
-            "run_logs": run_logs,
-        }
+                # Step 2: Compute losses/feedback
+                if self.verbosity >= 2:
+                    print(f"\n{step_prefix} 2/4: Computing losses...")
+                feedbacks = loss_comp.compute(
+                    predictions=predictions,
+                    ground_truths=batch.samples,
+                    tasks=self.tasks,
+                    llm_pool=self.loss_llm,
+                    loss_batch_size=self.loss_batch_size,
+                    verbosity=self.verbosity,
+                    **algorithm_context,
+                )
+                observer.log_feedbacks(feedbacks)
+                if self.verbosity >= 2:
+                    print(f"  Computed feedbacks for {len(feedbacks)} tasks")
+
+                # Delay between substeps for rate limiting
+                if self.substep_delay > 0:
+                    time.sleep(self.substep_delay)
+
+                # Step 3: Compute gradients
+                if self.verbosity >= 2:
+                    print(f"\n{step_prefix} 3/4: Computing gradients...")
+                gradients = grad_comp.compute(
+                    feedbacks=feedbacks,
+                    prompt_template=current_prompt,
+                    tasks=self.tasks,
+                    llm_pool=self.gradient_llm,
+                    gradient_batch_size=self.gradient_batch_size,
+                    verbosity=self.verbosity,
+                    **self._get_algorithm_context(step),
+                )
+                observer.log_gradients(gradients)
+                if self.verbosity >= 2:
+                    print(f"  Computed gradients for {len(gradients)} tasks")
+
+                # Delay between substeps for rate limiting
+                if self.substep_delay > 0:
+                    time.sleep(self.substep_delay)
+
+                # Step 4: Optimize prompt
+                if self.verbosity >= 2:
+                    print(f"\n{step_prefix} 4/4: Optimizing prompt...")
+                candidates_context = self._get_algorithm_context(step=step, batch=batch)
+                optimizer_result = optimizer.optimize(
+                    gradients,
+                    current_prompt,
+                    self.tasks,
+                    self.optimizer_llm,
+                    verbosity=self.verbosity,
+                    **candidates_context,
+                )
+                new_prompt = optimizer_result.new_prompt
+                observer.log_prompt_update(
+                    current_prompt,
+                    new_prompt,
+                    meta_prompt=optimizer_result.meta_prompt,
+                    optimizer_response=optimizer_result.raw_response,
+                )
+                if self.verbosity >= 2:
+                    print("  Generated new prompt")
+
+                # Update algorithm state
+                self._update_state(step, feedbacks, gradients, new_prompt)
+                current_prompt = new_prompt
+
+                # Log updated algorithm state
+                observer.log_algorithm_state(self._get_algorithm_state())
+                if self.verbosity >= 2:
+                    print("=" * 80)
+                    print(current_prompt.to_str())
+                    print("=" * 80)
+
+                # Evaluate if needed
+                if step % self.eval_every == 0 or step == self.steps - 1:
+                    if self.verbosity >= 2:
+                        print(f"\n{step_prefix} Evaluating...")
+                    eval_results: Dict[str, Any] = self.evaluate(
+                        dataset=dataset,
+                        prompt=current_prompt,
+                        step=step,
+                    )
+                    observer.log_evaluation(step, eval_results)
+                    if self.verbosity >= 2:
+                        print(
+                            f"  Evaluation complete on {len(eval_results['prompt_predictions'])} predictions"
+                        )
+
+                observer.log_step_end(step)
+
+            # Finalize
+            observer.finalize()
+            if self.verbosity >= 1:
+                print(f"\nTraining complete! Results saved to: {output_dir}")
+            run_logs = pd.DataFrame(observer.run_data)
+            run_logs.to_parquet(
+                os.path.join(output_dir, "run_logs.parquet"), engine="fastparquet"
+            )
+
+            return {
+                "run_id": run_id,
+                "run_config": run_config,
+                "output_dir": output_dir,
+                "final_prompt": current_prompt,
+                "run_logs": run_logs,
+            }
+        except Exception as e:
+            observer.log_error(current_step, str(e))
+            raise e
 
     @abstractmethod
     def _get_algorithm_context(
@@ -497,10 +506,10 @@ class OPRO(PromptAlgorithm):
             top_k_str = self.trajectory.get_top_k_str()
             print(f"\\n[OPRO Debug] Trajectory top-k string length: {len(top_k_str)} chars")
             print(f"[OPRO Debug] Trajectory element count: {len(self.trajectory)}/{self.k}")
-            print(f"[OPRO Debug] Top-k string preview (first 500 chars):")
-            print(top_k_str[:500])
-            print(f"[OPRO Debug] Top-k string preview (last 500 chars):")
-            print(top_k_str[-500:])
+            print(f"[OPRO Debug] Top-k string preview:")
+            print(top_k_str)
+            # print(f"[OPRO Debug] Top-k string preview (last 500 chars):")
+            # print(top_k_str[-500:])
 
     def _get_algorithm_state(self) -> Dict[str, Any]:
         """Get OPRO algorithm state.

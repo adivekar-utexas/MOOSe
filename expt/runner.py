@@ -1,6 +1,6 @@
 import asyncio
-import json
-from typing import Any, Dict, List, Optional
+import json, os
+from typing import Any, Dict, List, Optional, Tuple
 
 import litellm
 from concurry import CallLimit, LimitSet, RateLimit, RetryAlgorithm, Worker
@@ -432,6 +432,124 @@ def get_single_task_prompt(
         tasks=[task],
     )
 
+def find_last_prompt(output_dir: str) -> Tuple[Optional[int], Optional[str]]:
+    """Find the latest saved prompt in an output directory.
+    
+    Iterates through step_{i}_new.txt files from i=100 down to 0 
+    and returns the step number and prompt content of the last available one.
+    
+    Args:
+        output_dir: The run output directory containing a 'prompts' subfolder
+        
+    Returns:
+        Tuple of (last_step, prompt_content) or (None, None) if no prompts found
+    """
+    prompts_dir = os.path.join(output_dir, "prompts")
+    if not os.path.exists(prompts_dir):
+        return None, None
+    
+    for i in range(100, -1, -1):
+        prompt_path = os.path.join(prompts_dir, f"step_{i}_new.txt")
+        if os.path.exists(prompt_path):
+            with open(prompt_path, "r") as f:
+                return i, f.read()
+    return None, None
+
+def check_run_status(output_dir: str) -> Dict[str, Any]:
+    """Check the status of a run based on its output files.
+    
+    Args:
+        output_dir: The run output directory
+        
+    Returns:
+        Dict with:
+        - 'status': 'completed' | 'error' | 'incomplete' | 'not_found'
+        - 'error_step': step where error occurred (if applicable)
+        - 'last_prompt_step': last step with saved prompt
+    """
+    summary_path = os.path.join(output_dir, "run_summary.json")
+
+    if not os.path.exists(output_dir):
+        return {"status" : "not_found", "error_step": None, "last_prompt_step" : None}
+
+    result = {"status" : "incomplete", "error_step" : None, "last_prompt_step" : None}
+
+    if os.path.exists(summary_path):
+        with open(summary_path, "r") as f:
+            summary = json.load(f)
+
+        if "completed_at" in summary:
+            result["status"] = "completed"
+            return result
+
+        if "error_step" in summary:
+            result["status"] = "error"
+            result["error_step"] = summary["error_step"]
+            
+    last_step, _ = find_last_prompt(output_dir)
+    result["last_prompt_step"] = last_step
+    
+    return result
+
+def resume_failed_runs(
+    futures: Dict[str, Any],
+    experiments: List[Dict[str, Any]],
+    runner_pool: Any, 
+    run_name: str
+    ) -> Dict[str, Any]:
+    """Check inactive runs and re-submit failed ones from their error step.
+    
+    Args:
+        futures: Dict of experiment_key -> future from initial submission
+        experiments: List of experiment configurations
+        runner_pool: The AlgorithmRunner pool to submit resumed runs
+        run_name: Name for the run
+        
+    Returns:
+        Dict of experiment_key -> new future for resumed runs
+    """
+    from concurry import wait 
+
+    resumed_futures = {}
+
+    for exp in experiments:
+        exp_key = f"{exp['dataset_name']}_{exp['algorithm']}_{exp['llm']}"
+        output_dir = exp.get("output_dir")
+
+        if not output_dir:
+            continue
+
+        status = check_run_status(output_dir)
+        
+        if status["status"] == "error":
+            error_step = status["error_step"]
+            last_prompt_step, prompt_content = find_last_prompt(output_dir)
+            
+            resume_step = error_step if error_step is not None else (last_prompt_step or 0)
+
+            print(f"[RESUME] Re-Submitting {exp_key} from step {resume_step}")
+
+            # Re-submit with start_step
+            future = runner_pool.run(
+                run_name=run_name,
+                dataset=exp['dataset'],
+                output_dir=output_dir,
+                algo_name=exp['algorithm'],
+                llm=exp['llm'],
+                steps=exp['steps'],
+                api_key=exp['api_key'],
+                batch_size=exp['batch_size'],
+                loss_batch_size=exp['loss_batch_size'],
+                gradient_batch_size=exp['gradient_batch_size'],
+                eval_every=exp['eval_every'],
+                verbosity=1,
+                start_step=resume_step,  # Resume from error step
+                resume_prompt=prompt_content,  # Use last saved prompt
+            )
+            resumed_futures[exp_key] = future
+
+    return resumed_futures
+            
 
 class AlgorithmRunner(Worker):
     """Ray-based worker for running algorithms in parallel.
@@ -454,6 +572,8 @@ class AlgorithmRunner(Worker):
         run_name: str = "run1",
         llm: str = "llama3.1",
         verbosity: int = 1,
+        start_step: int = 0, ##  Resume from this step
+        resume_prompt: Optional[str] = None, ## Resume from this prompt
         **kwargs,
     ) -> Dict[str, Any]:
         """Run algorithm and return results.
@@ -470,6 +590,8 @@ class AlgorithmRunner(Worker):
             run_name: Name for this run (default: "run1")
             llm: LLM family to use ("llama3.1", "qwen3", "gpt4.1") (default: "llama3.1")
             verbosity: Logging verbosity (0=silent, 1=default, 2=detailed, 3=debug) (default: 1)
+            start_step: Resume from this step
+            resume_prompt: Resume from this prompt
         """
         print(
             f"[AlgorithmRunner] Starting {algo_name} on {dataset.dataset_name} (run: {run_name}, llm: {llm})"
@@ -549,11 +671,16 @@ class AlgorithmRunner(Worker):
             else:
                 raise ValueError(f"Unknown algorithm: {algo_name}")
 
+            if resume_prompt is not None:
+                pass
+
+
             # Run training
             results = algo.train(
                 dataset=dataset,
                 initial_prompt=initial_prompt,
                 output_dir=kwargs.get("output_dir"),
+                start_step=start_step,
             )
 
             print(
