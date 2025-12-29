@@ -334,6 +334,28 @@ class ObservabilityManager:
         print(f"[Observer] Saved run logs → {self.parquet_path}")
         self.current_step_data = {}
 
+    def log_error(self, step: int, error: str) -> None:
+        """Log an error for the current run.
+    
+        Args:
+            step: Step number where error occurred
+            error: Error message
+        """
+        try:
+            with open(self.summary_path, "r") as f:
+                summary = json.load(f)
+
+            summary["error"] = error
+            summary["error_step"] = step
+            summary["error_at"] = datetime.now().isoformat()
+
+            with open(self.summary_path, "w") as f:
+                json.dump(summary, f, indent=2)
+
+            print(f"[Observer] Error logged → {self.summary_path}")
+        except Exception as e:
+            print(f"[Observer] Error logging failed: {e}")
+
     def finalize(self) -> None:
         """Finalize the run and write summary."""
         # Read existing summary
