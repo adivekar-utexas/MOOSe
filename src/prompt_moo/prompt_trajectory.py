@@ -3,7 +3,8 @@ Prompt Trajectory: Tracks optimization history for algorithms like OPRO and GPO.
 """
 
 import heapq
-from typing import Any, Dict, List, Tuple, Union
+import json
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 from morphic import Typed
 from pydantic import PrivateAttr, conint
@@ -19,10 +20,10 @@ class TrajectoryElement(Typed):
     - Loss function metadata
     """
 
-    loss_fns: Dict[str, Any]  # Map of task_name -> loss function config
-    scores: Dict[str, Dict[str, float]]  # Map of task_name -> {metric: score}
-    grads: Dict[str, str]  # Map of task_name -> gradient text
-    instructions: Union[str, Dict[str, str]]  # Prompt instructions
+    loss_fns: Dict[str, Any]                    # Map of task_name -> loss function config
+    scores: Dict[str, Dict[str, float]]         # Map of task_name -> {metric: score}
+    grads: Dict[str, str]                       # Map of task_name -> gradient text
+    instructions: Union[str, Dict[str, str]]    # Prompt instructions
 
     def ranking_metric(self) -> float:
         """Compute the combined ranking metric across all tasks.
@@ -117,3 +118,38 @@ class PromptTrajectory(Typed):
             Newline-separated string of trajectory elements
         """
         return "\n".join([str(e) for e in self.get_topk()])
+
+class OPROTrajectoryElement(TrajectoryElement):
+    '''OPRO-specific trajectory element - uses score as the only gradient signal.'''
+
+    def __str__(self) -> str:
+        ## Only show scores and instructions
+        lines = []
+        lines.append("Instructions: " + (self.instructions if
+            isinstance(self.instructions, str) else json.dumps(self.instructions)))
+        for task_name, score in self.scores.items():
+            for metric, value in score.items():
+                lines.append(f"     {task_name} - {metric}: {value}")
+        return "\n".join(lines)
+
+class GPOTrajectoryElement(TrajectoryElement):
+    """GPO-specific trajectory element - includes textual and numerical gradients."""
+
+    text_grads: List[str] = []
+    numerical_grads: Optional[str] = None 
+
+    def __str__(self) -> str:
+        lines = []
+        lines.append("Instructions: " + (self.instructions if isinstance(self.instructions, str) 
+                     else json.dumps(self.instructions)))
+        lines.append("Scores:")
+        for task_name, task_scores in self.scores.items():
+            for metric, value in task_scores.items():
+                lines.append(f"  {task_name} - {metric}: {value:.4f}")
+        if self.text_grads:
+            lines.append(f"Textual Gradients ({len(self.text_grads)}):")
+            for i, grad in enumerate(self.text_grads, 1):
+                lines.append(f"  {i}. {grad}...")  # Truncate for readability
+        if self.numerical_grads:
+            lines.append(f"Numerical Gradient: {self.numerical_grads}")
+        return "\n".join(lines)
