@@ -466,13 +466,28 @@ class OPRO(PromptAlgorithm):
             gradients: Gradients from gradient computer
             new_prompt: New prompt template
         """
-        # Extract scores from feedbacks
+        # Extract scores from feedbacks - AVERAGE scores per metric across batches
         scores = {}
+        score_counts = {}  # Track count for averaging
         for task, feedback_list in feedbacks.items():
-            scores[task.task_name] = {}
+            if task.task_name not in scores:
+                scores[task.task_name] = {}
+                score_counts[task.task_name] = {}
             for fb in feedback_list:
                 if isinstance(fb, NumericFeedback):
-                    scores[task.task_name][fb.metric_name] = fb.value
+                    metric = fb.metric_name
+                    if metric not in scores[task.task_name]:
+                        scores[task.task_name][metric] = 0.0
+                        score_counts[task.task_name][metric] = 0
+                    scores[task.task_name][metric] += fb.value
+                    score_counts[task.task_name][metric] += 1
+        
+        # Compute averages
+        for task_name in scores:
+            for metric in scores[task_name]:
+                count = score_counts[task_name][metric]
+                if count > 0:
+                    scores[task_name][metric] /= count
 
         # Extract grads text
         grads = {}
@@ -610,13 +625,28 @@ class GPO(PromptAlgorithm):
         - loss functions metadata for retrieval
         """
 
-        ## Extract scores per task from feedback
+        ## Extract scores per task from feedback - AVERAGE scores per metric across batches
         scores = {}
+        score_counts = {}  # Track count for averaging
         for task, feedback_list in feedbacks.items():
-            scores[task.task_name] = {}
+            if task.task_name not in scores:
+                scores[task.task_name] = {}
+                score_counts[task.task_name] = {}
             for fb in feedback_list:
                 if isinstance(fb, NumericFeedback):
-                    scores[task.task_name][fb.metric_name] = fb.value
+                    metric = fb.metric_name
+                    if metric not in scores[task.task_name]:
+                        scores[task.task_name][metric] = 0.0
+                        score_counts[task.task_name][metric] = 0
+                    scores[task.task_name][metric] += fb.value
+                    score_counts[task.task_name][metric] += 1
+        
+        # Compute averages
+        for task_name in scores:
+            for metric in scores[task_name]:
+                count = score_counts[task_name][metric]
+                if count > 0:
+                    scores[task_name][metric] /= count
 
         ## Extract gradients as textual descriptions
         # grads = {}
