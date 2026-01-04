@@ -33,6 +33,7 @@ class ObservabilityManager:
         prompts_dir: Directory for storing prompt text files
         run_data: List of step data dictionaries
         current_step_data: Current step's data being accumulated
+        max_steps_in_memory: Maximum number of steps to keep in memory (default: 5)
     """
 
     output_dir: str
@@ -41,12 +42,14 @@ class ObservabilityManager:
     prompts_dir: str
     run_data: List[Dict[str, Any]]
     current_step_data: Dict[str, Any]
+    max_steps_in_memory: int = 5
 
-    def __init__(self, output_dir: str) -> None:
+    def __init__(self, output_dir: str, max_steps_in_memory: int = 5) -> None:
         """Initialize observability manager.
 
         Args:
             output_dir: Directory to store all outputs
+            max_steps_in_memory: Maximum number of steps to keep in memory (default: 5)
         """
         self.output_dir = output_dir
         self.parquet_path = os.path.join(output_dir, "run_logs.parquet")
@@ -58,6 +61,8 @@ class ObservabilityManager:
 
         self.run_data = []
         self.current_step_data = {}
+        self.max_steps_in_memory = max_steps_in_memory
+        self._total_steps_logged = 0  # Track total steps for summary
 
     def log_config(self, config: Dict[str, Any]) -> None:
         """Log run configuration.
@@ -330,8 +335,19 @@ class ObservabilityManager:
             step: Step number
         """
         self.run_data.append(self.current_step_data)
+        self._total_steps_logged += 1
+        
+        # Write to parquet (append mode for incremental saves)
         pd.DataFrame(self.run_data).to_parquet(self.parquet_path, engine="fastparquet")
         print(f"[Observer] Saved run logs → {self.parquet_path}")
+        
+        # Prune old steps from memory to prevent Ray memory overflow
+        if len(self.run_data) > self.max_steps_in_memory:
+            # Keep only the last N steps in memory
+            steps_to_remove = len(self.run_data) - self.max_steps_in_memory
+            self.run_data = self.run_data[steps_to_remove:]
+            print(f"[Observer] Pruned {steps_to_remove} old step(s) from memory, keeping last {self.max_steps_in_memory}")
+        
         self.current_step_data = {}
 
     def log_error(self, step: int, error: str) -> None:
@@ -362,9 +378,8 @@ class ObservabilityManager:
         with open(self.summary_path, "r") as f:
             summary = json.load(f)
 
-        # Add final data
         summary["completed_at"] = datetime.now().isoformat()
-        summary["total_steps"] = len(self.run_data)
+        summary["total_steps"] = self._total_steps_logged
         summary["steps_summary"] = [
             {
                 "step": step_data.get("step"),
