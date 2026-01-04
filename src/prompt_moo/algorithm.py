@@ -28,7 +28,7 @@ from .loss_computer import LossComputer
 from .observability import ObservabilityManager
 from .prompt_optimizer import PromptOptimizer
 from .prompt_template_utils import PromptTemplate
-from .prompt_trajectory import PromptTrajectory, TrajectoryElement
+from .prompt_trajectory import PromptTrajectory, TrajectoryElement, OPROTrajectoryElement, GPOTrajectoryElement
 from .task_predictor import TaskPredictor
 
 
@@ -476,8 +476,11 @@ class OPRO(PromptAlgorithm):
 
         # Extract grads text
         grads = {}
-        for task, grad_list in gradients.items():
-            grads[task.task_name] = " ".join(g.gradient_text for g in grad_list)
+        # for task, grad_list in gradients.items():
+        #     grads[task.task_name] = " ".join(g.gradient_text for g in grad_list)
+        for task_name, task_scores in scores.items():
+            metric_strs = [f"{metric}: {value:.4f}" for metric, value in task_scores.items()]
+            grads[task_name] = ", ".join(metric_strs)
 
         # Extract instructions
         instructions = new_prompt.instruction
@@ -496,7 +499,7 @@ class OPRO(PromptAlgorithm):
                 raise ValueError(f"Unsupported task: {task.task_name}")
 
         # Create trajectory element
-        element = TrajectoryElement(
+        element = OPROTrajectoryElement(
             loss_fns=loss_fns, scores=scores, grads=grads, instructions=instructions
         )
         self.trajectory.push(element)
@@ -616,9 +619,23 @@ class GPO(PromptAlgorithm):
                     scores[task.task_name][fb.metric_name] = fb.value
 
         ## Extract gradients as textual descriptions
+        # grads = {}
+        # for task, grad_list in gradients.items():
+        #     grads[task.task_name] = " ".join(g.gradient_text for g in grad_list)
+        ## GPO uses textual gradients + numerical summary
+        ## Store as list format: [textual_grad_1, ..., textual_grad_N, numerical_summary]
         grads = {}
         for task, grad_list in gradients.items():
-            grads[task.task_name] = " ".join(g.gradient_text for g in grad_list)
+            # Each grad in grad_list is a Textual gradient from LLM
+            textual_grads = [g.gradient_text for g in grad_list]
+            
+            # Add numerical summary ass the last element
+            task_scores = scores.get(task.task_name, {})
+            numerical_summary = ", ".join(f"{metric}: {score:.4f}" for metric, score in task_scores.items())
+
+            # Combine textual gradients and numerical summary
+            all_grads = textual_grads + [f"[Score] {numerical_summary}"]
+            grads[task.task_name] = " | ".join(all_grads)
 
         ## Extract the prompt instruction content
         instructions = new_prompt.instruction
@@ -637,8 +654,17 @@ class GPO(PromptAlgorithm):
                 raise ValueError(f"Unsupported task: {task.task_name}")
 
         ## Create Trajectory Element for retrieval in next steps
-        element = TrajectoryElement(
-            loss_fns=loss_fns, scores=scores, grads=grads, instructions=instructions
+        # Extract textual gradients and numerical summary for GPOTrajectoryElement
+        text_grads_list = []
+        numerical_summary = None
+        for task, grad_list in gradients.items():
+            text_grads_list.extend([g.gradient_text for g in grad_list])
+            task_scores = scores.get(task.task_name, {})
+            numerical_summary = ", ".join(f"{m}: {v:.4f}" for m, v in task_scores.items())
+        
+        element = GPOTrajectoryElement(
+            loss_fns=loss_fns, scores=scores, grads=grads, instructions=instructions,
+            text_grads=text_grads_list, numerical_grads=numerical_summary
         )
         self.trajectory.push(element)
         
