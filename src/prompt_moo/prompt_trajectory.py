@@ -127,9 +127,10 @@ class OPROTrajectoryElement(TrajectoryElement):
         lines = []
         lines.append("Instructions: " + (self.instructions if
             isinstance(self.instructions, str) else json.dumps(self.instructions)))
-        for task_name, score in self.scores.items():
-            for metric, value in score.items():
-                lines.append(f"     {task_name} - {metric}: {value}")
+        lines.append("Scores:")
+        for task_name, task_scores in self.scores.items():
+            for metric_name, value in task_scores.items():
+                lines.append(f"  {task_name} ({metric_name}): {value:.4f}")
         return "\n".join(lines)
 
 class GPOTrajectoryElement(TrajectoryElement):
