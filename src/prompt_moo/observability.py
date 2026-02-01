@@ -329,7 +329,7 @@ class ObservabilityManager:
         }
 
     def _serialize_step(self, step_data: Dict) -> Dict:
-        serailized = {}
+        serialized = {}
         for k, v in step_data.items():
             if isinstance(v, (dict, list)):
                 serialized[k] = json.dumps(v, ensure_ascii=False)
@@ -353,11 +353,11 @@ class ObservabilityManager:
         if os.path.exists(self.parquet_path):
             existing = pd.read_parquet(self.parquet_path)
             combined = pd.concat(
-                [existing, pd.DataFrame([self.current_step_data])],
+                [existing, pd.DataFrame([serialized_row])],
                 ignore_index=True
             )
         else:
-            combined = pd.DataFrame([self.current_step_data])
+            combined = pd.DataFrame([serialized_row])
 
         combined.to_parquet(self.parquet_path, engine="fastparquet")
         print(f"[Observer] Appended step {step} -> {self.parquet_path}")
