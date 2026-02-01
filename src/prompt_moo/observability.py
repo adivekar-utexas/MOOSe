@@ -328,6 +328,16 @@ class ObservabilityManager:
             # "results_df": df,
         }
 
+    def _serialize_step(self, step_data: Dict) -> Dict:
+        serailized = {}
+        for k, v in step_data.items():
+            if isinstance(v, (dict, list)):
+                serialized[k] = json.dumps(v, ensure_ascii=False)
+            else:
+                serialized[k] = v
+
+        return serialized
+
     def log_step_end(self, step: int) -> None:
         """Finalize and write step data.
 
@@ -336,6 +346,8 @@ class ObservabilityManager:
         """
         self.run_data.append(self.current_step_data)
         self._total_steps_logged += 1
+
+        serialized_row = self._serialize_step(self.current_step_data)
 
         ### LOADING existing parquet if it exists
         if os.path.exists(self.parquet_path):
