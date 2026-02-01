@@ -336,10 +336,23 @@ class ObservabilityManager:
         """
         self.run_data.append(self.current_step_data)
         self._total_steps_logged += 1
+
+        ### LOADING existing parquet if it exists
+        if os.path.exists(self.parquet_path):
+            existing = pd.read_parquet(self.parquet_path)
+            combined = pd.concat(
+                [existing, pd.DataFrame([self.current_step_data])],
+                ignore_index=True
+            )
+        else:
+            combined = pd.DataFrame([self.current_step_data])
+
+        combined.to_parquet(self.parquet_path, engine="fastparquet")
+        print(f"[Observer] Appended step {step} -> {self.parquet_path}")
         
-        # Write to parquet (append mode for incremental saves)
-        pd.DataFrame(self.run_data).to_parquet(self.parquet_path, engine="fastparquet")
-        print(f"[Observer] Saved run logs → {self.parquet_path}")
+        # # Write to parquet (append mode for incremental saves)
+        # pd.DataFrame(self.run_data).to_parquet(self.parquet_path, engine="fastparquet")
+        # print(f"[Observer] Saved run logs → {self.parquet_path}")
         
         # Prune old steps from memory to prevent Ray memory overflow
         if len(self.run_data) > self.max_steps_in_memory:
