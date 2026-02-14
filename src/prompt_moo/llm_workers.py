@@ -74,7 +74,7 @@ from typing import Any, List, Optional, Type, TypeVar, Union
 import litellm
 import httpx
 from concurry import async_gather, worker
-from instructor.utils import extract_json_from_codeblock
+# from instructor.utils import extract_json_from_codeblock
 from morphic import Typed
 from pydantic import BaseModel, Field
 
@@ -91,6 +91,31 @@ T = TypeVar("T", bound=BaseModel)
 def estimate_tokens(text: str, *, chars_per_token: float = 3.0) -> int:
     """Rough estimate of token count."""
     return int(len(text) // chars_per_token)
+
+
+def extract_json_from_codeblock(content: str) -> str:
+    """
+    Extract JSON from a string that may contain extra text.
+
+    The function looks for the first '{' and the last '}' in the string and
+    returns the content between them, inclusive. If no braces are found,
+    the original string is returned.
+
+    Args:
+        content: The string that may contain JSON
+
+    Returns:
+        The extracted JSON string
+    """
+
+    first_brace = content.find("{")
+    last_brace = content.rfind("}")
+    if first_brace != -1 and last_brace != -1:
+        json_content = content[first_brace : last_brace + 1]
+    else:
+        json_content = content  # Return as is if no JSON-like content found
+
+    return json_content
 
 
 #@worker(mode="asyncio")

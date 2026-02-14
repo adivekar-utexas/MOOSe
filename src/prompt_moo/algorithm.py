@@ -262,10 +262,10 @@ class PromptAlgorithm(Typed, Registry, ABC):
             observer.finalize()
             if self.verbosity >= 1:
                 print(f"\nTraining complete! Results saved to: {output_dir}")
-            run_logs = pd.DataFrame(observer.run_data)
-            run_logs.to_parquet(
-                os.path.join(output_dir, "run_logs.parquet"), engine="fastparquet"
-            )
+            run_logs = pd.read_parquet(os.path.join(output_dir, "run_logs.parquet"))
+            # run_logs.to_parquet(
+            #     os.path.join(output_dir, "run_logs.parquet"), engine="fastparquet"
+            # )
 
             return {
                 "run_id": run_id,
