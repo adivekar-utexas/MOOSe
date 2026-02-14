@@ -30,7 +30,7 @@ class SingleRunContext(Typed, Registry):
     ) -> "SingleRunContext":
 
         run_directory = os.path.abspath(run_dir)
-        algo_name = os.path.basename(run_dir).split("_")[0]
+        algo_name = os.path.basename(run_directory).split("_")[0]
 
         dataset_config = dataset_con 
 
@@ -91,7 +91,7 @@ class ExptRunContext(Typed, Registry):
     """
 
     _allow_subclass_override: ClassVar[bool] = True
-
+    expt_dir: str
     dataset_config: Dict[str, Any]
     runs: Dict[str, SingleRunContext]
 
@@ -122,6 +122,7 @@ class ExptRunContext(Typed, Registry):
             print(f"{expt_dir} - Not found!")
         
         return cls.of(
+            expt_dir=expt_dir,
             dataset_config=dataset_config,
             runs=runs,
         )
@@ -169,5 +170,4 @@ if __name__ == "__main__":
         dataset=dataset_config,
     )
 
-    print(ctx.runs)
-    
+    print(ctx.expt_dir)
