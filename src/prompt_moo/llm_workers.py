@@ -73,7 +73,8 @@ from typing import Any, List, Optional, Type, TypeVar, Union
 
 import litellm
 import httpx
-from concurry import async_gather, worker
+from concurry.core.synch import async_gather
+from concurry import worker
 # from instructor.utils import extract_json_from_codeblock
 from morphic import Typed
 from pydantic import BaseModel, Field

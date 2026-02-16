@@ -2,8 +2,8 @@ import os, re, json
 from typing import Dict, List, Optional, Union, Any, ClassVar
 from pydantic import BaseModel, Field, conint 
 from morphic import Typed, Registry
-from data_structures import Task 
-from data_input import Dataset
+from .data_structures import Task 
+from .data_input import Dataset
 
 class SingleRunContext(Typed, Registry):
     """

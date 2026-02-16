@@ -2,8 +2,8 @@ import os
 import pandas as pd 
 from typing import Dict, List, Optional, Tuple, ClassVar 
 from morphic import Typed, Registry 
-from data_structures import StepMetricResult, AlgoMetricSeries, ExptMetricReport
-from context_manager import ExptRunContext, SingleRunContext
+from .data_structures import StepMetricResult, AlgoMetricSeries, ExptMetricReport
+from .context_manager import ExptRunContext, SingleRunContext
 from sklearn.metrics import f1_score
 
 
