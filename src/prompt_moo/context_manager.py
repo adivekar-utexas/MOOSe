@@ -30,7 +30,7 @@ class SingleRunContext(Typed, Registry):
     ) -> "SingleRunContext":
 
         run_directory = os.path.abspath(run_dir)
-        algo_name = os.path.basename(run_directory).split("_")[0]
+        algo_name = os.path.basename(run_directory)
 
         dataset_config = dataset_con 
 

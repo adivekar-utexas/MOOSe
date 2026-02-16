@@ -1,138 +1,138 @@
 import os 
 import pandas as pd 
-from typing import Dict, List, Tuple, ClassVar 
+from typing import Dict, List, Optional, Tuple, ClassVar 
 from morphic import Typed, Registry 
-from data_structures import Task 
-from context_manager import ExptRunContext
+from data_structures import StepMetricResult, AlgoMetricSeries, ExptMetricReport
+from context_manager import ExptRunContext, SingleRunContext
 from sklearn.metrics import f1_score
 
-class Analysis(Typed, Registry):
+
+class Calculator(Typed, Registry):
     _allow_subclass_override: ClassVar[bool] = True
 
-    class Calculator(Typed, Registry):
-        _allow_subclass_override: ClassVar[bool] = True
+    @staticmethod 
+    def compute_single_step_metric(
+        *,
+        parquet_path: str, 
+        tasks: Tuple[str, ...],
+        metric: str = "accuracy",
+        step: int = 0,
+        split: str = "eval",
+    ) -> StepMetricResult:
+        """
+        Compute metric (accuracy or f1) for a single eval_step_*.parquet file.
 
-        @staticmethod 
-        def compute_single_step_metric(
-            *,
-            parquet_path: str, 
-            tasks: Tuple[str, ...],
-            metric: str = "accuracy"
-        ) -> Dict[str, float]:
-            """
-            Compute metric (accuracy or f1) for a single eval_step_*.parquet file.
+        Returns:
+            StepMetricResult with task_values mapping task_name -> metric value.
+        """
+        eval_df = pd.read_parquet(parquet_path)
+        task_values: Dict[str, Optional[float]] = {}
+        for t in tasks:
+            gt = f"gt_{t}"
+            pred = f"pred_{t}"
+            
+            if gt not in eval_df.columns or pred not in eval_df.columns:
+                print(f"Column {gt} or {pred} not found in {parquet_path}")
+                task_values[t] = None
+                continue
 
-            Returns:
-                {
-                    task_name: metric_value
-                }
-            """
-            eval_df = pd.read_parquet(parquet_path)
-            results: Dict[str, float] = {}
-            for t in tasks:
-                gt = f"gt_{t}"
-                pred = f"pred_{t}"
-                
-                if gt not in eval_df.columns or pred not in eval_df.columns:
-                    print(f"Column {gt} or {pred} not found in {parquet_path}")
-                    results[t] = None
-                    continue
+            y_true = eval_df[gt]
+            y_pred = eval_df[pred]
+            
+            if metric == "accuracy":
+                task_values[t] = float((y_true == y_pred).mean())
 
-                y_true = eval_df[gt]
-                y_pred = eval_df[pred]
-                
-                if metric == "accuracy":
-                    results[t] = (y_true == y_pred).mean()
+            elif metric == "f1":
+                try: 
+                    y_true_clean = y_true.astype(int)
+                    y_pred_clean = y_pred.astype(int)
+                    if len(y_true_clean) != len(y_pred_clean):
+                        print(f"Length mismatch for {t}")
+                        task_values[t] = None
+                        continue
+                    task_values[t] = float(
+                        f1_score(y_true_clean, y_pred_clean, average="macro", zero_division=0)
+                    )
+                except Exception:
+                    print(f"Failed to compute F1 score for {t}")
+                    task_values[t] = None
 
-                elif metric == "f1":
-                    try: 
-                        y_true_clean = y_true.astype(int)
-                        y_pred_clean = y_pred.astype(int)
-                        if len(y_true_clean) != len(y_pred_clean):
-                            print(f"Length mismatch for {t}")
-                            results[t] = None
-                            continue
-                        results[t] = f1_score(y_true_clean, y_pred_clean, average="macro", zero_division=0)
-                    except Exception:
-                        print(f"Failed to compute F1 score for {t}")
-                        results[t] = None
+            else:
+                raise ValueError(f"Unknown metric: {metric}\nSupported: accuracy, f1")
 
-                else:
-                    raise ValueError(f"Unknown metric: {metric}\nSupported: accuracy, f1")
-                
-            return results 
+        return StepMetricResult.of(
+            step=step,
+            split=split,
+            metric_name=metric,
+            task_values=task_values,
+        )
 
-        @staticmethod
-        def compute_k_step_metric(
-            *,
-            expts: List["ExptRunContext"],
-            k: int = 5,
-            metric: str = "accuracy"
-        ) -> Dict[
-            str,
-            Dict[str, Dict[str, Dict[int, float]]]
-        ]:
-            """
-            Returns:
-            {
-                expt_dir: {
-                    algo_name: {
-                        task_name: {
-                            step: metric_value
-                        }
-                    }
-                }
-            }
-            """
-             
-            final_results: Dict[
-                str,
-                Dict[str, Dict[str, Dict[int, float]]]
-            ] = {}
+    @staticmethod
+    def compute_k_step_metric(
+        *,
+        expts: List["ExptRunContext"],
+        k: int = 5,
+        metric: str = "accuracy",
+        split: str = "eval",
+    ) -> List[ExptMetricReport]:
+        """
+        Compute metrics every *k* steps for each experiment / algorithm.
 
-            for expt in expts:
-                expt_results: Dict[str, Dict[str, Dict[int, float]]] = {}
-                for algo_name, run_ctx, in expt.items():
-                    base_dir = run_ctx.run_dir
-                    tasks = tuple(run_ctx.dataset_config["task_output_formats"].keys())
+        Returns:
+            A list of ExptMetricReport, one per experiment.
+        """
 
-                    algo_results: Dict[str, Dict[int, float]] = {
-                        t : {} for t in tasks 
-                    }
+        reports: List[ExptMetricReport] = []
 
-                    step_files = []
+        for expt in expts:
+            algo_reports: Dict[str, AlgoMetricSeries] = {}
 
-                    for fname in os.listdir(base_dir):
-                        if fname.startswith("eval_step_") and fname.endswith(".parquet"):
-                            step = int(
-                                fname.replace("eval_step_", "").replace(".parquet", "")
-                            )
-                            step_files.append((step, fname))
+            for algo_name, run_ctx in expt.items():
+                base_dir = run_ctx.run_dir
+                tasks = tuple(run_ctx.dataset_config["task_output_formats"].keys())
 
-                    step_files.sort()
-
-                    for step, fname in step_files:
-                        if step % k != 0:
-                            continue
-
-                        path = os.path.join(base_dir, fname)
-
-                        step_metric = (
-                            Analysis.Calculator.compute_single_step_metric(
-                                parquet_path=path,
-                                tasks=tasks,
-                                metric=metric
-                            )
+                # Discover eval parquet files
+                step_files: List[Tuple[int, str]] = []
+                for fname in os.listdir(base_dir):
+                    if fname.startswith("eval_step_") and fname.endswith(".parquet"):
+                        step_num = int(
+                            fname.replace("eval_step_", "").replace(".parquet", "")
                         )
+                        step_files.append((step_num, fname))
 
-                        for t in tasks:
-                            algo_results[t][step] = step_metric[t]
+                step_files.sort()
 
-                    expt_results[algo_name] = algo_results
+                step_results: List[StepMetricResult] = []
+                for step_num, fname in step_files:
+                    if step_num % k != 0:
+                        continue
 
-                final_results[expt.expt_dir] = expt_results
+                    path = os.path.join(base_dir, fname)
+                    step_result = Calculator.compute_single_step_metric(
+                        parquet_path=path,
+                        tasks=tasks,
+                        metric=metric,
+                        step=step_num,
+                        split=split,
+                    )
+                    step_results.append(step_result)
 
-            return final_results
+                algo_reports[algo_name] = AlgoMetricSeries.of(
+                    algo_name=algo_name,
+                    run_ctx=run_ctx,
+                    split=split,
+                    metric_name=metric,
+                    steps=step_results,
+                )
+
+            reports.append(ExptMetricReport.of(
+                expt_ctx=expt,
+                split=split,
+                metric_name=metric,
+                algo_reports=algo_reports,
+            ))
+
+        return reports
 
 
 if __name__ == "__main__":
@@ -158,17 +158,17 @@ if __name__ == "__main__":
         dataset=dataset_config,
     )
 
-    # print(ctx.expt_dir)
-    results = Analysis.Calculator.compute_k_step_metric(
+    reports = Calculator.compute_k_step_metric(
         expts=[ctx],
         k=5,
-        metric="f1",
+        metric="accuracy",
     )
     print("\n=== K-Step Accuracy Results ===\n")
-    for expt_dir, algo_dict in results.items():
-        print(f"Experiment: {expt_dir}")
-        for algo_name, task_dict in algo_dict.items():
+    for report in reports:
+        print(f"Experiment: {report.expt_ctx.expt_dir}")
+        for algo_name, algo_series in report.algo_reports.items():
             print(f"  Algorithm: {algo_name}")
-            for task_name, step_dict in task_dict.items():
-                print(f"    Task: {task_name}")
-                print(f"      Steps: {step_dict}")
+            for step_result in algo_series.steps:
+                print(f"    Step {step_result.step}:")
+                for task_name, value in step_result.task_values.items():
+                    print(f"      {task_name}: {value}")
