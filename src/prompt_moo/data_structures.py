@@ -184,3 +184,56 @@ class OptimizerResult(Typed):
     new_prompt: Any  # PromptTemplate - using Any to avoid circular import issues
     meta_prompt: str
     raw_response: str
+
+# ---------------------------------------------------------------------------
+# Typed metric output classes
+# ---------------------------------------------------------------------------
+
+class StepMetricResult(Typed):
+    """Metric values for every task at a single evaluation step.
+
+    Attributes:
+        step: The optimisation step number.
+        split: Dataset split this evaluation was run on (e.g. "eval").
+        metric_name: Name of the metric (e.g. "accuracy", "f1").
+        task_values: Mapping of task_name -> metric value (None when missing).
+    """
+
+    step: int
+    split: str
+    metric_name: str
+    task_values: Dict[str, Optional[float]]
+
+
+class AlgoMetricSeries(Typed):
+    """Metric series across steps for one algorithm run.
+
+    Attributes:
+        algo_name: Name of the algorithm (directory basename).
+        run_ctx: Reference to the full SingleRunContext for this run.
+        split: Dataset split (e.g. "eval").
+        metric_name: Name of the metric (e.g. "accuracy", "f1").
+        steps: Ordered list of StepMetricResult, one per evaluated step.
+    """
+
+    algo_name: str
+    run_ctx: Any  # SingleRunContext - using Any to avoid circular import
+    split: str
+    metric_name: str
+    steps: List[StepMetricResult]
+
+
+class ExptMetricReport(Typed):
+    """Metric report aggregating all algorithm runs in one experiment.
+
+    Attributes:
+        expt_ctx: Reference to the full ExptRunContext.
+        split: Dataset split (e.g. "eval").
+        metric_name: Name of the metric (e.g. "accuracy", "f1").
+        algo_reports: Mapping of algo_name -> AlgoMetricSeries.
+    """
+
+    expt_ctx: Any  # ExptRunContext - using Any to avoid circular import
+    split: str
+    metric_name: str
+    algo_reports: Dict[str, AlgoMetricSeries]

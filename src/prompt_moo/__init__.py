@@ -28,6 +28,9 @@ from .data_structures import (
     Task,
     TextGradient,
     TextualFeedback,
+    AlgoMetricSeries,
+    ExptMetricReport,
+    StepMetricResult,
 )
 
 # LLM infrastructure
