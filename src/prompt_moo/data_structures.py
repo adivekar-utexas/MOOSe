@@ -237,3 +237,23 @@ class ExptMetricReport(Typed):
     split: str
     metric_name: str
     algo_reports: Dict[str, AlgoMetricSeries]
+
+class TaskMetricResult(Typed):
+    """
+    Metrics computed for a single task at a single step.
+    """
+
+    task_name: str
+    accuracy: Optional[float]
+    f1: Optional[float]
+
+class StepMultiMetricResult(Typed):
+    """
+    All task metrics for a single step.
+    """
+
+    unique_id: str
+    algo_name: str
+    step: int
+    split: str
+    task_metrics: List[Any] # TaskMetricResult - using Any to avoid circular import issues
