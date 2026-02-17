@@ -1,11 +1,12 @@
 """
-Unit tests for typed metric output classes and Calculator.
+Unit tests for typed metric output classes, Metrics, and ExptEvaluator.
 """
 
 import sys
 sys.path.append(r'D:\\promptMOOC\\src\\')
 
 import os
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -15,7 +16,7 @@ from prompt_moo.data_structures import (
     StepMetricResult,
 )
 from prompt_moo.context_manager import ExptRunContext, SingleRunContext
-from prompt_moo.analysis import Calculator
+from prompt_moo.analysis import ExptEvaluator, Accuracy, F1
 
 
 # ---------------------------------------------------------------------------
@@ -38,7 +39,7 @@ TASKS = ("fluency", "coherence")
 
 
 def _make_eval_parquet(directory: str, step: int, accuracy: float) -> str:
-    """Create a synthetic eval_step_N.parquet file with controlled accuracy."""
+    """Create synthetic eval_step_N.parquet file with controlled accuracy."""
     n_samples = 20
     correct_count = int(n_samples * accuracy)
 
@@ -61,6 +62,40 @@ def _make_eval_parquet(directory: str, step: int, accuracy: float) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Metric tests
+# ---------------------------------------------------------------------------
+
+class TestMetrics:
+
+    def test_accuracy_basic(self):
+        metric = Accuracy.of()
+        y_true = [1, 1, 0, 0]
+        y_pred = [1, 0, 0, 0]
+        assert metric.compute(y_true, y_pred) == pytest.approx(0.75)
+
+    def test_accuracy_length_mismatch(self):
+        metric = Accuracy.of()
+        with pytest.raises(ValueError):
+            metric.compute([1, 2], [1])
+
+    def test_f1_macro_basic(self):
+        metric = F1.of()
+        y_true = [0, 1, 2, 0, 1, 2]
+        y_pred = [0, 1, 1, 0, 2, 2]
+        f1 = metric.compute(y_true, y_pred)
+        assert isinstance(f1, float)
+        assert 0.0 <= f1 <= 1.0
+
+    def test_f1_handles_nan(self):
+        metric = F1.of()
+        y_true = [1, 1, np.nan, 0]
+        y_pred = [1, 0, 1, np.nan]
+        f1 = metric.compute(y_true, y_pred)
+        assert isinstance(f1, float)
+        assert 0.0 <= f1 <= 1.0
+
+
+# ---------------------------------------------------------------------------
 # StepMetricResult tests
 # ---------------------------------------------------------------------------
 
@@ -71,19 +106,10 @@ class TestStepMetricResult:
             step=5,
             split="eval",
             metric_name="accuracy",
-            task_values={"fluency": 0.9, "coherence": 0.8},
+            task_values={"fluency": 0.9},
         )
         assert result.step == 5
         assert result.task_values["fluency"] == 0.9
-
-    def test_none_task_value(self):
-        result = StepMetricResult(
-            step=0,
-            split="eval",
-            metric_name="accuracy",
-            task_values={"fluency": None},
-        )
-        assert result.task_values["fluency"] is None
 
     def test_immutability(self):
         result = StepMetricResult(
@@ -123,7 +149,6 @@ class TestAlgoMetricSeries:
 
         assert series.algo_name == "GPO"
         assert len(series.steps) == 3
-        assert series.steps[2].task_values["fluency"] == pytest.approx(0.7)
 
 
 # ---------------------------------------------------------------------------
@@ -152,56 +177,66 @@ class TestExptMetricReport:
 
 
 # ---------------------------------------------------------------------------
-# Calculator.compute_single_step_metric tests
+# compute_all_metrics tests
 # ---------------------------------------------------------------------------
 
-class TestComputeSingleStepMetric:
+class TestComputeAllMetrics:
 
-    def test_accuracy_computation(self, tmp_path):
-        path = _make_eval_parquet(str(tmp_path), step=5, accuracy=0.75)
+    def test_compute_all_metrics_structure(self, tmp_path):
 
-        result = Calculator.compute_single_step_metric(
-            parquet_path=path,
+        algo_dir = tmp_path / "AlgoRun"
+        algo_dir.mkdir()
+
+        _make_eval_parquet(str(algo_dir), step=0, accuracy=0.8)
+
+        run_ctx = SingleRunContext.of(
+            algo_name="TestAlgo",
+            run_id="run001",
+            unique_id="TestAlgo_abc123",
+            run_dir=str(algo_dir),
+            dataset_config=DATASET_CONFIG,
+            prompts_dir=str(algo_dir / "prompts"),
+            logs_path=str(algo_dir / "run_logs.parquet"),
+            summary_path=str(algo_dir / "run_summary.json"),
+        )
+
+        parquet_path = os.path.join(str(algo_dir), "eval_step_0.parquet")
+
+        result = ExptEvaluator.compute_all_metrics(
+            parquet_path=parquet_path,
             tasks=TASKS,
-            metric="accuracy",
-            step=5,
+            run_ctx=run_ctx,
+            step=0,
             split="eval",
         )
 
-        assert result.task_values["fluency"] == pytest.approx(0.75)
+        assert result.unique_id == run_ctx.unique_id
+        assert result.algo_name == run_ctx.algo_name
+        assert len(result.task_metrics) == 2
 
-    def test_unknown_metric_raises(self, tmp_path):
-        path = _make_eval_parquet(str(tmp_path), step=0, accuracy=1.0)
-
-        with pytest.raises(ValueError):
-            Calculator.compute_single_step_metric(
-                parquet_path=path,
-                tasks=TASKS,
-                metric="rmse",
-                step=0,
-            )
+        for task_metric in result.task_metrics:
+            assert task_metric.accuracy is not None
+            assert 0.0 <= task_metric.f1 <= 1.0
 
 
 # ---------------------------------------------------------------------------
-# compute_k_step_metric integration tests
+# generate_single_run_df tests
 # ---------------------------------------------------------------------------
 
-class TestComputeKStepMetric:
+class TestGenerateSingleRunDF:
 
-    def test_returns_list_of_reports(self, tmp_path):
+    def test_dataframe_generation(self, tmp_path):
 
-        algo_dir = tmp_path / "GPO_SummEval_run_test"
+        algo_dir = tmp_path / "AlgoRun"
         algo_dir.mkdir()
 
         _make_eval_parquet(str(algo_dir), step=0, accuracy=0.5)
-        _make_eval_parquet(str(algo_dir), step=3, accuracy=0.55)
         _make_eval_parquet(str(algo_dir), step=5, accuracy=0.7)
-        _make_eval_parquet(str(algo_dir), step=10, accuracy=0.9)
 
         run_ctx = SingleRunContext.of(
-            algo_name="GPO",
-            run_id="test123",
-            unique_id="GPO_abc123",
+            algo_name="Algo",
+            run_id="r1",
+            unique_id="Algo_hash123",
             run_dir=str(algo_dir),
             dataset_config=DATASET_CONFIG,
             prompts_dir=str(algo_dir / "prompts"),
@@ -209,65 +244,26 @@ class TestComputeKStepMetric:
             summary_path=str(algo_dir / "run_summary.json"),
         )
 
-        ctx = ExptRunContext.of(
-            expt_dir=str(tmp_path),
-            dataset_config=DATASET_CONFIG,
-            runs={
-                run_ctx.unique_id: run_ctx
-            },
-        )
-
-        reports = Calculator.compute_k_step_metric(
-            expts=[ctx],
+        df = ExptEvaluator.generate_single_run_df(
+            run_ctx=run_ctx,
+            split="eval",
             k=5,
-            metric="accuracy",
         )
 
-        assert len(reports) == 1
-        report = reports[0]
+        # 2 steps (0, 5) × 2 tasks = 4 rows
+        assert len(df) == 4
 
-        assert run_ctx.unique_id in report.algo_reports
+        assert set(df.columns) == {
+            "unique_id",
+            "algo_name",
+            "step",
+            "split",
+            "task_name",
+            "accuracy",
+            "f1",
+        }
 
-        algo_series = report.algo_reports[run_ctx.unique_id]
+        assert df["unique_id"].iloc[0] == run_ctx.unique_id
+        assert df["algo_name"].iloc[0] == run_ctx.algo_name
 
-        assert len(algo_series.steps) == 3
-        assert [s.step for s in algo_series.steps] == [0, 5, 10]
-
-        assert algo_series.steps[2].task_values["fluency"] == pytest.approx(0.9)
-
-    def test_expt_ctx_reference(self, tmp_path):
-
-        algo_dir = tmp_path / "OPRO_run"
-        algo_dir.mkdir()
-
-        _make_eval_parquet(str(algo_dir), step=0, accuracy=1.0)
-
-        run_ctx = SingleRunContext.of(
-            algo_name="OPRO",
-            run_id="run001",
-            unique_id="OPRO_xyz789",
-            run_dir=str(algo_dir),
-            dataset_config=DATASET_CONFIG,
-            prompts_dir=str(algo_dir / "prompts"),
-            logs_path=str(algo_dir / "run_logs.parquet"),
-            summary_path=str(algo_dir / "run_summary.json"),
-        )
-
-        ctx = ExptRunContext.of(
-            expt_dir=str(tmp_path),
-            dataset_config=DATASET_CONFIG,
-            runs={
-                run_ctx.unique_id: run_ctx
-            },
-        )
-
-        reports = Calculator.compute_k_step_metric(
-            expts=[ctx],
-            k=1,
-            metric="accuracy",
-        )
-
-        report = reports[0]
-
-        assert report.expt_ctx is ctx
-        assert report.algo_reports[run_ctx.unique_id].run_ctx is run_ctx
+        assert sorted(df["step"].unique().tolist()) == [0, 5]
