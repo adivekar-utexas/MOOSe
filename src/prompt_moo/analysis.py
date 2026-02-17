@@ -1,139 +1,85 @@
 import os 
 import pandas as pd 
+import numpy as np
 from typing import Dict, List, Optional, Tuple, ClassVar 
 from morphic import Typed, Registry 
 from .data_structures import StepMetricResult, AlgoMetricSeries, ExptMetricReport, TaskMetricResult, StepMetricResult, StepMultiMetricResult
 from .context_manager import ExptRunContext, SingleRunContext
-from sklearn.metrics import f1_score
 
 
-class Calculator(Typed, Registry):
+class Analysis(Typed, Registry):
     _allow_subclass_override: ClassVar[bool] = True
 
-    @staticmethod 
-    def compute_single_step_metric(
-        *,
-        parquet_path: str, 
-        tasks: Tuple[str, ...],
-        metric: str = "accuracy",
-        step: int = 0,
-        split: str = "eval",
-    ) -> StepMetricResult:
-        """
-        Compute metric (accuracy or f1) for a single eval_step_*.parquet file.
 
-        Returns:
-            StepMetricResult with task_values mapping task_name -> metric value.
-        """
-        eval_df = pd.read_parquet(parquet_path)
-        task_values: Dict[str, Optional[float]] = {}
-        for t in tasks:
-            gt = f"gt_{t}"
-            pred = f"pred_{t}"
-            
-            if gt not in eval_df.columns or pred not in eval_df.columns:
-                print(f"Column {gt} or {pred} not found in {parquet_path}")
-                task_values[t] = None
-                continue
+####################### METRIC SUBCLASS #######################
 
-            y_true = eval_df[gt]
-            y_pred = eval_df[pred]
-            
-            if metric == "accuracy":
-                task_values[t] = float((y_true == y_pred).mean())
+class Metric(Analysis):
+    """
+    Base metric class.
+    """
+    name: str 
+    def compute(self, y_true, y_pred) -> float:
+        raise NotImplementedError
 
-            elif metric == "f1":
-                try: 
-                    y_true_clean = y_true.astype(int)
-                    y_pred_clean = y_pred.astype(int)
-                    if len(y_true_clean) != len(y_pred_clean):
-                        print(f"Length mismatch for {t}")
-                        task_values[t] = None
-                        continue
-                    task_values[t] = float(
-                        f1_score(y_true_clean, y_pred_clean, average="macro", zero_division=0)
-                    )
-                except Exception:
-                    print(f"Failed to compute F1 score for {t}")
-                    task_values[t] = None
+class Accuracy(Metric):
+    """
+    Accuracy metric.
+    """
+    name: str = "accuracy"
+    def compute(self, y_true, y_pred) -> float:
+        y_true =  np.array(y_true)
+        y_pred = np.array(y_pred)
 
+        if len(y_true) != len(y_pred):
+            raise ValueError("y_true and y_pred must have the same length")
+
+        if len(y_true) == 0:
+            return 0.0
+
+        return float((y_true == y_pred).mean())
+
+class F1(Metric):
+    name: str = "f1"
+    average: str = "macro"
+
+    def compute(self, y_true, y_pred) -> float:
+
+        y_true = np.array(y_true)
+        y_pred = np.array(y_pred)
+
+        mask = ~pd.isna(y_true) & ~pd.isna(y_pred)
+        y_true = y_true[mask]
+        y_pred = y_pred[mask]
+
+        if len(y_true) == 0:
+            return 0.0
+
+        classes = np.unique(np.concatenate([y_true, y_pred]))
+        f1_scores = []
+
+        for cls in classes:
+            tp = np.sum((y_true == cls) & (y_pred == cls))
+            fp = np.sum((y_true != cls) & (y_pred == cls))
+            fn = np.sum((y_true == cls) & (y_pred != cls))
+
+            precision = tp / (tp + fp) if (tp + fp) > 0 else 0.0
+            recall = tp / (tp + fn) if (tp + fn) > 0 else 0.0
+
+            if precision + recall == 0:
+                f1 = 0.0
             else:
-                raise ValueError(f"Unknown metric: {metric}\nSupported: accuracy, f1")
+                f1 = 2 * precision * recall / (precision + recall)
 
-        return StepMetricResult.of(
-            step=step,
-            split=split,
-            metric_name=metric,
-            task_values=task_values,
-        )
+            f1_scores.append(f1)
 
-    @staticmethod
-    def compute_k_step_metric(
-        *,
-        expts: List["ExptRunContext"],
-        k: int = 5,
-        metric: str = "accuracy",
-        split: str = "eval",
-    ) -> List[ExptMetricReport]:
-        """
-        Compute metrics every *k* steps for each experiment / algorithm.
+        return float(np.mean(f1_scores))
 
-        Returns:
-            A list of ExptMetricReport, one per experiment.
-        """
+###################### VISUALIZATION SUBCLASS ##############################
 
-        reports: List[ExptMetricReport] = []
 
-        for expt in expts:
-            algo_reports: Dict[str, AlgoMetricSeries] = {}
 
-            for unique_id, run_ctx in expt.items():
-                base_dir = run_ctx.run_dir
-                tasks = tuple(run_ctx.dataset_config["task_output_formats"].keys())
-
-                # Discover eval parquet files
-                step_files: List[Tuple[int, str]] = []
-                for fname in os.listdir(base_dir):
-                    if fname.startswith("eval_step_") and fname.endswith(".parquet"):
-                        step_num = int(
-                            fname.replace("eval_step_", "").replace(".parquet", "")
-                        )
-                        step_files.append((step_num, fname))
-
-                step_files.sort()
-
-                step_results: List[StepMetricResult] = []
-                for step_num, fname in step_files:
-                    if step_num % k != 0:
-                        continue
-
-                    path = os.path.join(base_dir, fname)
-                    step_result = Calculator.compute_single_step_metric(
-                        parquet_path=path,
-                        tasks=tasks,
-                        metric=metric,
-                        step=step_num,
-                        split=split,
-                    )
-                    step_results.append(step_result)
-
-                algo_reports[unique_id] = AlgoMetricSeries.of(
-                    algo_name=run_ctx.algo_name,
-                    run_ctx=run_ctx,
-                    split=split,
-                    metric_name=metric,
-                    steps=step_results,
-                )
-
-            reports.append(ExptMetricReport.of(
-                expt_ctx=expt,
-                split=split,
-                metric_name=metric,
-                algo_reports=algo_reports,
-            ))
-
-        return reports
-
+class ExptEvaluator(Typed, Registry):
+    _allow_subclass_override: ClassVar[bool] = True
 
     @staticmethod
     def compute_all_metrics(
@@ -151,6 +97,9 @@ class Calculator(Typed, Registry):
 
         eval_df = pd.read_parquet(parquet_path)
         task_results : List[TaskMetricResult] = []
+
+        accuracy_metric = Accuracy.of()
+        f1_metric = F1.of()
 
         for t in tasks:
             gt = f"gt_{t}"
@@ -172,15 +121,8 @@ class Calculator(Typed, Registry):
             y_true = eval_df[gt]
             y_pred = eval_df[pred]
 
-            accuracy = float((y_true == y_pred).mean())
-
-            # f1 = float(f1_score(
-            #     y_true,
-            #     y_pred,
-            #     average="macro",
-            #     zero_division=0,
-            # ))
-            f1 = 0.3
+            accuracy = accuracy_metric.compute(y_true, y_pred)
+            f1 = f1_metric.compute(y_true, y_pred)
         
             task_results.append(
                 TaskMetricResult.of(
@@ -225,7 +167,7 @@ class Calculator(Typed, Registry):
 
             path = os.path.join(base_dir, fname)
             
-            step_result = Calculator.compute_all_metrics(
+            step_result = ExptEvaluator.compute_all_metrics(
                 parquet_path=path,
                 tasks=tasks,
                 run_ctx=run_ctx,
@@ -272,26 +214,10 @@ if __name__ == "__main__":
 
     print(ctx.keys())
 
-    gpo_results : pd.DataFrame = Calculator.generate_single_run_df(
+    gpo_results : pd.DataFrame = ExptEvaluator.generate_single_run_df(
         run_ctx=ctx['OPRO_220515'],
         split="test",
         k=5,
     )
 
     print(gpo_results)
-
-    # reports = Calculator.compute_k_step_metric(
-    #     expts=[ctx],
-    #     k=5,
-    #     metric="accuracy",
-    # )
-    # print("\n=== K-Step Accuracy Results ===\n")
-    # for report in reports:
-    #     print(f"Experiment: {report.expt_ctx.expt_dir}")
-    #     for unique_id, algo_series in report.algo_reports.items():
-    #         print(f"  Algorithm: {algo_series.algo_name}")
-    #         for step_result in algo_series.steps:
-    #             print(f"    Step {step_result.step}:")
-    #             for task_name, value in step_result.task_values.items():
-    #                 print(f"      {task_name}: {value}")
-
