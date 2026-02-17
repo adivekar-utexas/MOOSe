@@ -87,7 +87,7 @@ class Calculator(Typed, Registry):
         for expt in expts:
             algo_reports: Dict[str, AlgoMetricSeries] = {}
 
-            for algo_name, run_ctx in expt.items():
+            for unique_id, run_ctx in expt.items():
                 base_dir = run_ctx.run_dir
                 tasks = tuple(run_ctx.dataset_config["task_output_formats"].keys())
 
@@ -117,8 +117,8 @@ class Calculator(Typed, Registry):
                     )
                     step_results.append(step_result)
 
-                algo_reports[algo_name] = AlgoMetricSeries.of(
-                    algo_name=algo_name,
+                algo_reports[unique_id] = AlgoMetricSeries.of(
+                    algo_name=run_ctx.algo_name,
                     run_ctx=run_ctx,
                     split=split,
                     metric_name=metric,
@@ -136,7 +136,7 @@ class Calculator(Typed, Registry):
 
 
 if __name__ == "__main__":
-    dir_path = "./outputs/1_t"
+    dir_path = "../outputs/1_t"
     dataset_config = {
         "prompt_prefix": "Evaluate the summary. Output JSON with the requested metric scores. Do NOT include reasoning or explanations. Each metric should contain a single integer. Formats like '4/5' or '4|5' are invalid.",
         "task_output_formats": {
@@ -155,7 +155,7 @@ if __name__ == "__main__":
 
     ctx = ExptRunContext.build(
         expt_dir=dir_path,
-        dataset=dataset_config,
+        dataset_configuration=dataset_config,
     )
 
     reports = Calculator.compute_k_step_metric(
@@ -166,8 +166,8 @@ if __name__ == "__main__":
     print("\n=== K-Step Accuracy Results ===\n")
     for report in reports:
         print(f"Experiment: {report.expt_ctx.expt_dir}")
-        for algo_name, algo_series in report.algo_reports.items():
-            print(f"  Algorithm: {algo_name}")
+        for unique_id, algo_series in report.algo_reports.items():
+            print(f"  Algorithm: {algo_series.algo_name}")
             for step_result in algo_series.steps:
                 print(f"    Step {step_result.step}:")
                 for task_name, value in step_result.task_values.items():
