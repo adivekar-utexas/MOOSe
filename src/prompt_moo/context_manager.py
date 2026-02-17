@@ -1,7 +1,8 @@
-import os, re, json
+import os, re, json, hashlib
 from typing import Dict, List, Optional, Union, Any, ClassVar
 from pydantic import BaseModel, Field, conint 
 from morphic import Typed, Registry
+# from morphic.string import hash as hash_str
 from .data_structures import Task 
 from .data_input import Dataset
 
@@ -13,6 +14,9 @@ class SingleRunContext(Typed, Registry):
     _allow_subclass_override: ClassVar[bool] = True
 
     algo_name: str 
+    run_id: Optional[str]
+    unique_id: str 
+
     run_dir: str 
 
     dataset_config: Dict[str, Any]
@@ -30,21 +34,42 @@ class SingleRunContext(Typed, Registry):
     ) -> "SingleRunContext":
 
         run_directory = os.path.abspath(run_dir)
-        algo_name = os.path.basename(run_directory)
+
+        summary_path = os.path.join(run_directory, "run_summary.json")
+        algo_name = "unknown"
+        run_id = None 
+
+        if os.path.exists(summary_path):
+            with open(summary_path, "r") as f:
+                summary = json.load(f)
+
+                summary_config = summary.get("config", {})
+
+                algo_name = summary_config.get("algo_name") or summary_config.get("algorithm") or "unknown"
+
+                run_id = summary.get("run_id", None)
+
+        hash_input = f"{run_directory}_{run_id}"
+        # short_hash = hash_str(hash_input)[:6]
+        short_hash = hashlib.md5(hash_input.encode()).hexdigest()[:6]
+
+        unique_id = f"{algo_name}_{short_hash}"
 
         dataset_config = dataset_con 
 
         return cls.of(
             algo_name=algo_name,
             run_dir=run_directory,
+            unique_id=unique_id,
+            run_id=run_id,
             dataset_config=dataset_config,
             prompts_dir=os.path.join(run_directory, "prompts"),
             logs_path=os.path.join(run_directory, "run_logs.parquet"),
-            summary_path=os.path.join(run_directory, "run_summary.json"),
+            summary_path=summary_path,
         )
 
     
-        # ---------------------------------------------------------
+    # ---------------------------------------------------------
     # Filesystem checks
     # ---------------------------------------------------------
     def has_prompts(self) -> bool:
@@ -63,16 +88,14 @@ class SingleRunContext(Typed, Registry):
         if self.has_summary():
             with open(self.summary_path, "r") as f:
                 return json.load(f)
+
+        print(f"No run_summary.json found in {self.run_dir}.")
         return None
 
     def status(self) -> str:
-        """
-        Returns:
-            'completed', 'running', 'not_started', or 'error'
-        """
         summary = self.load_summary()
 
-        if summary and summary.get("status") == "completed":
+        if summary and summary.get("completed_at"):
             return "completed"
 
         if self.has_logs():
@@ -93,30 +116,32 @@ class ExptRunContext(Typed, Registry):
     _allow_subclass_override: ClassVar[bool] = True
     expt_dir: str
     dataset_config: Dict[str, Any]
-    runs: Dict[str, SingleRunContext]
+    runs: Dict[str, SingleRunContext] ## Key = unique_id for each SingleRunContext
 
     @classmethod 
     def build(
         cls, 
         *,
         expt_dir: str,
-        dataset: Dict[str, Any]
+        dataset_configuration: Dict[str, Any]
     ) -> "ExptRunContext": 
 
         expt_dir = os.path.abspath(expt_dir)
-        dataset_config = dataset 
+        dataset_config = dataset_configuration 
 
         runs : Dict[str, SingleRunContext] = {} 
         if os.path.isdir(expt_dir):
+            # print(f"Found expt_dir: {expt_dir}")
             for item in os.listdir(expt_dir):
                 run_dir = os.path.join(expt_dir, item)
 
                 if os.path.isdir(run_dir):
+                    # print(f"Found run_dir: {run_dir}")
                     ctx = SingleRunContext.produce(
                         run_dir=run_dir,
                         dataset_con=dataset_config,
                     )
-                    runs[ctx.algo_name] = ctx
+                    runs[ctx.unique_id] = ctx
 
         else:
             print(f"{expt_dir} - Not found!")
@@ -148,7 +173,7 @@ class ExptRunContext(Typed, Registry):
 
 
 if __name__ == "__main__":
-    dir_path = "./outputs/1_t"
+    dir_path = "../outputs/1_t"
     dataset_config = {
         "prompt_prefix": "Evaluate the summary. Output JSON with the requested metric scores. Do NOT include reasoning or explanations. Each metric should contain a single integer. Formats like '4/5' or '4|5' are invalid.",
         "task_output_formats": {
@@ -167,7 +192,7 @@ if __name__ == "__main__":
 
     ctx = ExptRunContext.build(
         expt_dir=dir_path,
-        dataset=dataset_config,
+        dataset_configuration=dataset_config,
     )
 
-    print(ctx.expt_dir)
+    print(ctx.runs.keys())
