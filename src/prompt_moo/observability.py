@@ -71,13 +71,25 @@ class ObservabilityManager:
             config: Configuration dictionary with all hyperparameters
         """
         run_id = datetime.now().strftime("%Y%m%d_%H%M%S")
+
+        # On resume: preserve existing steps_summary from prior run
+        existing_steps: List[Dict[str, Any]] = []
+        if os.path.exists(self.summary_path):
+            try:
+                with open(self.summary_path, "r") as f:
+                    prev = json.load(f)
+                existing_steps = prev.get("steps_summary", [])
+                self._total_steps_logged = len(existing_steps)
+            except Exception:
+                pass
+
         with open(self.summary_path, "w") as f:
             json.dump(
                 {
                     "run_id": run_id,
                     "started_at": datetime.now().isoformat(),
                     "config": config,
-                    "steps_summary": [],
+                    "steps_summary": existing_steps,
                 },
                 f,
                 indent=2,

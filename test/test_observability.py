@@ -108,3 +108,34 @@ class TestRunSummaryStepTracking:
         assert summary["steps_summary"][0]["has_evaluation"] is False
         assert summary["steps_summary"][1]["has_evaluation"] is True
         assert summary["steps_summary"][2]["has_evaluation"] is False
+
+    def test_resume_preserves_prior_steps(self, tmp_path):
+        """When a run resumes from step 6, steps 0-5 from the prior run must be preserved."""
+        output_dir = str(tmp_path / "run_output")
+        os.makedirs(output_dir, exist_ok=True)
+
+        # First run: steps 0-5, then simulate a crash (no finalize)
+        mgr1 = ObservabilityManager(output_dir=output_dir, max_steps_in_memory=3)
+        mgr1.log_config({"algorithm": "TEST", "steps": 21})
+        for step in range(6):
+            mgr1.log_step_start(step)
+            mgr1.log_step_end(step)
+        # Crash — no finalize()
+
+        # Resumed run: steps 6-20
+        mgr2 = ObservabilityManager(output_dir=output_dir, max_steps_in_memory=3)
+        mgr2.log_config({"algorithm": "TEST", "steps": 21, "start_step": 6})
+        for step in range(6, 21):
+            mgr2.log_step_start(step)
+            mgr2.log_step_end(step)
+        mgr2.finalize()
+
+        with open(mgr2.summary_path, "r") as f:
+            summary = json.load(f)
+
+        # All 21 steps must be present
+        assert len(summary["steps_summary"]) == 21
+        assert summary["total_steps"] == 21
+
+        recorded_steps = [entry["step"] for entry in summary["steps_summary"]]
+        assert recorded_steps == list(range(21))
