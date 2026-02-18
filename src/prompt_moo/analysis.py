@@ -1,9 +1,15 @@
 import os 
 import pandas as pd 
 import numpy as np
+
+import hvplot.pandas  # required for hvplot
+import holoviews as hv
+hv.extension("bokeh")
+
 from typing import Dict, List, Optional, Tuple, ClassVar 
 from morphic import Typed, Registry 
-from .data_structures import StepMetricResult, AlgoMetricSeries, ExptMetricReport, TaskMetricResult, StepMetricResult, StepMultiMetricResult
+
+from .data_structures import TaskMetricResult, StepMultiMetricResult
 from .context_manager import ExptRunContext, SingleRunContext
 
 
@@ -76,6 +82,78 @@ class F1(Metric):
 
 ###################### VISUALIZATION SUBCLASS ##############################
 
+class Visualizer(Analysis):
+    _allow_subclass_override: ClassVar[bool] = True
+
+    def render(self) -> None:
+        raise NotImplementedError
+
+
+class LinePlot(Visualizer):
+    """
+    Line plot for a SINGLE RUN.
+
+    Expects DataFrame from:
+        Evaluator.generate_single_run_df(...)
+    """
+
+    df: pd.DataFrame
+    metric: str = "accuracy"
+    metric_colors: Optional[Dict[str, str]] = None
+    title: Optional[str] = None
+
+    def render(self):
+
+        if self.df.empty:
+            raise ValueError("Provided DataFrame is empty")
+
+        if self.metric not in {"accuracy", "f1"}:
+            raise ValueError("metric must be 'accuracy' or 'f1'")
+
+        plot = None
+        tasks = self.df["task_name"].unique()
+
+        for task in tasks:
+
+            task_df = (
+                self.df[self.df["task_name"] == task]
+                .sort_values("step")
+            )
+
+            color = None
+            if self.metric_colors:
+                color = self.metric_colors.get(task)
+
+            # Line (Curve)
+            line = task_df.hvplot.line(
+                x="step",
+                y=self.metric,
+                color=color,
+                line_width=2,
+                label=task.capitalize(),
+            )
+
+            # Markers (Scatter)
+            markers = task_df.hvplot.scatter(
+                x="step",
+                y=self.metric,
+                color=color,
+                size=60,
+            )
+
+            combined = line * markers
+
+            plot = combined if plot is None else (plot * combined)
+
+        return plot.opts(
+            title=self.title,
+            width=600,
+            height=420,
+            xlabel="Step",
+            ylabel=self.metric.capitalize(),
+            ylim=(0, 1),
+            legend_position="right",
+        )
 
 
 class ExptEvaluator(Typed, Registry):
@@ -212,12 +290,40 @@ if __name__ == "__main__":
         dataset_configuration=dataset_config,
     )
 
-    print(ctx.keys())
-
-    gpo_results : pd.DataFrame = ExptEvaluator.generate_single_run_df(
-        run_ctx=ctx['OPRO_220515'],
+    opro_results = ExptEvaluator.generate_single_run_df(
+        run_ctx=ctx["OPRO_220515"],
         split="test",
         k=5,
     )
 
-    print(gpo_results)
+    plot = LinePlot.of(
+        df=opro_results,
+        metric="f1",
+        metric_colors={
+            "fluency": "#2ca02c",
+            "coherence": "#1f77b4",
+            "relevance": "#9467bd",
+            "consistency": "#ff7f0e",
+        },
+        title="OPRO - SummEval"
+    )
+
+    hv.save(plot.render(), "plot.html")
+    print("Saved plot to plot.html")
+
+    # print(ctx.keys())
+    # results = {}
+
+    # for algo_id, expt_ctx in ctx.items():
+    #     algo_id_result = ExptEvaluator.generate_single_run_df(
+    #         run_ctx=expt_ctx,
+    #         split="test",
+    #         k=5,
+    #     )
+    #     results[algo_id] = algo_id_result
+
+    # for algo_id, result in results.items():
+    #     print(algo_id)
+    #     print('#' * 35, f"{algo_id}", '#' * 35)
+    #     print(result)
+    #     print('\n')
