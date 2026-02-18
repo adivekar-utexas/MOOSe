@@ -296,34 +296,34 @@ if __name__ == "__main__":
         k=5,
     )
 
-    plot = LinePlot.of(
-        df=opro_results,
-        metric="f1",
-        metric_colors={
-            "fluency": "#2ca02c",
-            "coherence": "#1f77b4",
-            "relevance": "#9467bd",
-            "consistency": "#ff7f0e",
-        },
-        title="OPRO - SummEval"
-    )
+    # plot = LinePlot.of(
+    #     df=opro_results,
+    #     metric="f1",
+    #     metric_colors={
+    #         "fluency": "#2ca02c",
+    #         "coherence": "#1f77b4",
+    #         "relevance": "#9467bd",
+    #         "consistency": "#ff7f0e",
+    #     },
+    #     title="OPRO - SummEval"
+    # )
 
-    hv.save(plot.render(), "plot.html")
-    print("Saved plot to plot.html")
+    # hv.save(plot.render(), "plot.html")
+    # print("Saved plot to plot.html")
 
-    # print(ctx.keys())
-    # results = {}
+    print(ctx.keys())
+    results = {}
 
-    # for algo_id, expt_ctx in ctx.items():
-    #     algo_id_result = ExptEvaluator.generate_single_run_df(
-    #         run_ctx=expt_ctx,
-    #         split="test",
-    #         k=5,
-    #     )
-    #     results[algo_id] = algo_id_result
+    for algo_id, expt_ctx in ctx.items():
+        algo_id_result = ExptEvaluator.generate_single_run_df(
+            run_ctx=expt_ctx,
+            split="test",
+            k=5,
+        )
+        results[algo_id] = algo_id_result
 
-    # for algo_id, result in results.items():
-    #     print(algo_id)
-    #     print('#' * 35, f"{algo_id}", '#' * 35)
-    #     print(result)
-    #     print('\n')
+    for algo_id, result in results.items():
+        print(algo_id)
+        print('#' * 35, f"{algo_id}", '#' * 35)
+        print(result)
+        print('\n')
