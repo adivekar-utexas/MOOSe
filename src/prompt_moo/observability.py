@@ -77,6 +77,7 @@ class ObservabilityManager:
                     "run_id": run_id,
                     "started_at": datetime.now().isoformat(),
                     "config": config,
+                    "steps_summary": [],
                 },
                 f,
                 indent=2,
@@ -361,11 +362,22 @@ class ObservabilityManager:
 
         combined.to_parquet(self.parquet_path, engine="fastparquet")
         print(f"[Observer] Appended step {step} -> {self.parquet_path}")
-        
-        # # Write to parquet (append mode for incremental saves)
-        # pd.DataFrame(self.run_data).to_parquet(self.parquet_path, engine="fastparquet")
-        # print(f"[Observer] Saved run logs → {self.parquet_path}")
-        
+
+        # Write step summary entry to disk (preserves full history on disk)
+        step_entry = {
+            "step": self.current_step_data.get("step"),
+            "timestamp": self.current_step_data.get("timestamp"),
+            "has_evaluation": "evaluation" in self.current_step_data,
+        }
+        try:
+            with open(self.summary_path, "r") as f:
+                summary = json.load(f)
+            summary.setdefault("steps_summary", []).append(step_entry)
+            with open(self.summary_path, "w") as f:
+                json.dump(summary, f, indent=2)
+        except Exception as e:
+            print(f"[Observer] Warning: could not update run_summary.json: {e}")
+
         # Prune old steps from memory to prevent Ray memory overflow
         if len(self.run_data) > self.max_steps_in_memory:
             # Keep only the last N steps in memory
@@ -399,20 +411,13 @@ class ObservabilityManager:
 
     def finalize(self) -> None:
         """Finalize the run and write summary."""
-        # Read existing summary
+        # Read existing summary (steps_summary is already complete on disk)
         with open(self.summary_path, "r") as f:
             summary = json.load(f)
 
         summary["completed_at"] = datetime.now().isoformat()
         summary["total_steps"] = self._total_steps_logged
-        summary["steps_summary"] = [
-            {
-                "step": step_data.get("step"),
-                "timestamp": step_data.get("timestamp"),
-                "has_evaluation": "evaluation" in step_data,
-            }
-            for step_data in self.run_data
-        ]
+        # steps_summary already written incrementally by log_step_end()
 
         # Write updated summary
         with open(self.summary_path, "w") as f:
