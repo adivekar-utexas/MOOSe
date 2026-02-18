@@ -39,6 +39,7 @@ class ObservabilityManager:
     output_dir: str
     parquet_path: str
     summary_path: str
+    steps_jsonl_path: str
     prompts_dir: str
     run_data: List[Dict[str, Any]]
     current_step_data: Dict[str, Any]
@@ -54,6 +55,7 @@ class ObservabilityManager:
         self.output_dir = output_dir
         self.parquet_path = os.path.join(output_dir, "run_logs.parquet")
         self.summary_path = os.path.join(output_dir, "run_summary.json")
+        self.steps_jsonl_path = os.path.join(output_dir, "steps_summary.jsonl")
         self.prompts_dir = os.path.join(output_dir, "prompts")
 
         # Create directories
@@ -72,14 +74,11 @@ class ObservabilityManager:
         """
         run_id = datetime.now().strftime("%Y%m%d_%H%M%S")
 
-        # On resume: preserve existing steps_summary from prior run
-        existing_steps: List[Dict[str, Any]] = []
-        if os.path.exists(self.summary_path):
+        # On resume: count existing JSONL lines from prior run
+        if os.path.exists(self.steps_jsonl_path):
             try:
-                with open(self.summary_path, "r") as f:
-                    prev = json.load(f)
-                existing_steps = prev.get("steps_summary", [])
-                self._total_steps_logged = len(existing_steps)
+                with open(self.steps_jsonl_path, "r") as f:
+                    self._total_steps_logged = sum(1 for line in f if line.strip())
             except Exception:
                 pass
 
@@ -89,7 +88,6 @@ class ObservabilityManager:
                     "run_id": run_id,
                     "started_at": datetime.now().isoformat(),
                     "config": config,
-                    "steps_summary": existing_steps,
                 },
                 f,
                 indent=2,
@@ -375,20 +373,17 @@ class ObservabilityManager:
         combined.to_parquet(self.parquet_path, engine="fastparquet")
         print(f"[Observer] Appended step {step} -> {self.parquet_path}")
 
-        # Write step summary entry to disk (preserves full history on disk)
+        # Append step summary entry to JSONL (streaming-friendly, crash-safe)
         step_entry = {
             "step": self.current_step_data.get("step"),
             "timestamp": self.current_step_data.get("timestamp"),
             "has_evaluation": "evaluation" in self.current_step_data,
         }
         try:
-            with open(self.summary_path, "r") as f:
-                summary = json.load(f)
-            summary.setdefault("steps_summary", []).append(step_entry)
-            with open(self.summary_path, "w") as f:
-                json.dump(summary, f, indent=2)
+            with open(self.steps_jsonl_path, "a") as f:
+                f.write(json.dumps(step_entry) + "\n")
         except Exception as e:
-            print(f"[Observer] Warning: could not update run_summary.json: {e}")
+            print(f"[Observer] Warning: could not append to steps_summary.jsonl: {e}")
 
         # Prune old steps from memory to prevent Ray memory overflow
         if len(self.run_data) > self.max_steps_in_memory:
@@ -406,31 +401,58 @@ class ObservabilityManager:
             step: Step number where error occurred
             error: Error message
         """
+        error_at = datetime.now().isoformat()
+        # Append error entry to JSONL
+        try:
+            error_entry = {
+                "type": "error",
+                "step": step,
+                "error": error,
+                "error_at": error_at,
+            }
+            with open(self.steps_jsonl_path, "a") as f:
+                f.write(json.dumps(error_entry) + "\n")
+        except Exception as e:
+            print(f"[Observer] Error JSONL append failed: {e}")
+
+        # Also write error fields to run_summary.json for check_run_status compatibility
         try:
             with open(self.summary_path, "r") as f:
                 summary = json.load(f)
 
             summary["error"] = error
             summary["error_step"] = step
-            summary["error_at"] = datetime.now().isoformat()
+            summary["error_at"] = error_at
 
             with open(self.summary_path, "w") as f:
                 json.dump(summary, f, indent=2)
 
             print(f"[Observer] Error logged → {self.summary_path}")
         except Exception as e:
-            print(f"[Observer] Error logging failed: {e}")
+            print(f"[Observer] Error summary update failed: {e}")
 
     def finalize(self) -> None:
-        """Finalize the run and write summary."""
-        # Read existing summary (steps_summary is already complete on disk)
+        """Finalize the run: merge JSONL into run_summary.json."""
+        # Read existing summary
         with open(self.summary_path, "r") as f:
             summary = json.load(f)
 
+        # Merge steps from JSONL into summary
+        steps_summary = []
+        if os.path.exists(self.steps_jsonl_path):
+            with open(self.steps_jsonl_path, "r") as f:
+                for line in f:
+                    line = line.strip()
+                    if line:
+                        entry = json.loads(line)
+                        # Only include step entries (skip error entries)
+                        if "type" not in entry or entry["type"] != "error":
+                            steps_summary.append(entry)
+
         summary["completed_at"] = datetime.now().isoformat()
         summary["total_steps"] = self._total_steps_logged
-        # steps_summary already written incrementally by log_step_end()
+        summary["steps_summary"] = steps_summary
 
-        # Write updated summary
+        # Write final merged summary
         with open(self.summary_path, "w") as f:
             json.dump(summary, f, indent=2)
