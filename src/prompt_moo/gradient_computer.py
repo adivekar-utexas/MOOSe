@@ -4,7 +4,6 @@ Gradient Computer: Transforms feedback into text gradients.
 This is Step 3 of the optimization pipeline.
 """
 
-from src.prompt_moo.llm_workers import BATCH_INVOCATION_TIMEOUT
 from abc import ABC, abstractmethod
 from typing import Any, ClassVar, Dict, List, Optional, Union
 
