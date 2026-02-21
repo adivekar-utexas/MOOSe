@@ -71,7 +71,7 @@ import asyncio
 import logging
 from typing import Any, List, Optional, Type, TypeVar, Union
 
-import litellm
+import litellm, time, hashlib
 import httpx
 from concurry.core.synch import async_gather
 from concurry import worker
@@ -90,6 +90,9 @@ T = TypeVar("T", bound=BaseModel)
 
 BATCH_INVOCATION_TIMEOUT : float = 900
 SINGLE_INVOCATION_TIMEOUT : float = 60
+
+def _prompt_id(prompt: str) -> str:
+    return hashlib.sha256(prompt.encode()).hexdigest()[:8]
 
 
 def estimate_tokens(text: str, *, chars_per_token: float = 3.0) -> int:
@@ -254,6 +257,11 @@ class LLM(Typed):
 
         # === Build Messages ===
         messages = []
+        request_id = _prompt_id(prompt)
+        start_time = time.time()
+
+        if verbosity >= 2:
+            print(f"[{self.name}] | [{request_id}] Starting LLM Call")
 
         # Add system message if provided
         if system_prompt is not None:
@@ -295,6 +303,8 @@ class LLM(Typed):
                 custom_client = httpx.Client(http2=False)
 
                 # === Execute LLM Call ===
+                if verbosity >= 2:
+                    print(f"[{self.name}] | [{request_id}] Sending request to LLM.")
                 litellm.drop_params = True
                 response = await asyncio.wait_for(
                     litellm.acompletion(
@@ -310,6 +320,10 @@ class LLM(Typed):
                     ),
                     timeout=self.timeout,
                 )
+
+                elapsed_time = time.time() - start_time 
+                if verbosity >= 2:
+                    print(f"[{self.name}] | [{request_id}] LLM responded in {elapsed_time:.2f}")
 
                 # === Extract Token Usage ===
                 input_tokens = response.usage.prompt_tokens
@@ -337,6 +351,12 @@ class LLM(Typed):
                             print(
                                 f"[{self.name}] Successfully parsed response into {response_model.__name__}"
                             )
+
+                    except asyncio.TimeoutError:
+                        elapsed = time.time() - start_time 
+                        print(f"[{self.name}] [{request_id}] TIMEOUT after {elapsed:.2f}s")
+                        raise
+
                     except Exception as e:
                         # Parsing failed - raise ValueError to trigger automatic retry
                         if verbosity >= 2:
@@ -405,6 +425,12 @@ class LLM(Typed):
         """
         if len(prompts) == 0:
             return []
+
+        batch_id = hashlib.sha256(("".join(prompts)).encode()).hexdigest()[:8]
+        start_time = time.time()
+        
+        if verbosity >= 2:
+            print(f"\n[{self.name}] [BATCH {batch_id}] Starting batch of {len(prompts)} prompts")
 
         # Log batch details if verbosity is high
         if verbosity >= 3:
