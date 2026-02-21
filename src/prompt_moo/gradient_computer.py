@@ -4,6 +4,7 @@ Gradient Computer: Transforms feedback into text gradients.
 This is Step 3 of the optimization pipeline.
 """
 
+from src.prompt_moo.llm_workers import BATCH_INVOCATION_TIMEOUT
 from abc import ABC, abstractmethod
 from typing import Any, ClassVar, Dict, List, Optional, Union
 
@@ -17,7 +18,7 @@ from .data_structures import (
     TextGradient,
     TextualFeedback,
 )
-from .llm_workers import LLM
+from .llm_workers import LLM, BATCH_INVOCATION_TIMEOUT
 from .prompt_template_utils import PromptTemplate
 
 # Export validator for use when creating LLM pools
@@ -164,7 +165,7 @@ class StandardGradientComputer(GradientComputer):
                 try:
                     responses = llm_pool.call_llm_batch(
                         prompts=prompts, verbosity=verbosity
-                    ).result(timeout=300)
+                    ).result(timeout=BATCH_INVOCATION_TIMEOUT)
 
                     for fb_batch, response in zip(feedback_batches, responses):
                         # Create TextGradient
@@ -347,7 +348,7 @@ class GPOGradientComputer(GradientComputer):
                 try:
                     responses = llm_pool.call_llm_batch(
                         prompts=prompts, verbosity=verbosity
-                    ).result(timeout=300)
+                    ).result(timeout=BATCH_INVOCATION_TIMEOUT)
 
                     for fb_batch, response in zip(feedback_batches, responses):
                         # Aggregate feedback IDs from all combined feedbacks
@@ -565,7 +566,7 @@ class TextGradGradientComputer(GradientComputer):
                 try:
                     responses = llm_pool.call_llm_batch(
                         prompts=prompts, verbosity=verbosity
-                    ).result(timeout=300)
+                    ).result(timeout=BATCH_INVOCATION_TIMEOUT)
 
                     for fb_batch, response in zip(feedback_batches, responses):
                         # Aggregate feedback IDs

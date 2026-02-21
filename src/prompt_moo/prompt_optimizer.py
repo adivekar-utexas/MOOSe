@@ -14,7 +14,7 @@ from morphic import Registry, Typed
 from morphic.typed import format_exception_msg
 
 from .data_structures import Batch, OptimizerResult, Task, TextGradient
-from .llm_workers import LLM
+from .llm_workers import LLM, BATCH_INVOCATION_TIMEOUT
 from .prompt_template_utils import PromptTemplate
 from .prompt_trajectory import PromptTrajectory
 
@@ -150,7 +150,7 @@ class PromptOptimizer(Typed, Registry, ABC):
         # Call optimizer LLM
         responses = llm_pool.call_llm_batch(
             prompts=[meta_prompt], verbosity=verbosity
-        ).result(timeout=300)
+        ).result(timeout=BATCH_INVOCATION_TIMEOUT)
         if len(responses) == 0:
             raise ValueError(f"{self.__class__.__name__}: No responses from LLM")
         response = responses[0]

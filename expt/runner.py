@@ -110,7 +110,7 @@ def create_task_llm(*, llm: str, api_key: str, limits: Optional[Any] = None):
         api_key=api_key,
         temperature=0.1,
         max_tokens=256,
-        timeout=300.0,
+        timeout=60.0,
     )
 
 
@@ -152,7 +152,7 @@ def create_optimizer_llm(
         api_key=api_key,
         temperature=1.0,
         max_tokens=4096,
-        timeout=300.0,
+        timeout=600.0,
     )
 
 
@@ -193,7 +193,7 @@ def create_gradient_llm(
         model_name=model_name,
         api_key=api_key,
         temperature=0.1,
-        max_tokens=4096,
+        max_tokens=2048,
         timeout=300.0,
     )
 
@@ -233,8 +233,8 @@ def create_loss_llm(*, llm: str, api_key: str, limits: Optional[BaseLimitSet] = 
         model_name=model_name,
         api_key=api_key,
         temperature=0.1,
-        max_tokens=4096,
-        timeout=300.0,
+        max_tokens=256,
+        timeout=60.0,
     )
 
 
