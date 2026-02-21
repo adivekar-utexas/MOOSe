@@ -18,7 +18,7 @@ from .data_structures import (
     Task,
     TextualFeedback,
 )
-from .llm_workers import LLM
+from .llm_workers import LLM, BATCH_INVOCATION_TIMEOUT
 
 # Export validator for use when creating LLM pools
 __all__ = [
@@ -160,7 +160,7 @@ class TaskLevelLossComputer(LossComputer):
                     try:
                         responses = llm_pool.call_llm_batch(
                             prompts=prompts, verbosity=verbosity
-                        ).result(timeout=300)
+                        ).result(timeout=BATCH_INVOCATION_TIMEOUT)
 
                         for (pred_batch, _gt_batch), response in zip(
                             task_batches, responses
@@ -480,7 +480,7 @@ class GPOLossComputer(LossComputer):
                     try:
                         responses = llm_pool.call_llm_batch(
                             prompts=prompts, verbosity=verbosity
-                        ).result(timeout=300)
+                        ).result(timeout=BATCH_INVOCATION_TIMEOUT)
 
                         for (pred_batch, _gt_batch), response in zip(
                             task_batches, responses
@@ -582,7 +582,7 @@ class TextGradLossComputer(LossComputer):
                 try:
                     responses = llm_pool.call_llm_batch(
                         prompts=prompts, verbosity=verbosity
-                    ).result(timeout=300)
+                    ).result(timeout=BATCH_INVOCATION_TIMEOUT)
 
                     for (pred_batch, _gt_batch), response in zip(
                         task_batches, responses

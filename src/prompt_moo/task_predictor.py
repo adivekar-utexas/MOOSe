@@ -13,6 +13,7 @@ from morphic.typed import format_exception_msg
 
 from .data_structures import Batch, PredictionResult
 from .prompt_template_utils import PromptTemplate
+from .llm_workers import BATCH_INVOCATION_TIMEOUT
 
 # Export validator for use when creating LLM pools
 __all__ = ["TaskPredictor", "StandardTaskPredictor", "validate_task_response"]
@@ -150,7 +151,7 @@ class StandardTaskPredictor(TaskPredictor):
             prompts=prompts, 
             verbosity=verbosity,
         ).result(
-            timeout=300
+            timeout=BATCH_INVOCATION_TIMEOUT
         )
 
         # Parse responses into PredictionResult

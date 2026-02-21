@@ -88,6 +88,9 @@ logging.getLogger("litellm").setLevel(logging.ERROR)
 # Generic type for Pydantic models
 T = TypeVar("T", bound=BaseModel)
 
+BATCH_INVOCATION_TIMEOUT : float = 900
+SINGLE_INVOCATION_TIMEOUT : float = 60
+
 
 def estimate_tokens(text: str, *, chars_per_token: float = 3.0) -> int:
     """Rough estimate of token count."""
@@ -213,7 +216,7 @@ class LLM(Typed):
     api_key: str = Field(..., description="API key for LLM service")
     temperature: float = Field(default=0.7, ge=0.0, le=2.0)
     max_tokens: int = Field(default=1000, ge=1)
-    timeout: float = Field(default=120.0, gt=0.0)
+    timeout: float = Field(default=SINGLE_INVOCATION_TIMEOUT, gt=0.0)
     provider_order: Optional[List[str]] = Field(default=None, description="Order of providers to try")
 
     async def call_llm(
