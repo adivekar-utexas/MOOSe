@@ -292,8 +292,8 @@ class LLM(Typed):
         with self.limits.acquire(
             requested=requested_usage,
         ) as acq:
-            if verbosity >= 3:
-                print(f"[{self.name}] Acquired resources")
+            if verbosity >= 2:
+                print(f"[{self.name}] [{request_id}] Acquired limits at {time.time()}")
 
             try:
                 # === Prepare Model Name ===
