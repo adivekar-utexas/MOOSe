@@ -292,7 +292,7 @@ class LLM(Typed):
         with self.limits.acquire(
             requested=requested_usage,
         ) as acq:
-            if verbosity >= 2:
+            if verbosity >= 3:
                 print(f"[{self.name}] [{request_id}] Acquired limits at {time.time()}")
 
             try:
@@ -303,7 +303,7 @@ class LLM(Typed):
                 custom_client = httpx.Client(http2=False)
 
                 # === Execute LLM Call ===
-                if verbosity >= 2:
+                if verbosity >= 3:
                     print(f"[{self.name}] | [{request_id}] Sending request to LLM.")
                 litellm.drop_params = True
                 response = await asyncio.wait_for(
@@ -322,7 +322,7 @@ class LLM(Typed):
                 )
 
                 elapsed_time = time.time() - start_time 
-                if verbosity >= 2:
+                if verbosity >= 3:
                     print(f"[{self.name}] | [{request_id}] LLM responded in {elapsed_time:.2f}")
 
                 # === Extract Token Usage ===
@@ -429,7 +429,7 @@ class LLM(Typed):
         batch_id = hashlib.sha256(("".join(prompts)).encode()).hexdigest()[:8]
         start_time = time.time()
         
-        if verbosity >= 2:
+        if verbosity >= 3:
             print(f"\n[{self.name}] [BATCH {batch_id}] Starting batch of {len(prompts)} prompts")
 
         # Log batch details if verbosity is high

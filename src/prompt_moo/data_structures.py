@@ -246,6 +246,8 @@ class TaskMetricResult(Typed):
     task_name: str
     accuracy: Optional[float]
     f1: Optional[float]
+    precision: Optional[float]
+    recall: Optional[float]
 
 class StepMultiMetricResult(Typed):
     """
