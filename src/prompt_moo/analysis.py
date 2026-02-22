@@ -381,21 +381,37 @@ if __name__ == "__main__":
                 k=5,
             )
 
-            print(results.head())
-            print('\n' * 5)
+            # Create subplots for each metric
+            plots = []
 
-            # plot = LinePlot.of(
-            #     df=results,
-            #     metric="accuracy",
-            #     metric_colors={
-            #         "fluency": "#2ca02c",
-            #         "coherence": "#1f77b4",
-            #         "relevance": "#9467bd",
-            #         "consistency": "#ff7f0e",
-            #     },
-            #     title=f"{ctx_key.split('_')[0]} - SummEval"
-            # )
+            for metric_name in ["accuracy", "f1", "precision", "recall"]:
 
-            # ## Saving a jpg file
-            # hv.save(plot.render(), f"{plot_dir}/plot_{ctx_key}_accuracy.html")
-            # print(f"Saved plot to {plot_dir}/plot_{ctx_key}_accuracy.html")
+                single_plot = LinePlot.of(
+                    df=results,
+                    metric=metric_name,
+                    metric_colors={
+                        "fluency": "#2ca02c",
+                        "coherence": "#1f77b4",
+                        "relevance": "#9467bd",
+                        "consistency": "#ff7f0e",
+                    },
+                    title=f"{ctx_key.split('_')[0]} - {metric_name.capitalize()}"
+                )
+
+                plots.append(single_plot.render())
+
+            # Combine into a vertical layout
+            combined_plot = plots[0]
+            for p in plots[1:]:
+                combined_plot = combined_plot + p  # '+' creates subplots (Layout)
+
+            # Arrange as 2 columns (optional)
+            combined_plot = combined_plot.cols(2)
+
+            # Save combined subplot
+            hv.save(
+                combined_plot,
+                f"{plot_dir}/plot_{ctx_key}_all_metrics.html"
+            )
+
+            print(f"Saved combined subplot to {plot_dir}/plot_{ctx_key}_all_metrics.html")
