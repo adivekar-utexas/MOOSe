@@ -1,0 +1,78 @@
+\section{Additional Results}
+\label{sec:appendix-results}
+
+% Additional experimental results that don't fit in the main paper.
+%
+% SOURCES:
+% - PromptMOO/expt/Analysis.ipynb
+% - PromptMOO/drafts/System-Demo-paper/PAPER-PLAN.md (Appendix Plan)
+
+
+% --- Additional Dataset Results ---
+\subsection{Results on \WildGuard{} and \BRIGHTER{}}
+
+% TODO: Per-task accuracy tables for WildGuard and BRIGHTER datasets.
+
+% \begin{table}[t]
+% \centering
+% \small
+% \begin{tabular}{@{}l ccc c@{}}
+% \toprule
+% & \multicolumn{3}{c}{\textbf{\WildGuard{} Tasks} \higherbettersmall{}} & \\
+% \cmidrule(lr){2-4}
+% \textbf{Method} & \textbf{Prompt Harm} & \textbf{Resp. Harm} & \textbf{Refusal} & \textbf{Avg.} \\
+% \midrule
+% Baseline & -- & -- & -- & -- \\
+% \OPRO{} & -- & -- & -- & -- \\
+% \GPO{} & -- & -- & -- & -- \\
+% \TextGrad{} & -- & -- & -- & -- \\
+% \bottomrule
+% \end{tabular}
+% \caption{Per-task accuracy on \WildGuard{}.}
+% \label{tab:wildguard-results}
+% \end{table}
+
+
+% --- Gradient Similarity Matrices ---
+\subsection{Gradient Similarity Matrices}
+
+% TODO: Full 4x4 heatmaps for each algorithm at different optimization steps.
+
+% \begin{figure}[t]
+%     \centering
+%     \includegraphics[width=\columnwidth]{figures/gradient_heatmaps.pdf}
+%     \caption{Inter-task gradient cosine similarity on \SummEval{} at steps 0, 10, and 20 for each algorithm.}
+%     \label{fig:gradient-heatmaps}
+% \end{figure}
+
+
+% --- Hyperparameter Details ---
+\subsection{Hyperparameter Details}
+
+% TODO: Full configuration table.
+
+% \begin{table}[t]
+% \centering
+% \small
+% \begin{tabular}{@{}ll@{}}
+% \toprule
+% \textbf{Parameter} & \textbf{Value} \\
+% \midrule
+% Optimization steps & 21 \\
+% Batch size & 48 \\
+% Loss batch size & 3 \\
+% Gradient batch size & 4 \\
+% Eval every & 5 steps \\
+% Replicates & 5 \\
+% Task LLM & \LlamaSmall{}-Instruct \\
+% Optimizer LLM & \LlamaLarge{}-Instruct \\
+% Temperature (task) & 0.1 \\
+% Temperature (optimizer) & 0.7 \\
+% Max tokens (task) & 256 \\
+% Max tokens (optimizer) & 4096 \\
+% Rate limit & 500 calls/min \\
+% \bottomrule
+% \end{tabular}
+% \caption{Full hyperparameter configuration for experiments.}
+% \label{tab:hyperparams}
+% \end{table}

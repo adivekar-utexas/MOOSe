@@ -1,0 +1,102 @@
+\section{Evaluation}
+\label{sec:evaluation}
+
+% ~1.0-1.25 pages. Hybrid strategy: controlled experiments + novel gradient analysis.
+%
+% SOURCES TO CONSULT:
+% - AI-Learning-Gems/Research-Writing/System-Demo-papers/System-Demo-papers/_06-evaluation-and-validation.qmd
+% - PromptMOO/expt/Runner-llama3.1.ipynb (experiment configuration)
+% - PromptMOO/expt/Analysis.ipynb (analysis code and results)
+% - PromptMOO/src/prompt_moo/analysis.py (metrics computation)
+% - PromptMOO/drafts/System-Demo-paper/PAPER-PLAN.md (Section 3)
+
+% --- 3.1 Experimental Setup (~0.25 pages) ---
+\subsection{Experimental Setup}
+\label{sec:setup}
+
+% Datasets table
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{@{}llcl@{}}
+\toprule
+\textbf{Dataset} & \textbf{Domain} & \textbf{\# Tasks} & \textbf{Tasks} \\
+\midrule
+\SummEval{} & Summary eval & 4 & coh., con., flu., rel. \\
+\WildGuard{} & Safety eval & 3 & harm, refusal \\
+\BRIGHTER{} & Emotion & 5 & ang., fear, joy, sad., sur. \\
+\bottomrule
+\end{tabular}
+\caption{Multi-task evaluation benchmarks. Each dataset requires a single prompt to simultaneously evaluate text across multiple criteria.}
+\label{tab:datasets}
+\end{table}
+
+% Algorithms: OPRO, GPO, TextGrad via PromptMOO.
+% LLMs: Llama-3.1-8B (task), Llama-3.1-70B (optimizer/gradient/loss).
+% Hyperparams: 21 steps, batch_size=48, 5 replicates.
+
+% TODO: Write setup prose
+
+
+% --- 3.2 Multi-Task Optimization Results (~0.35 pages) ---
+\subsection{Multi-Task Optimization Results}
+\label{sec:results}
+
+% Main results table: per-task accuracy at baseline vs best step for each algorithm.
+
+\begin{table*}[t]
+\centering
+\small
+\begin{tabular}{@{}l cccc c@{}}
+\toprule
+& \multicolumn{4}{c}{\textbf{\SummEval{} Tasks} \higherbettersmall{}} & \\
+\cmidrule(lr){2-5}
+\textbf{Method} & \textbf{Coherence} & \textbf{Consistency} & \textbf{Fluency} & \textbf{Relevance} & \textbf{Avg.} \\
+\midrule
+Baseline (Step 0) & -- & -- & -- & -- & -- \\
+\midrule
+\OPRO{} & -- & -- & -- & -- & -- \\
+\GPO{} & -- & -- & -- & -- & -- \\
+\TextGrad{} & -- & -- & -- & -- & -- \\
+\bottomrule
+\end{tabular}
+\caption{Per-task accuracy on \SummEval{} at best optimization step (mean over 5 replicates). All three algorithms improve over the un-optimized baseline across most tasks.}
+\label{tab:main-results}
+\end{table*}
+
+% TODO: Fill in results, add learning curve figure
+
+% \begin{figure}[t]
+%     \centering
+%     \includegraphics[width=\columnwidth]{figures/learning_curves.pdf}
+%     \caption{Accuracy vs. optimization step on \SummEval{} (mean $\pm$ 0.5$\sigma$ across 5 replicates). Each subplot shows one algorithm; colors indicate tasks.}
+%     \label{fig:learning-curves}
+% \end{figure}
+
+
+% --- 3.3 Single-Task vs Multi-Task (~0.25 pages) ---
+\subsection{Single-Task vs.\ Multi-Task}
+\label{sec:single-vs-multi}
+
+% Compare multi-task (one prompt for all tasks) vs single-task (separate prompts per task).
+% Single-task provides an upper bound per individual task.
+
+% TODO: Write comparison, add table
+
+
+% --- 3.4 Gradient Conflict Analysis (~0.25 pages) ---
+\subsection{Gradient Conflict Analysis}
+\label{sec:gradient-conflict}
+
+% Novel contribution: measure inter-task gradient similarity over optimization trajectory.
+% Method: embed per-task textual gradients, compute cosine similarity matrix.
+% Shows which tasks agree/conflict on how to improve the prompt.
+
+% TODO: Write gradient conflict analysis, add heatmap figure
+
+% \begin{figure}[t]
+%     \centering
+%     \includegraphics[width=\columnwidth]{figures/gradient_similarity.pdf}
+%     \caption{Inter-task gradient similarity on \SummEval{}. Higher cosine similarity indicates tasks agree on how to improve the prompt.}
+%     \label{fig:gradient-similarity}
+% \end{figure}

@@ -1,0 +1,49 @@
+\section{Related Work}
+\label{sec:related-work}
+
+% ~0.5-0.75 pages. Differentiation exercise, not a literature survey.
+% Key pattern: "Tool X does Y, but does not do Z. Our system addresses Z by..."
+%
+% SOURCES TO CONSULT:
+% - AI-Learning-Gems/Research-Writing/System-Demo-papers/System-Demo-papers/_03-anatomy-of-a-demo-paper.qmd
+% - AI-Learning-Gems/Prompt-Optimization/Automated Prompt Optimization - From Heuristics to Gradients.md
+% - AI-Learning-Gems/Prompt-Optimization/Multi-Objective Prompt Optimization for Large Language Models.md
+% - PromptMOO/drafts/System-Demo-paper/PAPER-PLAN.md (Section 4)
+
+
+% --- Single-Task Prompt Optimization ---
+\insection{Single-Task Prompt Optimization}
+% DSPy, TextGrad library, OPRO, GPO — all single-objective only.
+% PromptMOO unifies all three under a common API with multi-task support.
+
+% TODO: Write single-task comparison prose
+
+
+% --- Multi-Objective Prompt Optimization ---
+\insection{Multi-Objective Prompt Optimization}
+% MOPO (COLING 2024), MOPrompt, EvoPrompt — all evolutionary, expensive.
+% PromptMOO extends gradient-based optimizers to multi-task via per-task decomposition.
+
+% TODO: Write multi-objective comparison prose
+
+
+% --- Comparison Table ---
+\begin{table}[t]
+\centering
+\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+\textbf{Feature} & \rotatebox{70}{\textbf{\ours{}}} & \rotatebox{70}{\textbf{\DSPy{}}} & \rotatebox{70}{\textbf{\TextGrad{}}} & \rotatebox{70}{\textbf{MOPO}} & \rotatebox{70}{\textbf{LangChain}} \\
+\midrule
+Multi-task optim. & \checkmark & -- & -- & \checkmark & -- \\
+Gradient-based & \checkmark & \checkmark & \checkmark & -- & -- \\
+Unified algorithms & \checkmark & -- & -- & -- & -- \\
+Pluggable components & \checkmark & $\sim$ & -- & -- & -- \\
+Expt.\ management & \checkmark & -- & -- & -- & -- \\
+Gradient analysis & \checkmark & -- & -- & -- & -- \\
+\bottomrule
+\end{tabular}
+\caption{Feature comparison of \ours{} against related systems. \ours{} is the only framework supporting multi-task gradient-based prompt optimization with unified algorithm comparison and built-in experiment management.}
+\label{tab:comparison}
+\end{table}

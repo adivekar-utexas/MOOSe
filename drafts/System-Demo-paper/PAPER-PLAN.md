@@ -51,7 +51,7 @@
 ### Prompt Optimization Algorithms (implemented in PromptMOO)
 1. **OPRO** — Yang et al. (2023), "Large Language Models as Optimizers" (arXiv:2309.03409)
 2. **TextGrad** — Yuksekgonul et al. (2024), "TextGrad: Automatic Differentiation via Text" (arXiv:2406.07496)
-3. **GPO** — Tang et al. (2024), "Unleashing the Potential of Large Language Models as Prompt Optimizers" (arXiv:2402.12260)
+3. **GPO** — Tang et al. (2024), "Unleashing the Potential of Large Language Models as Prompt Optimizers" (arXiv:2402.17564)
 4. **ProTeGi** — Pryzant et al. (2023), "Automatic Prompt Optimization with Gradient Descent and Beam Search"
 5. **APE** — Zhou et al. (2022), "Large Language Models Are Human-Level Prompt Engineers"
 

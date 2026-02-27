@@ -1,70 +1,160 @@
-% Use this file for citations not found in the ACL Anthology (contained in "anthology.bib").
+% ===================================================================
+% PromptMOO: Custom Bibliography
+% ===================================================================
 
-@book{Aho:72,
-    author  = {Alfred V. Aho and Jeffrey D. Ullman},
-    title   = {The Theory of Parsing, Translation and Compiling},
-    year    = "1972",
-    volume  = "1",
-    publisher = {Prentice-Hall},
-    address = {Englewood Cliffs, NJ}
+% --- Prompt Optimization Algorithms (implemented in PromptMOO) ---
+
+@article{yang2023opro,
+  title={Large Language Models as Optimizers},
+  author={Yang, Chengrun and Wang, Xuezhi and Lu, Yifeng and Liu, Hanxiao and Le, Quoc V and Zhou, Denny and Chen, Xinyun},
+  journal={arXiv preprint arXiv:2309.03409},
+  year={2023}
 }
 
-@book{APA:83,
-    author  = {{American Psychological Association}},
-    title   = {Publications Manual},
-    year    = "1983",
-    publisher = {American Psychological Association},
-    address = {Washington, DC}
+@article{yuksekgonul2024textgrad,
+  title={TextGrad: Automatic ``Differentiation'' via Text},
+  author={Yuksekgonul, Mert and Bianchi, Federico and Boen, Joseph and Liu, Sheng and Huang, Zhi and Guestrin, Carlos and Zou, James},
+  journal={arXiv preprint arXiv:2406.07496},
+  year={2024}
 }
 
-@article{Chandra:81,
-	author = {Ashok K. Chandra and Dexter C. Kozen and Larry J. Stockmeyer},
-	year = "1981",
-	title = {Alternation},
-	journal = {Journal of the Association for Computing Machinery},
-	volume = "28",
-	number = "1",
-	pages = "114--133",
-	doi = "10.1145/322234.322243",
+@article{tang2024gpo,
+  title={Unleashing the Potential of Large Language Models as Prompt Optimizers: Analogical Analysis with Gradient-based Model Optimizers},
+  author={Tang, Xinyu and Wang, Xiaolei and Zhao, Wayne Xin and Lu, Siyuan and Li, Yaliang and Wen, Ji-Rong},
+  journal={arXiv preprint arXiv:2402.17564},
+  year={2024}
 }
 
-@inproceedings{andrew2007scalable,
-  title={Scalable training of {L1}-regularized log-linear models},
-  author={Andrew, Galen and Gao, Jianfeng},
-  booktitle={Proceedings of the 24th International Conference on Machine Learning},
-  pages={33--40},
-  year={2007},
+@article{pryzant2023protegi,
+  title={Automatic Prompt Optimization with ``Gradient Descent'' and Beam Search},
+  author={Pryzant, Reid and Iter, Dan and Li, Jerry and Lee, Yin Tat and Zhu, Chenguang and Zeng, Michael},
+  journal={arXiv preprint arXiv:2305.03495},
+  year={2023}
 }
 
-@book{Gusfield:97,
-    author  = {Dan Gusfield},
-    title   = {Algorithms on Strings, Trees and Sequences},
-    year    = "1997",
-    publisher = {Cambridge University Press},
-    address = {Cambridge, UK}
+@article{zhou2022ape,
+  title={Large Language Models Are Human-Level Prompt Engineers},
+  author={Zhou, Yongchao and Muresanu, Andrei Ioan and Han, Ziwen and Paster, Keiran and Pitis, Silviu and Chan, Harris and Ba, Jimmy},
+  journal={arXiv preprint arXiv:2211.01910},
+  year={2022}
 }
 
-@article{rasooli-tetrault-2015,
-    author    = {Mohammad Sadegh Rasooli and Joel R. Tetreault},
-    title     = {Yara Parser: {A} Fast and Accurate Dependency Parser},
-    journal   = {Computing Research Repository},
-    volume    = {arXiv:1503.06733},
-    year      = {2015},
-    url       = {http://arxiv.org/abs/1503.06733},
-    note    = {version 2}
+% --- Multi-Objective Prompt Optimization ---
+
+@inproceedings{li2024mopo,
+  title={{MOPO}: Multi-Objective Prompt Optimization for Affective Text Generation},
+  author={Li, Yarik and others},
+  booktitle={Proceedings of the 2024 Joint International Conference on Computational Linguistics, Language Resources and Evaluation (LREC-COLING 2024)},
+  year={2024}
 }
 
-@article{Ando2005,
-	Acmid = {1194905},
-	Author = {Ando, Rie Kubota and Zhang, Tong},
-	Issn = {1532-4435},
-	Issue_Date = {12/1/2005},
-	Journal = {Journal of Machine Learning Research},
-	Month = dec,
-	Numpages = {37},
-	Pages = {1817--1853},
-	Publisher = {JMLR.org},
-	Title = {A Framework for Learning Predictive Structures from Multiple Tasks and Unlabeled Data},
-	Volume = {6},
-	Year = {2005}
+@article{chen2024moprompt,
+  title={{MOPrompt}: Multi-objective Semantic Evolution for Prompt Optimization},
+  author={Chen, others},
+  journal={arXiv preprint arXiv:2408.01541},
+  year={2024}
+}
+
+@article{guo2023evoprompt,
+  title={{EvoPrompt}: Connecting Large Language Models with Evolutionary Algorithms Yields Powerful Prompt Optimizers},
+  author={Guo, Qingyan and Wang, Rui and Guo, Junliang and Li, Bei and Song, Kaitao and Tan, Xu and Liu, Guoqing and Bian, Jiang and Yang, Yujiu},
+  journal={arXiv preprint arXiv:2309.08532},
+  year={2023}
+}
+
+% --- Multi-Task Learning and MOO ---
+
+@inproceedings{sener2018moo,
+  title={Multi-Task Learning as Multi-Objective Optimization},
+  author={Sener, Ozan and Koltun, Vladlen},
+  booktitle={Advances in Neural Information Processing Systems},
+  year={2018}
+}
+
+@article{deb2002nsga2,
+  title={A fast and elitist multiobjective genetic algorithm: {NSGA-II}},
+  author={Deb, Kalyanmoy and Pratap, Amrit and Agarwal, Sameer and Meyarivan, TAMT},
+  journal={IEEE transactions on evolutionary computation},
+  volume={6},
+  number={2},
+  pages={182--197},
+  year={2002}
+}
+
+% --- LLM-as-a-Judge ---
+
+@article{zheng2023judging,
+  title={Judging {LLM}-as-a-Judge with {MT-Bench} and Chatbot Arena},
+  author={Zheng, Lianmin and Chiang, Wei-Lin and Sheng, Ying and Zhuang, Siyuan and Wu, Zhanghao and Zhuang, Yonghao and Lin, Zi and Li, Zhuohan and Li, Dacheng and Xing, Eric P. and Zhang, Hao and Gonzalez, Joseph E. and Stoica, Ion},
+  journal={arXiv preprint arXiv:2306.05685},
+  year={2023}
+}
+
+@inproceedings{fabbri2021summeval,
+  title={{SummEval}: Re-evaluating Summarization Evaluation},
+  author={Fabbri, Alexander R and Kry{\'s}ci{\'n}ski, Wojciech and McCann, Bryan and Xiong, Caiming and Socher, Richard and Radev, Dragomir},
+  booktitle={Transactions of the Association for Computational Linguistics},
+  volume={9},
+  pages={391--409},
+  year={2021}
+}
+
+% --- Framework/System Papers (for positioning) ---
+
+@article{khattab2023dspy,
+  title={{DSPy}: Compiling Declarative Language Model Calls into Self-Improving Pipelines},
+  author={Khattab, Omar and Singhvi, Arnav and Maheshwari, Paridhi and Zhang, Zhiyuan and Santhanam, Keshav and Vardhamanan, Sri and Haq, Saiful and Sharma, Ashutosh and Joshi, Thomas T. and Moazam, Hanna and Miller, Heather and Zaharia, Matei and Potts, Christopher},
+  journal={arXiv preprint arXiv:2310.03714},
+  year={2023}
+}
+
+@misc{chase2022langchain,
+  title={{LangChain}},
+  author={Chase, Harrison},
+  year={2022},
+  howpublished={\url{https://github.com/langchain-ai/langchain}}
+}
+
+@misc{berriai2023litellm,
+  title={{LiteLLM}: Call 100+ {LLM} {APIs} using the {OpenAI} format},
+  author={{BerriAI}},
+  year={2023},
+  howpublished={\url{https://github.com/BerriAI/litellm}}
+}
+
+@inproceedings{schnabel2024sammo,
+  title={Symbolic Prompt Program Search: A Structure-Aware Approach to Efficient Compile-Time Prompt Optimization},
+  author={Schnabel, Tobias and Neville, Jennifer},
+  booktitle={Findings of the Association for Computational Linguistics: EMNLP 2024},
+  year={2024}
+}
+
+@article{khattab2024mipro,
+  title={Optimizing Instructions and Demonstrations for Multi-Stage Language Model Programs},
+  author={Khattab, Omar and others},
+  journal={arXiv preprint arXiv:2406.11695},
+  year={2024}
+}
+
+% --- Exemplar Demo Papers ---
+
+@inproceedings{schick2024fabricator,
+  title={Fabricator: An Open Source Toolkit for Generating Labeled Training Data with Language Models},
+  author={Schick, Timo and others},
+  booktitle={Proceedings of the 2023 Conference on Empirical Methods in Natural Language Processing: System Demonstrations},
+  year={2023}
+}
+
+@inproceedings{dibia2024autogenstudio,
+  title={{AutoGen Studio}: A No-Code Developer Tool for Building and Debugging Multi-Agent Systems},
+  author={Dibia, Victor and others},
+  booktitle={Proceedings of the 2024 Conference on Empirical Methods in Natural Language Processing: System Demonstrations},
+  year={2024}
+}
+
+@inproceedings{zheng2024llamafactory,
+  title={{LlamaFactory}: Unified Efficient Fine-Tuning of 100+ Language Models},
+  author={Zheng, Yaowei and others},
+  booktitle={Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics: System Demonstrations},
+  year={2024}
 }

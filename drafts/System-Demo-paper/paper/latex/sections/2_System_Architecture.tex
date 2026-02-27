@@ -1,0 +1,114 @@
+\section{System Architecture}
+\label{sec:architecture}
+
+% ~2.0-2.25 pages. THE heart of the paper.
+%
+% SOURCES TO CONSULT:
+% - AI-Learning-Gems/Research-Writing/System-Demo-papers/System-Demo-papers/_05-system-architecture.qmd
+% - PromptMOO/src/prompt_moo/algorithm.py (4-step loop, OPRO/GPO/TextGrad)
+% - PromptMOO/src/prompt_moo/prompt_template_utils.py (Multi/Uni templates)
+% - PromptMOO/src/prompt_moo/llm_workers.py (LLM worker infrastructure)
+% - PromptMOO/drafts/System-Demo-paper/system-diagram-parts-ascii.txt
+% - PromptMOO/drafts/System-Demo-paper/PAPER-PLAN.md (Section 2)
+
+% --- Architecture Diagram (~0.5 pages) ---
+% This is THE most important figure in the paper.
+% Show the iterative 4-step loop with per-task decomposition.
+% Show the 3 algorithm variants as swappable components.
+
+\begin{figure*}[t]
+    \centering
+    % TODO: Replace with actual architecture diagram (create in draw.io or TikZ)
+    \includegraphics[width=\textwidth]{figures/architecture.pdf}
+    \caption{Overview of the \ours{} framework. At each optimization step, the system executes a 4-step loop: (1)~the \textbf{Task Predictor} generates predictions using the task LLM, (2)~the \textbf{Loss Computer} produces per-task numeric and/or textual feedback, (3)~the \textbf{Gradient Computer} generates per-task textual gradients, and (4)~the \textbf{Prompt Optimizer} updates the shared multi-task prompt template. Each component uses a pluggable Registry, enabling algorithm-specific implementations (\OPRO{}, \GPO{}, \TextGrad{}) to be swapped by name.}
+    \label{fig:architecture}
+\end{figure*}
+
+
+% --- 2.1 The 4-Step Optimization Loop (~0.5 pages) ---
+\subsection{The 4-Step Optimization Loop}
+\label{sec:optimization-loop}
+
+% Describe the shared abstraction: Predict → Compute Loss → Compute Gradient → Optimize.
+% Each step is an ABC with Registry-based lookup (e.g., LossComputer.of("opro")).
+% Algorithm-specific implementations swapped by string name.
+
+% TODO: Write 4-step loop description
+
+
+% --- 2.2 Multi-Task Prompt Templates (~0.25 pages) ---
+\subsection{Multi-Task Prompt Templates}
+\label{sec:templates}
+
+% UniObjectivePromptTemplate: skeleton + single instruction string
+% MultiObjectivePromptTemplate: skeleton + List[Task] + Dict[Task, str]
+% Optimizer updates each task's instruction independently but within the same prompt.
+
+% TODO: Write template description
+
+
+% --- 2.3 Algorithm Variants (~0.5 pages) ---
+\subsection{Algorithm Implementations}
+\label{sec:algorithms}
+
+% Table comparing OPRO, GPO, TextGrad across the 4 components.
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{@{}lp{1.6cm}p{1.6cm}p{1.6cm}@{}}
+\toprule
+\textbf{Component} & \textbf{\OPRO{}} & \textbf{\GPO{}} & \textbf{\TextGrad{}} \\
+\midrule
+Loss & Numeric only & Numeric + Textual & Textual only \\
+Gradient & Score summary & LLM-generated & LLM-generated \\
+Optimizer & Top-$k$ trajectory & Trajectory + step decay & Instructions + gradients \\
+History & Top-$k$ heap & Retrieval-based & Previous only \\
+\bottomrule
+\end{tabular}
+\caption{Comparison of algorithm implementations within \ours{}. All three share the same 4-step loop but differ in loss type, gradient computation, optimization strategy, and history tracking.}
+\label{tab:algorithm-comparison}
+\end{table}
+
+% TODO: Write prose describing each algorithm variant
+
+
+% --- 2.4 Infrastructure Layer (~0.25 pages) ---
+\subsection{Infrastructure}
+\label{sec:infrastructure}
+
+% LLM Workers: Concurry-based async pools with rate limiting, retries, multi-provider routing.
+% Observability: Every step logged to Parquet for post-hoc analysis.
+
+% TODO: Write infrastructure description
+
+
+% --- 2.5 Code Snippet (~0.25 pages) ---
+\subsection{Usage Example}
+\label{sec:usage}
+
+% Minimal working example (10-15 lines) showing multi-task prompt optimization.
+
+% TODO: Add code listing
+
+% \begin{prompt}[title={Listing 1: Multi-task prompt optimization with \ours{}}]
+% \begin{verbatim}
+% from prompt_moo import GPO, LLM, Task
+%
+% tasks = [
+%   Task(task_name="coherence", ...),
+%   Task(task_name="fluency", ...),
+% ]
+% algo = GPO(
+%   tasks=tasks, steps=20, batch_size=48,
+%   task_llm=LLM(model_name="llama-3.1-8b"),
+%   optimizer_llm=LLM(model_name="llama-3.1-70b"),
+%   task_losses={"coherence": "accuracy",
+%                "fluency": "accuracy"},
+% )
+% result = algo.train(
+%   dataset=SummEvalDataset(),
+%   initial_prompt=prompt,
+% )
+% \end{verbatim}
+% \end{prompt}

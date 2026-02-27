@@ -1,0 +1,62 @@
+\section{Introduction}
+\label{sec:introduction}
+
+% ~1.0-1.25 pages. Follow the Introduction Formula from the paper plan:
+% Context → Gap → Bridge → Contributions → Availability.
+% Value proposition: Unifier + Gap-Filler hybrid.
+%
+% SOURCES TO CONSULT:
+% - AI-Learning-Gems/Research-Writing/System-Demo-papers/System-Demo-papers/_04-framing-value-proposition.qmd
+% - AI-Learning-Gems/Prompt-Optimization/Automated Prompt Optimization - From Heuristics to Gradients.md
+% - AI-Learning-Gems/Prompt-Optimization/Multi-Objective Prompt Optimization for Large Language Models.md
+% - PromptMOO/src/prompt_moo/algorithm.py (the 4-step loop)
+
+% --- Paragraph 1: Context — Prompt optimization matters ---
+% LLMs are the dominant paradigm; prompt quality critically determines output quality.
+% Automated prompt optimization (APO) has emerged: OPRO, TextGrad, GPO, DSPy/MIPRO.
+% Cite the formal objective: ρ_opt = argmax E[f(M_task(ρ ⊕ x))].
+% [3-4 sentences]
+
+% TODO: Write paragraph 1
+
+
+% --- Paragraph 2: Context — Real-world tasks are multi-objective ---
+% Real applications require prompts performing well on multiple criteria simultaneously.
+% Example: LLM-as-a-Judge must evaluate coherence, fluency, relevance, consistency.
+% Multi-objective optimization is well-studied in ML, but prompt optimization literature assumes single objectives.
+% [3-4 sentences]
+
+% TODO: Write paragraph 2
+
+
+% --- Paragraph 3: The Gap (explicit "However" transition) ---
+% "However, existing prompt optimization tools operate exclusively in the single-task setting."
+% TextGrad, OPRO, GPO each optimize one objective. DSPy compiles single-objective pipelines.
+% Few multi-objective works (MOPO, MOPrompt) use evolutionary algorithms — prohibitively expensive.
+% No open-source framework for multi-task gradient-based prompt optimization.
+% [4-5 sentences]
+
+% TODO: Write paragraph 3
+
+
+% --- Paragraph 4: The Bridge ---
+% "To address this gap, we present \ours{}, an open-source Python framework..."
+% Decomposes multi-task optimization into per-task loss + per-task gradient, then joint update.
+% Extends single-task gradient-based optimizers to multi-objective without evolutionary search.
+% [2-3 sentences]
+
+% TODO: Write paragraph 4
+
+
+% --- Paragraph 5: Contribution bullets ---
+\begin{itemize}[leftmargin=*,itemsep=2pt,topsep=2pt]
+    \item We introduce \ours{}, an open-source framework unifying \TextGrad{}, \OPRO{}, and \GPO{} under a modular 4-step optimization loop supporting both single-task and multi-task prompt optimization.
+    \item We propose a multi-task extension of gradient-based prompt optimization via per-task loss/gradient decomposition with joint prompt update, avoiding the combinatorial cost of evolutionary methods.
+    \item We provide a configurable experiment grid enabling systematic ablation over algorithms, datasets, LLMs, and hyperparameters.
+    \item We evaluate on three multi-task benchmarks (\SummEval{} with 4 tasks, \WildGuard{} with 3 tasks, \BRIGHTER{} with 5 tasks) and introduce a gradient conflict analysis quantifying inter-task optimization dynamics.
+\end{itemize}
+
+% --- Availability ---
+% \ours{} is available at \url{https://github.com/TODO} under the MIT license.
+
+% TODO: Write surrounding prose for contribution bullets.
