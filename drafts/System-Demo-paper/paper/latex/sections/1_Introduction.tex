@@ -1,60 +1,25 @@
 \section{Introduction}
 \label{sec:introduction}
 
-% ~1.0-1.25 pages. Introduction Formula: Context → Gap → Bridge → Contributions → Availability.
-% Value proposition: Unifier + Gap-Filler hybrid.
-%
-% KEY CORRECTIONS FROM LITERATURE REVIEW:
-% 1. No standalone equation (demo paper = system artifact, not algorithmic novelty)
-% 2. Use correct 4-paradigm taxonomy (generate-and-select, textual gradients, evolutionary, multi-objective)
-% 3. Position against GEPA, MOPO, MORL-Prompt, ParetoPrompt — not just single-task methods
-% 4. The gap is NOT "no multi-objective exists" but:
-%    (a) gradient-based optimizers are cheaper but single-objective only
-%    (b) multi-objective methods use evolutionary/RL — expensive, standalone, incompatible
-%    (c) no unified framework bridges these two lines of research
-% 5. Lead with problem and user need, not algorithm (demo paper best practice)
-% 6. Cite ProTeGi as pioneer alongside TextGrad
+% NARRATIVE: (1) Unifier, (2) Observability, (3) Multi-task extension.
+% NOT claiming better than MOPO/GEPA. Claiming: unified, observable, extensible.
+% Cut from ~1.5 pages to ~0.75 pages. Keep good sentences, drop redundant context.
 
-% --- Paragraph 1: Context — Prompt optimization is a rapidly diversifying field ---
-Automatic prompt optimization (APO) has matured rapidly as a systematic alternative to manual prompt engineering for large language models~\citep{zhou2022ape, yang2024opro}.
-The field has diversified into distinct paradigms:
-\textit{generate-and-select} methods that use LLMs to propose and rank candidate prompts~\citep{zhou2022ape, yang2024opro};
-\textit{textual gradient} methods that generate natural-language critiques as directional feedback for iterative refinement~\citep{pryzant2023protegi, yuksekgonul2024textgrad};
-\textit{evolutionary and search} methods that maintain diverse populations or apply trajectory-based optimization~\citep{guo2024evoprompt, tang2025gpo};
-and \textit{multi-objective} methods that balance competing evaluation criteria via Pareto-based selection~\citep{menchaca2025mopo, shi2024morlprompt, agrawal2026gepa}.
-These methods have demonstrated substantial gains: \OPRO{} improves GSM8K accuracy by up to 8\% over human-designed prompts~\citep{yang2024opro}, \GPO{} achieves 56.8\% improvement on Big-Bench Hard through trajectory retrieval and cosine-decay step scheduling~\citep{tang2025gpo}, and \TextGrad{} raises GPT-4o zero-shot accuracy on GPQA from 51\% to 55\%~\citep{yuksekgonul2024textgrad}.
+Automatic prompt optimization (APO) has diversified into several paradigms: \textit{generate-and-select} methods like \OPRO{}~\citep{yang2024opro} that search over candidate prompts using scalar scores, \textit{textual gradient} methods like \TextGrad{}~\citep{yuksekgonul2024textgrad} and \GPO{}~\citep{tang2025gpo} that use natural-language critiques as directional feedback, and \textit{multi-objective} methods like \MOPO{}~\citep{menchaca2025mopo} and \GEPA{}~\citep{agrawal2026gepa} that balance competing criteria via Pareto-based selection.
+These methods have demonstrated substantial gains on single-task benchmarks.
 
-% --- Paragraph 2: Context — Real-world tasks are multi-objective ---
 However, real-world applications rarely involve a single evaluation criterion.
-An LLM-as-a-Judge system for summarization evaluation~\citep{zheng2023judging, fabbri2021summeval} must simultaneously assess coherence, fluency, relevance, and consistency---all through a single prompt.
-Content safety classifiers~\citep{han2024wildguard} evaluate prompt harmfulness, response harmfulness, and refusal detection jointly.
-When such objectives conflict, their optimization directions interfere: improving accuracy-focused phrasing can pull in the opposite direction from improving conciseness~\citep{sener2018moo}.
-Recent work has shown multi-objective prompt optimization to be feasible and ``nearly free'': \citet{menchaca2025mopo} demonstrated that jointly optimizing multiple objectives via NSGA-II~\citep{deb2002nsga2} costs only 1--2 percentage points per metric compared to single-objective baselines.
-Yet \citet{shi2024morlprompt} identified a critical failure mode---\textit{objective collapse}---where naive reward aggregation causes one objective to dominate while others are sacrificed, underscoring the need for careful multi-objective optimization design.
+An LLM-as-a-Judge system for summarization~\citep{zheng2023judging, fabbri2021summeval} must simultaneously assess coherence, fluency, relevance, and consistency---all through a single prompt.
+Multi-objective prompt optimization is feasible~\citep{menchaca2025mopo}, but existing multi-objective methods rely on evolutionary algorithms or reinforcement learning~\citep{shi2024morlprompt}, while the more sample-efficient critique-based optimizers (\TextGrad{}, \OPRO{}, \GPO{}) remain single-objective and are published as standalone, incompatible implementations.
+No existing framework unifies these algorithms under a common interface, extends them to multi-task settings, or provides the observability infrastructure needed to analyze multi-task optimization dynamics.
 
-% --- Paragraph 3: The Gap ---
-A fundamental gap persists between two lines of APO research.
-On one side, textual gradient methods---\TextGrad{}~\citep{yuksekgonul2024textgrad}, \OPRO{}~\citep{yang2024opro}, and \GPO{}~\citep{tang2025gpo}---are sample-efficient, requiring only one candidate evaluation per step rather than a full population, but they operate exclusively on a single objective.
-A survey of production frameworks confirms that \TextGrad{}, \DSPy{}/\MIPROvTwo{}~\citep{khattab2023dspy, khattab2024mipro}, and \TRACE{}~\citep{nie2024trace} all lack native multi-objective support~\citep{schnabel2024sammo}.
-On the other side, multi-objective methods---\MOPO{}~\citep{menchaca2025mopo}, MORL-Prompt~\citep{shi2024morlprompt}, ParetoPrompt~\citep{lin2025paretoprompt}---rely on evolutionary algorithms or reinforcement learning, requiring large populations and hundreds of LLM evaluations per generation. \GEPA{}~\citep{agrawal2026gepa} supports Pareto-efficient optimization but focuses on per-instance diversity rather than explicit per-objective decomposition, and does not provide algorithm-level modularity for comparing optimization paradigms.
-No existing framework bridges this divide: extending the sample-efficient, critique-based feedback of textual gradient optimizers to the multi-task setting, while enabling controlled cross-paradigm comparison.
-
-% --- Paragraph 4: The Bridge ---
-To address this gap, we present \ours{}, an open-source framework that extends textual gradient prompt optimization to the multi-task setting.
-\ours{} decomposes the optimization into \textit{per-task loss computation} and \textit{per-task textual gradient generation}, then jointly updates a shared multi-task prompt template---inheriting the sample efficiency of critique-based methods while supporting multiple objectives without evolutionary search.
-The framework unifies \TextGrad{}, \OPRO{}, and \GPO{} under a common 4-step optimization loop (\textit{Predict} $\rightarrow$ \textit{Compute Loss} $\rightarrow$ \textit{Compute Gradient} $\rightarrow$ \textit{Optimize Prompt}), with each step implemented as a pluggable component that can be swapped by algorithm name via a typed Registry.
-
-% --- Paragraph 5: Contribution bullets ---
-Our contributions are as follows:
-\begin{itemize}[leftmargin=*,itemsep=2pt,topsep=2pt]
-    \item We introduce \ours{}, an open-source framework that unifies \TextGrad{}, \OPRO{}, and \GPO{} under a modular 4-step optimization loop, supporting both single-task and multi-task prompt optimization via per-task loss/gradient decomposition with joint prompt update.
-
-    \item We demonstrate that critique-based prompt optimization can be extended to the multi-task setting without requiring evolutionary search or reinforcement learning, offering a complementary approach to population-based multi-objective methods like \MOPO{} and \GEPA{}.
-
-    \item We provide a configurable experiment infrastructure with built-in observability, enabling systematic comparison of optimization paradigms, datasets, LLMs, and hyperparameters from a single codebase.
-
-    \item We evaluate on three multi-task benchmarks---\SummEval{} (4~tasks), \WildGuard{} (3~tasks), and \BRIGHTER{} (5~tasks)---and introduce a \textit{gradient conflict analysis} that quantifies inter-task optimization dynamics by measuring the cosine similarity of per-task textual gradients across the optimization trajectory.
+To address this, we present \ours{}, an open-source framework that unifies \TextGrad{}, \OPRO{}, and \GPO{} under a modular 4-step optimization loop (\textit{Predict} $\rightarrow$ \textit{Compute Loss} $\rightarrow$ \textit{Compute Gradient} $\rightarrow$ \textit{Optimize Prompt}).
+Each step is a pluggable component swappable by algorithm name.
+\ours{} extends these algorithms to multi-task prompt optimization via per-task loss and gradient decomposition with joint prompt update, and logs every intermediate artifact for post-hoc analysis.
+Our contributions:
+\begin{itemize}[leftmargin=*,itemsep=1pt,topsep=2pt]
+    \item We introduce \ours{}, unifying \TextGrad{}, \OPRO{}, and \GPO{} in a modular framework supporting both single-task and multi-task prompt optimization.
+    \item We provide built-in observability and a configurable experiment grid, enabling systematic cross-algorithm comparison and analysis from a single codebase.
+    \item We evaluate on three multi-task benchmarks (\SummEval{}, \WildGuard{}, \BRIGHTER{}) and introduce a \textit{gradient conflict analysis} that quantifies inter-task optimization dynamics via textual gradient similarity.
 \end{itemize}
-
-% --- Availability ---
 \noindent \ours{} is available at \url{https://github.com/TODO} under the MIT license.\footnote{Demo video: \url{https://youtube.com/TODO}}

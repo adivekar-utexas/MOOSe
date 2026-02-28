@@ -1,66 +1,30 @@
 \section{Conclusion}
 \label{sec:conclusion}
 
-We presented \ours{}, an open-source framework that unifies \TextGrad{}, \OPRO{}, and \GPO{} under a modular 4-step optimization loop---Predict, Compute Loss, Compute Gradient, Optimize Prompt---supporting both single-task and multi-task prompt optimization.
-While prior multi-objective prompt optimization methods (MOPO \cite{menchaca2025mopo}, EMO-Prompts \cite{bradley2024emoprompts}) rely on evolutionary population-based search with NSGA-II selection, and reinforcement learning approaches (MORL-Prompt \cite{shi2024morlprompt}, ParetoPrompt \cite{lin2025paretoprompt}) train separate policy networks, \ours{} takes a complementary approach: it extends \emph{gradient-based} prompt optimizers to the multi-task setting via per-task loss and gradient decomposition with joint prompt update.
-This design enables practitioners to systematically compare how three fundamentally different optimization paradigms---score-trajectory refinement (\OPRO{}), gradient-inspired retrieval with cosine-decay scheduling (\GPO{}), and textual backpropagation (\TextGrad{})---behave when jointly optimizing a shared prompt across competing evaluation criteria.
-The gradient conflict analysis further quantifies inter-task optimization dynamics, providing insights into when tasks synergize versus interfere during prompt optimization.
-
-Several directions extend this work.
-First, \ours{}'s per-task textual gradients could be combined with Pareto-based candidate selection, as in GEPA \cite{agrawal2026gepa}, to maintain diverse prompt populations rather than following a single optimization trajectory.
-Second, objective collapse---where one task dominates while others degrade, as identified by \citet{shi2024morlprompt}---could be addressed by integrating explicit multi-objective reward aggregation (product-of-rewards, hypervolume indicator) into the prompt update step.
-Third, execution-trace-based feedback \cite{nie2024trace} could replace or augment the current textual gradient signal, providing richer diagnostic information about \emph{why} a prompt fails on specific samples.
-Finally, formal gradient conflict resolution from multi-task learning---PCGrad \cite{yu2020pcgrad}, CAGrad \cite{liu2021cagrad}, or MGDA \cite{sener2018moo}---could be adapted to the textual gradient setting, projecting or reweighting per-task improvement suggestions before they reach the optimizer LLM.
+We presented \ours{}, an open-source framework that unifies \TextGrad{}, \OPRO{}, and \GPO{} under a modular 4-step optimization loop, extending critique-based prompt optimization to the multi-task setting via per-task loss and gradient decomposition.
+The framework's built-in observability enables analyses---such as gradient conflict measurement---that are not possible with standalone algorithm implementations.
+Future directions include combining per-task textual gradients with Pareto-based candidate selection~\citep{agrawal2026gepa}, integrating execution-trace feedback~\citep{nie2024trace}, and adapting formal gradient conflict resolution methods~\citep{yu2020pcgrad} to the textual gradient setting.
 
 
 \section*{Limitations}
 \label{sec:limitations}
 
-\noindent\textbf{API dependency and cost.}
-\ours{} relies on external LLM API calls at every step of the 4-step loop.
-A single 20-step run on \SummEval{} with \texttt{batch\_size=48} requires approximately 2{,}000--4{,}000 API calls across the task, loss, gradient, and optimizer LLMs.
+\noindent\textbf{API cost.}
+A single 20-step run on \SummEval{} with \texttt{batch\_size=48} requires approximately 2{,}000--4{,}000 API calls across four LLM roles.
 Cost scales linearly with the number of tasks.
-By contrast, evolutionary approaches such as MOPO \cite{menchaca2025mopo} require even more evaluations per generation (population size $\times$ generations), while GEPA \cite{agrawal2026gepa} achieves strong results with 6$\times$ fewer rollouts than GRPO---suggesting that feedback richness, not call volume, may be the more important optimization axis.
 
-\noindent\textbf{Scalar feedback for gradient-based methods.}
-\OPRO{} receives only scalar feedback (accuracy scores) and maintains a trajectory of prompt-score pairs without directional information about \emph{which parts} of the prompt caused failures.
-\GPO{} and \TextGrad{} generate richer textual feedback, but \citet{tang2025gpo} found that LLM self-reflection can actually \emph{hurt} optimization (+31\% without reflection vs.\ +26\% with it), suggesting that the quality of directional feedback from the loss and gradient LLMs is a critical and not yet fully understood factor.
-\ours{}'s current design routes all per-task gradients to the optimizer LLM without explicit quality filtering or relevance weighting.
+\noindent\textbf{Implicit conflict resolution.}
+\ours{} presents all per-task gradients to the optimizer LLM simultaneously and relies on it to resolve inter-task conflicts implicitly.
+Unlike MOPO~\citep{menchaca2025mopo} or GEPA~\citep{agrawal2026gepa}, \ours{} does not maintain a population of Pareto-optimal prompts, which may limit performance when task objectives are strongly conflicting.
 
 \noindent\textbf{Textual gradients are not mathematical gradients.}
-The gradient conflict analysis in \ours{} embeds per-task textual gradients using sentence transformers \cite{reimers2019sentence} and computes pairwise cosine similarity as a proxy for inter-task agreement.
-However, textual gradients lack the mathematical properties of real gradients---linearity, exact chain rule, and precise magnitude information \cite{yuksekgonul2024textgrad,pryzant2023protegi}.
-Cosine similarity of embedded critiques is an approximation of optimization-direction alignment, not a formal measure of gradient conflict as defined in the multi-task learning literature \cite{yu2020pcgrad}.
-
-\noindent\textbf{Independent per-task instructions without Pareto selection.}
-The \texttt{MultiObjectivePromptTemplate} maintains separate instruction strings for each task, and the optimizer LLM receives all per-task gradients simultaneously and produces a single updated prompt.
-This design does not explicitly model inter-task dependencies and relies on the optimizer LLM to implicitly resolve gradient conflicts---an approach that \citet{tang2025gpo}'s ablation results suggest may be suboptimal.
-Unlike MOPO \cite{menchaca2025mopo} or GEPA \cite{agrawal2026gepa}, \ours{} does not maintain a population of Pareto-optimal prompts, instead following a single optimization trajectory.
-
-\noindent\textbf{Scale of evaluation.}
-Our experiments cover benchmarks with 3--5 concurrent tasks.
-Production LLM-as-a-Judge systems may require simultaneous optimization over dozens of evaluation criteria.
-MOPO \cite{menchaca2025mopo} demonstrated that multi-objective optimization loses only 1--2 percentage points per objective compared to single-objective optimization, but this finding has been validated only at small task scales.
-The behavior of per-task gradient decomposition at larger scales---particularly regarding instruction length growth and optimizer LLM context window limits---remains untested.
+The gradient conflict analysis embeds textual gradients and computes cosine similarity as a proxy for inter-task agreement, but textual gradients lack the mathematical properties of real gradients~\citep{yuksekgonul2024textgrad}.
+This analysis measures semantic alignment, not formal gradient conflict~\citep{yu2020pcgrad}.
 
 
 \section*{Ethics Statement}
 \label{sec:ethics}
 
-\noindent\textbf{Inherited LLM biases.}
-Prompts optimized by \ours{} inherit biases present in the underlying LLMs used for task prediction, loss computation, gradient generation, and prompt optimization.
-This concern is amplified in the LLM-as-a-Judge setting \cite{zheng2023judging}: evaluation prompts that score text quality may encode demographic or stylistic biases from the judge LLM's training data, and prompt optimization may amplify rather than mitigate these biases by overfitting to biased evaluation signals.
-Users should audit optimized prompts before deployment, particularly for tasks involving subjective or culturally sensitive criteria.
-
-\noindent\textbf{Automated evaluation risks.}
-Optimized LLM-as-a-Judge prompts may be used to replace or reduce human evaluation effort.
-We caution that automated evaluation should complement, not replace, human judgment---especially for high-stakes decisions such as content moderation, hiring assessments, or educational grading.
-Over-optimizing a judge prompt risks the evaluator analogue of overfitting: a prompt that perfectly predicts one annotator's preferences but fails to generalize across diverse human judgments.
-
-\noindent\textbf{Environmental impact.}
-The multi-LLM architecture (task, loss, gradient, and optimizer LLMs) incurs a higher computational footprint per optimization step than single-LLM approaches.
-We report API call counts in \autoref{sec:setup} to enable cost-aware usage and encourage practitioners to select the smallest feasible models for each role.
-
-\noindent\textbf{Licensing.}
+Prompts optimized by \ours{} inherit biases from the underlying LLMs. In the LLM-as-a-Judge setting~\citep{zheng2023judging}, prompt optimization may amplify evaluation biases; users should audit optimized prompts before deployment.
+The multi-LLM architecture incurs higher computational cost than single-LLM approaches; we report API call counts to enable cost-aware usage.
 \ours{} will be released under the MIT license.
-All benchmark datasets used in our evaluation (\SummEval{} \cite{fabbri2021summeval}, \WildGuard{} \cite{han2024wildguard}, \BRIGHTER{} \cite{muhammad2025brighter}) are publicly available under their respective licenses.
