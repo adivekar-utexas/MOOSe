@@ -6,12 +6,12 @@ Despite their conceptual differences, \OPRO{}~\citep{yang2024opro}, \GPO{}~\cite
 This enables fair comparison across paradigms within a single codebase.
 
 % --- Architecture Diagram ---
-\begin{figure}[t]
+\begin{figure*}[t]
     \centering
-    \includegraphics[width=\columnwidth]{figures/architecture.pdf}
+    \includegraphics[width=\textwidth]{figures/architecture.pdf}
     \caption{Overview of \ours{}. Each optimization step executes a 4-step loop: (1)~the \textbf{Task Predictor} renders the task prompt $\rho_t \oplus x_i$ and generates predictions via $\mathcal{M}_{\text{task}}$, (2)~the \textbf{Loss Computer} uses a feedback prompt to produce per-task numeric and/or textual feedback, (3)~the \textbf{Gradient Computer} uses a gradient prompt to synthesize per-task textual gradients, and (4)~the \textbf{Prompt Optimizer} assembles a meta-prompt and generates the updated prompt $\rho_{t+1}$. Orange boxes show the prompt artifact fed to each LLM (green). Per-task decomposition at Steps~2--3 enables multi-task optimization; output data types are shown on arrows. The entire pipeline is orchestrated as async Concurry workers with shared rate limiting, optionally distributed on a Ray cluster.}
     \label{fig:architecture}
-\end{figure}
+\end{figure*}
 
 
 \subsection{The 4-Step Optimization Loop}
@@ -77,14 +77,27 @@ Optimizer & Top-$k$ trajectory & Trajectory + cosine edit budget & Current instr
 \insection{\TextGrad{}} \citep{yuksekgonul2024textgrad} back-propagates natural-language critiques without maintaining a trajectory. \ours{} adapts \TextGrad{} from instance-level test-time optimization to prompt-level compile-time optimization: the loss LLM critiques errors, the gradient LLM distills per-task improvement suggestions, and the optimizer applies them.
 
 
-\subsection{Infrastructure}
-\label{sec:infrastructure}
+\subsection{Design Principles and Extensibility}
+\label{sec:design}
 
-\insection{LLM Workers}
-Each LLM role (task, loss, gradient, optimizer) is instantiated as a Concurry~\citep{concurry2025} async \texttt{Worker} with configurable rate limits (calls/min, input tokens/min, output tokens/min) enforced via shared \texttt{LimitSet} pools. Within each step, calls are batched via \texttt{call\_llm\_batch} and executed concurrently through LiteLLM~\citep{litellm2023}, supporting multi-provider routing (OpenRouter, DeepInfra, Groq) with automatic retries on transient failures and structured-output parsing with retry on malformed JSON.
+A key design goal of \ours{} is that researchers should be able to add new optimization algorithms, loss functions, or prompt template formats without modifying the core pipeline.
+This is achieved through three mechanisms.
+
+\insection{Typed Registry Pattern}
+Every pipeline component---\texttt{PromptAlgorithm}, \texttt{LossComputer}, \texttt{GradientComputer}, \texttt{PromptOptimizer}, \texttt{TaskPredictor}, \texttt{PromptTemplate}, and \texttt{Dataset}---inherits from both \texttt{Typed} (for immutable, validated data structures with Pydantic-style type safety) and \texttt{Registry} (for string-based subclass lookup).
+Subclasses register themselves by name; for instance, the three loss computers are resolved as \texttt{LossComputer.of("opro")}, \texttt{LossComputer.of("gpo")}, and \texttt{LossComputer.of("textgrad")}.
+Adding a new algorithm requires implementing three subclasses (one each for loss, gradient, and optimizer) and registering them with a name string---the training loop, evaluation, observability, and infrastructure remain unchanged.
+
+\insection{LLM Workers with Fault Tolerance}
+Each LLM role (task, loss, gradient, optimizer) is instantiated as a Concurry~\citep{concurry2025} async \texttt{Worker} with configurable rate limits (calls/min, input tokens/min, output tokens/min) enforced via shared \texttt{LimitSet} pools.
+Within each step, calls are batched via \texttt{call\_llm\_batch} and executed concurrently through LiteLLM~\citep{litellm2023}, supporting multi-provider routing (e.g., OpenRouter, DeepInfra, Groq) with automatic failover.
+Retries are configured per-method: \texttt{call\_llm} retries on \texttt{ValueError} (malformed JSON), \texttt{TimeoutError}, and transient \texttt{APIError}/\texttt{RateLimitError}, while batch-level methods do not retry to avoid amplifying costs.
+Structured-output parsing validates LLM responses against Pydantic schemas, with parse failures triggering automatic retry.
+At the experiment level, a \texttt{resume\_failed\_runs} utility detects incomplete runs from disk checkpoints and restarts from the last successful step, enabling long-running experiment grids to survive transient failures.
 
 \insection{Observability}
-An \texttt{ObservabilityManager} logs every intermediate artifact---predictions, per-task feedbacks, gradient texts, meta-prompts, optimizer responses, and evaluation checkpoints---to Parquet files on disk. This enables post-hoc analysis (e.g., the gradient conflict analysis in \S\ref{sec:gradient-conflict}) without re-running experiments.
+An \texttt{ObservabilityManager} logs every intermediate artifact---predictions, per-task feedbacks, gradient texts, meta-prompts, optimizer responses, and evaluation checkpoints---to Parquet files and structured JSON on disk.
+This enables post-hoc analysis (e.g., the gradient conflict analysis in \S\ref{sec:gradient-conflict}) without re-running experiments, and provides full reproducibility of the optimization trajectory.
 
 
 \subsection{Usage Example}

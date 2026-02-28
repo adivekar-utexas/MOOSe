@@ -2,9 +2,9 @@
 
 Automatic prompt optimization has diversified into sample-efficient critique-based methods (\TextGrad{}, \OPRO{}, \GPO{}) and multi-objective methods that use evolutionary algorithms or reinforcement learning (\MOPO{}, MORL-Prompt, \GEPA{}).
 However, critique-based optimizers operate on a single objective, while multi-objective methods require large populations and hundreds of evaluations per generation.
-We present \ours{}, an open-source Python framework that bridges this divide by extending critique-based prompt optimization to the multi-task setting.
+We present \ours{}, an open-source Python framework that bridges this divide by extending critique-based prompt optimization to the multi-objective setting.
 \ours{} unifies \TextGrad{}, \OPRO{}, and \GPO{} under a modular 4-step optimization loop with per-task loss and gradient decomposition followed by joint prompt update, where each step is a pluggable component selectable by algorithm name.
-We evaluate on three multi-task benchmarks (\SummEval{}, \WildGuard{}, \BRIGHTER{}) and introduce a gradient conflict analysis that quantifies inter-task optimization dynamics.
+We evaluate on three multi-objective benchmarks (\SummEval{}, \WildGuard{}, \BRIGHTER{}) and introduce a gradient conflict analysis that quantifies inter-task optimization dynamics.
 \ours{} is available at \url{https://github.com/TODO}.
 
 \end{abstract}
