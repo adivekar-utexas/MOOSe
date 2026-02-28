@@ -3,31 +3,26 @@
 
 % ~0.5-0.75 pages. Differentiation exercise, not a literature survey.
 % Key pattern: "Tool X does Y, but does not do Z. Our system addresses Z by..."
-%
-% SOURCES TO CONSULT:
-% - AI-Learning-Gems/Research-Writing/System-Demo-papers/System-Demo-papers/_03-anatomy-of-a-demo-paper.qmd
-% - AI-Learning-Gems/Prompt-Optimization/Automated Prompt Optimization - From Heuristics to Gradients.md
-% - AI-Learning-Gems/Prompt-Optimization/Multi-Objective Prompt Optimization for Large Language Models.md
-% - PromptMOO/drafts/System-Demo-paper/PAPER-PLAN.md (Section 4)
 
-
-% --- Single-Task Prompt Optimization ---
 \insection{Single-Task Prompt Optimization}
-% DSPy, TextGrad library, OPRO, GPO — all single-objective only.
-% PromptMOO unifies all three under a common API with multi-task support.
+Automated prompt optimization has progressed rapidly from generate-and-select approaches \cite{zhou2022ape} to trajectory-guided LLM-as-optimizer methods (\OPRO{}; \citealp{yang2023opro}), textual gradient descent (\TextGrad{}; \citealp{yuksekgonul2024textgrad}; ProTeGi; \citealp{pryzant2023protegi}), gradient-inspired meta-prompting (\GPO{}; \citealp{tang2024gpo}), evolutionary search \cite{guo2023evoprompt}, and symbolic program-level optimization \cite{schnabel2024sammo}.
+\DSPy{}/\MIPRO{} \cite{khattab2023dspy,khattab2024mipro} compile multi-stage LM programs using Bayesian surrogate models, while LangChain \cite{chase2022langchain} provides LLM orchestration without any optimization capability.
+Despite their effectiveness, all of these systems operate exclusively in the single-objective setting: each optimizes a prompt with respect to one metric on one task.
+\ours{} unifies \OPRO{}, \GPO{}, and \TextGrad{} under a common 4-step abstraction and extends each to the multi-task case via per-task loss and gradient decomposition (\S\ref{sec:optimization-loop}).
 
-% TODO: Write single-task comparison prose
-
-
-% --- Multi-Objective Prompt Optimization ---
 \insection{Multi-Objective Prompt Optimization}
-% MOPO (COLING 2024), MOPrompt, EvoPrompt — all evolutionary, expensive.
-% PromptMOO extends gradient-based optimizers to multi-task via per-task decomposition.
+A small but growing body of work addresses multi-objective prompt optimization.
+MOPO \cite{menchaca2025mopo} uses NSGA-II \cite{deb2002nsga2} to evolve prompts for affective text generation across multiple emotion classifiers, achieving up to 15 percentage-point improvements but requiring hundreds of LLM evaluations per generation.
+MOPrompt \cite{camara2025moprompt} applies evolutionary semantic mutations to balance accuracy against prompt length.
+EvoPrompt \cite{guo2023evoprompt} combines LLMs with genetic algorithms and differential evolution, but targets single-objective tasks despite the evolutionary machinery.
+ParetoPrompt \cite{lin2025paretoprompt} uses reinforcement learning with dominance-based losses to map the Pareto front, but requires training a separate policy model.
+These evolutionary and RL-based methods scale poorly: NSGA-II populations of size $N$ require $\mathcal{O}(N)$ full evaluations per generation.
+In contrast, \ours{} extends \emph{gradient-based} optimizers---which require only a single LLM evaluation batch per step---to the multi-task setting through per-task decomposition (\S\ref{sec:templates}), providing a more sample-efficient alternative that avoids the combinatorial cost of population-based search.
 
-% TODO: Write multi-objective comparison prose
+\insection{Positioning}
+Table~\ref{tab:comparison} summarizes the feature comparison.
+\ours{} occupies a unique position at the intersection of gradient-based prompt optimization and multi-task support: it is the only framework that (a) unifies three gradient-based algorithms under a pluggable component architecture, (b) extends them to multi-task optimization via per-task loss/gradient decomposition, and (c) provides built-in experiment management and gradient conflict analysis for studying inter-task dynamics.
 
-
-% --- Comparison Table ---
 \begin{table}[t]
 \centering
 \small
@@ -44,6 +39,6 @@ Expt.\ management & \checkmark & -- & -- & -- & -- \\
 Gradient analysis & \checkmark & -- & -- & -- & -- \\
 \bottomrule
 \end{tabular}
-\caption{Feature comparison of \ours{} against related systems. \ours{} is the only framework supporting multi-task gradient-based prompt optimization with unified algorithm comparison and built-in experiment management.}
+\caption{Feature comparison of \ours{} against related systems. \checkmark = supported, $\sim$ = partial, -- = not supported. \ours{} is the only framework combining multi-task gradient-based prompt optimization with unified algorithm comparison and built-in observability.}
 \label{tab:comparison}
 \end{table}

@@ -1,0 +1,129 @@
+direction: down
+
+classes: {
+  header: {
+    style: {
+      fill: "#37474F"
+      stroke: "#263238"
+      font-color: "#FFFFFF"
+      border-radius: 4
+      font-size: 13
+      bold: true
+    }
+  }
+  high: {
+    style: {
+      fill: "#1B5E20"
+      stroke: "#1B5E20"
+      font-color: "#FFFFFF"
+      border-radius: 4
+      font-size: 12
+    }
+  }
+  medhigh: {
+    style: {
+      fill: "#4CAF50"
+      stroke: "#4CAF50"
+      font-color: "#FFFFFF"
+      border-radius: 4
+      font-size: 12
+    }
+  }
+  med: {
+    style: {
+      fill: "#81C784"
+      stroke: "#81C784"
+      font-color: "#1B5E20"
+      border-radius: 4
+      font-size: 12
+    }
+  }
+  medlow: {
+    style: {
+      fill: "#FFF176"
+      stroke: "#F9A825"
+      font-color: "#5D4037"
+      border-radius: 4
+      font-size: 12
+    }
+  }
+  low: {
+    style: {
+      fill: "#FFCC80"
+      stroke: "#E65100"
+      font-color: "#BF360C"
+      border-radius: 4
+      font-size: 12
+    }
+  }
+  diag: {
+    style: {
+      fill: "#E0E0E0"
+      stroke: "#9E9E9E"
+      font-color: "#616161"
+      border-radius: 4
+      font-size: 12
+    }
+  }
+}
+
+title: "Inter-Task Gradient Cosine Similarity (SummEval, GPO)" {
+  style.fill: "transparent"
+  style.stroke: "transparent"
+  style.font-size: 16
+  style.bold: true
+}
+
+grid: {
+  style.fill: "#FAFAFA"
+  style.stroke: "#E0E0E0"
+  style.border-radius: 8
+
+  grid-columns: 5
+  grid-gap: 4
+
+  h0: " " { class: header }
+  h1: "Coherence" { class: header }
+  h2: "Consistency" { class: header }
+  h3: "Fluency" { class: header }
+  h4: "Relevance" { class: header }
+
+  r1h: "Coherence" { class: header }
+  r1c1: "1.00" { class: diag }
+  r1c2: "0.72" { class: medhigh }
+  r1c3: "0.61" { class: med }
+  r1c4: "0.83" { class: high }
+
+  r2h: "Consistency" { class: header }
+  r2c1: "0.72" { class: medhigh }
+  r2c2: "1.00" { class: diag }
+  r2c3: "0.54" { class: medlow }
+  r2c4: "0.68" { class: medhigh }
+
+  r3h: "Fluency" { class: header }
+  r3c1: "0.61" { class: med }
+  r3c2: "0.54" { class: medlow }
+  r3c3: "1.00" { class: diag }
+  r3c4: "0.58" { class: medlow }
+
+  r4h: "Relevance" { class: header }
+  r4c1: "0.83" { class: high }
+  r4c2: "0.68" { class: medhigh }
+  r4c3: "0.58" { class: medlow }
+  r4c4: "1.00" { class: diag }
+}
+
+legend: {
+  style.fill: "transparent"
+  style.stroke: "transparent"
+  style.font-size: 11
+
+  grid-columns: 5
+  grid-gap: 2
+
+  l1: "Low (0.4-0.6)" { class: medlow; style.font-size: 10 }
+  l2: "Medium (0.6-0.7)" { class: med; style.font-size: 10 }
+  l3: "Med-High (0.7-0.8)" { class: medhigh; style.font-size: 10 }
+  l4: "High (0.8-0.9)" { class: high; style.font-size: 10 }
+  l5: "Diagonal" { class: diag; style.font-size: 10 }
+}

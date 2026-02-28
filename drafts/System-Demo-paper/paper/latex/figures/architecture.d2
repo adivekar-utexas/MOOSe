@@ -1,0 +1,202 @@
+direction: down
+
+classes: {
+  step: {
+    style: {
+      fill: "#E3F2FD"
+      stroke: "#1565C0"
+      border-radius: 8
+      font-size: 14
+      bold: true
+    }
+  }
+  llm: {
+    style: {
+      fill: "#E8F5E9"
+      stroke: "#2E7D32"
+      border-radius: 20
+      font-size: 12
+    }
+  }
+  data: {
+    style: {
+      fill: "#FFF8E1"
+      stroke: "#F57F17"
+      border-radius: 4
+      font-size: 12
+    }
+  }
+  infra: {
+    style: {
+      fill: "#F3E5F5"
+      stroke: "#7B1FA2"
+      border-radius: 4
+      font-size: 11
+      stroke-dash: 3
+    }
+  }
+}
+
+# Top: Prompt Template
+prompt_template: |md
+  **Multi-Task Prompt Template**
+  skeleton + {task₁: instr₁, ..., taskₖ: instrₖ}
+| {
+  class: data
+  style.font-size: 13
+}
+
+# Dataset
+dataset: |md
+  **Dataset Batch**
+  (N samples)
+| {
+  class: data
+}
+
+# Step 1
+step1: |md
+  **Step 1: Task Predictor**
+  Batch + Template → Predictions
+| {
+  class: step
+}
+
+task_llm: "Task LLM\n(Llama-8B)" {
+  class: llm
+}
+
+# Step 2: Per-task decomposition
+step2: |md
+  **Step 2: Loss Computer**
+  Predictions + GT → Per-Task Feedback
+| {
+  class: step
+}
+
+loss_tasks: {
+  style.fill: "#FAFAFA"
+  style.stroke: "#BDBDBD"
+  style.border-radius: 4
+  task1_loss: "Task₁ Loss" { style.fill: "#FFCDD2"; style.border-radius: 4; style.font-size: 11 }
+  task2_loss: "Task₂ Loss" { style.fill: "#C8E6C9"; style.border-radius: 4; style.font-size: 11 }
+  taskk_loss: "Taskₖ Loss" { style.fill: "#BBDEFB"; style.border-radius: 4; style.font-size: 11 }
+}
+
+loss_llm: "Loss LLM\n(optional)" {
+  class: llm
+}
+
+# Step 3: Per-task gradients
+step3: |md
+  **Step 3: Gradient Computer**
+  Feedback → Per-Task Text Gradients
+| {
+  class: step
+}
+
+grad_tasks: {
+  style.fill: "#FAFAFA"
+  style.stroke: "#BDBDBD"
+  style.border-radius: 4
+  task1_grad: "∇ Task₁" { style.fill: "#FFCDD2"; style.border-radius: 4; style.font-size: 11 }
+  task2_grad: "∇ Task₂" { style.fill: "#C8E6C9"; style.border-radius: 4; style.font-size: 11 }
+  taskk_grad: "∇ Taskₖ" { style.fill: "#BBDEFB"; style.border-radius: 4; style.font-size: 11 }
+}
+
+grad_llm: "Gradient LLM\n(Llama-70B)" {
+  class: llm
+}
+
+# Step 4: Joint update
+step4: |md
+  **Step 4: Prompt Optimizer**
+  All Gradients + History → Updated Prompt
+| {
+  class: step
+}
+
+opt_llm: "Optimizer LLM\n(Llama-70B)" {
+  class: llm
+}
+
+# Algorithm Registry
+registry: |md
+  **Pluggable via Registry**
+  OPRO · GPO · TextGrad
+| {
+  class: infra
+}
+
+# Infrastructure
+infra_box: |md
+  **Infrastructure: Concurry Workers**
+  Async pools · Rate limiting · Retries
+| {
+  class: infra
+}
+
+# Observability
+obs: |md
+  **Observability Manager**
+  Parquet logs · Prompts · Eval checkpoints
+| {
+  class: infra
+}
+
+# Main data flow (vertical)
+prompt_template -> step1
+dataset -> step1
+step1 -> step2
+step2 -> loss_tasks
+loss_tasks -> step3
+step3 -> grad_tasks
+grad_tasks -> step4
+step4 -> prompt_template: "iterate" {
+  style.stroke: "#E65100"
+  style.stroke-dash: 5
+  style.font-size: 12
+  style.bold: true
+}
+
+# LLM connections (from right)
+task_llm -> step1 {
+  style.stroke: "#2E7D32"
+  style.stroke-dash: 3
+}
+loss_llm -> step2 {
+  style.stroke: "#2E7D32"
+  style.stroke-dash: 3
+}
+grad_llm -> step3 {
+  style.stroke: "#2E7D32"
+  style.stroke-dash: 3
+}
+opt_llm -> step4 {
+  style.stroke: "#2E7D32"
+  style.stroke-dash: 3
+}
+
+# Registry annotations
+registry -> step2 {
+  style.stroke: "#7B1FA2"
+  style.stroke-dash: 2
+}
+registry -> step3 {
+  style.stroke: "#7B1FA2"
+  style.stroke-dash: 2
+}
+registry -> step4 {
+  style.stroke: "#7B1FA2"
+  style.stroke-dash: 2
+}
+
+# Infrastructure connections
+infra_box -> task_llm {
+  style.stroke: "#7B1FA2"
+  style.stroke-dash: 2
+}
+obs -> step1 {
+  style.stroke: "#7B1FA2"
+  style.stroke-dash: 2
+}

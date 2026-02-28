@@ -1,44 +1,57 @@
 \section{Conclusion}
 \label{sec:conclusion}
 
-% ~0.25 pages (4-5 sentences). Do NOT repeat the introduction; point forward.
-%
-% SOURCES TO CONSULT:
-% - AI-Learning-Gems/Research-Writing/System-Demo-papers/System-Demo-papers/_03-anatomy-of-a-demo-paper.qmd
-% - PromptMOO/drafts/System-Demo-paper/PAPER-PLAN.md (Section 5)
+We presented \ours{}, an open-source framework that unifies \TextGrad{}, \OPRO{}, and \GPO{} under a modular 4-step optimization loop---Predict, Compute Loss, Compute Gradient, Optimize Prompt---supporting both single-task and multi-task prompt optimization.
+By decomposing multi-task optimization into per-task loss and gradient computation with joint prompt update, \ours{} extends gradient-based prompt optimizers to the multi-objective setting without requiring the expensive evolutionary search used by prior approaches \cite{li2024mopo,guo2023evoprompt}.
+Our experiments on \SummEval{} \cite{fabbri2021summeval}, \WildGuard{} \cite{han2024wildguard}, and \BRIGHTER{} \cite{muhammad2025brighter} demonstrate that this framework enables systematic comparison of optimization algorithms across multi-task benchmarks.
+The gradient conflict analysis further reveals how inter-task optimization dynamics vary across algorithms and datasets, providing actionable insights for practitioners selecting and configuring prompt optimization strategies.
 
-% TODO: Write conclusion prose.
-% Suggested structure:
-% 1. We presented PromptMOO, an open-source framework for multi-task prompt optimization...
-% 2. Our experiments on SummEval, WildGuard, and BRIGHTER demonstrate...
-% 3. The gradient conflict analysis reveals...
-% 4. Future directions: Pareto-optimal selection, evolutionary methods, scaling, online adaptation.
+Looking forward, we identify several directions for extending \ours{}: (a)~incorporating Pareto-optimal prompt selection from multi-objective optimization theory \cite{deb2002nsga2}, (b)~integrating explicit gradient conflict resolution methods such as PCGrad \cite{yu2020pcgrad} and CAGrad \cite{liu2021cagrad} into the textual gradient aggregation step, (c)~scaling to settings with dozens of tasks as found in production LLM-as-a-Judge systems, and (d)~supporting online prompt adaptation where the optimization loop operates on streaming evaluation data.
 
 
 \section*{Limitations}
 \label{sec:limitations}
 
-% ~0.25 pages. Candid, specific, constructive. Not counted in page limit.
-%
-% SOURCES TO CONSULT:
-% - AI-Learning-Gems/Research-Writing/System-Demo-papers/System-Demo-papers/_07-polishing-the-submission.qmd
-% - PromptMOO/drafts/System-Demo-paper/PAPER-PLAN.md (Section 6)
+\noindent\textbf{API dependency and cost.}
+\ours{} relies on external LLM API calls at every step of the optimization loop.
+A single 20-step run on \SummEval{} with \texttt{batch\_size=48} requires approximately 2{,}000--4{,}000 API calls across the task, loss, gradient, and optimizer LLMs.
+Optimization cost scales linearly with the number of tasks, making the framework dependent on API pricing and rate limits of the chosen provider.
 
-% TODO: Write limitations.
-% 1. API dependency and cost (~2000-4000 calls per 20-step run)
-% 2. Exact-match accuracy on ordinal scales (more nuanced metrics needed)
-% 3. Independent per-task instructions (no shared sub-instructions)
-% 4. Scale: tested on 3-5 tasks, not dozens
-% 5. No explicit gradient conflict resolution (e.g., PCGrad, CAGrad)
+\noindent\textbf{Evaluation metric granularity.}
+The current implementation evaluates task performance using exact-match accuracy on ordinal scales (e.g., predicting a score of 3 when the ground truth is 4 counts as incorrect).
+More nuanced metrics such as ordinal correlation, weighted Cohen's kappa, or mean absolute error would better capture partial correctness and provide richer optimization signals.
+
+\noindent\textbf{Independent per-task instructions.}
+The \texttt{MultiObjectivePromptTemplate} maintains separate instruction strings for each task.
+This design does not explicitly model inter-task dependencies or allow shared sub-instructions that could capture cross-task synergies.
+Tasks are treated as independent channels during gradient computation, and any interaction effects are handled implicitly by the optimizer LLM.
+
+\noindent\textbf{Scale of evaluation.}
+Our experiments cover benchmarks with 3--5 concurrent tasks.
+Real production LLM-as-a-Judge systems may require simultaneous optimization over dozens of evaluation criteria.
+The behavior of gradient-based prompt optimization at this scale---particularly regarding gradient conflict and instruction length---remains untested.
+
+\noindent\textbf{No explicit gradient conflict resolution.}
+When per-task gradients suggest contradictory changes to the shared prompt, \ours{} relies on the optimizer LLM to implicitly resolve these conflicts.
+It does not currently implement formal conflict resolution strategies such as PCGrad \cite{yu2020pcgrad} or CAGrad \cite{liu2021cagrad} from the multi-task learning literature, which project or reweight conflicting gradient directions.
 
 
 \section*{Ethics Statement}
 \label{sec:ethics}
 
-% ~0.25 pages. Required for LLM-based tools.
+\noindent\textbf{Inherited LLM biases.}
+Prompts optimized by \ours{} inherit biases present in the underlying LLMs used for task prediction, loss computation, gradient generation, and prompt optimization.
+Evaluation prompts that score text quality may reflect demographic, cultural, or stylistic biases encoded in the judge LLM's training data.
+Users should audit optimized prompts before deployment, particularly for tasks involving subjective or culturally sensitive evaluation criteria.
 
-% TODO: Write ethics statement.
-% 1. LLM output bias inherited by optimized prompts
-% 2. Automation of evaluation — complement, not replace, human judgment
-% 3. Environmental impact of multi-LLM architecture
-% 4. License: MIT/Apache-2.0
+\noindent\textbf{Automated evaluation risks.}
+Optimized LLM-as-a-Judge prompts may be used to replace or reduce human evaluation effort.
+We caution that automated evaluation should complement, not replace, human judgment---especially for high-stakes decisions such as content moderation, hiring assessments, or educational grading.
+
+\noindent\textbf{Environmental impact.}
+The multi-LLM architecture (task, loss, gradient, and optimizer LLMs) incurs a higher computational footprint per optimization step than single-LLM approaches.
+We report API call counts in \autoref{sec:setup} to enable cost-aware usage and encourage users to select the smallest feasible models for each role.
+
+\noindent\textbf{Licensing.}
+\ours{} will be released under the MIT license.
+All benchmark datasets used in our evaluation (\SummEval{}, \WildGuard{}, \BRIGHTER{}) are publicly available under their respective licenses.

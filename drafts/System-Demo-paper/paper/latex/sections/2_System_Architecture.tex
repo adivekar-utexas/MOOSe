@@ -1,114 +1,123 @@
 \section{System Architecture}
 \label{sec:architecture}
 
-% ~2.0-2.25 pages. THE heart of the paper.
-%
-% SOURCES TO CONSULT:
-% - AI-Learning-Gems/Research-Writing/System-Demo-papers/System-Demo-papers/_05-system-architecture.qmd
-% - PromptMOO/src/prompt_moo/algorithm.py (4-step loop, OPRO/GPO/TextGrad)
-% - PromptMOO/src/prompt_moo/prompt_template_utils.py (Multi/Uni templates)
-% - PromptMOO/src/prompt_moo/llm_workers.py (LLM worker infrastructure)
-% - PromptMOO/drafts/System-Demo-paper/system-diagram-parts-ascii.txt
-% - PromptMOO/drafts/System-Demo-paper/PAPER-PLAN.md (Section 2)
+\ours{} decomposes prompt optimization into a modular, iterative pipeline with four steps---\textbf{Predict}, \textbf{Compute Loss}, \textbf{Compute Gradient}, and \textbf{Optimize Prompt}---each implemented as an abstract base class with algorithm-specific subclasses registered via Morphic's \texttt{Registry} pattern. This design enables fair comparison across \OPRO{}, \GPO{}, and \TextGrad{} within a single codebase. Figure~\ref{fig:architecture} shows the overall architecture.
 
-% --- Architecture Diagram (~0.5 pages) ---
-% This is THE most important figure in the paper.
-% Show the iterative 4-step loop with per-task decomposition.
-% Show the 3 algorithm variants as swappable components.
-
+% --- Architecture Diagram ---
 \begin{figure*}[t]
     \centering
-    % TODO: Replace with actual architecture diagram (create in draw.io or TikZ)
-    \includegraphics[width=\textwidth]{figures/architecture.pdf}
-    \caption{Overview of the \ours{} framework. At each optimization step, the system executes a 4-step loop: (1)~the \textbf{Task Predictor} generates predictions using the task LLM, (2)~the \textbf{Loss Computer} produces per-task numeric and/or textual feedback, (3)~the \textbf{Gradient Computer} generates per-task textual gradients, and (4)~the \textbf{Prompt Optimizer} updates the shared multi-task prompt template. Each component uses a pluggable Registry, enabling algorithm-specific implementations (\OPRO{}, \GPO{}, \TextGrad{}) to be swapped by name.}
+    \includegraphics[width=0.92\textwidth]{figures/architecture.pdf}
+    \caption{Overview of the \ours{} framework. At each optimization step, the system executes a 4-step loop: (1)~the \textbf{Task Predictor} generates predictions using the task LLM, (2)~the \textbf{Loss Computer} produces per-task numeric and/or textual feedback, (3)~the \textbf{Gradient Computer} generates per-task textual gradients, and (4)~the \textbf{Prompt Optimizer} updates the shared multi-task prompt template. Per-task loss and gradient decomposition (shown in orange) is the key enabler of multi-task optimization. Each component is a pluggable \texttt{Registry} subclass, enabling algorithm-specific implementations (\OPRO{}, \GPO{}, \TextGrad{}) to be swapped by name.}
     \label{fig:architecture}
 \end{figure*}
 
 
-% --- 2.1 The 4-Step Optimization Loop (~0.5 pages) ---
+% --- 2.1 The 4-Step Optimization Loop ---
 \subsection{The 4-Step Optimization Loop}
 \label{sec:optimization-loop}
 
-% Describe the shared abstraction: Predict → Compute Loss → Compute Gradient → Optimize.
-% Each step is an ABC with Registry-based lookup (e.g., LossComputer.of("opro")).
-% Algorithm-specific implementations swapped by string name.
+All three algorithms share a common training loop implemented in the \texttt{PromptAlgorithm} base class. Given a dataset $\mathcal{D}$, an initial prompt template $\rho_0$, and $T$ optimization steps, each step $t$ proceeds as follows:
 
-% TODO: Write 4-step loop description
+\insection[:]{Step~1: Predict}
+A batch $\mathcal{B}_t$ of $N$ samples is drawn from $\mathcal{D}$. The \texttt{TaskPredictor} renders each sample with the current prompt template $\rho_t$ and sends it to the \emph{task LLM} $\mathcal{M}_{\text{task}}$, producing per-sample predictions $\hat{y}_i = \mathcal{M}_{\text{task}}(\rho_t \oplus x_i)$ for all $k$ tasks simultaneously.
 
+\insection[:]{Step~2: Compute Loss}
+The \texttt{LossComputer} compares predictions $\hat{y}_i$ against ground truths $y_i$ to produce \emph{per-task feedback}. Depending on the algorithm, this yields \texttt{NumericFeedback} (e.g., accuracy, F1), \texttt{TextualFeedback} (LLM-generated critique), or both (as a \texttt{CombinedFeedback}). Feedback is computed over mini-batches of size $B_L$ to provide fine-grained signals. This step is the key point of multi-task decomposition: losses are computed \emph{independently} for each task $\tau_j$, preserving per-task signal fidelity.
 
-% --- 2.2 Multi-Task Prompt Templates (~0.25 pages) ---
+\insection[:]{Step~3: Compute Gradient}
+The \texttt{GradientComputer} transforms per-task feedback into \texttt{TextGradient} objects---natural-language suggestions for improving each task's instruction. For \OPRO{}, this is a deterministic score summary (no LLM call). For \GPO{} and \TextGrad{}, a \emph{gradient LLM} $\mathcal{M}_{\text{grad}}$ synthesizes actionable improvement directions from the feedback, computed over batches of size $B_G$.
+
+\insection[:]{Step~4: Optimize Prompt}
+The \texttt{PromptOptimizer} assembles a \emph{meta-prompt} containing the current instructions, all per-task gradients, and algorithm-specific context (e.g., top-$k$ trajectory for \OPRO{}/\GPO{}, cosine-decay step size for \GPO{}). An \emph{optimizer LLM} $\mathcal{M}_{\text{opt}}$ generates an updated prompt template $\rho_{t+1}$ as a structured JSON response, which is parsed and validated with automatic retry logic.
+
+Each component is registered via Morphic's \texttt{Registry}, so the algorithm-specific implementation is resolved at runtime by name (e.g., \texttt{LossComputer.of("opro")} vs.\ \texttt{LossComputer.of("textgrad")}), enabling new algorithms to be added without modifying the core loop.
+
+% --- 2.2 Multi-Task Prompt Templates ---
 \subsection{Multi-Task Prompt Templates}
 \label{sec:templates}
 
-% UniObjectivePromptTemplate: skeleton + single instruction string
-% MultiObjectivePromptTemplate: skeleton + List[Task] + Dict[Task, str]
-% Optimizer updates each task's instruction independently but within the same prompt.
+\ours{} distinguishes two prompt representations. A \texttt{UniObjectivePromptTemplate} stores a single instruction string---the standard format for single-task optimization. A \texttt{MultiObjectivePromptTemplate} stores a shared \emph{skeleton} (the task preamble, input format, and output schema) together with a dictionary mapping each task $\tau_j$ to its own instruction string $\iota_j$:
+%
+\begin{equation}
+\rho = \langle \text{skeleton},\; \{\tau_1 \!\mapsto\! \iota_1,\; \dots,\; \tau_k \!\mapsto\! \iota_k\} \rangle
+\label{eq:prompt-template}
+\end{equation}
+%
+The optimizer updates each $\iota_j$ independently while the skeleton remains fixed, enabling the study of task interactions: for instance, whether improving the instruction for coherence helps or hurts fluency within the same prompt. Both template types inherit from a common \texttt{PromptTemplate} base class registered via Morphic, ensuring that all components in the pipeline operate on a uniform interface regardless of the number of tasks.
 
-% TODO: Write template description
 
-
-% --- 2.3 Algorithm Variants (~0.5 pages) ---
+% --- 2.3 Algorithm Variants ---
 \subsection{Algorithm Implementations}
 \label{sec:algorithms}
 
-% Table comparing OPRO, GPO, TextGrad across the 4 components.
+Table~\ref{tab:algorithm-comparison} summarizes how the three algorithms differ within the shared 4-step framework.
 
 \begin{table}[t]
 \centering
 \small
-\begin{tabular}{@{}lp{1.6cm}p{1.6cm}p{1.6cm}@{}}
+\begin{tabular}{@{}lp{1.5cm}p{1.5cm}p{1.6cm}@{}}
 \toprule
 \textbf{Component} & \textbf{\OPRO{}} & \textbf{\GPO{}} & \textbf{\TextGrad{}} \\
 \midrule
 Loss & Numeric only & Numeric + Textual & Textual only \\
-Gradient & Score summary & LLM-generated & LLM-generated \\
-Optimizer & Top-$k$ trajectory & Trajectory + step decay & Instructions + gradients \\
+Gradient & Score summary (no LLM) & LLM-generated & LLM-generated \\
+Optimizer & Top-$k$ trajectory & Trajectory + cosine step decay & Instructions + gradients \\
 History & Top-$k$ heap & Retrieval-based & Previous only \\
 \bottomrule
 \end{tabular}
-\caption{Comparison of algorithm implementations within \ours{}. All three share the same 4-step loop but differ in loss type, gradient computation, optimization strategy, and history tracking.}
+\caption{Comparison of algorithm implementations within \ours{}. All three share the 4-step loop but differ in loss type, gradient computation, and history management.}
 \label{tab:algorithm-comparison}
 \end{table}
 
-% TODO: Write prose describing each algorithm variant
+\insection{OPRO} \citep{yang2023opro} uses only numeric feedback (accuracy or F1) and maintains a top-$k$ heap of (prompt, score) pairs as a \texttt{PromptTrajectory}. The gradient step is a deterministic score summary, so no additional LLM call is needed. The meta-prompt to the optimizer LLM presents the top-$k$ trajectory and asks for improved instructions based on the performance history.
+
+\insection{GPO} \citep{tang2024gpo} combines numeric and textual feedback via a \texttt{CombinedFeedback} structure. The gradient LLM receives both loss signals to generate richer improvement suggestions. GPO also employs a cosine-decay step size $s_t$ that controls the proportion of the instruction to modify, starting from an initial $s_0$ and decaying to $s_T$ over training:
+\begin{equation}
+s_t = s_T + \tfrac{1}{2}(s_0 - s_T)\bigl(1 + \cos(\pi \cdot t / T)\bigr)
+\label{eq:cosine-decay}
+\end{equation}
+with an optional linear warm-up phase. The trajectory uses both textual and numerical gradients for retrieval-based context in the meta-prompt.
+
+\insection{TextGrad} \citep{yuksekgonul2024textgrad} operates entirely in the textual domain: feedback, gradients, and optimization are all natural-language based. It requires no trajectory, using only the current instructions and the textual gradients to generate updates---analogous to SGD without momentum.
 
 
-% --- 2.4 Infrastructure Layer (~0.25 pages) ---
+% --- 2.4 Infrastructure Layer ---
 \subsection{Infrastructure}
 \label{sec:infrastructure}
 
-% LLM Workers: Concurry-based async pools with rate limiting, retries, multi-provider routing.
-% Observability: Every step logged to Parquet for post-hoc analysis.
+\insection{LLM Workers}
+\ours{} uses Concurry \citep{concurry2025}, an async worker framework, to manage LLM API calls. Each LLM role (task, loss, gradient, optimizer) is instantiated as a Concurry \texttt{Worker} with configurable rate limits (calls/min, tokens/min) enforced via shared \texttt{LimitSet} pools. Calls within a step are batched via \texttt{call\_llm\_batch} and executed concurrently through LiteLLM \citep{litellm2023}, supporting multi-provider routing (OpenRouter, DeepInfra, Groq) with automatic retries on transient failures.
 
-% TODO: Write infrastructure description
+\insection{Observability}
+An \texttt{ObservabilityManager} logs every intermediate artifact---predictions, per-task feedbacks, gradients, meta-prompts, optimizer responses, and evaluation checkpoints---to Parquet files and text files on disk. This enables post-hoc analysis (e.g., gradient conflict analysis in \S\ref{sec:gradient-conflict}) without re-running experiments and provides full reproducibility of the optimization trajectory.
 
 
-% --- 2.5 Code Snippet (~0.25 pages) ---
+% --- 2.5 Code Snippet ---
 \subsection{Usage Example}
 \label{sec:usage}
 
-% Minimal working example (10-15 lines) showing multi-task prompt optimization.
+Listing~\ref{lst:usage} shows a minimal working example. Users define tasks, configure an algorithm with LLM workers, and call \texttt{train()}; the framework handles the 4-step loop, logging, and evaluation automatically.
 
-% TODO: Add code listing
+\begin{prompt}[title={Listing 1: Multi-task optimization with \ours{}.}, label={lst:usage}]
+\begin{verbatim}
+from prompt_moo import GPO, LLM, Task
 
-% \begin{prompt}[title={Listing 1: Multi-task prompt optimization with \ours{}}]
-% \begin{verbatim}
-% from prompt_moo import GPO, LLM, Task
-%
-% tasks = [
-%   Task(task_name="coherence", ...),
-%   Task(task_name="fluency", ...),
-% ]
-% algo = GPO(
-%   tasks=tasks, steps=20, batch_size=48,
-%   task_llm=LLM(model_name="llama-3.1-8b"),
-%   optimizer_llm=LLM(model_name="llama-3.1-70b"),
-%   task_losses={"coherence": "accuracy",
-%                "fluency": "accuracy"},
-% )
-% result = algo.train(
-%   dataset=SummEvalDataset(),
-%   initial_prompt=prompt,
-% )
-% \end{verbatim}
-% \end{prompt}
+tasks = [Task(task_name="coherence", ...),
+         Task(task_name="fluency", ...)]
+algo = GPO(
+  tasks=tasks, steps=20, batch_size=48,
+  task_llm=LLM.options(limits=shared_limits)
+    .init(model_name="llama-3.1-8b-instruct",
+          ...),
+  optimizer_llm=LLM.options(limits=shared_limits)
+    .init(model_name="llama-3.1-70b-instruct",
+          ...),
+  task_losses={
+    "coherence": "accuracy",
+    "fluency": "accuracy"},
+)
+result = algo.train(
+  dataset=SummEvalDataset(),
+  initial_prompt=prompt)
+\end{verbatim}
+\end{prompt}
