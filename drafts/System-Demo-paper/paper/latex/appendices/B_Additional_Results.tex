@@ -8,12 +8,11 @@
 \toprule
 \textbf{Parameter} & \textbf{Value} \\
 \midrule
-Optimization steps & 21 \\
-Batch size & 48 \\
+Optimization steps & 100 \\
+Batch size & 24 \\
 Loss batch size & 3 \\
 Gradient batch size & 4 \\
 Eval every & 5 steps \\
-Replicates per config & 5 \\
 Task LLM & \LlamaSmall{}-Instruct \\
 Optimizer/Gradient/Loss LLM & \LlamaLarge{}-Instruct \\
 Temperature (task) & 0.1 \\
@@ -28,17 +27,43 @@ Rate limit & 500 calls/min \\
 \GPO{} final step size & 20\% \\
 \bottomrule
 \end{tabular}
-\caption{Full hyperparameter configuration.}
+\caption{Full hyperparameter configuration for all experiments.}
 \label{tab:hyperparams}
 \end{table}
 
 
-\section{Full Prompt Templates}
-\label{sec:appendix-prompts}
+\section{Observability: Run Logs}
+\label{sec:appendix-runlogs}
 
-% TODO: Insert initial and optimized prompt templates from experiments.
-% Show the complete MultiObjectivePromptTemplate for SummEval
-% with all 4 task instructions, before and after optimization.
+Figure~\ref{fig:run-logs} shows the \texttt{run\_logs.parquet} output produced by \ours{}'s \texttt{ObservabilityManager}. Each row corresponds to one optimization step and records the full intermediate state: batch contents, predictions, per-task feedbacks, per-task gradients, the meta-prompt and optimizer response, the updated prompt, algorithm-specific state (e.g., trajectory), and evaluation results. This structured log enables post-hoc analysis without re-running experiments.
+
+\begin{figure*}[h]
+    \centering
+    \includegraphics[width=\textwidth]{figures/run_logs.png}
+    \caption{Example \texttt{run\_logs.parquet} output from a \GPO{} run on \SummEval{}. Each row is one optimization step; columns capture every intermediate artifact across the 4-step pipeline. This is the data source for the gradient conflict analysis in \S\ref{sec:gradient-conflict}.}
+    \label{fig:run-logs}
+\end{figure*}
+
+
+\section{Data Examples}
+\label{sec:appendix-data}
+
+Figure~\ref{fig:data-examples} shows example rows from the \SummEval{} test set. Each row contains a source document and reference summary (inputs), along with ground-truth ordinal scores (1--5) for four evaluation criteria. The task LLM receives the source, summary, and the current multi-task prompt, and must predict all four scores simultaneously.
+
+% TODO: Save a pandas DataFrame screenshot as PNG and place in figures/
+% Python to generate it:
+%   df = pd.read_parquet("path/to/summeval_test.parquet")
+%   display_df = df[['source', 'summary', 'coherence', 'consistency', 'fluency', 'relevance']].head(5)
+%   display_df['source'] = display_df['source'].str[:120] + '...'
+%   display_df['summary'] = display_df['summary'].str[:120] + '...'
+%   # Use df.style.to_html() or screenshot the rendered DataFrame
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=\columnwidth]{figures/data_examples.png}
+    \caption{Example rows from the \SummEval{} test set. Columns show truncated source text, summary text, and ground-truth ordinal scores (1--5) for coherence, consistency, fluency, and relevance.}
+    \label{fig:data-examples}
+\end{figure}
 
 
 \section{Additional Results}
@@ -56,6 +81,6 @@ Figures~\ref{fig:opro-appendix} and~\ref{fig:textgrad-appendix} show per-task op
 \begin{figure}[h]
     \centering
     \includegraphics[width=\columnwidth]{figures/TextGrad.png}
-    \caption{\TextGrad{} on \SummEval{}: per-task metrics over 100 steps. Fluency exhibits extreme instability, collapsing to near-zero between steps 65--80 before partially recovering---a manifestation of inter-task gradient conflict where aggressive textual gradient updates over-correct at the expense of fluency.}
+    \caption{\TextGrad{} on \SummEval{}: per-task metrics over 100 steps. Fluency exhibits extreme instability, collapsing to near-zero between steps 65--80 before partially recovering---a manifestation of inter-task gradient conflict.}
     \label{fig:textgrad-appendix}
 \end{figure}

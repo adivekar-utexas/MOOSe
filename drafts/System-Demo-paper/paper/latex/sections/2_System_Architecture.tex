@@ -103,24 +103,33 @@ This enables post-hoc analysis (e.g., the gradient conflict analysis in \S\ref{s
 \subsection{Usage Example}
 \label{sec:usage}
 
-Listing~\ref{lst:usage} shows a minimal working example. Switching from \GPO{} to \OPRO{} or \TextGrad{} requires changing only the algorithm class name.
+Listing~\ref{lst:usage} shows a condensed version of the experiment runner notebook. Users configure datasets, algorithms, and LLMs declaratively; the \texttt{AlgorithmRunner} worker pool handles parallelization, rate limiting, and checkpointing. Switching algorithms requires changing only the \texttt{algo} string.
 
-\begin{prompt}[title={Listing 1: Multi-task optimization with \ours{}.}, label={lst:usage}]
+\begin{prompt}[title={Listing 1: Running multi-task optimization with \ours{}.}, label={lst:usage}]
+{\scriptsize
 \begin{verbatim}
-from prompt_moo import GPO, LLM, Task
+from runner import AlgorithmRunner
+from dataset import Dataset
 
-tasks = [Task(task_name="coherence", ...),
-         Task(task_name="fluency", ...)]
-algo = GPO(
-  tasks=tasks, steps=20, batch_size=48,
-  task_llm=LLM.options(limits=limits)
-    .init(model_name="llama-3.1-8b-instruct"),
-  optimizer_llm=LLM.options(limits=limits)
-    .init(model_name="llama-3.1-70b-instruct"),
-  task_losses={"coherence": "accuracy",
-               "fluency": "accuracy"},
-)
-result = algo.train(dataset=SummEvalDataset(),
-                    initial_prompt=prompt)
+# Configure experiments
+experiments = []
+for algo in ["opro", "gpo", "textgrad"]:
+  experiments.append(dict(
+    dataset=Dataset.of("SummEval", data_dir="./"),
+    algorithm=algo, llm="llama3.1",
+    steps=100, batch_size=24,
+    api_key=os.getenv("OPENROUTER_API_KEY"),
+  ))
+
+# Launch parallel Ray workers
+pool = AlgorithmRunner.options(
+    mode="ray", max_workers=len(experiments),
+).init()
+
+# Submit and monitor
+futures = {}
+for exp in experiments:
+  futures[exp['algorithm']] = pool.run(**exp)
 \end{verbatim}
+}
 \end{prompt}
