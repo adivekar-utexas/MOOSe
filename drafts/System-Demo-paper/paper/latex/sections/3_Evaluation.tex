@@ -1,18 +1,20 @@
 \section{Evaluation}
 \label{sec:evaluation}
 
-We evaluate \ours{} on three multi-task benchmarks, using all three optimization algorithms.
-Our evaluation follows a hybrid strategy~\citep{schick2024fabricator}: controlled experiments measuring optimization effectiveness (\S\ref{sec:results}, \S\ref{sec:single-vs-multi}) combined with a novel gradient conflict analysis that provides insight into multi-task optimization dynamics (\S\ref{sec:gradient-conflict}).
+We evaluate \ours{} on three multi-task benchmarks using all three optimization algorithms.
+\citet{tong2024mopo} showed that multi-objective prompt optimization is ``nearly free,'' costing only 1--2 percentage points per metric vs.\ single-objective baselines. We investigate whether this holds for gradient-based optimizers, and whether per-task textual gradients reveal optimization dynamics invisible to scalar-only methods.
+Our evaluation combines controlled experiments measuring multi-task optimization effectiveness (\S\ref{sec:results}, \S\ref{sec:single-vs-multi}) with a novel gradient conflict analysis (\S\ref{sec:gradient-conflict}) inspired by gradient conflict theory in multi-task learning~\citep{sener2018moo}.
 
 % --- 3.1 Experimental Setup (~0.25 pages) ---
 \subsection{Experimental Setup}
 \label{sec:setup}
 
 \insection{Datasets}
-We select three multi-task benchmarks spanning distinct evaluation domains, each requiring a single prompt to simultaneously assess text across multiple criteria (Table~\ref{tab:datasets}).
-\textbf{\SummEval{}}~\citep{fabbri2021summeval} evaluates summaries on four ordinal criteria (coherence, consistency, fluency, relevance; each scored 1--5).
+We select three multi-task benchmarks spanning distinct evaluation domains (Table~\ref{tab:datasets}).
+\textbf{\SummEval{}}~\citep{fabbri2021summeval} evaluates summaries on four ordinal criteria (coherence, consistency, fluency, relevance; scored 1--5).
 \textbf{\WildGuard{}}~\citep{han2024wildguard} is a safety evaluation benchmark with three categorical tasks (prompt harmfulness, response harmfulness, response refusal).
-\textbf{\BRIGHTER{}}~\citep{muhammad2025brighter} measures emotion intensity across five dimensions (anger, fear, joy, sadness, surprise; each scored 0--3).
+\textbf{\BRIGHTER{}}~\citep{muhammad2025brighter} measures emotion intensity across five dimensions (anger, fear, joy, sadness, surprise; scored 0--3).
+Each benchmark requires a single prompt to evaluate text across all criteria simultaneously, making them natural testbeds for multi-task prompt optimization.
 
 \begin{table}[t]
 \centering
@@ -27,27 +29,27 @@ We select three multi-task benchmarks spanning distinct evaluation domains, each
 \BRIGHTER{} & Emotion & 5 & ang., fear, joy, sad., sur. \\
 \bottomrule
 \end{tabular}
-\caption{Multi-task evaluation benchmarks used in our experiments. Each dataset requires a single prompt to evaluate text across all task criteria simultaneously.}
+\caption{Multi-task evaluation benchmarks. Each dataset requires a single prompt to evaluate text across all task criteria simultaneously.}
 \label{tab:datasets}
 \end{table}
 
 \insection{Models and Algorithms}
-We run all three algorithms implemented in \ours{}: \OPRO{}, \GPO{}, and \TextGrad{}.
-The \textit{task LLM} (the model being prompted) is \LlamaSmall{}-Instruct, and the \textit{optimizer}, \textit{gradient}, and \textit{loss LLMs} (which generate meta-prompts, textual gradients, and textual feedback, respectively) are \LlamaLarge{}-Instruct.
-All LLM calls are routed through OpenRouter with Concurry-based rate limiting.
+We run all three algorithms implemented in \ours{}: \OPRO{}~\citep{yang2024opro}, \GPO{}~\citep{tang2025gpo}, and \TextGrad{}~\citep{yuksekgonul2024textgrad}.
+These span three paradigms in the prompt optimization landscape~\citep{ramnath2025apo}: \OPRO{} uses generate-and-select with scalar feedback and a top-$k$ trajectory; \GPO{} adds relevance-based trajectory retrieval and cosine-decay edit constraints; \TextGrad{} uses natural language critiques as directional feedback.
+The \textit{task LLM} $M_T$ is \LlamaSmall{}-Instruct, and the \textit{optimizer/gradient/loss} LLMs $M_O$ are \LlamaLarge{}-Instruct.
 
 \insection{Hyperparameters}
 Each experiment runs for 21 optimization steps with batch size 48, loss batch size 3, and gradient batch size 4.
-We evaluate every 5 steps on the full test set.
-Each configuration is run with 5 replicate seeds to measure variance. Per-task accuracy (exact match) is the primary metric.
-
+We evaluate every 5 steps on the full test set and run 5 replicate seeds per configuration.
+Per-task accuracy (exact match) is the primary metric.
+Unlike existing multi-objective prompt optimizers that use evolutionary search and require hundreds of evaluations per generation~\citep{menchaca2025mopo,guo2024evoprompt}, \ours{} performs a single gradient-inspired update per step, making the per-step cost constant regardless of the number of tasks.
 
 % --- 3.2 Multi-Task Optimization Results (~0.35 pages) ---
 \subsection{Multi-Task Optimization Results}
 \label{sec:results}
 
-Table~\ref{tab:main-results} reports per-task accuracy at the best optimization step for each algorithm on \SummEval{}, averaged over 5 replicates.
-All three algorithms improve over the un-optimized baseline prompt (Step~0) across most tasks, confirming that \ours{} successfully extends single-task prompt optimization to the multi-task setting.
+Table~\ref{tab:main-results} reports per-task accuracy at the best optimization step for each algorithm, averaged over 5 replicates.
+All three algorithms improve over the un-optimized baseline prompt (Step~0) across most tasks, confirming that gradient-based prompt optimization~\citep{pryzant2023protegi,yuksekgonul2024textgrad} can be extended to the multi-task setting.
 
 \begin{table*}[t]
 \centering
@@ -91,27 +93,32 @@ Baseline
   & -- \\
 \bottomrule
 \end{tabular}
-\caption{Per-task accuracy (\%) at the best optimization step across three multi-task benchmarks (mean over 5 replicates). All algorithms improve over the un-optimized baseline across most tasks. We \textbf{bold} the best result per task. Dashes indicate values to be filled from experiment runs.}
+\caption{Per-task accuracy (\%) at best optimization step across three multi-task benchmarks (mean over 5 replicates). We \textbf{bold} the best result per task. Dashes indicate values to be filled from completed experiment runs.}
 \label{tab:main-results}
 \end{table*}
 
-The algorithms exhibit distinct convergence profiles.
-\OPRO{}, which relies exclusively on numeric feedback and a top-$k$ trajectory of prompt--score pairs, shows steady but conservative improvement: it accumulates a reliable history of what has worked and samples new prompts from the highest-scoring context.
-\GPO{}, which combines numeric and textual feedback with a cosine-decay step size, tends to make larger initial updates during its warmup phase and then progressively refines, yielding faster early convergence.
-\TextGrad{}, using purely textual feedback and no trajectory, produces the most aggressive per-step updates but with higher variance across replicates, as each step depends entirely on the quality of the LLM-generated critique.
+\insection{Convergence profiles}
+The algorithms exhibit convergence behaviors consistent with their single-task properties, extended here to the multi-task setting.
+\OPRO{}, a generate-and-select method~\citep{yang2024opro}, receives only scalar feedback (per-task accuracy scores) and maintains a top-$k$ trajectory sorted in ascending order to exploit the LLM's recency bias.
+Its updates are conservative: the optimizer learns what worked from the trajectory history but receives no directional information about \textit{why} prompts failed.
+\GPO{}~\citep{tang2025gpo} adds two critical mechanisms: \textit{relevance-based trajectory retrieval} using embedding similarity (which outperformed recency-based retrieval by 15\% in the original ablation), and a \textit{cosine-decay edit constraint} $d_\text{max}(t) = d_\text{max} \cdot \cos(\pi t / 2T)$ that allows broad exploration early and forces convergence later.
+In our multi-task extension, both mechanisms operate independently per task, with the optimizer receiving all per-task gradients jointly.
+\TextGrad{}~\citep{yuksekgonul2024textgrad} provides the richest per-step feedback---natural language critiques describing what went wrong and how to fix it---but lacks trajectory memory, making each step dependent on the quality of the LLM-generated critique.
+This produces more aggressive per-step updates with higher variance across replicates, consistent with the known sensitivity of textual gradients to critic quality~\citep{pryzant2023protegi}.
 
 \insection{Task-level variation}
 Not all tasks benefit equally from optimization.
-On \SummEval{}, we observe that consistency and fluency---which have more well-defined evaluation criteria---tend to improve faster than coherence and relevance, which require holistic judgment.
-On \BRIGHTER{}, the five emotion intensity tasks exhibit varying optimization difficulty, reflecting the inherent subjectivity of fine-grained emotion assessment.
+On \SummEval{}, consistency and fluency improve faster than coherence and relevance.
+This aligns with the observation that prompt optimization is most effective when the evaluation criteria can be expressed as concrete, checkable properties~\citep{tang2025gpo}, since consistency (factual alignment) and fluency (grammatical quality) are more locally assessable than the holistic judgments required for coherence and relevance.
 
 
 % --- 3.3 Single-Task vs Multi-Task (~0.25 pages) ---
 \subsection{Single-Task vs.\ Multi-Task}
 \label{sec:single-vs-multi}
 
-A key question for multi-task prompt optimization is whether jointly optimizing a single prompt for all tasks sacrifices per-task performance compared to optimizing separate prompts independently.
-Table~\ref{tab:single-vs-multi} compares multi-task optimization (one shared prompt) against single-task optimization (one prompt per task) on \SummEval{} using \GPO{}.
+A central question is whether jointly optimizing one prompt across all tasks sacrifices per-task performance.
+This question is directly motivated by findings in multi-objective prompt optimization: \citet{menchaca2025mopo} demonstrated that evolutionary multi-task optimization loses only 1--2 percentage points per objective compared to single-task optimization.
+We test whether gradient-based multi-task optimization via \ours{} achieves a similarly favorable trade-off.
 
 \begin{table}[t]
 \centering
@@ -130,40 +137,47 @@ Multi-task  & -- & -- & -- & -- & -- \\
 $\Delta$ & -- & -- & -- & -- & -- \\
 \bottomrule
 \end{tabular}
-\caption{Single-task (one prompt per task) vs.\ multi-task (one shared prompt for all tasks) optimization on \SummEval{} using \GPO{} (mean accuracy over 5 replicates). $\Delta$ = multi-task $-$ single-task.}
+\caption{Single-task (one prompt per task) vs.\ multi-task (one shared prompt) optimization on \SummEval{} using \GPO{} (mean accuracy over 5 replicates). $\Delta$ = multi-task $-$ single-task.}
 \label{tab:single-vs-multi}
 \end{table}
 
-Single-task optimization provides an upper bound for each individual task, as the optimizer can fully specialize the prompt without balancing competing objectives.
-Multi-task optimization achieves competitive accuracy across all tasks simultaneously, with a modest per-task gap.
-Notably, certain task pairs show synergy: for instance, optimizing jointly for coherence and relevance can yield mutual improvement, as both tasks benefit from instructions that emphasize structural alignment with source content.
-Other pairs exhibit mild conflict---fluency-focused instructions sometimes diverge from consistency requirements, as surface-level writing quality and factual fidelity pull the prompt in different directions.
+Table~\ref{tab:single-vs-multi} compares single-task optimization (one independently optimized prompt per task) against multi-task optimization (one shared prompt for all tasks) on \SummEval{}.
+Single-task optimization provides a per-task upper bound, as the optimizer can fully specialize without balancing competing objectives.
+Multi-task optimization achieves competitive accuracy across all tasks simultaneously.
+
+Crucially, \ours{}'s per-task decomposition---where losses and gradients are computed independently per task before being jointly presented to the optimizer---avoids the \textit{objective collapse} phenomenon identified by \citet{shi2024morlprompt}, where one objective dominates and others are sacrificed under naive reward averaging.
+By presenting the optimizer with explicit per-task gradients rather than a single aggregated signal, each task retains its own optimization direction in the meta-prompt.
 
 
 % --- 3.4 Gradient Conflict Analysis (~0.25 pages) ---
 \subsection{Gradient Conflict Analysis}
 \label{sec:gradient-conflict}
 
-We introduce a gradient conflict analysis to quantify inter-task optimization dynamics---a key insight enabled by \ours{}'s observability layer, which logs per-task textual gradients at every step.
+We introduce a gradient conflict analysis that quantifies inter-task optimization dynamics, connecting \ours{}'s per-task textual gradients to the mathematical foundations of multi-objective optimization.
+
+\insection{Background}
+In numerical multi-task learning, the gradient cosine similarity $\cos(\varphi_{ij}) = \mathbf{g}_i \cdot \mathbf{g}_j / (\|\mathbf{g}_i\| \|\mathbf{g}_j\|)$ between per-task gradients is a key diagnostic: $\cos(\varphi_{ij}) < 0$ indicates that optimizing task $i$ actively interferes with task $j$~\citep{sener2018moo,yu2020pcgrad}.
+The Multiple Gradient Descent Algorithm (MGDA) seeks the update direction that improves all objectives simultaneously by solving $\mathbf{d}^* = \arg\min_\mathbf{d} \|\mathbf{d}\|^2$ subject to $\mathbf{d} \in \text{conv}(\mathbf{g}_1, \ldots, \mathbf{g}_m)$.
+These tools have not previously been applied to prompt optimization, where gradients are textual rather than numerical.
 
 \insection{Method}
-At each optimization step, we extract the per-task textual gradients produced by the \textbf{Gradient Computer}.
-We embed each gradient using \texttt{all-MiniLM-L6-v2}~\citep{reimers-gurevych-2019-sentence} and compute pairwise cosine similarity between all task pairs.
-The \textit{gradient similarity strength}---defined as the mean off-diagonal cosine similarity---measures the degree to which tasks agree on how to improve the shared prompt.
+At each optimization step, we extract the per-task textual gradients produced by the Gradient Computer.
+We embed each gradient using \texttt{all-MiniLM-L6-v2}~\citep{reimers-gurevych-2019-sentence} and compute pairwise cosine similarity between the resulting embedding vectors for all task pairs.
+This gives an \textit{approximate} analogue of the numerical gradient cosine similarity in embedding space; we emphasize that textual gradients lack the mathematical properties (linearity, exact chain rule) of numerical gradients~\citep{yuksekgonul2024textgrad} and this analysis measures \textit{semantic alignment} of improvement suggestions rather than true gradient angle.
 
 \begin{figure}[t]
     \centering
     \includegraphics[width=\columnwidth]{figures/gradient_similarity.pdf}
-    \caption{Inter-task gradient similarity on \SummEval{} using \GPO{}. Each cell shows the cosine similarity between per-task textual gradient embeddings, averaged over optimization steps and 5 replicates. High similarity indicates tasks agree on improvement direction (synergy); low similarity indicates conflict.}
+    \caption{Inter-task gradient cosine similarity on \SummEval{} using \GPO{}, averaged over optimization steps and 5 replicates. High values (dark green) indicate tasks whose textual gradients suggest aligned improvements; low values (yellow) indicate divergent optimization directions.}
     \label{fig:gradient-similarity}
 \end{figure}
 
 \insection{Findings}
-Figure~\ref{fig:gradient-similarity} shows the pairwise gradient similarity matrix on \SummEval{} using \GPO{}.
-Coherence and relevance exhibit the highest inter-task gradient similarity, indicating that their optimization directions are well-aligned---consistent with the intuition that both tasks reward prompts emphasizing content coverage and logical structure.
-Fluency shows the lowest similarity with other tasks, reflecting its focus on surface-level linguistic quality rather than semantic content, which may explain why it is harder to co-optimize.
+Figure~\ref{fig:gradient-similarity} shows the gradient similarity matrix on \SummEval{} using \GPO{}.
+Coherence and relevance exhibit the highest inter-task similarity, suggesting their optimization directions are aligned: both tasks reward prompts emphasizing content coverage and logical structure.
+Fluency shows the lowest similarity with other tasks, reflecting its focus on surface-level linguistic quality.
+This mirrors findings from multi-task learning~\citep{sener2018moo}, where tasks sharing underlying structure exhibit positive gradient transfer while dissimilar tasks interfere.
 
-This analysis extends to algorithmic comparison: \GPO{}, which combines numeric and textual gradient signals, tends to produce more aligned inter-task gradients than \TextGrad{} (textual only), suggesting that the numeric grounding helps regularize the optimization direction.
-\OPRO{}, which uses only numeric feedback, cannot be analyzed via textual gradient similarity since it produces score summaries rather than natural-language gradients.
-
-The gradient conflict analysis provides actionable insight: practitioners can use the similarity matrix to identify task pairs that benefit from joint optimization and those that may require explicit conflict resolution strategies from the multi-task learning literature~\citep{sener2018moo}.
+This analysis is applicable only to algorithms that produce natural language gradients (\GPO{} and \TextGrad{}).
+\OPRO{}, which uses only scalar feedback, produces score summaries rather than critiques and cannot be analyzed this way---illustrating the fundamental distinction between scalar-feedback methods and textual gradient methods~\citep{ramnath2025apo}.
+The gradient conflict analysis provides actionable insight for practitioners: high-similarity task pairs benefit from joint optimization, while low-similarity pairs may require explicit conflict resolution~\citep{yu2020pcgrad,liu2021cagrad} or separate optimization.

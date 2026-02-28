@@ -24,7 +24,16 @@
 **Primary: Unifier + Gap-Filler (hybrid)**
 
 - **Unifier:** "Existing prompt optimization algorithms (TextGrad, OPRO, GPO) are implemented as standalone, incompatible systems. PromptMOO unifies them under a common 4-step optimization loop (Predict → Compute Loss → Compute Gradient → Optimize Prompt), enabling fair comparison and modular composition."
-- **Gap-Filler:** "No existing open-source framework supports multi-task prompt optimization, where a single prompt must be jointly optimized across multiple evaluation criteria (e.g., coherence, fluency, relevance, consistency in LLM-as-a-Judge). PromptMOO fills this gap."
+- **Gap-Filler (REFINED):** "Multi-objective prompt optimization exists (MOPO uses NSGA-II, MORL-Prompt uses RL, GEPA uses Pareto selection), but these rely on evolutionary search or RL requiring large populations. Meanwhile, the more sample-efficient gradient-based optimizers (TextGrad, OPRO, GPO) remain single-objective. No framework extends gradient-based prompt optimization to the multi-task case via per-task loss/gradient decomposition."
+
+> **KEY POSITIONING (updated after deep literature review):**
+> - GPO is AAAI 2025 (not just arXiv 2024). Its ablation findings are important context: reflection hurts (+31% without vs. +26% with), retrieval > recency (+15%), generation > editing (+36%), cosine decay (+10%).
+> - GEPA (ICLR 2026 Oral) is the current SOTA. Uses Pareto selection over per-instance performance. Supports multi-metric via explicit ASI configuration.
+> - MOPO (COLING 2025) showed multi-objective is "nearly free" (1-2pp trade-off per objective). This SUPPORTS our thesis.
+> - MORL-Prompt (EMNLP 2024) identified "objective collapse" when averaging rewards.
+> - TextGrad is NeurIPS 2024 (not just arXiv). Chain rule limitations are important context.
+> - The APO taxonomy (Ramnath et al., EMNLP 2025) has 4 paradigms: generate-and-select, textual gradients, evolutionary, multi-objective. PromptMOO bridges paradigms 2-3 with paradigm 4.
+> - DSPy/MIPROv2, TextGrad, and TRACE all lack native multi-objective support (confirmed in _08-frameworks.qmd).
 
 > **Framing reference:** Follow the "Introduction Formula" from `_04-framing-value-proposition.qmd` — Context → Gap → Bridge → Contributions → Availability.
 

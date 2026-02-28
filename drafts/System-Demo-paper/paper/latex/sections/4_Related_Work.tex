@@ -1,44 +1,45 @@
 \section{Related Work}
 \label{sec:related-work}
 
-% ~0.5-0.75 pages. Differentiation exercise, not a literature survey.
-% Key pattern: "Tool X does Y, but does not do Z. Our system addresses Z by..."
+% ~0.5-0.75 pages. Differentiation exercise.
+% KEY CORRECTION: Must position against GEPA, MOPO, TRACE, not just DSPy/LangChain.
+% The literature now has a clear 4-paradigm taxonomy (Ramnath et al., EMNLP 2025):
+% generate-and-select, textual gradients, evolutionary/search, multi-objective.
+% PromptMOO uniquely bridges gradient-based (paradigms 2-3) with multi-objective (paradigm 4).
+%
+% SOURCES:
+% - Prompt-Optimization/Prompt-Optimization/_08-frameworks-and-state-of-art.qmd (framework comparison)
+% - Prompt-Optimization/Prompt-Optimization/_06-multi-objective-prompt-optimization.qmd (MOO methods)
+% - System-Demo-papers/_03-anatomy-of-a-demo-paper.qmd (Related Work guidelines)
 
-\insection{Single-Task Prompt Optimization}
-Automated prompt optimization has progressed rapidly from generate-and-select approaches \cite{zhou2022ape} to trajectory-guided LLM-as-optimizer methods (\OPRO{}; \citealp{yang2023opro}), textual gradient descent (\TextGrad{}; \citealp{yuksekgonul2024textgrad}; ProTeGi; \citealp{pryzant2023protegi}), gradient-inspired meta-prompting (\GPO{}; \citealp{tang2024gpo}), evolutionary search \cite{guo2023evoprompt}, and symbolic program-level optimization \cite{schnabel2024sammo}.
-\DSPy{}/\MIPRO{} \cite{khattab2023dspy,khattab2024mipro} compile multi-stage LM programs using Bayesian surrogate models, while LangChain \cite{chase2022langchain} provides LLM orchestration without any optimization capability.
-Despite their effectiveness, all of these systems operate exclusively in the single-objective setting: each optimizes a prompt with respect to one metric on one task.
-\ours{} unifies \OPRO{}, \GPO{}, and \TextGrad{} under a common 4-step abstraction and extends each to the multi-task case via per-task loss and gradient decomposition (\S\ref{sec:optimization-loop}).
+\insection{Single-Objective Prompt Optimization}
+The dominant paradigm optimizes a single scalar metric. \textit{Generate-and-select} methods propose candidates via LLMs: APE \citep{zhou2022ape} introduced prompts-as-programs, and \OPRO{} \citep{yang2023opro} added iterative refinement with trajectory memory. \textit{Textual gradient} methods provide directional feedback: ProTeGi \citep{pryzant2023protegi} pioneered LLM-generated critiques as ``gradients,'' \TextGrad{} \citep{yuksekgonul2024textgrad} generalized this into a full backpropagation framework with computation graphs, and TRACE \citep{nie2024trace} extended it to execution traces. \textit{Evolutionary} methods maintain diverse populations: EvoPrompt \citep{guo2023evoprompt} uses LLMs as crossover/mutation operators, and \GPO{} \citep{tang2024gpo} showed that trajectory retrieval (+15\%) and cosine-decay edit distance (+10\%) outperform more complex schemes. All of these methods optimize a single metric and cannot natively handle competing objectives.
 
 \insection{Multi-Objective Prompt Optimization}
-A small but growing body of work addresses multi-objective prompt optimization.
-MOPO \cite{menchaca2025mopo} uses NSGA-II \cite{deb2002nsga2} to evolve prompts for affective text generation across multiple emotion classifiers, achieving up to 15 percentage-point improvements but requiring hundreds of LLM evaluations per generation.
-MOPrompt \cite{camara2025moprompt} applies evolutionary semantic mutations to balance accuracy against prompt length.
-EvoPrompt \cite{guo2023evoprompt} combines LLMs with genetic algorithms and differential evolution, but targets single-objective tasks despite the evolutionary machinery.
-ParetoPrompt \cite{lin2025paretoprompt} uses reinforcement learning with dominance-based losses to map the Pareto front, but requires training a separate policy model.
-These evolutionary and RL-based methods scale poorly: NSGA-II populations of size $N$ require $\mathcal{O}(N)$ full evaluations per generation.
-In contrast, \ours{} extends \emph{gradient-based} optimizers---which require only a single LLM evaluation batch per step---to the multi-task setting through per-task decomposition (\S\ref{sec:templates}), providing a more sample-efficient alternative that avoids the combinatorial cost of population-based search.
+Recent work addresses competing objectives via evolutionary and RL approaches. MOPO \citep{tong2024mopo} uses NSGA-II with a three-layer evolutionary architecture, achieving only 1--2 percentage point trade-offs per objective. MORL-Prompt \citep{shi2024morlprompt} identified \textit{objective collapse} (one metric dominates when rewards are averaged) and proposed product-of-rewards as a remedy. ParetoPrompt uses dominance-based RL without scalarization. GEPA \citep{agrawal2025gepa}, the current state-of-the-art single-prompt optimizer, uses Pareto-based candidate selection over per-instance performance, though its multi-objective support requires explicit multi-metric configuration. These methods are effective but rely on evolutionary search or RL, requiring large populations and many evaluations per generation.
 
-\insection{Positioning}
-Table~\ref{tab:comparison} summarizes the feature comparison.
-\ours{} occupies a unique position at the intersection of gradient-based prompt optimization and multi-task support: it is the only framework that (a) unifies three gradient-based algorithms under a pluggable component architecture, (b) extends them to multi-task optimization via per-task loss/gradient decomposition, and (c) provides built-in experiment management and gradient conflict analysis for studying inter-task dynamics.
+\insection{Prompt Optimization Frameworks}
+\DSPy{} \citep{khattab2023dspy} provides a programming model for multi-module pipelines with MIPROv2 as its Bayesian optimizer. \TextGrad{} \citep{yuksekgonul2024textgrad} offers a PyTorch-like API for single-variable optimization. SAMMO \citep{schnabel2024sammo} represents prompts as symbolic DAGs for structural optimization. None of these frameworks support multi-task prompt optimization where a single prompt must simultaneously satisfy multiple evaluation criteria.
 
+% --- Comparison Table ---
 \begin{table}[t]
 \centering
 \small
-\setlength{\tabcolsep}{3pt}
-\begin{tabular}{@{}lccccc@{}}
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}lcccccc@{}}
 \toprule
-\textbf{Feature} & \rotatebox{70}{\textbf{\ours{}}} & \rotatebox{70}{\textbf{\DSPy{}}} & \rotatebox{70}{\textbf{\TextGrad{}}} & \rotatebox{70}{\textbf{MOPO}} & \rotatebox{70}{\textbf{LangChain}} \\
+& \rotatebox{70}{\textbf{\ours{}}} & \rotatebox{70}{\textbf{GEPA}} & \rotatebox{70}{\textbf{MOPO}} & \rotatebox{70}{\textbf{\DSPy{}}} & \rotatebox{70}{\textbf{\TextGrad{}}} & \rotatebox{70}{\textbf{SAMMO}} \\
 \midrule
-Multi-task optim. & \checkmark & -- & -- & \checkmark & -- \\
-Gradient-based & \checkmark & \checkmark & \checkmark & -- & -- \\
-Unified algorithms & \checkmark & -- & -- & -- & -- \\
-Pluggable components & \checkmark & $\sim$ & -- & -- & -- \\
-Expt.\ management & \checkmark & -- & -- & -- & -- \\
-Gradient analysis & \checkmark & -- & -- & -- & -- \\
+Multi-task optim. & \checkmark & $\sim$ & \checkmark & -- & -- & $\sim$ \\
+Gradient-based & \checkmark & -- & -- & \checkmark & \checkmark & -- \\
+Unified algorithms & \checkmark & -- & -- & -- & -- & -- \\
+Per-task gradients & \checkmark & -- & -- & -- & -- & -- \\
+Expt.\ management & \checkmark & -- & -- & -- & -- & -- \\
+Gradient analysis & \checkmark & -- & -- & -- & -- & -- \\
 \bottomrule
 \end{tabular}
-\caption{Feature comparison of \ours{} against related systems. \checkmark = supported, $\sim$ = partial, -- = not supported. \ours{} is the only framework combining multi-task gradient-based prompt optimization with unified algorithm comparison and built-in observability.}
+\caption{Feature comparison. \ours{} is the only framework that extends gradient-based optimizers (\TextGrad{}, \OPRO{}, \GPO{}) to multi-task optimization with per-task loss/gradient decomposition, unified algorithm comparison, and built-in gradient conflict analysis. GEPA supports multi-metric via explicit ASI configuration; MOPO supports multi-objective via NSGA-II; SAMMO supports cost vs.\ accuracy.}
 \label{tab:comparison}
 \end{table}
+
+\ours{} occupies a unique position: it extends the sample-efficient gradient-based paradigm (\TextGrad{}, \OPRO{}, \GPO{}) to the multi-task setting via per-task decomposition, while providing a unified framework for controlled comparison across optimization algorithms---a capability no existing tool offers.

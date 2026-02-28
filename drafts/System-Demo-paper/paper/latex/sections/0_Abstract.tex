@@ -1,7 +1,12 @@
 \begin{abstract}
 % ~150 words. Structure: (1) Problem, (2) Gap, (3) System, (4) Key results, (5) Availability.
 
-Automated prompt optimization methods such as \TextGrad{}, \OPRO{}, and \GPO{} have shown strong results for improving LLM performance on individual tasks. However, real-world applications often require a single prompt to perform well across multiple evaluation criteria simultaneously---a multi-task prompt optimization problem that remains largely unexplored. Existing multi-objective approaches rely on evolutionary algorithms (e.g., NSGA-II), which require prohibitively many LLM evaluations. We present \ours{}, an open-source Python framework that extends gradient-based prompt optimization to the multi-task setting. \ours{} unifies \TextGrad{}, \OPRO{}, and \GPO{} under a common 4-step optimization loop (Predict $\rightarrow$ Compute Loss $\rightarrow$ Compute Gradient $\rightarrow$ Optimize Prompt) with per-task loss/gradient decomposition and joint prompt update. We evaluate on three multi-task benchmarks (\SummEval{}, \WildGuard{}, \BRIGHTER{}) and introduce a gradient conflict analysis that quantifies inter-task optimization dynamics. \ours{} is available at \url{https://github.com/TODO}.
+Automatic prompt optimization has diversified into sample-efficient critique-based methods (\TextGrad{}, \OPRO{}, \GPO{}) and multi-objective methods that use evolutionary algorithms or reinforcement learning (\MOPO{}, MORL-Prompt, \GEPA{}).
+However, a gap persists: critique-based optimizers operate on a single objective, while multi-objective methods require large populations and hundreds of evaluations per generation.
+We present \ours{}, an open-source Python framework that bridges this divide by extending critique-based prompt optimization to the multi-task setting.
+\ours{} unifies \TextGrad{}, \OPRO{}, and \GPO{} under a modular 4-step optimization loop (\textit{Predict} $\rightarrow$ \textit{Compute Loss} $\rightarrow$ \textit{Compute Gradient} $\rightarrow$ \textit{Optimize Prompt}) with per-task loss and gradient decomposition followed by joint prompt update.
+Each pipeline step is a pluggable component selectable by algorithm name.
+We evaluate on three multi-task benchmarks (\SummEval{} with 4~tasks, \WildGuard{} with 3~tasks, \BRIGHTER{} with 5~tasks) and introduce a gradient conflict analysis that quantifies inter-task optimization dynamics via textual gradient similarity.
+\ours{} is available at \url{https://github.com/TODO}.
 
-% TODO: Update GitHub URL, refine word count to ~150 words.
 \end{abstract}

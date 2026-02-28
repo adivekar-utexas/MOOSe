@@ -4,31 +4,31 @@
 
 % --- Prompt Optimization Algorithms (implemented in PromptMOO) ---
 
-@article{yang2023opro,
+@inproceedings{yang2024opro,
   title={Large Language Models as Optimizers},
   author={Yang, Chengrun and Wang, Xuezhi and Lu, Yifeng and Liu, Hanxiao and Le, Quoc V and Zhou, Denny and Chen, Xinyun},
-  journal={arXiv preprint arXiv:2309.03409},
-  year={2023}
+  booktitle={Proceedings of the International Conference on Learning Representations (ICLR)},
+  year={2024}
 }
 
-@article{yuksekgonul2024textgrad,
+@inproceedings{yuksekgonul2024textgrad,
   title={TextGrad: Automatic ``Differentiation'' via Text},
   author={Yuksekgonul, Mert and Bianchi, Federico and Boen, Joseph and Liu, Sheng and Huang, Zhi and Guestrin, Carlos and Zou, James},
-  journal={arXiv preprint arXiv:2406.07496},
+  booktitle={Advances in Neural Information Processing Systems (NeurIPS)},
   year={2024}
 }
 
-@article{tang2024gpo,
+@inproceedings{tang2025gpo,
   title={Unleashing the Potential of Large Language Models as Prompt Optimizers: Analogical Analysis with Gradient-based Model Optimizers},
   author={Tang, Xinyu and Wang, Xiaolei and Zhao, Wayne Xin and Lu, Siyuan and Li, Yaliang and Wen, Ji-Rong},
-  journal={arXiv preprint arXiv:2402.17564},
-  year={2024}
+  booktitle={Proceedings of the AAAI Conference on Artificial Intelligence (AAAI)},
+  year={2025}
 }
 
-@article{pryzant2023protegi,
+@inproceedings{pryzant2023protegi,
   title={Automatic Prompt Optimization with ``Gradient Descent'' and Beam Search},
   author={Pryzant, Reid and Iter, Dan and Li, Jerry and Lee, Yin Tat and Zhu, Chenguang and Zeng, Michael},
-  journal={arXiv preprint arXiv:2305.03495},
+  booktitle={Proceedings of the Conference on Empirical Methods in Natural Language Processing (EMNLP)},
   year={2023}
 }
 
@@ -44,30 +44,96 @@
 @inproceedings{menchaca2025mopo,
   title={{MOPO}: Multi-Objective Prompt Optimization for Affective Text Generation},
   author={Menchaca Resendiz, Yarik and Klinger, Roman},
-  booktitle={Proceedings of the 31st International Conference on Computational Linguistics (COLING 2025)},
+  booktitle={Proceedings of the 31st International Conference on Computational Linguistics (COLING)},
   pages={5588--5606},
   year={2025}
 }
 
-@inproceedings{camara2025moprompt,
-  title={{MOPrompt}: Multi-objective Semantic Evolution for Prompt Optimization},
-  author={C{\^a}mara, Sara and Luz, Eduardo and Carvalho, Val{\'e}ria and Meneghini, Ivan and Moreira, Gladston},
-  booktitle={Proceedings of the Symposium on Information Technology and Language Processing (STIL 2025)},
-  year={2025}
+@inproceedings{shi2024morlprompt,
+  title={{MORL-Prompt}: An Empirical Analysis of Multi-Objective Reinforcement Learning for Discrete Prompt Optimization},
+  author={Shi, Yasaman and others},
+  booktitle={Findings of the Association for Computational Linguistics: EMNLP 2024},
+  year={2024}
 }
 
 @inproceedings{lin2025paretoprompt,
   title={Pareto Prompt Optimization},
   author={Lin, Chih-Hung and others},
-  booktitle={Proceedings of the International Conference on Learning Representations (ICLR 2025)},
+  booktitle={Proceedings of the International Conference on Learning Representations (ICLR)},
   year={2025}
 }
 
-@article{guo2023evoprompt,
+@inproceedings{guo2024evoprompt,
   title={{EvoPrompt}: Connecting Large Language Models with Evolutionary Algorithms Yields Powerful Prompt Optimizers},
   author={Guo, Qingyan and Wang, Rui and Guo, Junliang and Li, Bei and Song, Kaitao and Tan, Xu and Liu, Guoqing and Bian, Jiang and Yang, Yujiu},
-  journal={arXiv preprint arXiv:2309.08532},
+  booktitle={Proceedings of the International Conference on Learning Representations (ICLR)},
+  year={2024}
+}
+
+@article{bradley2024emoprompts,
+  title={Multi-Objective Evolutionary Prompt Optimization},
+  author={Bradley, Kevin and De Lima, Emerson},
+  journal={arXiv preprint arXiv:2401.09862},
+  year={2024}
+}
+
+@inproceedings{camara2025moprompt,
+  title={{MOPrompt}: Multi-objective Semantic Evolution for Prompt Optimization},
+  author={C{\^a}mara, Sara and Luz, Eduardo and Carvalho, Val{\'e}ria and Meneghini, Ivan and Moreira, Gladston},
+  booktitle={Proceedings of the Symposium on Information Technology and Language Processing (STIL)},
+  year={2025}
+}
+
+% --- Frameworks and Execution Trace Optimization ---
+
+@inproceedings{nie2024trace,
+  title={{TRACE}: {TRust}-region-based optimization with {A}pproximated {C}omputational graph for {E}fficient {LLM} agent optimization},
+  author={Nie, Allen and others},
+  booktitle={Advances in Neural Information Processing Systems (NeurIPS)},
+  year={2024}
+}
+
+@inproceedings{agrawal2026gepa,
+  title={General-Purpose Evolutionary Prompt-and-Architecture Optimization with {LLM}s},
+  author={Agrawal, Aman and others},
+  booktitle={Proceedings of the International Conference on Learning Representations (ICLR)},
+  year={2026},
+  note={Oral presentation.}
+}
+
+@article{khattab2023dspy,
+  title={{DSPy}: Compiling Declarative Language Model Calls into Self-Improving Pipelines},
+  author={Khattab, Omar and Singhvi, Arnav and Maheshwari, Paridhi and Zhang, Zhiyuan and Santhanam, Keshav and Vardhamanan, Sri and Haq, Saiful and Sharma, Ashutosh and Joshi, Thomas T. and Moazam, Hanna and Miller, Heather and Zaharia, Matei and Potts, Christopher},
+  journal={arXiv preprint arXiv:2310.03714},
   year={2023}
+}
+
+@article{khattab2024mipro,
+  title={Optimizing Instructions and Demonstrations for Multi-Stage Language Model Programs},
+  author={Khattab, Omar and others},
+  journal={arXiv preprint arXiv:2406.11695},
+  year={2024}
+}
+
+@inproceedings{schnabel2024sammo,
+  title={Symbolic Prompt Program Search: A Structure-Aware Approach to Efficient Compile-Time Prompt Optimization},
+  author={Schnabel, Tobias and Neville, Jennifer},
+  booktitle={Findings of the Association for Computational Linguistics: EMNLP 2024},
+  year={2024}
+}
+
+@misc{chase2022langchain,
+  title={{LangChain}},
+  author={Chase, Harrison},
+  year={2022},
+  howpublished={\url{https://github.com/langchain-ai/langchain}}
+}
+
+@misc{berriai2023litellm,
+  title={{LiteLLM}: Call 100+ {LLM} {APIs} using the {OpenAI} format},
+  author={{BerriAI}},
+  year={2023},
+  howpublished={\url{https://github.com/BerriAI/litellm}}
 }
 
 % --- Multi-Task Learning and MOO ---
@@ -107,76 +173,6 @@
   year={2021}
 }
 
-% --- Framework/System Papers (for positioning) ---
-
-@article{khattab2023dspy,
-  title={{DSPy}: Compiling Declarative Language Model Calls into Self-Improving Pipelines},
-  author={Khattab, Omar and Singhvi, Arnav and Maheshwari, Paridhi and Zhang, Zhiyuan and Santhanam, Keshav and Vardhamanan, Sri and Haq, Saiful and Sharma, Ashutosh and Joshi, Thomas T. and Moazam, Hanna and Miller, Heather and Zaharia, Matei and Potts, Christopher},
-  journal={arXiv preprint arXiv:2310.03714},
-  year={2023}
-}
-
-@misc{chase2022langchain,
-  title={{LangChain}},
-  author={Chase, Harrison},
-  year={2022},
-  howpublished={\url{https://github.com/langchain-ai/langchain}}
-}
-
-@misc{berriai2023litellm,
-  title={{LiteLLM}: Call 100+ {LLM} {APIs} using the {OpenAI} format},
-  author={{BerriAI}},
-  year={2023},
-  howpublished={\url{https://github.com/BerriAI/litellm}}
-}
-
-% --- Dependencies (own libraries) ---
-
-@misc{concurry2025,
-  title={{Concurry}: Asynchronous Worker Pools with Rate Limiting for {Python}},
-  author={Divekar, Abhishek},
-  year={2025},
-  howpublished={\url{https://github.com/TODO/concurry}}
-}
-
-@misc{litellm2023,
-  title={{LiteLLM}: Proxy Server to Call 100+ {LLM} {APIs}},
-  author={{BerriAI}},
-  year={2023},
-  howpublished={\url{https://github.com/BerriAI/litellm}}
-}
-
-@misc{morphic2025,
-  title={{Morphic}: A Typed Registry Framework for {Python}},
-  author={Divekar, Abhishek},
-  year={2025},
-  howpublished={\url{https://github.com/TODO/morphic}}
-}
-
-@inproceedings{schnabel2024sammo,
-  title={Symbolic Prompt Program Search: A Structure-Aware Approach to Efficient Compile-Time Prompt Optimization},
-  author={Schnabel, Tobias and Neville, Jennifer},
-  booktitle={Findings of the Association for Computational Linguistics: EMNLP 2024},
-  year={2024}
-}
-
-@article{khattab2024mipro,
-  title={Optimizing Instructions and Demonstrations for Multi-Stage Language Model Programs},
-  author={Khattab, Omar and others},
-  journal={arXiv preprint arXiv:2406.11695},
-  year={2024}
-}
-
-% --- Sentence Transformers ---
-
-@inproceedings{reimers-gurevych-2019-sentence,
-  title={Sentence-{BERT}: Sentence Embeddings using Siamese {BERT}-Networks},
-  author={Reimers, Nils and Gurevych, Iryna},
-  booktitle={Proceedings of the 2019 Conference on Empirical Methods in Natural Language Processing and the 9th International Joint Conference on Natural Language Processing (EMNLP-IJCNLP)},
-  pages={3982--3992},
-  year={2019}
-}
-
 % --- Gradient Conflict Resolution in Multi-Task Learning ---
 
 @inproceedings{yu2020pcgrad,
@@ -209,25 +205,37 @@
   year={2025}
 }
 
-% --- Exemplar Demo Papers ---
+% --- Sentence Transformers ---
 
-@inproceedings{schick2024fabricator,
-  title={Fabricator: An Open Source Toolkit for Generating Labeled Training Data with Language Models},
-  author={Schick, Timo and others},
-  booktitle={Proceedings of the 2023 Conference on Empirical Methods in Natural Language Processing: System Demonstrations},
-  year={2023}
+@inproceedings{reimers2019sentence,
+  title={Sentence-{BERT}: Sentence Embeddings using Siamese {BERT}-Networks},
+  author={Reimers, Nils and Gurevych, Iryna},
+  booktitle={Proceedings of the Conference on Empirical Methods in Natural Language Processing (EMNLP)},
+  pages={3982--3992},
+  year={2019}
 }
 
-@inproceedings{dibia2024autogenstudio,
-  title={{AutoGen Studio}: A No-Code Developer Tool for Building and Debugging Multi-Agent Systems},
-  author={Dibia, Victor and others},
-  booktitle={Proceedings of the 2024 Conference on Empirical Methods in Natural Language Processing: System Demonstrations},
-  year={2024}
+% --- APO Survey ---
+
+@article{ramnath2025apo,
+  title={A Survey of Automatic Prompt Optimization},
+  author={Ramnath, Sahana and Katiyar, Arka Sadhu and Mekala, Dheeraj and Chadha, Chetan and Deng, Zhiwei},
+  journal={arXiv preprint arXiv:2502.16923},
+  year={2025}
 }
 
-@inproceedings{zheng2024llamafactory,
-  title={{LlamaFactory}: Unified Efficient Fine-Tuning of 100+ Language Models},
-  author={Zheng, Yaowei and others},
-  booktitle={Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics: System Demonstrations},
-  year={2024}
+% --- Dependencies (own libraries) ---
+
+@misc{concurry2025,
+  title={{Concurry}: Asynchronous Worker Pools with Rate Limiting for {Python}},
+  author={Divekar, Abhishek},
+  year={2025},
+  howpublished={\url{https://github.com/TODO/concurry}}
+}
+
+@misc{morphic2025,
+  title={{Morphic}: A Typed Registry Framework for {Python}},
+  author={Divekar, Abhishek},
+  year={2025},
+  howpublished={\url{https://github.com/TODO/morphic}}
 }
