@@ -9,7 +9,7 @@ This enables fair comparison across paradigms within a single codebase.
 \begin{figure}[t]
     \centering
     \includegraphics[width=\columnwidth]{figures/architecture.pdf}
-    \caption{Overview of \ours{}. Each step executes a 4-step loop: (1)~\textbf{Task Predictor} generates predictions, (2)~\textbf{Loss Computer} produces per-task feedback, (3)~\textbf{Gradient Computer} generates per-task textual gradients, and (4)~\textbf{Prompt Optimizer} updates the shared multi-task prompt. Per-task decomposition at Steps~2--3 enables multi-task optimization. Components are swapped by name via a \texttt{Registry}.}
+    \caption{Overview of \ours{}. Each optimization step executes a 4-step loop: (1)~the \textbf{Task Predictor} renders the task prompt $\rho_t \oplus x_i$ and generates predictions via $\mathcal{M}_{\text{task}}$, (2)~the \textbf{Loss Computer} uses a feedback prompt to produce per-task numeric and/or textual feedback, (3)~the \textbf{Gradient Computer} uses a gradient prompt to synthesize per-task textual gradients, and (4)~the \textbf{Prompt Optimizer} assembles a meta-prompt and generates the updated prompt $\rho_{t+1}$. Orange boxes show the prompt artifact fed to each LLM (green). Per-task decomposition at Steps~2--3 enables multi-task optimization; output data types are shown on arrows. The entire pipeline is orchestrated as async Concurry workers with shared rate limiting, optionally distributed on a Ray cluster.}
     \label{fig:architecture}
 \end{figure}
 
@@ -37,8 +37,14 @@ The \texttt{PromptOptimizer} assembles a \emph{meta-prompt} containing the curre
 \subsection{Multi-Task Prompt Templates}
 \label{sec:templates}
 
-Existing frameworks (\DSPy{}~\citep{khattab2023dspy}, \TextGrad{}) operate on a single instruction string optimized for one objective. \ours{} introduces a \texttt{MultiObjectivePromptTemplate} that stores a shared \emph{skeleton} (input format and output schema) together with a dictionary mapping each task to its own instruction.
-The optimizer updates each task's instruction independently while the skeleton remains fixed, enabling the study of task interactions (e.g., whether optimizing for coherence helps or hurts fluency).
+Existing frameworks (\DSPy{}~\citep{khattab2023dspy}, \TextGrad{}) operate on a single instruction string optimized for one objective. \ours{} introduces a \texttt{MultiObjectivePromptTemplate} that stores a shared \emph{skeleton} (input format and output schema) together with a dictionary mapping each task $\tau_j$ to its own instruction $\iota_j$:
+%
+\begin{equation}
+\rho = \langle \text{skeleton},\; \{\tau_1 \!\mapsto\! \iota_1,\; \dots,\; \tau_k \!\mapsto\! \iota_k\} \rangle
+\label{eq:prompt-template}
+\end{equation}
+%
+The optimizer updates each $\iota_j$ independently while the skeleton remains fixed, enabling the study of task interactions (e.g., whether optimizing for coherence helps or hurts fluency).
 Both single-task and multi-task templates inherit from a common \texttt{PromptTemplate} base class, ensuring all pipeline components operate on a uniform interface.
 
 
@@ -75,7 +81,7 @@ Optimizer & Top-$k$ trajectory & Trajectory + cosine edit budget & Current instr
 \label{sec:infrastructure}
 
 \insection{LLM Workers}
-Each LLM role (task, loss, gradient, optimizer) is an async \texttt{Worker} with configurable rate limits enforced via shared limit pools. Calls are batched and executed concurrently through LiteLLM~\citep{litellm2023} with multi-provider routing and automatic retries.
+Each LLM role (task, loss, gradient, optimizer) is instantiated as a Concurry~\citep{concurry2025} async \texttt{Worker} with configurable rate limits (calls/min, input tokens/min, output tokens/min) enforced via shared \texttt{LimitSet} pools. Within each step, calls are batched via \texttt{call\_llm\_batch} and executed concurrently through LiteLLM~\citep{litellm2023}, supporting multi-provider routing (OpenRouter, DeepInfra, Groq) with automatic retries on transient failures and structured-output parsing with retry on malformed JSON.
 
 \insection{Observability}
 An \texttt{ObservabilityManager} logs every intermediate artifact---predictions, per-task feedbacks, gradient texts, meta-prompts, optimizer responses, and evaluation checkpoints---to Parquet files on disk. This enables post-hoc analysis (e.g., the gradient conflict analysis in \S\ref{sec:gradient-conflict}) without re-running experiments.
