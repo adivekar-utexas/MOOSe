@@ -10,7 +10,7 @@ Future directions include combining per-task textual gradients with Pareto-based
 \label{sec:limitations}
 
 \noindent\textbf{API cost.}
-A single 20-step run on \SummEval{} with \texttt{batch\_size=48} requires approximately 2{,}000--4{,}000 API calls across four LLM roles.
+A single 100-step run on \SummEval{} with \texttt{batch\_size=24} requires thousands of API calls across four LLM roles.
 Cost scales linearly with the number of tasks.
 That said, this is comparable to or lower than evolutionary approaches such as MOPO~\citep{menchaca2025mopo}, which require population-size $\times$ generations evaluations, and the per-step cost is constant regardless of task count.
 

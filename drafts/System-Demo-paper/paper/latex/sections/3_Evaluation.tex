@@ -3,7 +3,30 @@
 
 We demonstrate \ours{} by running all three optimization algorithms on \SummEval{}~\citep{fabbri2021summeval}, a summarization evaluation benchmark with four ordinal tasks (coherence, consistency, fluency, relevance; scored 1--5).
 A single prompt must predict all four scores simultaneously, making this a natural testbed for multi-task prompt optimization.
-We use \LlamaSmall{}-Instruct as the task LLM and \LlamaLarge{}-Instruct as the optimizer/gradient/loss LLM, running for 100 optimization steps (full hyperparameters in Appendix~\ref{sec:appendix-hyperparams}).
+We use \LlamaSmall{}-Instruct as the task LLM and \LlamaLarge{}-Instruct as the optimizer/gradient/loss LLM, running for 100 optimization steps with the hyperparameters in Table~\ref{tab:hyperparams}.
+An example of the initial and optimized prompts produced by \GPO{} is shown in Appendix~\ref{sec:appendix-prompts}.
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Parameter} & \textbf{Value} \\
+\midrule
+Optimization steps & 100 \\
+Batch size & 24 \\
+Loss / Gradient batch size & 3 / 4 \\
+Eval every & 5 steps \\
+Task LLM & \LlamaSmall{}-Instruct \\
+Optimizer/Gradient/Loss LLM & \LlamaLarge{}-Instruct \\
+Temperature (task / optimizer) & 0.1 / 0.7 \\
+Rate limit & 500 calls/min \\
+\OPRO{} / \GPO{} top-$k$ & 5 \\
+\bottomrule
+\end{tabular}
+\caption{Hyperparameter configuration.}
+\label{tab:hyperparams}
+\end{table}
 
 \subsection{Multi-Task Optimization Results}
 \label{sec:results}
@@ -43,13 +66,6 @@ The three algorithms exhibit distinct optimization dynamics in the multi-task se
 \ours{}'s observability layer enables a novel analysis connecting per-task textual gradients to multi-task optimization theory~\citep{sener2018moo}.
 At each step, we extract per-task textual gradients, embed them using \texttt{all-MiniLM-L6-v2}~\citep{reimers-gurevych-2019-sentence}, and compute pairwise cosine similarity across all task pairs.
 This provides an approximate measure of \textit{semantic alignment} between per-task improvement suggestions.
-
-\begin{figure}[t]
-    \centering
-    \includegraphics[width=\columnwidth]{figures/gradient_similarity.pdf}
-    \caption{Inter-task gradient similarity on \SummEval{} (\GPO{}). High values = aligned improvement directions; low values = conflicting directions.}
-    \label{fig:gradient-similarity}
-\end{figure}
 
 The fluency collapse observed in Figure~\ref{fig:gpo} is consistent with low gradient similarity between fluency and the other tasks: when the optimizer receives conflicting improvement suggestions---e.g., ``be more specific about content coverage'' (relevance) vs.\ ``focus on grammatical clarity'' (fluency)---the jointly updated prompt may sacrifice one task's instructions to accommodate another.
 This analysis is enabled by \ours{}'s observability infrastructure and is applicable to algorithms producing textual gradients (\GPO{}, \TextGrad{}).
