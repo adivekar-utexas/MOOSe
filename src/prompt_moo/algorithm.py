@@ -15,6 +15,7 @@ import pandas as pd
 # from tqdm import tqdm as ProgressBar
 from concurry import ProgressBar
 from morphic import Registry, Typed
+from morphic.typed import format_exception_msg
 
 from .data_input import Dataset
 from .data_structures import (
@@ -262,7 +263,14 @@ class PromptAlgorithm(Typed, Registry, ABC):
             observer.finalize()
             if self.verbosity >= 1:
                 print(f"\nTraining complete! Results saved to: {output_dir}")
-            run_logs = pd.read_parquet(os.path.join(output_dir, "run_logs.parquet"))
+            run_logs_path = os.path.join(output_dir, "run_logs.parquet")
+            try:
+                run_logs = pd.read_parquet(run_logs_path, engine="pyarrow")
+            except Exception as e:
+                raise IOError(
+                    f"Failed to read run logs parquet at {run_logs_path!r}:\n"
+                    f"{format_exception_msg(e)}"
+                ) from e
             # run_logs.to_parquet(
             #     os.path.join(output_dir, "run_logs.parquet"), engine="fastparquet"
             # )

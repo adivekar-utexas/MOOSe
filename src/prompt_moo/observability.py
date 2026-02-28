@@ -10,6 +10,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional, Union
 
 import pandas as pd
+from morphic.typed import format_exception_msg
 
 from .data_structures import (
     Batch,
@@ -331,7 +332,7 @@ class ObservabilityManager:
 
         df = pd.DataFrame(flattened)
         output_path = os.path.join(self.output_dir, f"eval_step_{step}.parquet")
-        df.to_parquet(output_path, engine="fastparquet")
+        df.to_parquet(output_path, engine="pyarrow")
         print(f"[Observer] Saved evaluation results → {output_path}")
         self.current_step_data["evaluation"] = {
             "step": step,
@@ -362,7 +363,13 @@ class ObservabilityManager:
 
         ### LOADING existing parquet if it exists
         if os.path.exists(self.parquet_path):
-            existing = pd.read_parquet(self.parquet_path)
+            try:
+                existing = pd.read_parquet(self.parquet_path, engine="pyarrow")
+            except Exception as e:
+                raise IOError(
+                    f"Failed to read existing parquet at {self.parquet_path!r}:\n"
+                    f"{format_exception_msg(e)}"
+                ) from e
             combined = pd.concat(
                 [existing, pd.DataFrame([serialized_row])],
                 ignore_index=True
@@ -370,7 +377,7 @@ class ObservabilityManager:
         else:
             combined = pd.DataFrame([serialized_row])
 
-        combined.to_parquet(self.parquet_path, engine="fastparquet")
+        combined.to_parquet(self.parquet_path, engine="pyarrow")
         print(f"[Observer] Appended step {step} -> {self.parquet_path}")
 
         # Append step summary entry to JSONL (streaming-friendly, crash-safe)
