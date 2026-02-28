@@ -44,6 +44,18 @@ Rate limit & 500 calls/min \\
 \section{Additional Results}
 \label{sec:appendix-results}
 
-% TODO: Add convergence curves (accuracy vs. step, mean ± σ bands),
-% task-level variation discussion, and per-algorithm analysis
-% that was moved from the main evaluation section.
+Figures~\ref{fig:opro-appendix} and~\ref{fig:textgrad-appendix} show per-task optimization curves for \OPRO{} and \TextGrad{} on \SummEval{} (the \GPO{} results are in the main paper, Figure~\ref{fig:gpo}).
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=\columnwidth]{figures/OPRO.png}
+    \caption{\OPRO{} on \SummEval{}: per-task metrics over 100 steps. Consistency and fluency show high but volatile accuracy; coherence and relevance remain flat. \OPRO{} exhibits the most erratic curves among the three algorithms, consistent with its reliance on scalar-only feedback.}
+    \label{fig:opro-appendix}
+\end{figure}
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=\columnwidth]{figures/TextGrad.png}
+    \caption{\TextGrad{} on \SummEval{}: per-task metrics over 100 steps. Fluency exhibits extreme instability, collapsing to near-zero between steps 65--80 before partially recovering---a manifestation of inter-task gradient conflict where aggressive textual gradient updates over-correct at the expense of fluency.}
+    \label{fig:textgrad-appendix}
+\end{figure}
