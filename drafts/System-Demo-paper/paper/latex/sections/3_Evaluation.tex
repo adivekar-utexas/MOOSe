@@ -1,7 +1,7 @@
 \section{Evaluation}
 \label{sec:evaluation}
 
-We demonstrate \ours{} by running all three optimization algorithms on \SummEval{}~\citep{fabbri2021summeval}, a summarization evaluation benchmark with four ordinal tasks (coherence, consistency, fluency, relevance; scored 1--5).
+We demonstrate \ours{} by running all three optimization algorithms on \SummEval{}~\citep{fabbri-etal-2021-summeval}, a summarization evaluation benchmark with four ordinal tasks (coherence, consistency, fluency, relevance; scored 1--5).
 A single prompt must predict all four scores simultaneously, making this a natural testbed for multi-task prompt optimization.
 We use \LlamaSmall{}-Instruct as the task LLM and \LlamaLarge{}-Instruct as the optimizer/gradient/loss LLM, running for 100 optimization steps with the hyperparameters in Table~\ref{tab:hyperparams}.
 An example of the initial and optimized prompts produced by \GPO{} is shown in Appendix~\ref{sec:appendix-prompts}.

@@ -5,12 +5,12 @@
 % NOT claiming better than MOPO/GEPA. Claiming: unified, observable, extensible.
 % Cut from ~1.5 pages to ~0.75 pages. Keep good sentences, drop redundant context.
 
-Automatic prompt optimization (APO) has diversified into several paradigms: \textit{generate-and-select} methods like \OPRO{}~\citep{yang2024opro} that search over candidate prompts using scalar scores, \textit{textual gradient} methods like \TextGrad{}~\citep{yuksekgonul2024textgrad} and \GPO{}~\citep{tang2025gpo} that use natural-language critiques as directional feedback, and \textit{multi-objective} methods like \MOPO{}~\citep{menchaca2025mopo} and \GEPA{}~\citep{agrawal2026gepa} that balance competing criteria via Pareto-based selection.
+Automatic prompt optimization (APO) has diversified into several paradigms: \textit{generate-and-select} methods like \OPRO{}~\citep{yang2024opro} that search over candidate prompts using scalar scores, \textit{textual gradient} methods like \TextGrad{}~\citep{yuksekgonul2024textgrad} and \GPO{}~\citep{tang2025gpo} that use natural-language critiques as directional feedback, and \textit{multi-objective} methods like \MOPO{}~\citep{menchaca-resendiz-klinger-2025-mopo} and \GEPA{}~\citep{agrawal2026gepa} that balance competing criteria via Pareto-based selection.
 These methods have demonstrated substantial gains on single-task benchmarks.
 
 However, real-world applications rarely involve a single evaluation criterion.
-An LLM-as-a-Judge system for summarization~\citep{zheng2023judging, fabbri2021summeval} must simultaneously assess coherence, fluency, relevance, and consistency---all through a single prompt.
-Multi-objective prompt optimization is feasible~\citep{menchaca2025mopo}, but existing multi-objective methods rely on evolutionary algorithms or reinforcement learning~\citep{shi2024morlprompt}, while the more sample-efficient critique-based optimizers (\TextGrad{}, \OPRO{}, \GPO{}) remain single-objective and are published as standalone, incompatible implementations.
+An LLM-as-a-Judge system for summarization~\citep{zheng2023judging, fabbri-etal-2021-summeval} must simultaneously assess coherence, fluency, relevance, and consistency---all through a single prompt.
+Multi-objective prompt optimization is feasible~\citep{menchaca-resendiz-klinger-2025-mopo}, but existing multi-objective methods rely on evolutionary algorithms or reinforcement learning~\citep{jafari-etal-2024-morl}, while the more sample-efficient critique-based optimizers (\TextGrad{}, \OPRO{}, \GPO{}) remain single-objective and are published as standalone, incompatible implementations.
 No existing framework unifies these algorithms under a common interface, extends them to multi-task settings, or provides the observability infrastructure needed to analyze multi-task optimization dynamics.
 
 To address this, we present \ours{}, an open-source framework that unifies \TextGrad{}, \OPRO{}, and \GPO{} under a modular 4-step optimization loop (\textit{Predict} $\rightarrow$ \textit{Compute Loss} $\rightarrow$ \textit{Compute Gradient} $\rightarrow$ \textit{Optimize Prompt}).

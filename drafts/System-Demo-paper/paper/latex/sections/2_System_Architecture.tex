@@ -37,7 +37,7 @@ The \texttt{PromptOptimizer} assembles a \emph{meta-prompt} containing the curre
 \subsection{Multi-Task Prompt Templates}
 \label{sec:templates}
 
-Existing frameworks (\DSPy{}~\citep{khattab2023dspy}, \TextGrad{}) operate on a single instruction string optimized for one objective. \ours{} introduces a \texttt{MultiObjectivePromptTemplate} that stores a shared \emph{skeleton} (input format and output schema) together with a dictionary mapping each task $\tau_j$ to its own instruction $\iota_j$:
+Existing frameworks (\DSPy{}~\citep{khattab2024dspy}, \TextGrad{}) operate on a single instruction string optimized for one objective. \ours{} introduces a \texttt{MultiObjectivePromptTemplate} that stores a shared \emph{skeleton} (input format and output schema) together with a dictionary mapping each task $\tau_j$ to its own instruction $\iota_j$:
 %
 \begin{equation}
 \rho = \langle \text{skeleton},\; \{\tau_1 \!\mapsto\! \iota_1,\; \dots,\; \tau_k \!\mapsto\! \iota_k\} \rangle

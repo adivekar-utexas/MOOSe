@@ -3,7 +3,7 @@
 
 We presented \ours{}, an open-source framework that unifies \TextGrad{}, \OPRO{}, and \GPO{} under a modular 4-step optimization loop, extending critique-based prompt optimization to the multi-task setting via per-task loss and gradient decomposition.
 The framework's built-in observability enables analyses---such as gradient conflict measurement---that are not possible with standalone algorithm implementations.
-Future directions include combining per-task textual gradients with Pareto-based candidate selection~\citep{agrawal2026gepa}, integrating execution-trace feedback~\citep{nie2024trace}, and adapting formal gradient conflict resolution methods~\citep{yu2020pcgrad} to the textual gradient setting.
+Future directions include combining per-task textual gradients with Pareto-based candidate selection~\citep{agrawal2026gepa}, integrating execution-trace feedback~\citep{cheng2024trace}, and adapting formal gradient conflict resolution methods~\citep{yu2020pcgrad} to the textual gradient setting.
 
 
 \section*{Limitations}
@@ -12,11 +12,11 @@ Future directions include combining per-task textual gradients with Pareto-based
 \noindent\textbf{API cost.}
 A single 100-step run on \SummEval{} with \texttt{batch\_size=24} requires thousands of API calls across four LLM roles.
 Cost scales linearly with the number of tasks.
-That said, this is comparable to or lower than evolutionary approaches such as MOPO~\citep{menchaca2025mopo}, which require population-size $\times$ generations evaluations, and the per-step cost is constant regardless of task count.
+That said, this is comparable to or lower than evolutionary approaches such as MOPO~\citep{menchaca-resendiz-klinger-2025-mopo}, which require population-size $\times$ generations evaluations, and the per-step cost is constant regardless of task count.
 
 \noindent\textbf{Implicit conflict resolution.}
 \ours{} presents all per-task gradients to the optimizer LLM simultaneously and relies on it to resolve inter-task conflicts implicitly.
-Unlike MOPO~\citep{menchaca2025mopo} or GEPA~\citep{agrawal2026gepa}, \ours{} does not maintain a population of Pareto-optimal prompts, which may limit performance when task objectives are strongly conflicting.
+Unlike MOPO~\citep{menchaca-resendiz-klinger-2025-mopo} or GEPA~\citep{agrawal2026gepa}, \ours{} does not maintain a population of Pareto-optimal prompts, which may limit performance when task objectives are strongly conflicting.
 However, this design is intentional: it keeps the framework simple and extensible, and our evaluation suggests that implicit resolution via the optimizer LLM is effective for benchmarks with 3--5 tasks.
 
 \noindent\textbf{Gradient conflict analysis is approximate.}
