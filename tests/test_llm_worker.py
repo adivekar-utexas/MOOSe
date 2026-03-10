@@ -62,6 +62,7 @@ class TestLLMWorkerCalls:
 class TestSessionReuse:
     """Verify shared_session prevents fd leaks and reuses connections."""
 
+    @pytest.mark.timeout(240)
     def test_session_reuse_across_batches(self, task_llm):
         """Two consecutive batches should NOT increase fd count.
 
@@ -89,6 +90,7 @@ class TestSessionReuse:
             f"(batch1={fds_after_batch1}, batch2={fds_after_batch2})"
         )
 
+    @pytest.mark.timeout(240)
     def test_fd_count_bounded_not_proportional(self, task_llm):
         """fd count after 50 calls should not be 50 higher than baseline.
 
@@ -120,6 +122,7 @@ class TestSessionReuse:
 class TestHighLoad:
     """Stress tests with high concurrency."""
 
+    @pytest.mark.timeout(300)
     def test_100_concurrent_calls(self, task_llm):
         """100 concurrent calls complete successfully."""
         prompts = [EVAL_PROMPT] * 100

@@ -423,6 +423,17 @@ class LLM(Typed):
                     }
                 )
                 raise e
+            except BaseException as e:
+                # Catches CancelledError (BaseException in Python 3.9+), KeyboardInterrupt, etc.
+                # Must update limits to satisfy the LimitSet context manager's validation.
+                acq.update(
+                    usage={
+                        "input_tokens": estimated_input_tokens,
+                        "output_tokens": 0,
+                        "call_count": 1,
+                    }
+                )
+                raise
 
     async def call_llm_batch(
         self,
