@@ -3,7 +3,7 @@ import json, os
 from typing import Any, Dict, List, Optional, Tuple
 
 import litellm
-from concurry import CallLimit, LimitSet, RateLimit, RetryAlgorithm, Worker
+from concurry import CallLimit, LimitSet, RateLimit, ResourceLimit, RetryAlgorithm, Worker
 from concurry.core.limit.limit_set import BaseLimitSet
 from morphic import validate
 from morphic.typed import format_exception_msg
@@ -57,33 +57,25 @@ LLM_CONFIGS = {
 def create_shared_limits() -> BaseLimitSet:
     """Create shared LimitSet for all LLM workers.
 
-    Note: CallLimit capacity is set very high (100k) to avoid a deadlock
-    in the current sync limits.acquire() implementation. When called from
-    async worker methods, time.sleep() in the acquire polling loop blocks
-    the asyncio event loop, preventing in-flight calls from completing.
-    If capacity is ever exceeded (e.g., batch_size + retries > capacity),
-    this causes a permanent deadlock.
-
-    OpenRouter enforces its own rate limits server-side with 429 responses,
-    which are handled by the retry_on=[litellm.RateLimitError] configuration.
-    Client-side call rate limiting is therefore redundant for correctness.
-
-    TODO: Once concurry adds async_acquire(), restore a reasonable CallLimit
-    (e.g., 500/min) and use async_acquire from call_llm. Also add
-    ResourceLimit(key="parallel_calls", capacity=20) for concurrency control.
+    Uses async_acquire() in call_llm to avoid event-loop deadlocks.
+    ResourceLimit caps concurrent in-flight API calls to prevent burst-flooding
+    OpenRouter. CallLimit and RateLimits provide windowed cost control.
 
     Returns:
         LimitSet configured for rate limiting across all LLM workers.
     """
     return LimitSet(
         limits=[
-            # High capacity to avoid deadlock with sync acquire() on asyncio event loop.
-            # Real rate limiting is done server-side by OpenRouter (429 → retry).
-            CallLimit(window_seconds=60, capacity=100_000),
-            # Input tokens/min (Cost Control) — high enough to never block
-            RateLimit(key="input_tokens", window_seconds=60, capacity=100_000_000),
-            # Output tokens/min (Cost Control) — high enough to never block
-            RateLimit(key="output_tokens", window_seconds=60, capacity=10_000_000),
+            # Concurrency cap: max parallel in-flight API calls across all workers.
+            # Prevents burst-flooding OpenRouter with hundreds of simultaneous connections.
+            # Freed immediately when a call completes (semaphore-based, no time window).
+            ResourceLimit(key="parallel_calls", capacity=20),
+            # Calls/min (Provider Limit)
+            CallLimit(window_seconds=60, capacity=500),
+            # Input tokens/min (Cost Control)
+            RateLimit(key="input_tokens", window_seconds=60, capacity=10_000_000),
+            # Output tokens/min (Cost Control)
+            RateLimit(key="output_tokens", window_seconds=60, capacity=1_000_000),
         ],
         mode="asyncio",
         shared=True,
