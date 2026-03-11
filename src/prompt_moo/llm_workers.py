@@ -312,7 +312,7 @@ class LLM(Typed):
         if verbosity >= 3:
             print(f"[{self.name}] Requesting resources: {requested_usage}")
 
-        with self.limits.acquire(
+        async with await self.limits.async_acquire(
             requested=requested_usage,
         ) as acq:
             if verbosity >= 3:
@@ -391,7 +391,6 @@ class LLM(Typed):
                         ) from e
 
                 # === Update Limits with Actual Usage ===
-                # API call succeeded - update with actual token counts
                 acq.update(
                     usage={
                         "input_tokens": input_tokens,
@@ -403,7 +402,6 @@ class LLM(Typed):
                 return parsed_response
 
             except ValueError as e:
-                # Parsing failed, but API call succeeded - update with actual usage before re-raising
                 if "Failed to parse LLM response" in str(e):
                     acq.update(
                         usage={
@@ -414,7 +412,6 @@ class LLM(Typed):
                     )
                 raise e
             except Exception as e:
-                # API call failed - update with estimated usage only
                 acq.update(
                     usage={
                         "input_tokens": estimated_input_tokens,
@@ -423,9 +420,7 @@ class LLM(Typed):
                     }
                 )
                 raise e
-            except BaseException as e:
-                # Catches CancelledError (BaseException in Python 3.9+), KeyboardInterrupt, etc.
-                # Must update limits to satisfy the LimitSet context manager's validation.
+            except BaseException:
                 acq.update(
                     usage={
                         "input_tokens": estimated_input_tokens,

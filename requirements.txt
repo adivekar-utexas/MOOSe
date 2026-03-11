@@ -1,4 +1,4 @@
-concurry[all]==0.*
+concurry[all]>=0.13.0
 datasets==4.0.0
 dotenv
 litellm==1.*
