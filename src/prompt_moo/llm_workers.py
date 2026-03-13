@@ -88,8 +88,8 @@ logging.getLogger("litellm").setLevel(logging.ERROR)
 # Generic type for Pydantic models
 T = TypeVar("T", bound=BaseModel)
 
-BATCH_INVOCATION_TIMEOUT : float = 900
-SINGLE_INVOCATION_TIMEOUT : float = 60
+BATCH_INVOCATION_TIMEOUT : float = 3600 ## Updated to account for slower providers
+SINGLE_INVOCATION_TIMEOUT : float = 180 ## Updated to account for slower providers
 
 def _prompt_id(prompt: str) -> str:
     return hashlib.sha256(prompt.encode()).hexdigest()[:8]
