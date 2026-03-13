@@ -71,8 +71,8 @@ import asyncio
 import logging
 from typing import Any, List, Optional, Type, TypeVar, Union
 
+import aiohttp
 import litellm, time, hashlib
-import httpx
 from concurry.core.synch import async_gather
 from concurry import worker
 # from instructor.utils import extract_json_from_codeblock
@@ -222,6 +222,29 @@ class LLM(Typed):
     timeout: float = Field(default=SINGLE_INVOCATION_TIMEOUT, gt=0.0)
     provider_order: Optional[List[str]] = Field(default=None, description="Order of providers to try")
 
+    def _get_shared_session(self) -> aiohttp.ClientSession:
+        """Lazily create and reuse a long-lived aiohttp session for all LLM calls.
+
+        Prevents litellm from creating (and leaking) internal HTTP sessions per call.
+        The session manages its own connection pool with automatic keepalive and reconnection.
+        """
+        needs_new = (
+            not hasattr(self, "_shared_session")
+            or self._shared_session is None
+            or self._shared_session.closed
+        )
+        if needs_new:
+            session = aiohttp.ClientSession(
+                timeout=aiohttp.ClientTimeout(total=max(self.timeout, 120)),
+                connector=aiohttp.TCPConnector(
+                    limit=100,
+                    limit_per_host=50,
+                    enable_cleanup_closed=True,
+                ),
+            )
+            object.__setattr__(self, "_shared_session", session)
+        return self._shared_session
+
     async def call_llm(
         self,
         *,
@@ -289,7 +312,7 @@ class LLM(Typed):
         if verbosity >= 3:
             print(f"[{self.name}] Requesting resources: {requested_usage}")
 
-        with self.limits.acquire(
+        async with await self.limits.async_acquire(
             requested=requested_usage,
         ) as acq:
             if verbosity >= 3:
@@ -298,9 +321,6 @@ class LLM(Typed):
             try:
                 # === Prepare Model Name ===
                 model = "openrouter/" + self.model_name
-
-                # === HTTPX ===
-                custom_client = httpx.Client(http2=False)
 
                 # === Execute LLM Call ===
                 if verbosity >= 3:
@@ -316,7 +336,7 @@ class LLM(Typed):
                         extra_body=self._build_extra_body(),
                         num_retries=0,
                         timeout=self.timeout - 1,
-                        client=custom_client,
+                        shared_session=self._get_shared_session(),
                     ),
                     timeout=self.timeout,
                 )
@@ -371,7 +391,6 @@ class LLM(Typed):
                         ) from e
 
                 # === Update Limits with Actual Usage ===
-                # API call succeeded - update with actual token counts
                 acq.update(
                     usage={
                         "input_tokens": input_tokens,
@@ -383,7 +402,6 @@ class LLM(Typed):
                 return parsed_response
 
             except ValueError as e:
-                # Parsing failed, but API call succeeded - update with actual usage before re-raising
                 if "Failed to parse LLM response" in str(e):
                     acq.update(
                         usage={
@@ -394,7 +412,6 @@ class LLM(Typed):
                     )
                 raise e
             except Exception as e:
-                # API call failed - update with estimated usage only
                 acq.update(
                     usage={
                         "input_tokens": estimated_input_tokens,
@@ -403,6 +420,15 @@ class LLM(Typed):
                     }
                 )
                 raise e
+            except BaseException:
+                acq.update(
+                    usage={
+                        "input_tokens": estimated_input_tokens,
+                        "output_tokens": 0,
+                        "call_count": 1,
+                    }
+                )
+                raise
 
     async def call_llm_batch(
         self,

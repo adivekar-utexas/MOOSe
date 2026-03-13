@@ -4,6 +4,7 @@ from typing import ClassVar, List, Optional
 
 import pandas as pd
 from morphic import Registry, Typed
+from morphic.typed import format_exception_msg
 
 
 class Dataset(Typed, Registry, ABC):
@@ -40,16 +41,32 @@ class Dataset(Typed, Registry, ABC):
         )
 
     def train(self) -> pd.DataFrame:
+        path = self.train_path()
+        try:
+            df = pd.read_parquet(path, engine="pyarrow")
+        except Exception as e:
+            raise IOError(
+                f"Failed to read train parquet at {path!r}:\n"
+                f"{format_exception_msg(e)}"
+            ) from e
         return (
-            pd.read_parquet(self.train_path())
+            df
             .sample(frac=1, random_state=self.seed)
             .reset_index(drop=True)
             .head(self.train_size)
         )
 
     def test(self) -> pd.DataFrame:
+        path = self.test_path()
+        try:
+            df = pd.read_parquet(path, engine="pyarrow")
+        except Exception as e:
+            raise IOError(
+                f"Failed to read test parquet at {path!r}:\n"
+                f"{format_exception_msg(e)}"
+            ) from e
         return (
-            pd.read_parquet(self.test_path())
+            df
             .sample(frac=1, random_state=self.seed)
             .reset_index(drop=True)
             .head(self.test_size)
