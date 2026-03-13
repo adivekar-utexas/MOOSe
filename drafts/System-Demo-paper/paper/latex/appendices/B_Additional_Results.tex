@@ -1,0 +1,98 @@
+\section{Prompt Evolution}
+\label{sec:appendix-prompts}
+
+Tables~\ref{tab:initial-prompt} and~\ref{tab:optimized-prompt} show the initial and \GPO{}-optimized multi-task prompt templates on \SummEval{}.
+The initial prompt contains generic one-sentence instructions per task.
+After 100 optimization steps, \GPO{} produces substantially expanded per-task instructions that include specific calibration guidance (e.g., distinguishing scores of 4 vs.\ 5), address known failure modes (e.g., overestimation), and request concrete examples---none of which were present in the seed prompt.
+
+\begin{table*}[t]
+{\scriptsize
+\begin{prompt}[title={Table 2: Initial multi-task prompt template (\SummEval{}).}, label={tab:initial-prompt}]
+\begin{verbatim}
+Evaluate the summary. Output JSON with the requested metric scores. Do NOT include
+reasoning or explanations. Each metric should contain a single integer.
+Output format (follow this EXACTLY):
+{"fluency": <1-5>, "relevance": <1-5>, "coherence": <1-5>, "consistency": <1-5>}
+
+## Tasks:
+- fluency: Rate fluency on a scale from 1 (very poor) to 5 (excellent).
+  Consider grammar, flow, and readability.
+- relevance: Rate relevance on a scale from 1 (not relevant) to 5 (highly relevant).
+  Consider if it captures key information.
+- coherence: Rate coherence on a scale from 1 (incoherent) to 5 (very coherent).
+  Consider logical flow and organization.
+- consistency: Rate consistency on a scale from 1 (inconsistent) to 5 (fully consistent).
+  Check for factual alignment with source.
+\end{verbatim}
+\end{prompt}
+}
+\end{table*}
+
+\begin{table*}[t]
+{\scriptsize
+\begin{prompt}[title={Table 3: Optimized prompt after 100 steps of \GPO{} on \SummEval{}.}, label={tab:optimized-prompt}]
+\begin{verbatim}
+Evaluate the summary. Output JSON with the requested metric scores. Do NOT include
+reasoning or explanations. Each metric should contain a single integer.
+Output format (follow this EXACTLY):
+{"fluency": <1-5>, "relevance": <1-5>, "coherence": <1-5>, "consistency": <1-5>}
+
+## Tasks:
+- fluency: Rate fluency on a scale from 1 (very poor) to 5 (excellent). When
+  evaluating, consider grammar, flow, and readability, avoiding superficial
+  assessments. Evaluate minor errors such as awkward sentence structures or word
+  choices that affect clarity. Be discerning: a score of 5 indicates exceptional
+  grammar, flow, and readability with precise vocabulary and smooth flow. A score
+  of 4 indicates good fluency with minor errors that do not impact readability.
+- relevance: Rate relevance on a scale from 1 (not relevant) to 5 (highly relevant).
+  Carefully compare the summary with the source text to identify discrepancies.
+  Distinguish between highly relevant (score 5: captures main points and supporting
+  details) and moderately relevant (score 4: may miss subtle nuances). Avoid
+  overestimating relevance.
+- coherence: Rate coherence on a scale from 1 (incoherent) to 5 (very coherent).
+  Pay close attention to subtle issues with logical flow and organization. Avoid
+  defaulting to the highest rating without careful evaluation. A score of 5
+  indicates exceptional coherence with clear logical structure; a score of 4
+  indicates good coherence with minor issues.
+- consistency: Rate consistency on a scale from 1 (inconsistent) to 5 (fully
+  consistent). Carefully compare with source to identify discrepancies. Distinguish
+  between minor and major factual discrepancies. A score of 5 means no factual
+  errors; a score of 4 may contain minor factual errors that do not significantly
+  impact overall accuracy.
+\end{verbatim}
+\end{prompt}
+}
+\end{table*}
+
+
+\section{Observability: Run Logs}
+\label{sec:appendix-runlogs}
+
+Figure~\ref{fig:run-logs} shows the \texttt{run\_logs.parquet} output produced by \ours{}'s \texttt{ObservabilityManager}. Each row corresponds to one optimization step and records the full intermediate state: \texttt{batch} (input samples), \texttt{predictions} (task LLM outputs), \texttt{algorithm\_context} (e.g., trajectory state), \texttt{feedbacks} (loss LLM outputs), \texttt{gradients} (gradient LLM outputs), \texttt{prompt\_update} (optimizer LLM output with old and new prompts), \texttt{algorithm\_state} (updated trajectory or history), and \texttt{evaluation} (validation set metrics and scores). This structured log enables post-hoc analysis without re-running experiments.
+
+\begin{figure*}[h]
+    \centering
+    \includegraphics[width=\textwidth]{figures/run_logs.png}
+    \caption{Example \texttt{run\_logs.parquet} from a \GPO{} run on \SummEval{}. Each row is one optimization step. Columns capture every intermediate artifact: input batch, task LLM predictions, per-task loss and gradient LLM outputs, the optimizer LLM's prompt update, and validation metrics. This is the data source for the gradient conflict analysis in \S\ref{sec:gradient-conflict}.}
+    \label{fig:run-logs}
+\end{figure*}
+
+
+\section{Additional Results}
+\label{sec:appendix-results}
+
+Figures~\ref{fig:opro-appendix} and~\ref{fig:textgrad-appendix} show per-task optimization curves for \OPRO{} and \TextGrad{} on \SummEval{} (the \GPO{} results are in the main paper, Figure~\ref{fig:gpo}).
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=\columnwidth]{figures/OPRO.png}
+    \caption{\OPRO{} on \SummEval{}: per-task metrics over 100 steps. Consistency and fluency show high but volatile accuracy; coherence and relevance remain flat. \OPRO{} exhibits the most erratic curves among the three algorithms, consistent with its reliance on scalar-only feedback.}
+    \label{fig:opro-appendix}
+\end{figure}
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=\columnwidth]{figures/TextGrad.png}
+    \caption{\TextGrad{} on \SummEval{}: per-task metrics over 100 steps. Fluency exhibits extreme instability, collapsing to near-zero between steps 65--80 before partially recovering---a manifestation of inter-task gradient conflict.}
+    \label{fig:textgrad-appendix}
+\end{figure}

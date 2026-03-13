@@ -1,0 +1,130 @@
+direction: right
+
+# System Layout translated from whiteboard
+
+"Dependencies: Pydantic, LiteLLM, morphic, concurrency": { shape: text }
+
+Lib: {
+  shape: package
+  utils: "utils/" { shape: file }
+  Prompt: "Prompt.py" { shape: file }
+  LLM: "LLM.py" { shape: file }
+  PromptFeedback: "PromptFeedback.py" { shape: file }
+  dots: "..." { shape: text }
+}
+
+"i. PromptTemplate": {
+  shape: class
+  label: "(i) PromptTemplate(ABC, Registry, Typed)\n[to the LLM-as-Judge]"
+  "to_str(input: Dict)"
+  "parser: Callable"
+}
+
+"MooPromptTemplate": {
+  shape: class
+  "skeleton: str"
+  "tasks: List[Task]"
+  "instructions: Dict[Task/str, str]"
+}
+
+"UniPromptTemplate": {
+  shape: class
+  "skeleton: str"
+}
+
+"MooPromptTemplate" -> "i. PromptTemplate": extends
+"UniPromptTemplate" -> "i. PromptTemplate": extends
+
+"ii. Prompt Prediction": {
+  shape: class
+  label: "(ii) Prompt Prediction"
+  "input: Dict"
+  "output: str"
+}
+
+"iii. Loss Function": {
+  shape: class
+  label: "(iii) Loss Function"
+  "type: Literal['mean', 'min']"
+  "compute(prediction: PromptPrediction, GT) -> (score, reflection)"
+  "LLM: LLM"
+  "task: Task"
+  "prompt: PromptTemplate"
+}
+
+"iv. Textual Loss": {
+  shape: class
+  label: "(iv) Textual Loss\n{ (x^(i), y^(i), c^(i)) }_i=1^B"
+  "prompt: PromptTemplate"
+  "loss_function: Dict[Task, LossFn]"
+  "predictions: List[PromptPrediction]  } example-level"
+  "scores: Dict[Task, float] | float    } example-level"
+  "reflection: Dict[Task, str] | str    } example-level"
+}
+
+"iv. Textual Loss" -> "iii. Loss Function"
+"iv. Textual Loss" -> "ii. Prompt Prediction"
+
+"v. TextGrad Computer": {
+  shape: class
+  label: "(v) TextGrad Computer"
+  "llm: LLM"
+  "compute(TextLoss) -> TextGradient"
+}
+
+"vi. Text Gradient": {
+  shape: class
+  label: "(vi) Text Gradient"
+  "text_loss: Textual Loss"
+  "history: List[str]"
+  "recommendation: str"
+}
+
+"v. TextGrad Computer" -> "vi. Text Gradient"
+
+"vii. Prompt Optimizer": {
+  shape: class
+  label: "(vii) Prompt Optimizer"
+  "meta_prompt: UniPromptTemplate"
+  "llm: LLM"
+  "update_prompt(PromptTemplate, Dict[Task, TextGrad]) -> PromptTemplate"
+}
+
+"vi. Text Gradient" -> "vii. Prompt Optimizer": "Recommendation"
+
+"viii. OptimizationAlgo": {
+  shape: class
+  label: "(viii) OptimizationAlgo"
+}
+
+"Prompt Selection": { shape: class }
+
+"viii. OptimizationAlgo" -> "Prompt Selection": aggregation
+
+"Gradient Descent": { shape: class }
+"Evolutionary": { shape: class }
+
+"Gradient Descent" -> "viii. OptimizationAlgo": extends
+"Evolutionary" -> "viii. OptimizationAlgo": extends
+
+"GPO": { shape: class }
+"ProTeGi": { shape: class }
+"LEAP": { shape: class }
+"mopo": { shape: class }
+
+"GPO" -> "Gradient Descent": extends
+"ProTeGi" -> "Gradient Descent": extends
+"LEAP" -> "Evolutionary": extends
+"mopo" -> "Evolutionary": extends
+
+"LLM": {
+  shape: class
+  label: "class LLM(ABC, Registry, Typed)\n@worker"
+  "run_batch()"
+}
+
+"LiteLLM": { shape: class }
+"vLLM": { shape: class }
+
+"LiteLLM" -> "LLM": extends
+"vLLM" -> "LLM": extends

@@ -1,0 +1,25 @@
+\section{Introduction}
+\label{sec:introduction}
+
+% NARRATIVE: (1) Unifier, (2) Observability, (3) Multi-task extension.
+% NOT claiming better than MOPO/GEPA. Claiming: unified, observable, extensible.
+% Cut from ~1.5 pages to ~0.75 pages. Keep good sentences, drop redundant context.
+
+Automatic prompt optimization (APO) has diversified into several paradigms: \textit{generate-and-select} methods like \OPRO{}~\citep{yang2024opro} that search over candidate prompts using scalar scores, \textit{textual gradient} methods like \TextGrad{}~\citep{yuksekgonul2024textgrad} and \GPO{}~\citep{tang2025gpo} that use natural-language critiques as directional feedback, and \textit{multi-objective} methods like \MOPO{}~\citep{menchaca-resendiz-klinger-2025-mopo} and \GEPA{}~\citep{agrawal2026gepa} that balance competing criteria via Pareto-based selection.
+These methods have demonstrated substantial gains on single-task benchmarks.
+
+However, real-world applications rarely involve a single evaluation criterion.
+An LLM-as-a-Judge system for summarization~\citep{zheng2023judging, fabbri-etal-2021-summeval} must simultaneously assess coherence, fluency, relevance, and consistency---all through a single prompt.
+Multi-objective prompt optimization is feasible~\citep{menchaca-resendiz-klinger-2025-mopo}, but existing multi-objective methods rely on evolutionary algorithms or reinforcement learning~\citep{jafari-etal-2024-morl}, while the more sample-efficient critique-based optimizers (\TextGrad{}, \OPRO{}, \GPO{}) remain single-objective and are published as standalone, incompatible implementations.
+No existing framework unifies these algorithms under a common interface, extends them to multi-task settings, or provides the observability infrastructure needed to analyze multi-task optimization dynamics.
+
+To address this, we present \ours{}, an open-source framework that unifies \TextGrad{}, \OPRO{}, and \GPO{} under a modular 4-step optimization loop (\textit{Predict} $\rightarrow$ \textit{Compute Loss} $\rightarrow$ \textit{Compute Gradient} $\rightarrow$ \textit{Optimize Prompt}).
+Each step is a pluggable component swappable by algorithm name.
+\ours{} extends these algorithms to multi-task prompt optimization via per-task loss and gradient decomposition with joint prompt update, and logs every intermediate artifact for post-hoc analysis.
+Our contributions:
+\begin{itemize}[leftmargin=*,itemsep=1pt,topsep=2pt]
+    \item We introduce \ours{}, unifying \TextGrad{}, \OPRO{}, and \GPO{} in a modular framework supporting both single-task and multi-task prompt optimization.
+    \item We provide built-in observability and a configurable experiment grid, enabling systematic cross-algorithm comparison and analysis from a single codebase.
+    \item We evaluate on \SummEval{}, a multi-task summarization evaluation benchmark with 4 concurrent tasks, and introduce a \textit{gradient conflict analysis} that quantifies inter-task optimization dynamics via textual gradient similarity.
+\end{itemize}
+\noindent \ours{} is available at \url{https://github.com/ARDivekar/PromptMOO} under the MIT license.\footnote{Demo video: \url{https://drive.google.com/drive/folders/1NgTUm-8XZZS23h6F7cY2mimJUfTV3bbi}}

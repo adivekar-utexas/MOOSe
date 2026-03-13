@@ -3,7 +3,7 @@ import json, os
 from typing import Any, Dict, List, Optional, Tuple
 
 import litellm
-from concurry import CallLimit, LimitSet, RateLimit, RetryAlgorithm, Worker
+from concurry import CallLimit, LimitSet, RateLimit, ResourceLimit, RetryAlgorithm, Worker
 from concurry.core.limit.limit_set import BaseLimitSet
 from morphic import validate
 from morphic.typed import format_exception_msg
@@ -57,11 +57,19 @@ LLM_CONFIGS = {
 def create_shared_limits() -> BaseLimitSet:
     """Create shared LimitSet for all LLM workers.
 
+    Uses async_acquire() in call_llm to avoid event-loop deadlocks.
+    ResourceLimit caps concurrent in-flight API calls to prevent burst-flooding
+    OpenRouter. CallLimit and RateLimits provide windowed cost control.
+
     Returns:
         LimitSet configured for rate limiting across all LLM workers.
     """
     return LimitSet(
         limits=[
+            # Concurrency cap: max parallel in-flight API calls across all workers.
+            # Prevents burst-flooding OpenRouter with hundreds of simultaneous connections.
+            # Freed immediately when a call completes (semaphore-based, no time window).
+            ResourceLimit(key="parallel_calls", capacity=20),
             # Calls/min (Provider Limit)
             CallLimit(window_seconds=60, capacity=500),
             # Input tokens/min (Cost Control)
@@ -97,6 +105,7 @@ def create_task_llm(*, llm: str, api_key: str, limits: Optional[Any] = None):
             "call_llm": [
                 ValueError,
                 asyncio.TimeoutError,
+                litellm.Timeout,
                 litellm.APIError,
                 litellm.RateLimitError,
                 litellm.ServiceUnavailableError,
@@ -139,6 +148,7 @@ def create_optimizer_llm(
             "call_llm": [
                 ValueError,
                 asyncio.TimeoutError,
+                litellm.Timeout,
                 litellm.APIError,
                 litellm.RateLimitError,
                 litellm.ServiceUnavailableError,
@@ -181,6 +191,7 @@ def create_gradient_llm(
             "call_llm": [
                 ValueError,
                 asyncio.TimeoutError,
+                litellm.Timeout,
                 litellm.APIError,
                 litellm.RateLimitError,
                 litellm.ServiceUnavailableError,
@@ -221,6 +232,7 @@ def create_loss_llm(*, llm: str, api_key: str, limits: Optional[BaseLimitSet] = 
             "call_llm": [
                 ValueError,
                 asyncio.TimeoutError,
+                litellm.Timeout,
                 litellm.APIError,
                 litellm.RateLimitError,
                 litellm.ServiceUnavailableError,

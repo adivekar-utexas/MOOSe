@@ -1,0 +1,242 @@
+                 Sent to the LLM-as-Judge
+                           |
+                           v
+        +--------------------------------------+
+        | PromptTemplate(ABC, Registry, Typed) |
+        +--------------------------------------+
+             |
+             |-- to_str(input: Dict)
+             |-- parser: Callable
+             
+             ^                            ^
+             |                            |
++-------------------------+    +-------------------+
+|    MOOPromptTemplate    |    | UniPromptTemplate |
++-------------------------+    +-------------------+
+ |                              |
+ |-- skeleton: str              |-- skeleton: str
+ |-- tasks: List[Task]
+ |-- instructions: Dict[Task/str, str]
+
+
+
+(ii) 
++----------------------+
+|   PromptPrediction   |
++----------------------+
+ |
+ |-- input: Dict
+ |-- output: str
+
+
+(iii)
++-------------------+
+|   Loss Function   |
++-------------------+
+ |
+ |-- type: Literal['max', 'min']
+ |-- compute(prediction: PromptPrediction, GT) -> (score, reflection)
+ |-- LLM
+ |-- task: Task
+ |-- prompt: Union[...]
+
+(iv)
++----------------+  
+|  Textual Loss  |   {(x^(i), y^(i), c^(i))}_{i=1}^B
++----------------+
+ |
+ |-- prompt: Prompt Template
+ |-- loss_function: Dict[Task, LossFn]
+ |
+ |              { |-- predictions: List[PromptPrediction]
+ example-level  { |-- scores: Dict[Task, float] | float
+                { |-- reflection: Dict[Task, str] | str
+(Note: On the right side of Textual Loss, there's a mathematical notation that looks like a dataset definition: {(x^(i), y^(i), c^(i))}_{i=1}^B.)
+
+
+(v)
++----------------------+
+|  Text Grad Computer  |
++----------------------+
+ |
+ |-- llm: LLM
+ |
+ |-- compute(TextLoss) -> Text Gradient
+(Note: "Text Grad Computer" has a red underline in the original image, "TextLoss" has a green underline, and "Text Gradient" has a blue underline.)
+
+
+           Recommendation
+                    |
+(vi)                v
+          +-----------------+
+          |  Text Gradient  |
+          +-----------------+
+           |
+           |-- text_loss: Textual Loss
+           |-- history: List[str]
+           |-- recommendation: str
+(Note: "Text Gradient" has a blue underline in the original image, corresponding to the blue underline from part 5.)
+
+
+
+vii)
++-----------------------+
+|    PromptOptimizer    |
++-----------------------+
+ |
+ |-- meta_prompt: UniPrompt
+ |-- llm: LLM
+ |-- update_prompt(
+        PromptTemplate,
+        Dict[Task, Text Grad]
+     ) -> PromptTemplate
+(Note: There is a curly brace { spanning the arguments and return type PromptTemplate, Dict[Task, Text Grad] and -> PromptTemplate on the left side of those lines.)
+
+
+(viii)
+      +--------------------+        <>--+------------------+
+      | OptimizationAlgo   |------------| PromptSelector   |
+      +--------------------+            +------------------+
+          ^             ^
+          |             |
++------------------+  +--------------+
+| Gradient Descent |  | Evolutionary |
++------------------+  +--------------+
+  ^             ^        ^         ^
+  |             |        |         |
++---+      +---------+ +------+ +------+
+|GPO|      | ProTeGi | | LEPA | | MOPD |
++---+      +---------+ +------+ +------+
+@worker
+class LLM(ABC, Regist...)
+  |-- run_batch()
+(Note: There is a diamond shape <> connecting OptimizationAlgo and PromptSelector, indicating aggregation/composition. Also, the word "pydantic" is slightly cut off at the top left of the original image, and "Regist..." is likely short for "Registry".)
+
+
+
+###################
+OVERALL DIAGRAM
+###################
+
+
+Dependencies: Pydantic, LiteLLM, morphic, concurrency.
+
+lib/
+ |-- utils/
+ |-- Prompt.py
+ |-- LLM.py
+ |-- PromptFeedback.py
+ |-- ...
+
+=====================================================================================
+                                 SYSTEM DIAGRAM                     
+=====================================================================================
+
++-----------------------------------------------------------------------------------+
+|                            I. OPTIMIZATION ALGORITHMS                             |
++-----------------------------------------------------------------------------------+
+(viii)
+      +--------------------+        <>--+------------------+
+      | OptimizationAlgo   |------------| PromptSelector   |
+      +--------------------+            +------------------+
+          ^             ^
+          |             |
++------------------+  +--------------+
+| Gradient Descent |  | Evolutionary |
++------------------+  +--------------+
+  ^             ^        ^         ^
+  |             |        |         |
++---+      +---------+ +------+ +------+
+|GPO|      | ProTeGi | | LEPA | | MOPD |
++---+      +---------+ +------+ +------+
+
++-----------------------------------------------------------------------------------+
+|                                  II. LLM BASE                                     |
++-----------------------------------------------------------------------------------+
+@worker
+class LLM(ABC, Registry, Typed)
+  |-- run_batch()
+       ^            ^
+       |            |
+  +---------+  +------+
+  | LiteLLM |  | vLLM |
+  +---------+  +------+
+
++-----------------------------------------------------------------------------------+
+|                                 III. PROMPTS                                      |
++-----------------------------------------------------------------------------------+
+          to the LLM-as-Judge
+                   ^
+                   |               (Output of PromptOptimizer)
+(i)   +--------------------------------------+      <----------------------------+
+      | PromptTemplate(ABC, Registry, Typed) |                                   |
+      +--------------------------------------+ <---------+                       |
+           |                                             |                       |
+           |-- to_str(input: Dict)                       |                       |
+           |-- parser: Callable                          |                       |
+           ^                            ^                |                       |
+           |                            |                |                       |
++-------------------------+    +-------------------+     |                       |
+|    MOOPromptTemplate    |    | UniPromptTemplate |     |                       |
++-------------------------+    +-------------------+     |                       |
+ |                              |                        |                       |
+ |-- skeleton: str              |-- skeleton: str        |                       |
+ |-- tasks: List[Task]                                   |                       |
+ |-- instructions: Dict[Task/str, str]                   |                       |
+                                                         |                       |
++-----------------------------------------------------------------------------------+
+|                               IV. EVALUATION AND LOSS                             |
++-----------------------------------------------------------------------------------+
+(iv)                                                     |                       |
++----------------+  {(x^(i), y^(i), c^(i))}_{i=1}^B      |                       |
+|  Textual Loss  | <----------------------------------------------------------+  |
++----------------+                                       |                    |  |
+ |                                                       |                    |  |
+ |-- prompt: Prompt Template ----------------------------+                    |  |
+ |-- loss_function: Dict[Task, LossFn] -------------+                         |  |
+ |                                                  |                         |  |
+ |                |-- predictions: List[PromptPrediction] --+(ii)             |  |
+ | example-level {|-- scores: Dict[Task, float] | float     |                 |  |
+ |                |-- reflection: Dict[Task, str] | str     V                 |  |
+ |                                                 +--------------------+     |  |
+ |                                                 | Prompt Prediction  |     |  |
+ |                                                 +--------------------+     |  |
+ |                                                   |-- input: Dict          |  |
+ |                                                   |-- output: str          |  |
+ |                                                                            |  |
+ |                                  (iii)                                     |  |
+ +--------------------------------> +---------------+                         |  |
+                                    | Loss Function |                         |  |
+                                    +---------------+                         |  |
+                                     |-- type: Literal['max', 'min']          |  |
+                                     |-- compute(prediction: PromptPrediction,|  |
+                                     |           gt) -> (score, reflection)   |  |
+                                     |-- llm: LLM                             |  |
+                                     |-- task: Task                           |  |
+                                     |-- prompt: Union[...]                   |  |
+                                                                              |  |
++-----------------------------------------------------------------------------------+
+|                                 V. TEXT GRADIENTS                                 |
++-----------------------------------------------------------------------------------+
+                           Recommendation                                     |  |
+                                | {curly brace}                               |  |
+(vi)                            v                (vii)                        |  |
+                      +-----------------+        +-----------------------+    |  |
+                      |  Text Gradient  | <------|    PromptOptimizer    |    |  |
+                      +-----------------+        +-----------------------+    |  |
+                       |                          |                           |  |
+  +------------------> |-- text_loss: TextualLoss |-- meta_prompt: UniPrompt  |  |
+  |                    |-- history: List[str]     |-- llm: LLM                |  |
+  |                    |-- recommendation: str    |-- update_prompt(          |  |
+  |                                               |      PromptTemplate,      |  |
+  |                                               |      Dict[Task, Text_Grad]---+
+(v)|                                              |   ) -> PromptTemplate --------+
++-----------------------+                         |
+|  Text Grad Computer   |                         |
++-----------------------+                         |
+ |-- llm: LLM                                     |
+ |                                                |
+ |-- compute(TextLoss) -> Text Gradient           |
+                |               |                 |
+                |               +-----------------+
+                +-------------------------------------------------------------+

@@ -1,0 +1,37 @@
+\section{Related Work}
+\label{sec:related-work}
+
+\insection{Single-Objective Prompt Optimization}
+The dominant paradigm optimizes a single scalar metric.
+\textit{Generate-and-select} methods like APE~\citep{zhou2023ape} and \OPRO{}~\citep{yang2024opro} propose and rank candidates via LLMs.
+\textit{Textual gradient} methods like ProTeGi~\citep{pryzant-etal-2023-automatic} and \TextGrad{}~\citep{yuksekgonul2024textgrad} generate natural-language critiques as directional feedback; TRACE~\citep{cheng2024trace} extends this to execution traces.
+\textit{Evolutionary} methods like EvoPrompt~\citep{guo2024connecting} and \GPO{}~\citep{tang2025gpo} maintain diverse populations or use trajectory retrieval.
+Production frameworks---\DSPy{}~\citep{khattab2024dspy}, \TextGrad{}, SAMMO~\citep{schnabel-neville-2024-symbolic}---each implement a single paradigm and lack multi-objective support.
+
+\insection{Multi-Objective Prompt Optimization}
+\MOPO{}~\citep{menchaca-resendiz-klinger-2025-mopo} uses NSGA-II with a three-layer evolutionary architecture, achieving only 1--2pp trade-offs per objective.
+MORL-Prompt~\citep{jafari-etal-2024-morl} identified \textit{objective collapse} under naive reward averaging.
+\GEPA{}~\citep{agrawal2026gepa}, the current state-of-the-art, uses Pareto-based candidate selection.
+These methods are effective but rely on evolutionary search or RL, requiring large populations per generation.
+
+\begin{table}[t]
+\centering
+\small
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+& \rotatebox{70}{\textbf{\ours{}}} & \rotatebox{70}{\textbf{GEPA}} & \rotatebox{70}{\textbf{MOPO}} & \rotatebox{70}{\textbf{\DSPy{}}} & \rotatebox{70}{\textbf{\TextGrad{}}} & \rotatebox{70}{\textbf{SAMMO}} \\
+\midrule
+Multi-task optim. & \checkmark & $\sim$ & \checkmark & -- & -- & $\sim$ \\
+Critique-based & \checkmark & -- & -- & \checkmark & \checkmark & -- \\
+Unified algorithms & \checkmark & -- & -- & -- & -- & -- \\
+Per-task gradients & \checkmark & -- & -- & -- & -- & -- \\
+Observability & \checkmark & -- & -- & -- & -- & -- \\
+Gradient analysis & \checkmark & -- & -- & -- & -- & -- \\
+\bottomrule
+\end{tabular}
+\caption{Feature comparison. \ours{} uniquely extends critique-based optimizers to multi-task with per-task decomposition, unified comparison, and built-in observability.}
+\label{tab:comparison}
+\end{table}
+
+\noindent \ours{} extends the sample-efficient critique-based paradigm to multi-task settings via per-task decomposition, while providing a unified framework for cross-algorithm comparison and analysis---a capability no existing tool offers.

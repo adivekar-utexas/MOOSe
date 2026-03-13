@@ -1,0 +1,98 @@
+direction: right
+
+classes: {
+  dataset: {
+    style: {
+      fill: "#FFF8E1"
+      stroke: "#F57F17"
+      border-radius: 8
+      font-size: 13
+      bold: true
+    }
+  }
+  algo: {
+    style: {
+      fill: "#E3F2FD"
+      stroke: "#1565C0"
+      border-radius: 8
+      font-size: 13
+      bold: true
+    }
+  }
+  output: {
+    style: {
+      fill: "#E8F5E9"
+      stroke: "#2E7D32"
+      border-radius: 8
+      font-size: 12
+    }
+  }
+  analysis: {
+    style: {
+      fill: "#F3E5F5"
+      stroke: "#7B1FA2"
+      border-radius: 8
+      font-size: 12
+    }
+  }
+}
+
+# Datasets
+datasets: {
+  style.fill: "#FAFAFA"
+  style.stroke: "#E0E0E0"
+  style.border-radius: 8
+  label: "Multi-Task Benchmarks"
+  style.font-size: 14
+  style.bold: true
+
+  summeval: "SummEval\n4 tasks" { class: dataset }
+  wildguard: "WildGuard\n3 tasks" { class: dataset }
+  brighter: "BRIGHTER\n5 tasks" { class: dataset }
+}
+
+# Algorithms
+algorithms: {
+  style.fill: "#FAFAFA"
+  style.stroke: "#E0E0E0"
+  style.border-radius: 8
+  label: "Optimization Algorithms"
+  style.font-size: 14
+  style.bold: true
+
+  opro: "OPRO\n(numeric only)" { class: algo }
+  gpo: "GPO\n(numeric + textual)" { class: algo }
+  textgrad: "TextGrad\n(textual only)" { class: algo }
+}
+
+# PromptMOO in the middle
+pmoo: |md
+  **PromptMOO**
+  4-Step Loop × 21 Steps
+  5 Replicate Runs
+| {
+  style.fill: "#FFEBEE"
+  style.stroke: "#C62828"
+  style.border-radius: 12
+  style.font-size: 14
+  style.bold: true
+}
+
+# Outputs
+outputs: {
+  style.fill: "#FAFAFA"
+  style.stroke: "#E0E0E0"
+  style.border-radius: 8
+  label: "Analysis"
+  style.font-size: 14
+  style.bold: true
+
+  curves: "Learning\nCurves" { class: output }
+  table: "Results\nTable" { class: output }
+  gradsim: "Gradient\nSimilarity" { class: analysis }
+}
+
+# Connections
+datasets -> pmoo
+algorithms -> pmoo
+pmoo -> outputs

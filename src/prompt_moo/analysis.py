@@ -8,6 +8,7 @@ hv.extension("bokeh")
 
 from typing import Dict, List, Optional, Tuple, ClassVar 
 from morphic import Typed, Registry 
+from morphic.typed import format_exception_msg
 
 from .data_structures import TaskMetricResult, StepMultiMetricResult
 from .context_manager import ExptRunContext, SingleRunContext
@@ -225,7 +226,13 @@ class ExptEvaluator(Typed, Registry):
         Returns structured StepMultiMetricResult.
         """
 
-        eval_df = pd.read_parquet(parquet_path)
+        try:
+            eval_df = pd.read_parquet(parquet_path, engine="pyarrow")
+        except Exception as e:
+            raise IOError(
+                f"Failed to read evaluation parquet at {parquet_path!r}:\n"
+                f"{format_exception_msg(e)}"
+            ) from e
         task_results: List[TaskMetricResult] = []
 
         # Metric registry
