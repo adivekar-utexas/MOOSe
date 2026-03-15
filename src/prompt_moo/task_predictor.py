@@ -31,6 +31,15 @@ def parse_task_response(response: str, **context) -> dict:
     Raises:
         ValueError: If no valid JSON found or parsing fails
     """
+    if response is None:
+        raise ValueError("Response from LLM was None.")
+        
+    if isinstance(response, Exception):
+        raise ValueError(f"LLM call resulted in an exception: {format_exception_msg(response)}")
+        
+    if not isinstance(response, str):
+        response = str(response)
+
     # Extract JSON block from response
     response = response.strip().replace("{{", "{").replace("}}", "}")
     start = response.find("{")
@@ -67,6 +76,9 @@ def validate_task_response(result: str, **context) -> bool:
     Returns:
         True if response contains valid JSON, False otherwise
     """
+    if result is None or not isinstance(result, str):
+        return False
+        
     try:
         start = result.find("{")
         end = result.rfind("}") + 1
