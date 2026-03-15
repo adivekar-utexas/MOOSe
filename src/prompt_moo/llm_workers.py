@@ -285,7 +285,7 @@ class LLM(Typed):
         request_id = _prompt_id(prompt)
         start_time = time.time()
 
-        if verbosity >= 2:
+        if verbosity >= 3:
             print(f"[{self.name}] | [{request_id}] Starting LLM Call")
 
         # Add system message if provided
