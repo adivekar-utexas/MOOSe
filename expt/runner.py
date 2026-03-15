@@ -35,12 +35,12 @@ LLM_CONFIGS = {
             "meta-llama/llama-3.1-70b-instruct": ["novita/fp8", "nebius/fp8", "deepinfra/bf16", "nebius/fast",],
         }
     },
-    "qwen3": {
-        "task_model": "qwen/qwen3-8b",
-        "other_model": "qwen/qwen3-vl-235b-a22b-thinking",
+    "qwen3.5": {
+        "task_model": "qwen/qwen3.5-9b",
+        "other_model": "qwen/qwen3.5-397b-a17b",
         "provider_order" : {
-            "qwen/qwen3-8b": ["novita/fp8", "fireworks"],
-            "qwen/qwen3-vl-235b-a22b-thinking": ["novita/fp8", "fireworks"],
+            "qwen/qwen3.5-9b": ["venice/fp8", "together"],
+            "qwen/qwen3.5-397b-a17b": ["atlas-cloud/fp8", "parasail/fp8", "alibaba-cloud/fp8"],
         }
     },
     "gpt4.1": {
