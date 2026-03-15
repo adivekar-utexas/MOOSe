@@ -208,6 +208,152 @@ class LinePlot(Visualizer):
             legend_position="right",
         )
 
+class HeatmapPlot(Visualizer):
+    """
+    Confusion-matrix heatmap for evaluation steps.
+
+    Behavior:
+    - Detects which tasks actually exist in the parquet file
+    - Warns if dataset_config tasks are missing
+    - Plots only tasks present in the run
+    """
+
+    run_ctx: SingleRunContext
+    annot: bool = True
+    cmap: str = "Blues"
+    title: Optional[str] = None
+    width: int = 400
+    height: int = 400
+    verbose: bool = False
+
+    def render(self, step: int):
+
+        parquet_path = os.path.join(
+            self.run_ctx.run_dir, f"eval_step_{step}.parquet"
+        )
+
+        if not os.path.exists(parquet_path):
+            raise FileNotFoundError(
+                f"Evaluation file not found: {parquet_path}"
+            )
+
+        try:
+            eval_df = pd.read_parquet(parquet_path, engine="pyarrow")
+        except Exception as e:
+            raise IOError(
+                f"Failed to read parquet: {format_exception_msg(e)}"
+            )
+
+        dataset_tasks = tuple(
+            self.run_ctx.dataset_config["task_output_formats"].keys()
+        )
+
+        present_tasks = []
+
+        # --------------------------------------------------
+        # Detect which tasks are actually present
+        # --------------------------------------------------
+        for task in dataset_tasks:
+
+            gt_col = f"gt_{task}"
+            pred_col = f"pred_{task}"
+
+            if gt_col in eval_df.columns and pred_col in eval_df.columns:
+                present_tasks.append(task)
+            else:
+                if self.verbose:
+                    print(
+                        f"[WARNING] - Task {task} is not present | "
+                        f"present cols: {list(eval_df.columns)}"
+                    )
+                else:
+                    print(f"[WARNING] - Task {task} is not present")
+
+        if len(present_tasks) == 0:
+            raise ValueError("No valid task columns found in parquet")
+
+        plots = []
+
+        ## Build heatmap for each present task
+        for task in present_tasks:
+
+            gt_col = f"gt_{task}"
+            pred_col = f"pred_{task}"
+
+            y_true = eval_df[gt_col].dropna()
+            y_pred = eval_df[pred_col].dropna()
+
+            common_idx = y_true.index.intersection(y_pred.index)
+
+            y_true = y_true.loc[common_idx]
+            y_pred = y_pred.loc[common_idx]
+
+            labels = sorted(
+                set(y_true.unique()) | set(y_pred.unique()), key=str
+            )
+
+            cm = pd.crosstab(
+                y_true,
+                y_pred,
+                rownames=["Actual"],
+                colnames=["Predicted"],
+                dropna=False,
+            )
+
+            cm = cm.reindex(index=labels, columns=labels, fill_value=0)
+
+            records = [
+                (str(pred), str(act), int(cm.loc[act, pred]))
+                for act in labels
+                for pred in labels
+            ]
+
+            heatmap = hv.HeatMap(
+                records,
+                kdims=["Predicted", "Actual"],
+                vdims=["Count"],
+            ).opts(
+                cmap=self.cmap,
+                width=self.width,
+                height=self.height,
+                title=task.capitalize(),
+                colorbar=True,
+                xrotation=45,
+                tools=["hover"],
+            )
+
+            plot = heatmap
+
+            if self.annot:
+                labels_overlay = hv.Labels(
+                    [(p, a, str(c)) for p, a, c in records],
+                    kdims=["Predicted", "Actual"],
+                    vdims=["Count"],
+                ).opts(
+                    text_font_size="10pt",
+                    text_color="black",
+                )
+
+                plot = heatmap * labels_overlay
+
+            plots.append(plot)
+
+        ## Layout logic
+        if len(plots) == 1:
+            return plots[0].opts(
+                title=self.title or f"Confusion Matrix — Step {step}"
+            )
+
+        layout = plots[0]
+
+        for p in plots[1:]:
+            layout = layout + p
+
+        return layout.opts(
+            title=self.title or f"Confusion Matrix — Step {step}"
+        ).cols(len(plots))
+        
+
 class ExptEvaluator(Typed, Registry):
     _allow_subclass_override: ClassVar[bool] = True
 
