@@ -252,6 +252,7 @@ class LLM(Typed):
         response_model: Optional[Type[T]] = None,
         system_prompt: Optional[str] = None,
         verbosity: int = 1,
+        thinking : bool = False,
     ) -> Union[str, T]:
         """Execute async LLM call with optional structured parsing and rate limiting.
 
@@ -267,6 +268,7 @@ class LLM(Typed):
             response_model: Optional Pydantic model class for structured output parsing
             system_prompt: Optional system message
             verbosity: 0=silent, 1=default, 2=detailed, 3=debug (with LLM I/O)
+            thinking: If True, allow extended reasoning/thinking. Default False (disabled).
 
         Returns:
             Text response (str) OR parsed Pydantic model (if response_model provided)
@@ -326,6 +328,9 @@ class LLM(Typed):
                 if verbosity >= 3:
                     print(f"[{self.name}] | [{request_id}] Sending request to LLM.")
                 litellm.drop_params = True
+                # === Build thinking config ===
+                thinking_config = None if thinking else {"type": "disabled", "budget_tokens": 0}
+
                 response = await asyncio.wait_for(
                     litellm.acompletion(
                         model=model,
@@ -337,6 +342,7 @@ class LLM(Typed):
                         num_retries=0,
                         timeout=self.timeout - 1,
                         shared_session=self._get_shared_session(),
+                        **({"thinking": thinking_config} if thinking_config is not None else {}),
                     ),
                     timeout=self.timeout,
                 )
@@ -437,6 +443,7 @@ class LLM(Typed):
         response_model: Optional[Type[T]] = None,
         system_prompt: Optional[str] = None,
         verbosity: int = 1,
+        thinking: bool = False,
     ) -> List[Union[str, T]]:
         """Execute multiple LLM calls concurrently.
 
@@ -445,6 +452,7 @@ class LLM(Typed):
             response_model: Optional Pydantic model class for structured output parsing
             system_prompt: Optional system message (applied to all queries)
             verbosity: 0=silent, 1=default, 2=detailed, 3=debug
+            thinking: If True, allow extended reasoning/thinking. Default False (disabled).
 
         Returns:
             List of text responses (str) or parsed Pydantic models if response_model provided
@@ -469,6 +477,7 @@ class LLM(Typed):
                 response_model=response_model,
                 system_prompt=system_prompt,
                 verbosity=verbosity,
+                thinking=thinking,
             )
             for prompt in prompts
         ]
