@@ -331,6 +331,11 @@ class LLM(Typed):
                 # === Build thinking config ===
                 thinking_config = None if thinking else {"type": "disabled", "budget_tokens": 0}
 
+                # Build extra_body, merging provider prefs + thinking config
+                extra_body = self._build_extra_body() or {}
+                if thinking_config is not None:
+                    extra_body["thinking"] = thinking_config
+
                 response = await asyncio.wait_for(
                     litellm.acompletion(
                         model=model,
@@ -338,7 +343,7 @@ class LLM(Typed):
                         api_key=self.api_key,
                         temperature=self.temperature,
                         max_tokens=self.max_tokens,
-                        extra_body=self._build_extra_body(),
+                        extra_body=extra_body if extra_body else None,
                         num_retries=0,
                         timeout=self.timeout - 1,
                         shared_session=self._get_shared_session(),
@@ -363,6 +368,17 @@ class LLM(Typed):
 
                 # === Extract Response Text ===
                 response_text = response.choices[0].message.content
+
+                # Guard: if content is None (e.g. all tokens spent on thinking),
+                # raise ValueError so retry_on can handle it.
+                if response_text is None:
+                    reasoning = getattr(response.choices[0].message, 'reasoning_content', None)
+                    raise ValueError(
+                        f"LLM returned None content "
+                        f"(input_tokens={input_tokens}, output_tokens={output_tokens}). "
+                        f"Model may have spent all tokens on reasoning. "
+                        f"Reasoning preview: {str(reasoning)[:200] if reasoning else 'N/A'}"
+                    )
 
                 # === Parse into Pydantic Model (if requested) ===
                 parsed_response = response_text
