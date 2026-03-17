@@ -196,7 +196,7 @@ class TestComputeAllMetrics:
             run_dir=str(algo_dir),
             dataset_config=DATASET_CONFIG,
             prompts_dir=str(algo_dir / "prompts"),
-            logs_path=str(algo_dir / "run_logs.parquet"),
+            logs_path=str(algo_dir / "run_logs"),
             summary_path=str(algo_dir / "run_summary.json"),
         )
 
@@ -240,7 +240,7 @@ class TestGenerateSingleRunDF:
             run_dir=str(algo_dir),
             dataset_config=DATASET_CONFIG,
             prompts_dir=str(algo_dir / "prompts"),
-            logs_path=str(algo_dir / "run_logs.parquet"),
+            logs_path=str(algo_dir / "run_logs"),
             summary_path=str(algo_dir / "run_summary.json"),
         )
 
