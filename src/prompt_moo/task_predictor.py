@@ -11,9 +11,9 @@ from typing import Any, List
 from morphic import Registry, Typed
 from morphic.typed import format_exception_msg
 
+from .config import promptmoo_config
 from .data_structures import Batch, PredictionResult
 from .prompt_template_utils import PromptTemplate
-from .llm_workers import BATCH_INVOCATION_TIMEOUT
 
 # Export validator for use when creating LLM pools
 __all__ = ["TaskPredictor", "StandardTaskPredictor", "validate_task_response"]
@@ -158,12 +158,12 @@ class StandardTaskPredictor(TaskPredictor):
                 prompt += f"{col}: {val}\n"
             prompts.append(prompt)
 
-        # Parallel LLM calls
+        cfg = promptmoo_config.defaults
         responses = llm_pool.call_llm_batch(
-            prompts=prompts, 
+            prompts=prompts,
             verbosity=verbosity,
         ).result(
-            timeout=BATCH_INVOCATION_TIMEOUT
+            timeout=cfg.batch_invocation_timeout
         )
 
         # Parse responses into PredictionResult

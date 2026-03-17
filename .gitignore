@@ -1,5 +1,4 @@
-._env
-_env
+.env
 .idea/
 morphic/
 __pycache__/*

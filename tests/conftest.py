@@ -2,9 +2,9 @@
 Shared pytest configuration and fixtures for PromptMOO tests.
 
 Provides:
-- API key loading from _env file
-- LLM worker factory fixtures (task_llm, shared_limits)
-- File descriptor counting utilities
+- API key loading from .env file
+- skip_no_api_key marker for e2e tests
+- LLM worker factory fixtures (task_llm, shared_limits) using SlowBurnLLM
 - Coroutine leak detection via sys.unraisablehook + gc.collect()
 - Pytest configuration (timeout, markers, pythonpath)
 """
@@ -13,9 +13,18 @@ import os
 import sys
 import threading
 import time
-from typing import Optional
+from pathlib import Path
 
 import pytest
+from dotenv import load_dotenv
+
+# ---------------------------------------------------------------------------
+# Load .env at import time (before any fixture runs)
+# ---------------------------------------------------------------------------
+_env_path = Path(__file__).parent.parent / ".env"
+if _env_path.exists():
+    load_dotenv(_env_path)
+
 
 # ---------------------------------------------------------------------------
 # Pytest configuration
@@ -24,8 +33,8 @@ def pytest_configure(config):
     """Register custom markers and set default timeout."""
     config.addinivalue_line("markers", "integration: marks tests requiring real API calls (may cost money)")
     config.addinivalue_line("markers", "unit: marks pure unit tests (no network)")
+    config.addinivalue_line("markers", "e2e: end-to-end tests with real LLM calls")
 
-    # Default timeout: 120s per test (generous for LLM API calls)
     timeout = config.getoption("--timeout", default=None)
     if timeout is None:
         config._inicache.setdefault("timeout", "120")
@@ -33,15 +42,21 @@ def pytest_configure(config):
 
 
 # ---------------------------------------------------------------------------
-# API keys
+# API key helpers
 # ---------------------------------------------------------------------------
+def _have_api_key() -> bool:
+    return len(os.getenv("OPENROUTER_API_KEY", "")) > 0
+
+
+skip_no_api_key = pytest.mark.skipif(
+    not _have_api_key(),
+    reason="OPENROUTER_API_KEY not set (env var or .env file)",
+)
+
+
 @pytest.fixture(scope="session")
 def api_key():
-    """Load OpenRouter API key from _env file. Skips if unavailable."""
-    from dotenv import load_dotenv
-
-    env_path = os.path.join(os.path.dirname(__file__), "..", "_env")
-    load_dotenv(env_path)
+    """Load OpenRouter API key from .env file. Skips if unavailable."""
     key = os.environ.get("OPENROUTER_API_KEY")
     if key is None or len(key) == 0:
         pytest.skip("OPENROUTER_API_KEY not set (needed for integration tests)")
@@ -49,7 +64,7 @@ def api_key():
 
 
 # ---------------------------------------------------------------------------
-# LLM worker factories
+# LLM worker factories (SlowBurnLLM-based)
 # ---------------------------------------------------------------------------
 @pytest.fixture(scope="function")
 def shared_limits():
@@ -71,13 +86,10 @@ def task_llm(api_key, shared_limits):
 
 
 # ---------------------------------------------------------------------------
-# File descriptor counting
+# File descriptor counting (retained for potential future use)
 # ---------------------------------------------------------------------------
 def count_open_fds() -> int:
-    """Count open file descriptors for the current process.
-
-    Returns -1 if counting is not supported on this platform.
-    """
+    """Count open file descriptors for the current process."""
     pid = os.getpid()
     try:
         return len(os.listdir(f"/proc/{pid}/fd"))
@@ -91,14 +103,6 @@ def count_open_fds() -> int:
 # ---------------------------------------------------------------------------
 # Coroutine leak detection
 # ---------------------------------------------------------------------------
-# The standard warnings.filterwarnings("error") approach does NOT work for
-# "coroutine was never awaited" because the warning fires during GC
-# finalization. The resulting exception becomes an unraisable exception that
-# Python logs as "Exception ignored" rather than propagating it.
-#
-# Instead we hook sys.unraisablehook (Python 3.8+) and force gc.collect()
-# to flush leaked coroutines.
-
 _coroutine_leak_events: list = []
 _coroutine_leak_lock = threading.Lock()
 
@@ -113,18 +117,12 @@ def _coroutine_leak_hook(unraisable):
                 "message": msg,
                 "object": repr(unraisable.object),
             })
-    # Still call the original hook so the message prints to stderr for visibility
     sys.__unraisablehook__(unraisable)
 
 
 @pytest.fixture(autouse=True)
 def detect_coroutine_leaks():
-    """Autouse fixture: detects unawaited coroutine leaks after each test.
-
-    Uses sys.unraisablehook + gc.collect() which is the only reliable
-    method for catching these (warnings.filterwarnings("error") does NOT work
-    because the warning fires during GC and becomes an unraisable exception).
-    """
+    """Autouse fixture: detects unawaited coroutine leaks after each test."""
     original_hook = sys.unraisablehook
     sys.unraisablehook = _coroutine_leak_hook
     with _coroutine_leak_lock:
@@ -132,7 +130,6 @@ def detect_coroutine_leaks():
 
     yield
 
-    # Force GC to finalize any leaked coroutines
     gc.collect()
     gc.collect()
     time.sleep(0.1)
