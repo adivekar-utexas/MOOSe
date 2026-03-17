@@ -11,8 +11,8 @@ pydantic==2.12.3
 pytest==8.4.2
 pytest-timeout
 scikit-learn==1.7.0
+slowburn>=0.5.3
 fastparquet
 hvplot
 bokeh
 tiktoken==0.9.0
-aiohttp>=3.9.0

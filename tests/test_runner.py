@@ -97,6 +97,16 @@ class TestLLMConfigs:
             assert "other_model" in config, f"{name} missing other_model"
             assert "provider_order" in config, f"{name} missing provider_order"
 
+    def test_model_names_include_provider_prefix(self):
+        from runner import LLM_CONFIGS
+        for name, config in LLM_CONFIGS.items():
+            assert "openrouter/" in config["task_model"], (
+                f"{name} task_model missing provider prefix: {config['task_model']}"
+            )
+            assert "openrouter/" in config["other_model"], (
+                f"{name} other_model missing provider prefix: {config['other_model']}"
+            )
+
 
 @pytest.mark.integration
 class TestLLMCreation:

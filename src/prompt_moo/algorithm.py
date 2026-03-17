@@ -31,6 +31,7 @@ from .prompt_optimizer import PromptOptimizer
 from .prompt_template_utils import PromptTemplate
 from .prompt_trajectory import PromptTrajectory, TrajectoryElement, OPROTrajectoryElement, GPOTrajectoryElement
 from .task_predictor import TaskPredictor
+from .config import promptmoo_config
 
 
 class PromptAlgorithm(Typed, Registry, ABC):
@@ -67,7 +68,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
     verbosity: int = (
         1  # 0=silent, 1=default (progress bar), 2=detailed, 3=debug (with LLM I/O)
     )
-    substep_delay: float = 1.5  # Delay in seconds between substeps (for rate limiting)
+    substep_delay: Optional[float] = None
 
     # Tasks
     tasks: List[Task]
@@ -92,6 +93,11 @@ class PromptAlgorithm(Typed, Registry, ABC):
         """
         # Setup observability
         run_id = datetime.now().strftime("%Y%m%d_%H%M%S")
+
+        # Resolve substep_delay from config if not explicitly set
+        _substep_delay = self.substep_delay
+        if _substep_delay is None:
+            _substep_delay = promptmoo_config.defaults.substep_delay
         if output_dir is None:
             output_dir = (
                 f"outputs/{self.class_name}_{dataset.dataset_name}_{self.name}_{run_id}"
@@ -166,8 +172,8 @@ class PromptAlgorithm(Typed, Registry, ABC):
                 observer.log_algorithm_context(algorithm_context)
 
                 # Delay between substeps for rate limiting
-                if self.substep_delay > 0:
-                    time.sleep(self.substep_delay)
+                if _substep_delay > 0:
+                    time.sleep(_substep_delay)
 
                 # Step 2: Compute losses/feedback
                 if self.verbosity >= 2:
@@ -186,8 +192,8 @@ class PromptAlgorithm(Typed, Registry, ABC):
                     print(f"  Computed feedbacks for {len(feedbacks)} tasks")
 
                 # Delay between substeps for rate limiting
-                if self.substep_delay > 0:
-                    time.sleep(self.substep_delay)
+                if _substep_delay > 0:
+                    time.sleep(_substep_delay)
 
                 # Step 3: Compute gradients
                 if self.verbosity >= 2:
@@ -206,8 +212,8 @@ class PromptAlgorithm(Typed, Registry, ABC):
                     print(f"  Computed gradients for {len(gradients)} tasks")
 
                 # Delay between substeps for rate limiting
-                if self.substep_delay > 0:
-                    time.sleep(self.substep_delay)
+                if _substep_delay > 0:
+                    time.sleep(_substep_delay)
 
                 # Step 4: Optimize prompt
                 if self.verbosity >= 2:
