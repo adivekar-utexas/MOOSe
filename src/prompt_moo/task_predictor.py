@@ -13,6 +13,7 @@ from morphic.typed import format_exception_msg
 
 from .config import promptmoo_config
 from .data_structures import Batch, PredictionResult
+from .llm_utils import apply_prompt_suffix
 from .prompt_template_utils import PromptTemplate
 
 # Export validator for use when creating LLM pools
@@ -33,10 +34,12 @@ def parse_task_response(response: str, **context) -> dict:
     """
     if response is None:
         raise ValueError("Response from LLM was None.")
-        
+
     if isinstance(response, Exception):
-        raise ValueError(f"LLM call resulted in an exception: {format_exception_msg(response)}")
-        
+        raise ValueError(
+            f"LLM call resulted in an exception: {format_exception_msg(response)}"
+        )
+
     if not isinstance(response, str):
         response = str(response)
 
@@ -78,7 +81,7 @@ def validate_task_response(result: str, **context) -> bool:
     """
     if result is None or not isinstance(result, str):
         return False
-        
+
     try:
         start = result.find("{")
         end = result.rfind("}") + 1
@@ -158,13 +161,12 @@ class StandardTaskPredictor(TaskPredictor):
                 prompt += f"{col}: {val}\n"
             prompts.append(prompt)
 
+        prompts = apply_prompt_suffix(prompts, llm_pool)
         cfg = promptmoo_config.defaults
         responses = llm_pool.call_llm_batch(
             prompts=prompts,
             verbosity=verbosity,
-        ).result(
-            timeout=cfg.batch_invocation_timeout
-        )
+        ).result(timeout=cfg.batch_invocation_timeout)
 
         # Parse responses into PredictionResult
         results = []

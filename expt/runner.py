@@ -1,6 +1,22 @@
 import asyncio
 import json
 import os
+import random
+
+# Disable litellm's background LoggingWorker entirely.
+# litellm (<=1.78) has a GLOBAL_LOGGING_WORKER singleton with an asyncio.Queue
+# that gets bound to the first event loop that touches it. When multiple
+# AlgorithmRunner threads each spin up their own event loops (for SlowBurnLLM),
+# the Queue raises "bound to a different event loop" from the second thread on.
+# See: https://github.com/BerriAI/litellm/issues/17813
+#      https://github.com/BerriAI/litellm/issues/14521
+#
+# Replacing the module-level GLOBAL_LOGGING_WORKER variable is NOT sufficient
+# because litellm.utils and litellm.caching.caching_handler both do
+# `from ... import GLOBAL_LOGGING_WORKER` at import time, holding their own
+# stale reference. The only fix that reaches all call sites is to patch the
+# CLASS METHOD so every instance (past and future) becomes a no-op.
+import warnings
 from typing import Any, Dict, List, Optional, Tuple
 
 import litellm
@@ -9,6 +25,24 @@ from concurry.core.limit.limit_set import BaseLimitSet
 from morphic import validate
 from morphic.typed import format_exception_msg
 from slowburn import SlowBurnLLM
+
+warnings.filterwarnings(
+    "ignore", message="coroutine .* was never awaited", category=RuntimeWarning
+)
+
+try:
+    from litellm.litellm_core_utils.logging_worker import LoggingWorker
+
+    def _noop_enqueue(self, coroutine=None, async_coroutine=None):
+        coro = coroutine or async_coroutine
+        if coro is not None:
+            coro.close()
+
+    LoggingWorker.ensure_initialized_and_enqueue = _noop_enqueue
+    LoggingWorker.start = lambda self: None
+    LoggingWorker.enqueue = _noop_enqueue
+except (ImportError, AttributeError):
+    pass
 
 from prompt_moo.algorithm import GPO, OPRO, TextGrad
 from prompt_moo.config import promptmoo_config
@@ -31,41 +65,172 @@ LLM_CONFIGS = {
     "llama3.1": {
         "task_model": "openrouter/meta-llama/llama-3.1-8b-instruct",
         "other_model": "openrouter/meta-llama/llama-3.1-70b-instruct",
+        "reasoning": False,
         "provider_order": {
             "openrouter/meta-llama/llama-3.1-8b-instruct": [
-                "novita/fp8", "nebius/fp8", "deepinfra/bf16", "nebius/fast",
+                "novita/fp8",
+                "nebius/fp8",
+                "deepinfra/bf16",
+                "nebius/fast",
             ],
             "openrouter/meta-llama/llama-3.1-70b-instruct": [
-                "novita/fp8", "nebius/fp8", "deepinfra/bf16", "nebius/fast",
+                "novita/fp8",
+                "nebius/fp8",
+                "deepinfra/bf16",
+                "nebius/fast",
             ],
         },
     },
     "qwen3.5": {
         "task_model": "openrouter/qwen/qwen3.5-9b",
         "other_model": "openrouter/qwen/qwen3.5-397b-a17b",
+        "reasoning": False,
         "provider_order": {
             "openrouter/qwen/qwen3.5-9b": ["venice/fp8", "together"],
             "openrouter/qwen/qwen3.5-397b-a17b": [
-                "atlas-cloud/fp8", "parasail/fp8", "alibaba-cloud/fp8",
+                "atlas-cloud/fp8",
+                "parasail/fp8",
+                "alibaba",
+                "novita",
+                "together",
             ],
         },
     },
-    "gpt4.1": {
-        "task_model": "openrouter/openai/gpt-4.1-nano",
-        "other_model": "openrouter/openai/gpt-4.1",
+    "qwen3": {
+        "task_model": "openrouter/qwen/qwen3-8b",
+        "other_model": "openrouter/qwen/qwen3-235b-a22b-2507",
+        "reasoning": False,
         "provider_order": {
-            "openrouter/openai/gpt-4.1-nano": ["openai", "azure"],
-            "openrouter/openai/gpt-4.1": ["openai", "azure"],
+            "openrouter/qwen/qwen3-8b": ["alibaba", "atlas-cloud/fp8"],
+            "openrouter/qwen/qwen3-235b-a22b-2507": [
+                "google-vertex",
+                "parasail/fp8",
+                "alibaba",
+                "wandb/bf16",
+                "together",
+                "atlas-cloud/fp8",
+                "novita/fp8",
+                "friendli",
+            ],
+        },
+    },
+    "gpt5": {
+        "task_model": "openrouter/openai/gpt-5-nano",
+        "other_model": "openrouter/openai/gpt-5.2",
+        "reasoning": False,
+        "provider_order": {
+            "openrouter/openai/gpt-5-nano": ["openai", "azure"],
+            "openrouter/openai/gpt-5.2": ["openai", "azure"],
+        },
+    },
+    "claude4.5": {
+        "task_model": "openrouter/anthropic/claude-haiku-4.5",
+        "other_model": "openrouter/anthropic/claude-sonnet-4.5",
+        "reasoning": False,
+        "provider_order": {
+            "openrouter/anthropic/claude-haiku-4.5": [
+                "google-vertex",
+                "anthropic",
+                "amazon-bedrock",
+            ],
+            "openrouter/anthropic/claude-sonnet-4.5": [
+                "google-vertex/global",
+                "google-vertex",
+                "anthropic",
+                "amazon-bedrock",
+            ],
         },
     },
 }
 
+REASONING_EXTRA_TOKENS = 2000
 
-def _build_provider_params(providers: Optional[List[str]]) -> Optional[Dict[str, Any]]:
-    """Build litellm_params dict with OpenRouter provider preferences."""
-    if providers is None:
-        return None
-    return {"extra_body": {"provider": {"order": providers, "allow_fallbacks": True}}}
+QWEN_NO_THINK_SUFFIX = "\n/no_think"
+
+
+def _detect_reasoning_family(model_name: str) -> Optional[str]:
+    """Detect the reasoning parameter family from the model name."""
+    if "/qwen/" in model_name:
+        return "qwen"
+    if "/openai/" in model_name:
+        return "openai"
+    if "/anthropic/" in model_name:
+        return "anthropic"
+    return None
+
+
+def _build_litellm_params(
+    *,
+    providers: Optional[List[str]],
+    model_name: str,
+    reasoning: bool,
+) -> Dict[str, Any]:
+    """Build the litellm_params dict with provider prefs and reasoning config.
+
+    For Qwen models with reasoning disabled, we send three complementary signals:
+    1. ``enable_thinking: false`` as a top-level extra_body param (OpenRouter native).
+    2. ``chat_template_kwargs: {"enable_thinking": false}`` for vLLM/TGI backends.
+    3. ``litellm.drop_params = True`` is already set in SlowBurnLLM, so providers
+       that don't recognize these params will silently ignore them.
+
+    Args:
+        providers: Provider order list for OpenRouter routing.
+        model_name: Full litellm model identifier (used to detect family).
+        reasoning: Whether to enable reasoning/thinking.
+    """
+    extra_body: Dict[str, Any] = {}
+
+    if providers is not None:
+        ## Shuffle the providers list
+        random.shuffle(providers)
+        extra_body["provider"] = {"order": providers, "allow_fallbacks": True}
+
+    family = _detect_reasoning_family(model_name)
+
+    if family == "qwen":
+        extra_body["enable_thinking"] = reasoning
+        extra_body["chat_template_kwargs"] = {"enable_thinking": reasoning}
+    elif family == "openai":
+        extra_body["reasoning"] = {"effort": "medium" if reasoning else "none"}
+    elif family == "anthropic":
+        extra_body["reasoning"] = {"effort": "medium" if reasoning else "none"}
+
+    if len(extra_body) == 0:
+        return {}
+    return {"extra_body": extra_body}
+
+
+def _get_prompt_suffix(*, model_name: str, reasoning: bool) -> str:
+    """Return a prompt suffix to append to every user message for this worker.
+
+    For Qwen models with reasoning disabled, returns the ``/no_think`` token
+    as a belt-and-suspenders complement to the API-level ``enable_thinking: false``.
+    Some OpenRouter providers ignore the API param; the in-message token is
+    always respected by the Qwen chat template.
+    """
+    if not reasoning and _detect_reasoning_family(model_name) == "qwen":
+        return QWEN_NO_THINK_SUFFIX
+    return ""
+
+
+def _stamp_prompt_suffix(llm: SlowBurnLLM, *, model_name: str, reasoning: bool) -> None:
+    """Set ``_prompt_suffix`` on a SlowBurnLLM worker instance.
+
+    Pipeline components read this via ``get_prompt_suffix(llm_pool)`` and
+    append it to every user message before calling ``call_llm_batch``.
+    """
+    suffix = _get_prompt_suffix(model_name=model_name, reasoning=reasoning)
+    object.__setattr__(llm, "_prompt_suffix", suffix)
+
+
+def get_prompt_suffix(llm_pool: Any) -> str:
+    """Read the prompt suffix stored on an LLM worker (empty string if none).
+
+    Re-exported from ``prompt_moo.llm_utils`` for convenience.
+    """
+    from prompt_moo.llm_utils import get_prompt_suffix as _get
+
+    return _get(llm_pool)
 
 
 def _build_retry_config(*, cfg: Any) -> Dict[str, Any]:
@@ -109,8 +274,12 @@ def create_shared_limits() -> BaseLimitSet:
         limits=[
             ResourceLimit(key="parallel_calls", capacity=cfg.max_parallel_calls),
             CallLimit(window_seconds=60, capacity=cfg.max_rpm),
-            RateLimit(key="input_tokens", window_seconds=60, capacity=cfg.max_input_tpm),
-            RateLimit(key="output_tokens", window_seconds=60, capacity=cfg.max_output_tpm),
+            RateLimit(
+                key="input_tokens", window_seconds=60, capacity=cfg.max_input_tpm
+            ),
+            RateLimit(
+                key="output_tokens", window_seconds=60, capacity=cfg.max_output_tpm
+            ),
         ],
         mode="asyncio",
         shared=True,
@@ -118,13 +287,16 @@ def create_shared_limits() -> BaseLimitSet:
 
 
 @validate
-def create_task_llm(*, llm: str, api_key: str, limits: BaseLimitSet) -> SlowBurnLLM:
+def create_task_llm(
+    *, llm: str, api_key: str, limits: BaseLimitSet, reasoning: bool = False
+) -> SlowBurnLLM:
     """Create task LLM using SlowBurnLLM.
 
     Args:
         llm: LLM family key in LLM_CONFIGS.
         api_key: API key for LLM service.
         limits: Shared LimitSet for rate limiting.
+        reasoning: Enable reasoning/thinking mode. Adds REASONING_EXTRA_TOKENS to max_tokens.
     """
     if llm not in LLM_CONFIGS:
         raise ValueError(f"Unknown LLM: {llm}. Options: {list(LLM_CONFIGS.keys())}")
@@ -133,8 +305,12 @@ def create_task_llm(*, llm: str, api_key: str, limits: BaseLimitSet) -> SlowBurn
     config = LLM_CONFIGS[llm]
     model_name = config["task_model"]
     providers = config["provider_order"].get(model_name)
+    reasoning = config["reasoning"]
+    max_tokens = cfg.task_llm_max_tokens
+    if reasoning and _detect_reasoning_family(model_name) is not None:
+        max_tokens += REASONING_EXTRA_TOKENS
 
-    return SlowBurnLLM.options(
+    llm = SlowBurnLLM.options(
         mode="asyncio",
         limits=limits,
         **_build_retry_config(cfg=cfg),
@@ -143,14 +319,22 @@ def create_task_llm(*, llm: str, api_key: str, limits: BaseLimitSet) -> SlowBurn
         model_name=model_name,
         api_key=api_key,
         temperature=cfg.task_llm_temperature,
-        max_tokens=cfg.task_llm_max_tokens,
+        max_tokens=max_tokens,
         timeout=cfg.task_llm_timeout,
-        litellm_params=_build_provider_params(providers) or {},
+        litellm_params=_build_litellm_params(
+            providers=providers,
+            model_name=model_name,
+            reasoning=reasoning,
+        ),
     )
+    _stamp_prompt_suffix(llm, model_name=model_name, reasoning=reasoning)
+    return llm
 
 
 @validate
-def create_optimizer_llm(*, llm: str, api_key: str, limits: BaseLimitSet) -> SlowBurnLLM:
+def create_optimizer_llm(
+    *, llm: str, api_key: str, limits: BaseLimitSet
+) -> SlowBurnLLM:
     """Create optimizer LLM using SlowBurnLLM.
 
     Args:
@@ -165,8 +349,12 @@ def create_optimizer_llm(*, llm: str, api_key: str, limits: BaseLimitSet) -> Slo
     config = LLM_CONFIGS[llm]
     model_name = config["other_model"]
     providers = config["provider_order"].get(model_name)
+    reasoning = config["reasoning"]
+    max_tokens = cfg.optimizer_llm_max_tokens
+    if reasoning and _detect_reasoning_family(model_name) is not None:
+        max_tokens += REASONING_EXTRA_TOKENS
 
-    return SlowBurnLLM.options(
+    llm = SlowBurnLLM.options(
         mode="asyncio",
         limits=limits,
         **_build_retry_config(cfg=cfg),
@@ -175,10 +363,16 @@ def create_optimizer_llm(*, llm: str, api_key: str, limits: BaseLimitSet) -> Slo
         model_name=model_name,
         api_key=api_key,
         temperature=cfg.optimizer_llm_temperature,
-        max_tokens=cfg.optimizer_llm_max_tokens,
+        max_tokens=max_tokens,
         timeout=cfg.optimizer_llm_timeout,
-        litellm_params=_build_provider_params(providers) or {},
+        litellm_params=_build_litellm_params(
+            providers=providers,
+            model_name=model_name,
+            reasoning=reasoning,
+        ),
     )
+    _stamp_prompt_suffix(llm, model_name=model_name, reasoning=reasoning)
+    return llm
 
 
 @validate
@@ -197,8 +391,12 @@ def create_gradient_llm(*, llm: str, api_key: str, limits: BaseLimitSet) -> Slow
     config = LLM_CONFIGS[llm]
     model_name = config["other_model"]
     providers = config["provider_order"].get(model_name)
+    reasoning = config["reasoning"]
+    max_tokens = cfg.gradient_llm_max_tokens
+    if reasoning and _detect_reasoning_family(model_name) is not None:
+        max_tokens += REASONING_EXTRA_TOKENS
 
-    return SlowBurnLLM.options(
+    llm = SlowBurnLLM.options(
         mode="asyncio",
         limits=limits,
         **_build_retry_config(cfg=cfg),
@@ -207,10 +405,16 @@ def create_gradient_llm(*, llm: str, api_key: str, limits: BaseLimitSet) -> Slow
         model_name=model_name,
         api_key=api_key,
         temperature=cfg.gradient_llm_temperature,
-        max_tokens=cfg.gradient_llm_max_tokens,
+        max_tokens=max_tokens,
         timeout=cfg.gradient_llm_timeout,
-        litellm_params=_build_provider_params(providers) or {},
+        litellm_params=_build_litellm_params(
+            providers=providers,
+            model_name=model_name,
+            reasoning=reasoning,
+        ),
     )
+    _stamp_prompt_suffix(llm, model_name=model_name, reasoning=reasoning)
+    return llm
 
 
 @validate
@@ -229,8 +433,12 @@ def create_loss_llm(*, llm: str, api_key: str, limits: BaseLimitSet) -> SlowBurn
     config = LLM_CONFIGS[llm]
     model_name = config["other_model"]
     providers = config["provider_order"].get(model_name)
+    reasoning = config["reasoning"]
+    max_tokens = cfg.loss_llm_max_tokens
+    if reasoning and _detect_reasoning_family(model_name) is not None:
+        max_tokens += REASONING_EXTRA_TOKENS
 
-    return SlowBurnLLM.options(
+    llm = SlowBurnLLM.options(
         mode="asyncio",
         limits=limits,
         **_build_retry_config(cfg=cfg),
@@ -239,10 +447,16 @@ def create_loss_llm(*, llm: str, api_key: str, limits: BaseLimitSet) -> SlowBurn
         model_name=model_name,
         api_key=api_key,
         temperature=cfg.loss_llm_temperature,
-        max_tokens=cfg.loss_llm_max_tokens,
+        max_tokens=max_tokens,
         timeout=cfg.loss_llm_timeout,
-        litellm_params=_build_provider_params(providers) or {},
+        litellm_params=_build_litellm_params(
+            providers=providers,
+            model_name=model_name,
+            reasoning=reasoning,
+        ),
     )
+    _stamp_prompt_suffix(llm, model_name=model_name, reasoning=reasoning)
+    return llm
 
 
 # Dataset configurations
@@ -377,7 +591,9 @@ def get_initial_prompt(
 
 
 @validate
-def get_task_losses(*, dataset_name: str, tasks: Optional[List[Task]] = None) -> Dict[str, str]:
+def get_task_losses(
+    *, dataset_name: str, tasks: Optional[List[Task]] = None
+) -> Dict[str, str]:
     """Get task losses for a dataset.
 
     Args:
@@ -487,7 +703,9 @@ def resume_failed_runs(
             error_step = status["error_step"]
             last_prompt_step, prompt_content = find_last_prompt(output_dir)
 
-            resume_step = error_step if error_step is not None else (last_prompt_step or 0)
+            resume_step = (
+                error_step if error_step is not None else (last_prompt_step or 0)
+            )
 
             print(f"[RESUME] Re-Submitting {exp_key} from step {resume_step}")
 
@@ -572,13 +790,19 @@ class AlgorithmRunner(Worker):
                 tasks=tasks,
                 task_output_formats=task_output_formats,
             )
-            task_losses = get_task_losses(dataset_name=dataset.dataset_name, tasks=tasks)
+            task_losses = get_task_losses(
+                dataset_name=dataset.dataset_name, tasks=tasks
+            )
 
             shared_limits = create_shared_limits()
 
             task_llm = create_task_llm(llm=llm, api_key=api_key, limits=shared_limits)
-            optimizer_llm = create_optimizer_llm(llm=llm, api_key=api_key, limits=shared_limits)
-            gradient_llm = create_gradient_llm(llm=llm, api_key=api_key, limits=shared_limits)
+            optimizer_llm = create_optimizer_llm(
+                llm=llm, api_key=api_key, limits=shared_limits
+            )
+            gradient_llm = create_gradient_llm(
+                llm=llm, api_key=api_key, limits=shared_limits
+            )
             loss_llm = create_loss_llm(llm=llm, api_key=api_key, limits=shared_limits)
 
             common_params = {

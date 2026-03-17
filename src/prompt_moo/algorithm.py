@@ -29,7 +29,12 @@ from .loss_computer import LossComputer
 from .observability import ObservabilityManager
 from .prompt_optimizer import PromptOptimizer
 from .prompt_template_utils import PromptTemplate
-from .prompt_trajectory import PromptTrajectory, TrajectoryElement, OPROTrajectoryElement, GPOTrajectoryElement
+from .prompt_trajectory import (
+    PromptTrajectory,
+    TrajectoryElement,
+    OPROTrajectoryElement,
+    GPOTrajectoryElement,
+)
 from .task_predictor import TaskPredictor
 from .config import promptmoo_config
 
@@ -78,7 +83,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
         dataset: Dataset,
         initial_prompt: PromptTemplate,
         output_dir: Optional[str] = None,
-        start_step: int = 0 ## Resume from this step
+        start_step: int = 0,  ## Resume from this step
     ) -> Dict[str, Any]:
         """Main training loop.
 
@@ -119,7 +124,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
             "eval_every": self.eval_every,
             "tasks": [t.model_dump() for t in self.tasks],
             "initial_prompt": initial_prompt.to_str(),
-            "start_step" : start_step
+            "start_step": start_step,
         }
         observer = ObservabilityManager(output_dir)
         observer.log_config(run_config)
@@ -136,9 +141,12 @@ class PromptAlgorithm(Typed, Registry, ABC):
         # Control progress bar based on verbosity
         disable_progress_bar = self.verbosity == 0
         current_step = start_step
-        try: 
+        try:
             for step in ProgressBar(
-                list(range(start_step, self.steps)), desc="Training", disable=disable_progress_bar
+                list(range(start_step, self.steps)),
+                desc="Algorithm Progress",
+                disable=disable_progress_bar,
+                style="notebook",
             ):
                 current_step = step
                 if self.verbosity >= 2:
@@ -495,7 +503,7 @@ class OPRO(PromptAlgorithm):
                         score_counts[task.task_name][metric] = 0
                     scores[task.task_name][metric] += fb.value
                     score_counts[task.task_name][metric] += 1
-        
+
         # Compute averages
         for task_name in scores:
             for metric in scores[task_name]:
@@ -508,7 +516,9 @@ class OPRO(PromptAlgorithm):
         # for task, grad_list in gradients.items():
         #     grads[task.task_name] = " ".join(g.gradient_text for g in grad_list)
         for task_name, task_scores in scores.items():
-            metric_strs = [f"{metric}: {value:.4f}" for metric, value in task_scores.items()]
+            metric_strs = [
+                f"{metric}: {value:.4f}" for metric, value in task_scores.items()
+            ]
             grads[task_name] = ", ".join(metric_strs)
 
         # Extract instructions
@@ -532,12 +542,16 @@ class OPRO(PromptAlgorithm):
             loss_fns=loss_fns, scores=scores, grads=grads, instructions=instructions
         )
         self.trajectory.push(element)
-        
+
         # Debug output when verbosity >= 2
         if self.verbosity >= 2:
             top_k_str = self.trajectory.get_top_k_str()
-            print(f"\\n[OPRO Debug] Trajectory top-k string length: {len(top_k_str)} chars")
-            print(f"[OPRO Debug] Trajectory element count: {len(self.trajectory)}/{self.k}")
+            print(
+                f"\\n[OPRO Debug] Trajectory top-k string length: {len(top_k_str)} chars"
+            )
+            print(
+                f"[OPRO Debug] Trajectory element count: {len(self.trajectory)}/{self.k}"
+            )
             print(f"[OPRO Debug] Top-k string preview:")
             print(top_k_str)
             # print(f"[OPRO Debug] Top-k string preview (last 500 chars):")
@@ -654,7 +668,7 @@ class GPO(PromptAlgorithm):
                         score_counts[task.task_name][metric] = 0
                     scores[task.task_name][metric] += fb.value
                     score_counts[task.task_name][metric] += 1
-        
+
         # Compute averages
         for task_name in scores:
             for metric in scores[task_name]:
@@ -672,10 +686,12 @@ class GPO(PromptAlgorithm):
         for task, grad_list in gradients.items():
             # Each grad in grad_list is a Textual gradient from LLM
             textual_grads = [g.gradient_text for g in grad_list]
-            
+
             # Add numerical summary ass the last element
             task_scores = scores.get(task.task_name, {})
-            numerical_summary = ", ".join(f"{metric}: {score:.4f}" for metric, score in task_scores.items())
+            numerical_summary = ", ".join(
+                f"{metric}: {score:.4f}" for metric, score in task_scores.items()
+            )
 
             # Combine textual gradients and numerical summary
             all_grads = textual_grads + [f"[Score] {numerical_summary}"]
@@ -704,19 +720,29 @@ class GPO(PromptAlgorithm):
         for task, grad_list in gradients.items():
             text_grads_list.extend([g.gradient_text for g in grad_list])
             task_scores = scores.get(task.task_name, {})
-            numerical_summary = ", ".join(f"{m}: {v:.4f}" for m, v in task_scores.items())
-        
+            numerical_summary = ", ".join(
+                f"{m}: {v:.4f}" for m, v in task_scores.items()
+            )
+
         element = GPOTrajectoryElement(
-            loss_fns=loss_fns, scores=scores, grads=grads, instructions=instructions,
-            text_grads=text_grads_list, numerical_grads=numerical_summary
+            loss_fns=loss_fns,
+            scores=scores,
+            grads=grads,
+            instructions=instructions,
+            text_grads=text_grads_list,
+            numerical_grads=numerical_summary,
         )
         self.trajectory.push(element)
-        
+
         # Debug output when verbosity >= 2
         if self.verbosity >= 2:
             top_k_str = self.trajectory.get_top_k_str()
-            print(f"\\n[GPO Debug] Trajectory top-k string length: {len(top_k_str)} chars")
-            print(f"[GPO Debug] Trajectory element count: {len(self.trajectory)}/{self.k}")
+            print(
+                f"\\n[GPO Debug] Trajectory top-k string length: {len(top_k_str)} chars"
+            )
+            print(
+                f"[GPO Debug] Trajectory element count: {len(self.trajectory)}/{self.k}"
+            )
             print(f"[GPO Debug] Top-k string preview (first 500 chars):")
             print(top_k_str[:500])
             print(f"[GPO Debug] Top-k string preview (last 500 chars):")

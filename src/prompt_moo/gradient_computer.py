@@ -9,6 +9,7 @@ from typing import Any, ClassVar, Dict, List, Optional, Union
 
 from morphic import Registry, Typed
 
+from .config import promptmoo_config
 from .data_structures import (
     CombinedFeedback,
     NumericFeedback,
@@ -16,7 +17,7 @@ from .data_structures import (
     TextGradient,
     TextualFeedback,
 )
-from .config import promptmoo_config
+from .llm_utils import apply_prompt_suffix
 from .prompt_template_utils import PromptTemplate
 
 # Export validator for use when creating LLM pools
@@ -161,6 +162,7 @@ class StandardGradientComputer(GradientComputer):
             gradients = []
             if len(prompts) > 0:
                 try:
+                    prompts = apply_prompt_suffix(prompts, llm_pool)
                     responses = llm_pool.call_llm_batch(
                         prompts=prompts, verbosity=verbosity
                     ).result(timeout=promptmoo_config.defaults.batch_invocation_timeout)
@@ -344,6 +346,7 @@ class GPOGradientComputer(GradientComputer):
             gradients = []
             if len(prompts) > 0:
                 try:
+                    prompts = apply_prompt_suffix(prompts, llm_pool)
                     responses = llm_pool.call_llm_batch(
                         prompts=prompts, verbosity=verbosity
                     ).result(timeout=promptmoo_config.defaults.batch_invocation_timeout)
@@ -562,6 +565,7 @@ class TextGradGradientComputer(GradientComputer):
             gradients = []
             if len(prompts) > 0:
                 try:
+                    prompts = apply_prompt_suffix(prompts, llm_pool)
                     responses = llm_pool.call_llm_batch(
                         prompts=prompts, verbosity=verbosity
                     ).result(timeout=promptmoo_config.defaults.batch_invocation_timeout)
