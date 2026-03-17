@@ -371,8 +371,7 @@ class ObservabilityManager:
                     f"{format_exception_msg(e)}"
                 ) from e
             combined = pd.concat(
-                [existing, pd.DataFrame([serialized_row])],
-                ignore_index=True
+                [existing, pd.DataFrame([serialized_row])], ignore_index=True
             )
         else:
             combined = pd.DataFrame([serialized_row])
@@ -397,13 +396,15 @@ class ObservabilityManager:
             # Keep only the last N steps in memory
             steps_to_remove = len(self.run_data) - self.max_steps_in_memory
             self.run_data = self.run_data[steps_to_remove:]
-            print(f"[Observer] Pruned {steps_to_remove} old step(s) from memory, keeping last {self.max_steps_in_memory}")
-        
+            print(
+                f"[Observer] Pruned {steps_to_remove} old step(s) from memory, keeping last {self.max_steps_in_memory}"
+            )
+
         self.current_step_data = {}
 
     def log_error(self, step: int, error: str) -> None:
         """Log an error for the current run.
-    
+
         Args:
             step: Step number where error occurred
             error: Error message

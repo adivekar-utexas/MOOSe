@@ -40,15 +40,15 @@ class PromptMOODefaults(MutableTyped):
 
     # Temperature defaults per role
     task_llm_temperature: confloat(ge=0.0, le=2.0) = 0.9
-    optimizer_llm_temperature: confloat(ge=0.0, le=2.0) = 1.0
+    optimizer_llm_temperature: confloat(ge=0.0, le=2.0) = 0.9
     gradient_llm_temperature: confloat(ge=0.0, le=2.0) = 0.9
     loss_llm_temperature: confloat(ge=0.0, le=2.0) = 0.9
 
     # Shared rate limits (across all 4 LLM workers per experiment)
-    max_parallel_calls: conint(ge=1) = 50
-    max_rpm: conint(ge=1) = 1000
-    max_input_tpm: conint(ge=1) = 1_000_000
-    max_output_tpm: conint(ge=1) = 200_000
+    max_parallel_calls: conint(ge=1) = 100
+    max_rpm: conint(ge=1) = 3_000
+    max_input_tpm: conint(ge=1) = 10_000_000
+    max_output_tpm: conint(ge=1) = 1_000_000
 
     # Retry
     num_retries: conint(ge=0) = 10

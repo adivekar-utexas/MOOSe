@@ -19,6 +19,7 @@ from .data_structures import (
     TextualFeedback,
 )
 from .config import promptmoo_config
+from .llm_utils import apply_prompt_suffix
 
 # Export validator for use when creating LLM pools
 __all__ = [
@@ -158,6 +159,7 @@ class TaskLevelLossComputer(LossComputer):
                 # Call LLM with all prompts in a single batch
                 if len(prompts) > 0:
                     try:
+                        prompts = apply_prompt_suffix(prompts, llm_pool)
                         cfg = promptmoo_config.defaults
                         responses = llm_pool.call_llm_batch(
                             prompts=prompts, verbosity=verbosity
@@ -478,6 +480,7 @@ class GPOLossComputer(LossComputer):
                 # Call LLM with all prompts in a single batch
                 if len(prompts) > 0:
                     try:
+                        prompts = apply_prompt_suffix(prompts, llm_pool)
                         cfg = promptmoo_config.defaults
                         responses = llm_pool.call_llm_batch(
                             prompts=prompts, verbosity=verbosity
@@ -580,6 +583,7 @@ class TextGradLossComputer(LossComputer):
             feedbacks: List[Union[NumericFeedback, TextualFeedback]] = []
             if len(prompts) > 0:
                 try:
+                    prompts = apply_prompt_suffix(prompts, llm_pool)
                     cfg = promptmoo_config.defaults
                     responses = llm_pool.call_llm_batch(
                         prompts=prompts, verbosity=verbosity

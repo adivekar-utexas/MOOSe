@@ -14,6 +14,7 @@ from morphic.typed import format_exception_msg
 
 from .data_structures import Batch, OptimizerResult, Task, TextGradient
 from .config import promptmoo_config
+from .llm_utils import apply_prompt_suffix
 from .prompt_template_utils import PromptTemplate
 from .prompt_trajectory import PromptTrajectory
 
@@ -153,8 +154,9 @@ class PromptOptimizer(Typed, Registry, ABC):
             )
 
         cfg = promptmoo_config.defaults
+        prompts_to_send = apply_prompt_suffix([meta_prompt], llm_pool)
         responses = llm_pool.call_llm_batch(
-            prompts=[meta_prompt],
+            prompts=prompts_to_send,
             verbosity=verbosity,
             validator=_optimizer_validator,
         ).result(timeout=cfg.batch_invocation_timeout)
