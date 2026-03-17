@@ -66,7 +66,7 @@ class SingleRunContext(Typed, Registry):
             run_id=run_id,
             dataset_config=dataset_config,
             prompts_dir=os.path.join(run_directory, "prompts"),
-            logs_path=os.path.join(run_directory, "run_logs.parquet"),
+            logs_path=os.path.join(run_directory, "run_logs"),
             summary_path=summary_path,
         )
 
@@ -77,7 +77,10 @@ class SingleRunContext(Typed, Registry):
         return os.path.isdir(self.prompts_dir)
 
     def has_logs(self) -> bool:
-        return os.path.exists(self.logs_path)
+        if os.path.isdir(self.logs_path):
+            return len(os.listdir(self.logs_path)) > 0
+        legacy_path = self.logs_path + ".parquet"
+        return os.path.exists(legacy_path)
 
     def has_summary(self) -> bool:
         return os.path.exists(self.summary_path)

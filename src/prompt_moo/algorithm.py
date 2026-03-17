@@ -277,18 +277,13 @@ class PromptAlgorithm(Typed, Registry, ABC):
             observer.finalize()
             if self.verbosity >= 1:
                 print(f"\nTraining complete! Results saved to: {output_dir}")
-            run_logs_path = os.path.join(output_dir, "run_logs.parquet")
             try:
-                run_logs = pd.read_parquet(run_logs_path, engine="pyarrow")
+                run_logs = ObservabilityManager.read_run_logs(output_dir)
             except Exception as e:
                 raise IOError(
-                    f"Failed to read run logs parquet at {run_logs_path!r}:\n"
+                    f"Failed to read run logs from {output_dir!r}:\n"
                     f"{format_exception_msg(e)}"
                 ) from e
-            # run_logs.to_parquet(
-            #     os.path.join(output_dir, "run_logs.parquet"), engine="fastparquet"
-            # )
-
             return {
                 "run_id": run_id,
                 "run_config": run_config,

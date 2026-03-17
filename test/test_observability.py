@@ -1,8 +1,11 @@
 """
 Unit tests for ObservabilityManager step tracking.
 
-Verifies that steps_summary.jsonl is append-only and that
-finalize() merges JSONL lines into run_summary.json.
+Verifies that:
+- Each step produces its own parquet file under run_logs/
+- steps_summary.jsonl is append-only
+- finalize() merges JSONL lines into run_summary.json
+- read_run_logs() concatenates per-step parquets correctly
 """
 
 import json
@@ -30,12 +33,12 @@ def _read_jsonl(path: str):
 class TestRunSummaryStepTracking:
     """Verify that steps_summary.jsonl records every step and finalize merges them."""
 
-    def test_all_steps_logged_despite_memory_pruning(self, tmp_path):
-        """With max_steps_in_memory=3 and 10 steps, all 10 must appear in steps_summary.jsonl."""
+    def test_all_steps_logged_to_individual_parquets(self, tmp_path):
+        """Each step produces its own parquet under run_logs/."""
         output_dir = str(tmp_path / "run_output")
         os.makedirs(output_dir, exist_ok=True)
 
-        mgr = ObservabilityManager(output_dir=output_dir, max_steps_in_memory=3)
+        mgr = ObservabilityManager(output_dir=output_dir)
         mgr.log_config({"algorithm": "TEST", "steps": 10})
 
         num_steps = 10
@@ -45,53 +48,87 @@ class TestRunSummaryStepTracking:
 
         mgr.finalize()
 
-        # Check JSONL has all 10 entries
+        run_logs_dir = os.path.join(output_dir, "run_logs")
+        parquet_files = sorted(f for f in os.listdir(run_logs_dir) if f.endswith(".parquet"))
+        assert len(parquet_files) == num_steps
+
+        expected_names = [f"step_{i:04d}.parquet" for i in range(num_steps)]
+        assert parquet_files == expected_names
+
+    def test_all_steps_in_jsonl(self, tmp_path):
+        """All steps appear in steps_summary.jsonl."""
+        output_dir = str(tmp_path / "run_output")
+        os.makedirs(output_dir, exist_ok=True)
+
+        mgr = ObservabilityManager(output_dir=output_dir)
+        mgr.log_config({"algorithm": "TEST", "steps": 10})
+
+        num_steps = 10
+        for step in range(num_steps):
+            mgr.log_step_start(step)
+            mgr.log_step_end(step)
+
+        mgr.finalize()
+
         entries = _read_jsonl(mgr.steps_jsonl_path)
         assert len(entries) == num_steps
 
-        # Steps must be in order 0..9
         recorded_steps = [entry["step"] for entry in entries]
         assert recorded_steps == list(range(num_steps))
 
-        # Finalized run_summary.json should also have all steps
         with open(mgr.summary_path, "r") as f:
             summary = json.load(f)
 
         assert len(summary["steps_summary"]) == num_steps
         assert summary["total_steps"] == num_steps
 
-    def test_in_memory_pruning_still_works(self, tmp_path):
-        """Verify that in-memory run_data is still pruned to save RAM."""
+    def test_read_run_logs_concatenates_all_steps(self, tmp_path):
+        """read_run_logs() should return a DataFrame with all steps."""
         output_dir = str(tmp_path / "run_output")
         os.makedirs(output_dir, exist_ok=True)
 
-        mgr = ObservabilityManager(output_dir=output_dir, max_steps_in_memory=3)
-        mgr.log_config({"algorithm": "TEST", "steps": 10})
-
-        for step in range(10):
-            mgr.log_step_start(step)
-            mgr.log_step_end(step)
-
-        # In-memory data should be pruned to 3
-        assert len(mgr.run_data) == 3
-
-    def test_steps_summary_available_before_finalize(self, tmp_path):
-        """Steps should appear in steps_summary.jsonl even if finalize() hasn't been called yet."""
-        output_dir = str(tmp_path / "run_output")
-        os.makedirs(output_dir, exist_ok=True)
-
-        mgr = ObservabilityManager(output_dir=output_dir, max_steps_in_memory=2)
+        mgr = ObservabilityManager(output_dir=output_dir)
         mgr.log_config({"algorithm": "TEST", "steps": 5})
 
         for step in range(5):
             mgr.log_step_start(step)
             mgr.log_step_end(step)
 
-        # JSONL should have all 5 entries before finalize
+        mgr.finalize()
+
+        df = ObservabilityManager.read_run_logs(output_dir)
+        assert len(df) == 5
+        assert list(df["step"]) == list(range(5))
+
+    def test_no_in_memory_accumulation(self, tmp_path):
+        """No in-memory run_data list exists (removed entirely)."""
+        output_dir = str(tmp_path / "run_output")
+        os.makedirs(output_dir, exist_ok=True)
+
+        mgr = ObservabilityManager(output_dir=output_dir)
+        mgr.log_config({"algorithm": "TEST", "steps": 10})
+
+        for step in range(10):
+            mgr.log_step_start(step)
+            mgr.log_step_end(step)
+
+        assert not hasattr(mgr, "run_data")
+
+    def test_steps_summary_available_before_finalize(self, tmp_path):
+        """Steps should appear in steps_summary.jsonl even if finalize() hasn't been called yet."""
+        output_dir = str(tmp_path / "run_output")
+        os.makedirs(output_dir, exist_ok=True)
+
+        mgr = ObservabilityManager(output_dir=output_dir)
+        mgr.log_config({"algorithm": "TEST", "steps": 5})
+
+        for step in range(5):
+            mgr.log_step_start(step)
+            mgr.log_step_end(step)
+
         entries = _read_jsonl(mgr.steps_jsonl_path)
         assert len(entries) == 5
 
-        # run_summary.json should NOT have steps_summary yet (not finalized)
         with open(mgr.summary_path, "r") as f:
             summary = json.load(f)
         assert "steps_summary" not in summary
@@ -102,19 +139,16 @@ class TestRunSummaryStepTracking:
         output_dir = str(tmp_path / "run_output")
         os.makedirs(output_dir, exist_ok=True)
 
-        mgr = ObservabilityManager(output_dir=output_dir, max_steps_in_memory=2)
+        mgr = ObservabilityManager(output_dir=output_dir)
         mgr.log_config({"algorithm": "TEST", "steps": 3})
 
-        # Step 0: no evaluation
         mgr.log_step_start(0)
         mgr.log_step_end(0)
 
-        # Step 1: with evaluation (simulate by injecting key)
         mgr.log_step_start(1)
         mgr.current_step_data["evaluation"] = {"step": 1, "results_file": "dummy"}
         mgr.log_step_end(1)
 
-        # Step 2: no evaluation
         mgr.log_step_start(2)
         mgr.log_step_end(2)
 
@@ -130,41 +164,39 @@ class TestRunSummaryStepTracking:
         output_dir = str(tmp_path / "run_output")
         os.makedirs(output_dir, exist_ok=True)
 
-        # First run: steps 0-5, then simulate a crash (no finalize)
-        mgr1 = ObservabilityManager(output_dir=output_dir, max_steps_in_memory=3)
+        mgr1 = ObservabilityManager(output_dir=output_dir)
         mgr1.log_config({"algorithm": "TEST", "steps": 21})
         for step in range(6):
             mgr1.log_step_start(step)
             mgr1.log_step_end(step)
-        # Crash — no finalize()
 
-        # Resumed run: steps 6-20
-        mgr2 = ObservabilityManager(output_dir=output_dir, max_steps_in_memory=3)
+        mgr2 = ObservabilityManager(output_dir=output_dir)
         mgr2.log_config({"algorithm": "TEST", "steps": 21, "start_step": 6})
         for step in range(6, 21):
             mgr2.log_step_start(step)
             mgr2.log_step_end(step)
         mgr2.finalize()
 
-        # JSONL should have all 21 entries (6 from run1 + 15 from run2)
         entries = _read_jsonl(mgr2.steps_jsonl_path)
         assert len(entries) == 21
 
         recorded_steps = [entry["step"] for entry in entries]
         assert recorded_steps == list(range(21))
 
-        # Finalized summary should also have all 21
         with open(mgr2.summary_path, "r") as f:
             summary = json.load(f)
         assert len(summary["steps_summary"]) == 21
         assert summary["total_steps"] == 21
+
+        df = ObservabilityManager.read_run_logs(output_dir)
+        assert len(df) == 21
 
     def test_finalize_merges_jsonl_into_summary(self, tmp_path):
         """After finalize(), run_summary.json should contain the full steps_summary from JSONL."""
         output_dir = str(tmp_path / "run_output")
         os.makedirs(output_dir, exist_ok=True)
 
-        mgr = ObservabilityManager(output_dir=output_dir, max_steps_in_memory=2)
+        mgr = ObservabilityManager(output_dir=output_dir)
         mgr.log_config({"algorithm": "TEST", "steps": 4})
 
         for step in range(4):
@@ -173,14 +205,12 @@ class TestRunSummaryStepTracking:
                 mgr.current_step_data["evaluation"] = {"step": step, "results_file": "dummy"}
             mgr.log_step_end(step)
 
-        # Before finalize: no steps_summary in JSON
         with open(mgr.summary_path, "r") as f:
             pre_summary = json.load(f)
         assert "steps_summary" not in pre_summary
 
         mgr.finalize()
 
-        # After finalize: steps_summary merged from JSONL
         with open(mgr.summary_path, "r") as f:
             post_summary = json.load(f)
 
@@ -194,7 +224,7 @@ class TestRunSummaryStepTracking:
         output_dir = str(tmp_path / "run_output")
         os.makedirs(output_dir, exist_ok=True)
 
-        mgr = ObservabilityManager(output_dir=output_dir, max_steps_in_memory=2)
+        mgr = ObservabilityManager(output_dir=output_dir)
         mgr.log_config({"algorithm": "TEST", "steps": 5})
 
         for step in range(3):
@@ -203,14 +233,12 @@ class TestRunSummaryStepTracking:
 
         mgr.log_error(3, "TimeoutError: LLM call timed out")
 
-        # JSONL should have 3 step entries + 1 error entry
         entries = _read_jsonl(mgr.steps_jsonl_path)
         assert len(entries) == 4
         assert entries[3]["type"] == "error"
         assert entries[3]["step"] == 3
         assert "TimeoutError" in entries[3]["error"]
 
-        # run_summary.json should have error fields
         with open(mgr.summary_path, "r") as f:
             summary = json.load(f)
         assert summary["error_step"] == 3
