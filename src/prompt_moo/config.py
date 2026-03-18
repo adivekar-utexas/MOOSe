@@ -45,8 +45,8 @@ class PromptMOODefaults(MutableTyped):
     loss_llm_temperature: confloat(ge=0.0, le=2.0) = 0.9
 
     # Shared rate limits (across all 4 LLM workers per experiment)
-    max_parallel_calls: conint(ge=1) = 100
-    max_rpm: conint(ge=1) = 3_000
+    max_parallel_calls: conint(ge=1) = 20
+    max_rpm: conint(ge=1) = 1_000
     max_input_tpm: conint(ge=1) = 10_000_000
     max_output_tpm: conint(ge=1) = 1_000_000
 
@@ -54,7 +54,7 @@ class PromptMOODefaults(MutableTyped):
     num_retries: conint(ge=0) = 10
     retry_algorithm: str = "Fibonacci"
     retry_wait: confloat(ge=0.0) = 2.0
-    retry_jitter: confloat(ge=0.0) = 0.3
+    retry_jitter: confloat(ge=0.0) = 0.7
 
     # Training loop
     substep_delay: confloat(ge=0.0) = 1.5
