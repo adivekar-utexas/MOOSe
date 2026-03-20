@@ -226,8 +226,9 @@ Feedback on performance:
                 prompt += f"- {fb.feedback_text}\n"
 
         prompt += """
-Based on this feedback, suggest how to improve the instructions for this task.
-Provide 2-3 specific suggestions for improvement:
+Based on this feedback, write the specific sentences or phrases that should be added to, removed from, or changed in the current task instruction.
+Do not give abstract advice (e.g. "add more detail"). Instead, write the concrete instruction text that would fix the identified issues.
+Provide 2-3 specific, ready-to-use instruction edits:
 """
         return prompt
 
@@ -502,8 +503,9 @@ Textual feedback:
 {chr(10).join(textual_summary) if len(textual_summary) > 0 else "None"}
 
 Based on this feedback, suggest how to update or improve the instructions for this task.
-Focus on clarity, correctness, and alignment with the intended goal.
-Return a concise improvement suggestion in plain text.
+Do not give abstract advice (e.g. "add more detail" or "consider providing examples").
+Instead, write the specific sentences or phrases that should be added to, removed from, or changed in the current instruction to fix the identified issues.
+Return concrete, ready-to-use instruction text in plain text.
 """
         return prompt
 
@@ -638,8 +640,8 @@ Textual feedback on performance:
 {chr(10).join(textual_summary) if textual_summary else "No feedback available"}
 
 Based on this textual feedback, suggest how to update or improve the instructions for this task.
-Focus on addressing the specific issues mentioned in the feedback.
-Provide clear, actionable suggestions for improving clarity, correctness, and effectiveness.
-Return a concise improvement suggestion in plain text.
+Do not give abstract advice (e.g. "add more detail" or "consider providing examples").
+Instead, write the specific sentences or phrases that should be added to, removed from, or changed in the current instruction to address the issues in the feedback.
+Return concrete, ready-to-use instruction text in plain text.
 """
         return prompt
