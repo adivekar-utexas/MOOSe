@@ -621,11 +621,16 @@ class PE2LossComputer(LossComputer):
 
 
 class TextGradLossComputer(LossComputer):
-    """
-    TextGrad-specific Loss Computer:
-    - Computes textual feedback only (no numeric metrics)
-    - Uses LLM to generate rich textual feedback for gradient computation
-    - Designed for natural language optimization signals
+    """TextGrad-specific Loss Computer (Yuksekgonul et al., 2024).
+
+    Produces per-instance textual feedback (the ``OBJECTIVE_FUNCTION`` in the
+    paper).  Each loss prompt includes the input data, the task LLM's
+    prediction, and the ground truth so the loss LLM can produce contextualized
+    criticism rather than a bare "predicted X, expected Y" comparison.
+
+    Must be used with ``loss_batch_size=1`` (enforced by the TextGrad
+    algorithm class) so that each instance gets its own loss evaluation,
+    matching the paper's ``tg.sum`` over per-instance losses.
     """
 
     aliases = ["textgrad"]
@@ -641,22 +646,6 @@ class TextGradLossComputer(LossComputer):
         verbosity: int = 1,
         **kwargs,
     ) -> Dict[Task, List[Union[NumericFeedback, TextualFeedback]]]:
-        """
-        Compute textual feedback for TextGrad.
-
-        Args:
-            predictions: Model predictions
-            ground_truths: Ground truth samples
-            tasks: List of tasks to compute feedback for
-            prompt_template: Current prompt template (carries the optimized instruction)
-            llm_pool: LLM worker pool for generating textual feedback
-            loss_batch_size: Batch size for processing predictions
-            verbosity: 0=silent, 1=default, 2=detailed, 3=debug (with LLM I/O)
-            **kwargs: Additional context (should contain 'loss_functions')
-
-        Returns:
-            Dict mapping task names to list of TextualFeedback objects
-        """
         if llm_pool is None:
             raise ValueError(
                 "TextGrad requires an LLM pool for textual feedback generation"
@@ -667,21 +656,19 @@ class TextGradLossComputer(LossComputer):
             raise ValueError(
                 f"{self.__class__.__name__}.compute() requires 'loss_functions' in kwargs"
             )
-        result: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]] = {}
 
+        input_col_labels: Dict[str, str] = kwargs.get("input_col_labels", {})
+
+        result: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]] = {}
         task_computer = TaskLevelLossComputer()
 
         for task in tasks:
             task_name = task.task_name
-
             if task_name not in loss_functions:
                 if verbosity >= 2:
-                    print(f"Task {task_name} not found")
+                    print(f"Task {task_name} not found in loss_functions")
                 continue
 
-            loss_fn_config = loss_functions[task_name]
-
-            # Batch predictions for this task
             task_batches = task_computer._batch_predictions(
                 predictions=predictions,
                 ground_truths=ground_truths,
@@ -689,19 +676,17 @@ class TextGradLossComputer(LossComputer):
                 batch_size=loss_batch_size,
             )
 
-            # TextGrad only uses textual feedback - build all prompts first
             prompts = []
             for pred_batch, gt_batch in task_batches:
-                feedback_prompt = task_computer._build_feedback_prompt(
+                feedback_prompt = self._build_textgrad_feedback_prompt(
                     predictions=pred_batch,
                     ground_truths=gt_batch,
                     task=task,
                     prompt_template=prompt_template,
-                    loss_fn_config=loss_fn_config,
+                    input_col_labels=input_col_labels,
                 )
                 prompts.append(feedback_prompt)
 
-            # Call LLM with all prompts in a single batch
             feedbacks: List[Union[NumericFeedback, TextualFeedback]] = []
             if len(prompts) > 0:
                 try:
@@ -731,3 +716,52 @@ class TextGradLossComputer(LossComputer):
             result[task] = feedbacks
 
         return result
+
+    @staticmethod
+    def _build_textgrad_feedback_prompt(
+        *,
+        predictions: List[PredictionResult],
+        ground_truths: List[DatasetSample],
+        task: Task,
+        prompt_template: PromptTemplate,
+        input_col_labels: Dict[str, str],
+    ) -> str:
+        """Build a per-instance loss prompt following the TextGrad paper.
+
+        The paper's evaluator sees the question, the prediction, and the ground
+        truth.  We include the input data so the loss LLM can produce
+        contextualized criticism (e.g., "the summary omits the key finding in
+        paragraph 2") rather than a bare numeric comparison.
+        """
+        current_instruction = TaskLevelLossComputer._get_current_instruction(
+            task=task, prompt_template=prompt_template
+        )
+
+        prompt = (
+            f"You are evaluating a language model's output for the task: {task.task_name}\n\n"
+            f"Task Description: {task.task_description}\n"
+            f"Task Instruction (given to the model): {current_instruction}\n\n"
+        )
+
+        for pred, gt in zip(predictions, ground_truths):
+            prompt += "--- Instance ---\n"
+
+            for col, val in gt.inputs.items():
+                label = input_col_labels.get(col, col)
+                text = str(val)
+                if len(text) > 500:
+                    text = text[:500] + "..."
+                prompt += f"{label}: {text}\n"
+
+            pred_val = pred.task_outputs.get(task.task_name, "N/A")
+            gt_val = gt.ground_truths.get(task.task_name, "N/A")
+            prompt += f"\nModel Prediction ({task.task_name}): {pred_val}\n"
+            prompt += f"Ground Truth ({task.task_name}): {gt_val}\n"
+            prompt += "---\n\n"
+
+        prompt += (
+            "Analyze why the model's prediction is wrong (if it is). "
+            "Consider whether the input data explains the error. "
+            "Provide 2-3 sentences of specific, actionable feedback on what went wrong:"
+        )
+        return prompt

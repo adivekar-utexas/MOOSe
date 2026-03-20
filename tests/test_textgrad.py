@@ -1,0 +1,485 @@
+"""
+Tests for the TextGrad algorithm implementation.
+
+Verifies that the TextGrad pipeline components produce prompts matching the
+information-flow requirements from the TextGrad paper (Yuksekgonul et al., 2024):
+
+- Loss LLM (evaluator): sees input data, prediction, and ground truth
+- Gradient LLM (backward): sees <LM_SYSTEM_PROMPT>, <LM_INPUT>, <LM_OUTPUT>,
+  <OBJECTIVE_FUNCTION>, and <VARIABLE>
+- Optimizer LLM (TGD.step): sees <VARIABLE>, <CONTEXT> with a conversation
+  example, and <FEEDBACK> with concatenated per-instance gradients
+- Batch sizes must be 1 (per-instance processing with tg.sum concatenation)
+"""
+
+import sys
+from pathlib import Path
+from typing import Dict, List
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
+
+from prompt_moo.data_structures import (
+    DatasetSample,
+    PredictionResult,
+    Task,
+    TextGradient,
+    TextualFeedback,
+)
+from prompt_moo.prompt_template_utils import PromptTemplate
+
+
+TASKS = [
+    Task(
+        task_name="fluency",
+        task_description="Evaluate the fluency and readability of the summary",
+        task_instruction="Rate fluency from 1 (worst) to 5 (best).",
+        gt_col="fluency",
+    ),
+    Task(
+        task_name="consistency",
+        task_description="Evaluate factual consistency with the source text",
+        task_instruction="Rate consistency from 1 (worst) to 5 (best).",
+        gt_col="consistency",
+    ),
+]
+
+SKELETON = (
+    "Evaluate the summary. Output JSON with the requested task scores. "
+    "Do NOT include reasoning or explanations."
+)
+
+INPUT_COL_LABELS = {
+    "machine_summary": "Summary",
+    "text": "Source Text",
+}
+
+
+def _make_prompt_template() -> PromptTemplate:
+    return PromptTemplate.of(
+        "multi",
+        skeleton=SKELETON,
+        instruction={t.task_name: t.task_instruction for t in TASKS},
+        tasks=TASKS,
+    )
+
+
+def _make_samples() -> List[DatasetSample]:
+    return [
+        DatasetSample(
+            sample_id="s0",
+            inputs={
+                "machine_summary": "The cat sat on the mat.",
+                "text": "A story about a cat sitting on a mat in the living room.",
+            },
+            ground_truths={"fluency": 4, "consistency": 5},
+        ),
+        DatasetSample(
+            sample_id="s1",
+            inputs={
+                "machine_summary": "Dogs are great pets and loyal companions.",
+                "text": "Dogs have been domesticated for thousands of years.",
+            },
+            ground_truths={"fluency": 3, "consistency": 2},
+        ),
+    ]
+
+
+def _make_predictions() -> List[PredictionResult]:
+    return [
+        PredictionResult(
+            sample_id="s0",
+            task_outputs={"fluency": 3, "consistency": 5},
+            raw_response='{"fluency": 3, "consistency": 5}',
+            prompt="full prompt for s0",
+        ),
+        PredictionResult(
+            sample_id="s1",
+            task_outputs={"fluency": 5, "consistency": 4},
+            raw_response='{"fluency": 5, "consistency": 4}',
+            prompt="full prompt for s1",
+        ),
+    ]
+
+
+class TestTextGradBatchSizeValidation:
+    """TextGrad must enforce loss_batch_size=1 and gradient_batch_size=1."""
+
+    def test_rejects_loss_batch_size_greater_than_1(self):
+        from prompt_moo.algorithm import TextGrad
+
+        with pytest.raises(ValueError, match="loss_batch_size=1"):
+            TextGrad(
+                task_llm=None,
+                optimizer_llm=None,
+                tasks=TASKS,
+                steps=1,
+                batch_size=3,
+                loss_batch_size=3,
+                gradient_batch_size=1,
+                eval_every=1,
+                name="test",
+            ).train(
+                dataset=None,
+                initial_prompt=_make_prompt_template(),
+            )
+
+    def test_rejects_gradient_batch_size_greater_than_1(self):
+        from prompt_moo.algorithm import TextGrad
+
+        with pytest.raises(ValueError, match="gradient_batch_size=1"):
+            TextGrad(
+                task_llm=None,
+                optimizer_llm=None,
+                tasks=TASKS,
+                steps=1,
+                batch_size=3,
+                loss_batch_size=1,
+                gradient_batch_size=4,
+                eval_every=1,
+                name="test",
+            ).train(
+                dataset=None,
+                initial_prompt=_make_prompt_template(),
+            )
+
+
+class TestTextGradLossPrompt:
+    """Verify the loss LLM prompt includes input data, prediction, and ground truth."""
+
+    def test_loss_prompt_contains_input_data(self):
+        from prompt_moo.loss_computer import TextGradLossComputer
+
+        prompt_template = _make_prompt_template()
+        preds = _make_predictions()[:1]
+        gts = _make_samples()[:1]
+
+        prompt = TextGradLossComputer._build_textgrad_feedback_prompt(
+            predictions=preds,
+            ground_truths=gts,
+            task=TASKS[0],
+            prompt_template=prompt_template,
+            input_col_labels=INPUT_COL_LABELS,
+        )
+
+        assert "The cat sat on the mat." in prompt, "Loss prompt must include the summary text"
+        assert "Source Text:" in prompt or "text:" in prompt, "Loss prompt must include input labels"
+        assert "A story about a cat" in prompt, "Loss prompt must include the source text"
+
+    def test_loss_prompt_contains_prediction_and_ground_truth(self):
+        from prompt_moo.loss_computer import TextGradLossComputer
+
+        prompt_template = _make_prompt_template()
+        preds = _make_predictions()[:1]
+        gts = _make_samples()[:1]
+
+        prompt = TextGradLossComputer._build_textgrad_feedback_prompt(
+            predictions=preds,
+            ground_truths=gts,
+            task=TASKS[0],
+            prompt_template=prompt_template,
+            input_col_labels=INPUT_COL_LABELS,
+        )
+
+        assert "Model Prediction" in prompt
+        assert "Ground Truth" in prompt
+        assert "3" in prompt, "Prediction value (3) must be in prompt"
+        assert "4" in prompt, "Ground truth value (4) must be in prompt"
+
+    def test_loss_prompt_contains_task_instruction(self):
+        from prompt_moo.loss_computer import TextGradLossComputer
+
+        prompt_template = _make_prompt_template()
+        preds = _make_predictions()[:1]
+        gts = _make_samples()[:1]
+
+        prompt = TextGradLossComputer._build_textgrad_feedback_prompt(
+            predictions=preds,
+            ground_truths=gts,
+            task=TASKS[0],
+            prompt_template=prompt_template,
+            input_col_labels=INPUT_COL_LABELS,
+        )
+
+        assert "Rate fluency" in prompt
+
+
+class TestTextGradGradientPrompt:
+    """Verify the gradient LLM prompt includes the full forward-pass context."""
+
+    def _build_gradient_prompt(self, *, task_idx: int = 0, sample_idx: int = 0) -> str:
+        from prompt_moo.gradient_computer import TextGradGradientComputer
+
+        prompt_template = _make_prompt_template()
+        preds = _make_predictions()
+        gts = _make_samples()
+        task = TASKS[task_idx]
+
+        pred_by_sample = {p.sample_id: p for p in preds}
+        gt_by_sample = {g.sample_id: g for g in gts}
+
+        fb = TextualFeedback(
+            task_name=task.task_name,
+            feedback_text="The model overpredicted fluency. It gave 3 but GT is 4.",
+            aggregated_from_samples=[gts[sample_idx].sample_id],
+            feedback_prompt=None,
+        )
+
+        return TextGradGradientComputer._build_textgrad_gradient_prompt(
+            feedbacks=[fb],
+            task=task,
+            prompt_template=prompt_template,
+            pred_by_sample=pred_by_sample,
+            gt_by_sample=gt_by_sample,
+            input_col_labels=INPUT_COL_LABELS,
+        )
+
+    def test_gradient_prompt_contains_lm_system_prompt(self):
+        prompt = self._build_gradient_prompt()
+        assert "<LM_SYSTEM_PROMPT>" in prompt
+        assert "</LM_SYSTEM_PROMPT>" in prompt
+        assert SKELETON[:30] in prompt, "Gradient prompt must include the prompt template"
+
+    def test_gradient_prompt_contains_lm_input(self):
+        prompt = self._build_gradient_prompt()
+        assert "<LM_INPUT>" in prompt
+        assert "</LM_INPUT>" in prompt
+        assert "The cat sat on the mat." in prompt
+
+    def test_gradient_prompt_contains_lm_output(self):
+        prompt = self._build_gradient_prompt()
+        assert "<LM_OUTPUT>" in prompt
+        assert "</LM_OUTPUT>" in prompt
+        assert "fluency: 3" in prompt
+
+    def test_gradient_prompt_contains_objective_function(self):
+        prompt = self._build_gradient_prompt()
+        assert "<OBJECTIVE_FUNCTION>" in prompt
+        assert "</OBJECTIVE_FUNCTION>" in prompt
+        assert "overpredicted" in prompt
+
+    def test_gradient_prompt_contains_variable(self):
+        prompt = self._build_gradient_prompt()
+        assert "<VARIABLE>" in prompt
+        assert "</VARIABLE>" in prompt
+        assert "Rate fluency" in prompt
+
+    def test_gradient_prompt_contains_role(self):
+        prompt = self._build_gradient_prompt()
+        assert "<ROLE>" in prompt
+        assert "fluency" in prompt
+
+    def test_gradient_prompt_says_not_to_propose_new_version(self):
+        prompt = self._build_gradient_prompt()
+        assert "DO NOT propose a new version" in prompt
+
+
+class TestTextGradOptimizerPrompt:
+    """Verify the optimizer LLM prompt includes VARIABLE, CONTEXT, and FEEDBACK."""
+
+    def _build_meta_prompt(self) -> str:
+        from prompt_moo.prompt_optimizer import TextGradOptimizer
+
+        prompt_template = _make_prompt_template()
+        preds = _make_predictions()
+        gts = _make_samples()
+
+        gradients: Dict[Task, List[TextGradient]] = {}
+        for task in TASKS:
+            gradients[task] = [
+                TextGradient(
+                    task_name=task.task_name,
+                    gradient_text=f"Improve the {task.task_name} instruction by being more specific.",
+                    based_on_feedbacks=["s0"],
+                    gradient_prompt=None,
+                ),
+                TextGradient(
+                    task_name=task.task_name,
+                    gradient_text=f"Add calibration guidance for {task.task_name} scores.",
+                    based_on_feedbacks=["s1"],
+                    gradient_prompt=None,
+                ),
+            ]
+
+        optimizer = TextGradOptimizer()
+        return optimizer.create_meta_prompt(
+            gradients=gradients,
+            current_prompt=prompt_template,
+            tasks=TASKS,
+            predictions=preds,
+            ground_truths=gts,
+            input_col_labels=INPUT_COL_LABELS,
+        )
+
+    def test_optimizer_prompt_contains_variable_tags(self):
+        meta = self._build_meta_prompt()
+        assert "<VARIABLE>" in meta
+        assert "</VARIABLE>" in meta
+
+    def test_optimizer_prompt_contains_context_with_conversation(self):
+        meta = self._build_meta_prompt()
+        assert "<CONTEXT>" in meta
+        assert "</CONTEXT>" in meta
+        assert "<LM_SYSTEM_PROMPT>" in meta
+        assert "<LM_INPUT>" in meta
+        assert "<LM_OUTPUT>" in meta
+
+    def test_optimizer_prompt_contains_feedback_tags(self):
+        meta = self._build_meta_prompt()
+        assert "<FEEDBACK>" in meta
+        assert "</FEEDBACK>" in meta
+
+    def test_optimizer_prompt_feedback_has_per_instance_gradients(self):
+        meta = self._build_meta_prompt()
+        assert "Improve the fluency instruction" in meta
+        assert "Add calibration guidance for fluency" in meta
+        assert "Improve the consistency instruction" in meta
+
+    def test_optimizer_prompt_context_includes_input_data(self):
+        meta = self._build_meta_prompt()
+        assert "The cat sat on the mat." in meta
+
+    def test_optimizer_gradients_are_newline_separated(self):
+        """Per-instance gradients should be newline-separated (tg.sum analog),
+        not space-joined."""
+        meta = self._build_meta_prompt()
+        feedback_start = meta.index("<FEEDBACK>") + len("<FEEDBACK>")
+        feedback_end = meta.index("</FEEDBACK>")
+        feedback_content = meta[feedback_start:feedback_end]
+        assert "  - Improve the fluency instruction" in feedback_content
+        assert "  - Add calibration guidance for fluency" in feedback_content
+
+
+class TestTextGradOptimizerParsing:
+    """Verify the optimizer correctly parses JSON responses."""
+
+    def test_parses_valid_json(self):
+        from prompt_moo.prompt_optimizer import TextGradOptimizer
+
+        optimizer = TextGradOptimizer()
+        response = (
+            'Here is the improved instruction:\n'
+            '{"instructions": {"fluency": "new fluency instr", "consistency": "new consistency instr"} }'
+        )
+        result = optimizer.parse_meta_prompt_response(response=response, tasks=TASKS)
+        assert result["fluency"] == "new fluency instr"
+        assert result["consistency"] == "new consistency instr"
+
+    def test_rejects_empty_json(self):
+        from prompt_moo.prompt_optimizer import TextGradOptimizer
+
+        optimizer = TextGradOptimizer()
+        with pytest.raises(ValueError):
+            optimizer.parse_meta_prompt_response(response="no json here", tasks=TASKS)
+
+
+class TestTextGradE2EPromptFlow:
+    """End-to-end test: verifies the full prompt construction pipeline without
+    actual LLM calls.  Constructs the same data structures the training loop
+    would produce and checks that each stage's output feeds correctly into the
+    next stage's input.
+    """
+
+    def test_full_pipeline_prompt_construction(self):
+        from prompt_moo.loss_computer import TextGradLossComputer
+        from prompt_moo.gradient_computer import TextGradGradientComputer
+        from prompt_moo.prompt_optimizer import TextGradOptimizer
+
+        prompt_template = _make_prompt_template()
+        predictions = _make_predictions()
+        ground_truths = _make_samples()
+
+        # --- Step 2: Build per-instance loss prompts ---
+        loss_prompts = []
+        for pred, gt in zip(predictions, ground_truths):
+            lp = TextGradLossComputer._build_textgrad_feedback_prompt(
+                predictions=[pred],
+                ground_truths=[gt],
+                task=TASKS[0],
+                prompt_template=prompt_template,
+                input_col_labels=INPUT_COL_LABELS,
+            )
+            loss_prompts.append(lp)
+
+        assert len(loss_prompts) == 2
+        assert "The cat sat on the mat." in loss_prompts[0]
+        assert "Dogs are great pets" in loss_prompts[1]
+
+        # Simulate loss LLM responses
+        loss_responses = [
+            "The model gave fluency=3 but it should be 4. The summary is grammatically correct.",
+            "The model gave fluency=5 but it should be 3. The summary lacks detail.",
+        ]
+        feedbacks = [
+            TextualFeedback(
+                task_name="fluency",
+                feedback_text=resp,
+                aggregated_from_samples=[pred.sample_id],
+                feedback_prompt=lp,
+            )
+            for resp, pred, lp in zip(loss_responses, predictions, loss_prompts)
+        ]
+
+        # --- Step 3: Build per-instance gradient prompts ---
+        pred_by_sample = {p.sample_id: p for p in predictions}
+        gt_by_sample = {g.sample_id: g for g in ground_truths}
+
+        gradient_prompts = []
+        for fb in feedbacks:
+            gp = TextGradGradientComputer._build_textgrad_gradient_prompt(
+                feedbacks=[fb],
+                task=TASKS[0],
+                prompt_template=prompt_template,
+                pred_by_sample=pred_by_sample,
+                gt_by_sample=gt_by_sample,
+                input_col_labels=INPUT_COL_LABELS,
+            )
+            gradient_prompts.append(gp)
+
+        assert len(gradient_prompts) == 2
+        for gp in gradient_prompts:
+            assert "<LM_SYSTEM_PROMPT>" in gp
+            assert "<LM_INPUT>" in gp
+            assert "<LM_OUTPUT>" in gp
+            assert "<OBJECTIVE_FUNCTION>" in gp
+            assert "<VARIABLE>" in gp
+
+        assert "The cat sat on the mat." in gradient_prompts[0]
+        assert "Dogs are great pets" in gradient_prompts[1]
+
+        # Simulate gradient LLM responses
+        gradients = {
+            TASKS[0]: [
+                TextGradient(
+                    task_name="fluency",
+                    gradient_text="Add guidance about scoring short summaries lower on fluency.",
+                    based_on_feedbacks=["s0"],
+                    gradient_prompt=gradient_prompts[0],
+                ),
+                TextGradient(
+                    task_name="fluency",
+                    gradient_text="Instruct the model to penalize lack of detail.",
+                    based_on_feedbacks=["s1"],
+                    gradient_prompt=gradient_prompts[1],
+                ),
+            ],
+        }
+
+        # --- Step 4: Build optimizer meta-prompt ---
+        optimizer = TextGradOptimizer()
+        meta_prompt = optimizer.create_meta_prompt(
+            gradients=gradients,
+            current_prompt=prompt_template,
+            tasks=[TASKS[0]],
+            predictions=predictions,
+            ground_truths=ground_truths,
+            input_col_labels=INPUT_COL_LABELS,
+        )
+
+        assert "<VARIABLE>" in meta_prompt
+        assert "<CONTEXT>" in meta_prompt
+        assert "<FEEDBACK>" in meta_prompt
+        assert "Add guidance about scoring" in meta_prompt
+        assert "Instruct the model to penalize" in meta_prompt
+        assert "The cat sat on the mat." in meta_prompt

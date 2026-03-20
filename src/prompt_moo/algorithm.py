@@ -758,45 +758,251 @@ class GPO(PromptAlgorithm):
 
 
 class TextGrad(PromptAlgorithm):
+    """TextGrad algorithm implementation (Yuksekgonul et al., 2024).
+
+    TextGrad backpropagates natural-language feedback through the computation
+    graph: Prompt + Question -> Task LLM -> Prediction -> Evaluator -> Loss.
+    Each instance in the batch gets its own per-instance loss and per-instance
+    gradient; gradients are concatenated (analogous to ``tg.sum``) and the
+    optimizer sees all of them when producing the updated prompt.
+
+    Per the paper's minibatch SGD design, ``loss_batch_size`` and
+    ``gradient_batch_size`` MUST both be 1 so that each instance flows through
+    the backward pass independently.
+    """
+
     aliases = ["text-g", "textgrad"]
 
     loss_computer: Dict[str, Any] = {"name": "textgrad"}
     gradient_computer: Dict[str, Any] = {"name": "textgrad"}
     prompt_optimizer: Dict[str, Any] = {"name": "textgrad"}
 
-    # TextGrad-specific state tracking
     _previous_instructions: Optional[Dict[str, str]] = None
+    _last_predictions: Optional[list] = None
+    _last_ground_truths: Optional[list] = None
+
+    def train(
+        self,
+        dataset: Dataset,
+        initial_prompt: PromptTemplate,
+        output_dir: Optional[str] = None,
+        start_step: int = 0,
+    ) -> Dict[str, Any]:
+        """Override train to validate batch sizes and inject per-instance data.
+
+        TextGrad needs predictions and ground_truths in the algorithm context
+        so the gradient computer can include per-instance <LM_INPUT>/<LM_OUTPUT>
+        in the backward prompt. We store them after Step 1 and clear after Step 4.
+        """
+        if self.loss_batch_size != 1:
+            raise ValueError(
+                f"TextGrad requires loss_batch_size=1 (got {self.loss_batch_size}). "
+                f"The original TextGrad paper (Yuksekgonul et al., 2024) computes "
+                f"per-instance losses that are concatenated via tg.sum; aggregating "
+                f"multiple samples into a single loss prompt violates this design."
+            )
+        if self.gradient_batch_size != 1:
+            raise ValueError(
+                f"TextGrad requires gradient_batch_size=1 (got {self.gradient_batch_size}). "
+                f"The original TextGrad paper computes per-instance gradients using "
+                f"the backward operator ∇_LLM(variable, successor, ∂L/∂successor); "
+                f"aggregating feedbacks before gradient computation loses the "
+                f"per-instance context required by this operator."
+            )
+
+        run_id = datetime.now().strftime("%Y%m%d_%H%M%S")
+        _substep_delay = self.substep_delay
+        if _substep_delay is None:
+            _substep_delay = promptmoo_config.defaults.substep_delay
+        if output_dir is None:
+            output_dir = (
+                f"outputs/{self.class_name}_{dataset.dataset_name}_{self.name}_{run_id}"
+            )
+        os.makedirs(output_dir, exist_ok=True)
+        if self.verbosity >= 1:
+            print(f"Output directory: {output_dir}")
+
+        run_config = {
+            "algorithm": self.__class__.__name__,
+            "task_predictor": self.task_predictor,
+            "loss_computer": self.loss_computer,
+            "gradient_computer": self.gradient_computer,
+            "prompt_optimizer": self.prompt_optimizer,
+            "steps": self.steps,
+            "batch_size": self.batch_size,
+            "loss_batch_size": self.loss_batch_size,
+            "gradient_batch_size": self.gradient_batch_size,
+            "eval_every": self.eval_every,
+            "tasks": [t.model_dump() for t in self.tasks],
+            "initial_prompt": initial_prompt.to_str(),
+            "start_step": start_step,
+        }
+        observer = ObservabilityManager(output_dir)
+        observer.log_config(run_config)
+
+        predictor = TaskPredictor.of(self.task_predictor["name"])
+        loss_comp = LossComputer.of(self.loss_computer["name"])
+        grad_comp = GradientComputer.of(self.gradient_computer["name"])
+        optimizer = PromptOptimizer.of(self.prompt_optimizer["name"])
+
+        current_prompt = initial_prompt
+        train_data = dataset.train()
+
+        disable_progress_bar = self.verbosity == 0
+        current_step = start_step
+        try:
+            for step in ProgressBar(
+                list(range(start_step, self.steps)),
+                desc="TextGrad Progress",
+                disable=disable_progress_bar,
+                style="notebook",
+            ):
+                current_step = step
+                if self.verbosity >= 2:
+                    print(f"\n===== Step {step + 1}/{self.steps} =====")
+                observer.log_step_start(step)
+
+                batch = self._sample_batch(data=train_data, dataset=dataset, step=step)
+                observer.log_batch(batch)
+                step_prefix = f"[Step {step + 1}/{self.steps}]"
+
+                # Step 1: Predict
+                if self.verbosity >= 2:
+                    print(f"\n{step_prefix} 1/4: Predicting...")
+                predictions = predictor.predict(
+                    batch,
+                    current_prompt,
+                    self.task_llm,
+                    verbosity=self.verbosity,
+                    input_col_labels=dataset.input_col_labels,
+                )
+                observer.log_predictions(predictions)
+
+                # Store predictions + ground truths so _get_algorithm_context
+                # exposes them to the gradient computer and optimizer.
+                self._last_predictions = predictions
+                self._last_ground_truths = batch.samples
+
+                algorithm_context = self._get_algorithm_context(step)
+                observer.log_algorithm_context(algorithm_context)
+
+                if _substep_delay > 0:
+                    time.sleep(_substep_delay)
+
+                # Step 2: Compute losses
+                if self.verbosity >= 2:
+                    print(f"\n{step_prefix} 2/4: Computing losses...")
+                feedbacks = loss_comp.compute(
+                    predictions=predictions,
+                    ground_truths=batch.samples,
+                    tasks=self.tasks,
+                    prompt_template=current_prompt,
+                    llm_pool=self.loss_llm,
+                    loss_batch_size=self.loss_batch_size,
+                    verbosity=self.verbosity,
+                    **algorithm_context,
+                )
+                observer.log_feedbacks(feedbacks)
+
+                if _substep_delay > 0:
+                    time.sleep(_substep_delay)
+
+                # Step 3: Compute gradients
+                if self.verbosity >= 2:
+                    print(f"\n{step_prefix} 3/4: Computing gradients...")
+                gradients = grad_comp.compute(
+                    feedbacks=feedbacks,
+                    prompt_template=current_prompt,
+                    tasks=self.tasks,
+                    llm_pool=self.gradient_llm,
+                    gradient_batch_size=self.gradient_batch_size,
+                    verbosity=self.verbosity,
+                    **self._get_algorithm_context(step),
+                )
+                observer.log_gradients(gradients)
+
+                if _substep_delay > 0:
+                    time.sleep(_substep_delay)
+
+                # Step 4: Optimize prompt
+                if self.verbosity >= 2:
+                    print(f"\n{step_prefix} 4/4: Optimizing prompt...")
+                candidates_context = self._get_algorithm_context(step=step, batch=batch)
+                optimizer_result = optimizer.optimize(
+                    gradients,
+                    current_prompt,
+                    self.tasks,
+                    self.optimizer_llm,
+                    verbosity=self.verbosity,
+                    **candidates_context,
+                )
+                new_prompt = optimizer_result.new_prompt
+                observer.log_prompt_update(
+                    current_prompt,
+                    new_prompt,
+                    meta_prompt=optimizer_result.meta_prompt,
+                    optimizer_response=optimizer_result.raw_response,
+                )
+
+                self._update_state(step, feedbacks, gradients, new_prompt)
+                current_prompt = new_prompt
+
+                observer.log_algorithm_state(self._get_algorithm_state())
+
+                if step % self.eval_every == 0 or step == self.steps - 1:
+                    if self.verbosity >= 2:
+                        print(f"\n{step_prefix} Evaluating...")
+                    eval_results: Dict[str, Any] = self.evaluate(
+                        dataset=dataset,
+                        prompt=current_prompt,
+                        step=step,
+                    )
+                    observer.log_evaluation(step, eval_results)
+
+                observer.log_step_end(step)
+
+            observer.finalize()
+            if self.verbosity >= 1:
+                print(f"\nTraining complete! Results saved to: {output_dir}")
+            try:
+                run_logs = ObservabilityManager.read_run_logs(output_dir)
+            except Exception as e:
+                raise IOError(
+                    f"Failed to read run logs from {output_dir!r}:\n"
+                    f"{format_exception_msg(e)}"
+                ) from e
+            return {
+                "run_id": run_id,
+                "run_config": run_config,
+                "output_dir": output_dir,
+                "final_prompt": current_prompt,
+                "run_logs": run_logs,
+            }
+        except Exception as e:
+            observer.log_error(current_step, str(e))
+            raise e
 
     def _get_algorithm_context(
         self, step: int, batch: Optional[Batch] = None
     ) -> Dict[str, Any]:
-        """
-        Get TextGrad-specific context for loss, gradient, and optimizer components.
-
-        Includes:
-        - Step number
-        - Task list
-        - Batch data (optional)
-        - Loss functions configuration (textual feedback enabled by default)
-        - Previous instructions for context
-        """
-        # TextGrad always uses textual feedback for all tasks
         loss_functions = {}
         for task in self.tasks:
             loss_functions[task.task_name] = {
                 "use_textual": True,
-                # TextGrad uses textual feedback by default
             }
 
         context: Dict[str, Any] = {
             "algorithm": "textgrad",
             "step": step,
-            # "tasks": [t.task_name for t in self.tasks],
             "loss_functions": loss_functions,
         }
 
         if self._previous_instructions is not None:
             context["previous_instructions"] = self._previous_instructions
+        if self._last_predictions is not None:
+            context["predictions"] = self._last_predictions
+        if self._last_ground_truths is not None:
+            context["ground_truths"] = self._last_ground_truths
 
         if batch is not None:
             context["batch"] = batch
@@ -806,25 +1012,12 @@ class TextGrad(PromptAlgorithm):
     def _update_state(
         self, step: int, feedbacks: Dict, gradients: Dict, new_prompt: PromptTemplate
     ):
-        """
-        Update TextGrad state after each optimization step.
-
-        Args:
-            step: Current step number
-            feedbacks: Feedbacks from loss computer
-            gradients: Gradients from gradient computer
-            new_prompt: New prompt template
-        """
-        # Extract and store the new prompt instructions for next iteration
         instructions = new_prompt.instruction
         self._previous_instructions = instructions
+        self._last_predictions = None
+        self._last_ground_truths = None
 
     def _get_algorithm_state(self) -> Dict[str, Any]:
-        """Get TextGrad algorithm state.
-
-        Returns:
-            Dict with previous instructions
-        """
         return {
             "previous_instructions": self._previous_instructions,
         }
