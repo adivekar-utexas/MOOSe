@@ -147,18 +147,21 @@ class StandardTaskPredictor(TaskPredictor):
             prompt_template: Current prompt template
             llm_pool: LLM worker pool
             verbosity: 0=silent, 1=default, 2=detailed, 3=debug (with LLM I/O)
-            **kwargs: Unused, for compatibility
+            **kwargs: May contain 'input_col_labels' dict mapping raw col names
+                to human-readable labels for the sample section.
 
         Returns:
             List of PredictionResult objects
         """
-        # Build prompts for each sample
+        input_col_labels = kwargs.get("input_col_labels", {})
+
         prompts = []
         for sample in batch.samples:
             prompt = prompt_template.to_str() + "\n\n"
-            prompt += "## Sample Point\n"
+            prompt += "## Sample\n"
             for col, val in sample.inputs.items():
-                prompt += f"{col}: {val}\n"
+                label = input_col_labels.get(col, col)
+                prompt += f"{label}: {val}\n"
             prompts.append(prompt)
 
         prompts = apply_prompt_suffix(prompts, llm_pool)

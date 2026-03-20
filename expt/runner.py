@@ -465,12 +465,12 @@ def create_loss_llm(*, llm: str, api_key: str, limits: BaseLimitSet) -> SlowBurn
 # Dataset configurations
 DATASET_CONFIGS = {
     "SummEval": {
-        "prompt_prefix": "Evaluate the summary. Output JSON with the requested metric scores. Do NOT include reasoning or explanations. Each metric should contain a single integer. Formats like '4/5' or '4|5' are invalid.",
+        "prompt_prefix": "Evaluate the summary. Output JSON with the requested task scores. Do NOT include reasoning or explanations. Each task score should contain a single integer.",
         "task_output_formats": {
-            "fluency": "An integer between 1 to 5",
-            "coherence": "An integer between 1 to 5",
-            "relevance": "An integer between 1 to 5",
-            "consistency": "An integer between 1 to 5",
+            "fluency": "1 (worst) | 2 | 3 | 4 | 5 (best)",
+            "coherence": "1 (worst) | 2 | 3 | 4 | 5 (best)",
+            "relevance": "1 (worst) | 2 | 3 | 4 | 5 (best)",
+            "consistency": "1 (worst) | 2 | 3 | 4 | 5 (best)",
         },
         "task_losses": {
             "fluency": "accuracy",
@@ -493,13 +493,13 @@ DATASET_CONFIGS = {
         },
     },
     "BRIGHTER": {
-        "prompt_prefix": "Evaluate the emotion intensities in the text. Output JSON with intensity scores 0-3. Do NOT include reasoning or explanations. Each entry of anger, fear, joy, sadness, surprise should contain a single integer between 0 and 3. So entries like '0/3' or '0|3' or '0.5' are invalid.",
+        "prompt_prefix": "Evaluate the emotion intensities in the text. Output JSON with intensity scores. Do NOT include reasoning or explanations. Each task score should contain a single integer.",
         "task_output_formats": {
-            "anger": "An integer between 0 to 3",
-            "fear": "An integer between 0 to 3",
-            "joy": "An integer between 0 to 3",
-            "sadness": "An integer between 0 to 3",
-            "surprise": "An integer between 0 to 3",
+            "anger": "0 (none) | 1 | 2 | 3 (most intense)",
+            "fear": "0 (none) | 1 | 2 | 3 (most intense)",
+            "joy": "0 (none) | 1 | 2 | 3 (most intense)",
+            "sadness": "0 (none) | 1 | 2 | 3 (most intense)",
+            "surprise": "0 (none) | 1 | 2 | 3 (most intense)",
         },
         "task_losses": {
             "anger": "accuracy",
@@ -538,9 +538,9 @@ def build_prompt_skeleton(
 
     task_names = [task.task_name for task in tasks]
     if len(task_names) == 1:
-        task_list_str = f"Output ONLY the '{task_names[0]}' metric."
+        task_list_str = f"Output ONLY the '{task_names[0]}' task score."
     else:
-        task_list_str = f"Output the following metrics: {', '.join(task_names)}."
+        task_list_str = f"Output the following task scores: {', '.join(task_names)}."
 
     json_lines = []
     for task in tasks:

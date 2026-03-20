@@ -345,9 +345,15 @@ class OPROOptimizer(PromptOptimizer):
 
         task_names: List[str] = [t.task_name for t in tasks]
 
-        meta_prompt = f"""Generate improved instructions in JSON format, based on the previous performances:
+        meta_prompt = f"""
+Generate improved instructions in JSON format, based on the previous performances:
 
 {top_k_str}
+
+The task LLM receives the following prompt template (the instruction section is what you are optimizing):
+---
+{current_prompt.to_template_str() if hasattr(current_prompt, 'to_template_str') else current_prompt.to_str()}
+---
 
 Task names: {", ".join(task_names)}
 
@@ -501,6 +507,11 @@ class GPOOptimizer(PromptOptimizer):
 
         meta_prompt = f"""
 You are an expert prompt engineer. You are optimizing a task prompt for multiple tasks.
+
+The task LLM receives the following prompt template (the instruction section is what you are optimizing):
+---
+{current_prompt.to_template_str() if hasattr(current_prompt, 'to_template_str') else current_prompt.to_str()}
+---
 
 Below is the **Top-{len(top_k_elements)} Trajectory** (past best prompts and their scores):
 {top_k_text}
@@ -662,6 +673,11 @@ class TextGradOptimizer(PromptOptimizer):
 
         meta_prompt = f"""
 You are an expert prompt engineer. You are optimizing task instructions based on improvement suggestions.
+
+The task LLM receives the following prompt template (the instruction section is what you are optimizing):
+---
+{current_prompt.to_template_str() if hasattr(current_prompt, 'to_template_str') else current_prompt.to_str()}
+---
 
 **Current Instructions:**
 {{

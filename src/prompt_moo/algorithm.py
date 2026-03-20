@@ -169,6 +169,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
                     current_prompt,
                     self.task_llm,
                     verbosity=self.verbosity,
+                    input_col_labels=getattr(dataset, "input_col_labels", {}),
                     **self._get_algorithm_context(step),
                 )
                 observer.log_predictions(predictions)
@@ -411,6 +412,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
             prompt,
             self.task_llm,
             verbosity=self.verbosity,
+            input_col_labels=getattr(dataset, "input_col_labels", {}),
             **context_kwargs,
         )
 

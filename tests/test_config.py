@@ -44,23 +44,23 @@ class TestPromptMOODefaults:
     def test_per_role_temperature_defaults(self):
         d = PromptMOODefaults()
         assert d.task_llm_temperature == 0.9
-        assert d.optimizer_llm_temperature == 1.0
+        assert d.optimizer_llm_temperature == 0.9
         assert d.gradient_llm_temperature == 0.9
         assert d.loss_llm_temperature == 0.9
 
     def test_rate_limit_defaults(self):
         d = PromptMOODefaults()
-        assert d.max_parallel_calls == 50
+        assert d.max_parallel_calls == 20
         assert d.max_rpm == 1000
-        assert d.max_input_tpm == 1_000_000
-        assert d.max_output_tpm == 200_000
+        assert d.max_input_tpm == 10_000_000
+        assert d.max_output_tpm == 1_000_000
 
     def test_retry_defaults(self):
         d = PromptMOODefaults()
         assert d.num_retries == 10
         assert d.retry_algorithm == "Fibonacci"
         assert d.retry_wait == 2.0
-        assert d.retry_jitter == 0.3
+        assert d.retry_jitter == 0.7
 
     def test_training_defaults(self):
         d = PromptMOODefaults()
