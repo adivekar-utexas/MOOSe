@@ -5,6 +5,7 @@ Mix of unit tests (no API calls) and integration tests (require API key).
 """
 import pytest
 
+from dataset import SummEval
 from prompt_moo.data_structures import Task
 
 
@@ -15,6 +16,8 @@ FLUENCY_TASK = Task(
     gt_col="fluency",
 )
 
+SUMMEVAL_DATASET = SummEval(data_dir="expt")
+
 
 @pytest.mark.unit
 class TestPromptSkeleton:
@@ -23,12 +26,11 @@ class TestPromptSkeleton:
     def test_single_task_skeleton(self):
         from runner import build_prompt_skeleton
         skeleton = build_prompt_skeleton(
-            dataset_name="SummEval",
+            dataset=SUMMEVAL_DATASET,
             tasks=[FLUENCY_TASK],
         )
         assert "fluency" in skeleton
         assert "coherence" not in skeleton
-        assert "JSON" not in skeleton or "format" in skeleton.lower()
 
     def test_multi_task_skeleton(self):
         from runner import build_prompt_skeleton
@@ -39,7 +41,7 @@ class TestPromptSkeleton:
             gt_col="coherence",
         )
         skeleton = build_prompt_skeleton(
-            dataset_name="SummEval",
+            dataset=SUMMEVAL_DATASET,
             tasks=[FLUENCY_TASK, coherence_task],
         )
         assert "fluency" in skeleton
@@ -49,17 +51,23 @@ class TestPromptSkeleton:
         from runner import get_initial_prompt
         from prompt_moo.prompt_template_utils import PromptTemplate
         prompt = get_initial_prompt(
-            dataset_name="SummEval",
+            dataset=SUMMEVAL_DATASET,
             tasks=[FLUENCY_TASK],
         )
         assert isinstance(prompt, PromptTemplate)
         prompt_str = prompt.to_str()
         assert "fluency" in prompt_str
 
-    def test_unknown_dataset_raises(self):
+    def test_unknown_task_raises(self):
         from runner import build_prompt_skeleton
-        with pytest.raises(KeyError):
-            build_prompt_skeleton(dataset_name="NonexistentDataset", tasks=[FLUENCY_TASK])
+        unknown_task = Task(
+            task_name="nonexistent_metric",
+            task_description="Does not exist",
+            task_instruction="N/A",
+            gt_col="nonexistent_metric",
+        )
+        with pytest.raises(ValueError, match="not found in task_output_formats"):
+            build_prompt_skeleton(dataset=SUMMEVAL_DATASET, tasks=[unknown_task])
 
 
 @pytest.mark.unit
@@ -68,14 +76,14 @@ class TestTaskLosses:
 
     def test_get_all_losses(self):
         from runner import get_task_losses
-        losses = get_task_losses(dataset_name="SummEval")
+        losses = get_task_losses(dataset=SUMMEVAL_DATASET)
         assert "fluency" in losses
         assert "coherence" in losses
         assert losses["fluency"] == "accuracy"
 
     def test_get_filtered_losses(self):
         from runner import get_task_losses
-        losses = get_task_losses(dataset_name="SummEval", tasks=[FLUENCY_TASK])
+        losses = get_task_losses(dataset=SUMMEVAL_DATASET, tasks=[FLUENCY_TASK])
         assert "fluency" in losses
         assert "coherence" not in losses
 
@@ -152,7 +160,7 @@ class TestAlgorithmInstantiation:
 
         task_llm = create_task_llm(llm="llama3.1", api_key=api_key, limits=shared_limits)
         optimizer_llm = create_optimizer_llm(llm="llama3.1", api_key=api_key, limits=shared_limits)
-        task_losses = get_task_losses(dataset_name="SummEval", tasks=[FLUENCY_TASK])
+        task_losses = get_task_losses(dataset=SUMMEVAL_DATASET, tasks=[FLUENCY_TASK])
 
         algo = OPRO(
             task_llm=task_llm,

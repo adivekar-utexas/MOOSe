@@ -202,6 +202,9 @@ class StandardGradientComputer(GradientComputer):
     ) -> str:
         """Build prompt for gradient computation.
 
+        Groups feedback by sample batch so the gradient LLM can see which
+        metrics and critiques correspond to which examples.
+
         Args:
             feedbacks: Batch of feedbacks
             task: Task object
@@ -211,21 +214,33 @@ class StandardGradientComputer(GradientComputer):
         Returns:
             Prompt string for gradient generation
         """
+        from collections import OrderedDict
+
+        groups: OrderedDict[frozenset, Dict[str, list]] = OrderedDict()
+        for fb in feedbacks:
+            key = frozenset(fb.aggregated_from_samples)
+            if key not in groups:
+                groups[key] = {"samples": list(key), "items": []}
+            if isinstance(fb, NumericFeedback):
+                groups[key]["items"].append(
+                    f"  - {fb.metric_name}: {fb.value:.4f} ({fb.optimization_direction})"
+                )
+            elif isinstance(fb, TextualFeedback):
+                groups[key]["items"].append(f"  - Textual: {fb.feedback_text}")
+
+        feedback_sections = []
+        for i, (key, group) in enumerate(groups.items(), 1):
+            header = f"Batch {i} (samples: {', '.join(group['samples'])}):"
+            feedback_sections.append(header + "\n" + "\n".join(group["items"]))
+
         prompt = f"""You are given feedback on the performance of a task: {task.task_name}
 
-Current prompt template instructions:
+Current prompt template:
 {prompt_template.to_str()}
 
-Feedback on performance:
-"""
+Feedback on performance (grouped by sample batch):
+{chr(10).join(feedback_sections) if len(feedback_sections) > 0 else "None"}
 
-        for fb in feedbacks:
-            if isinstance(fb, NumericFeedback):
-                prompt += f"- {fb.metric_name}: {fb.value:.4f} ({fb.optimization_direction})\n"
-            elif isinstance(fb, TextualFeedback):
-                prompt += f"- {fb.feedback_text}\n"
-
-        prompt += """
 Based on this feedback, write the specific sentences or phrases that should be added to, removed from, or changed in the current task instruction.
 Do not give abstract advice (e.g. "add more detail"). Instead, write the concrete instruction text that would fix the identified issues.
 Provide 2-3 specific, ready-to-use instruction edits:
@@ -467,6 +482,9 @@ class GPOGradientComputer(GradientComputer):
         """
         Build a prompt for the LLM to generate text gradients for a task.
 
+        Groups numeric and textual feedback by sample batch so the gradient LLM
+        can see which metrics and critiques correspond to which examples.
+
         Args:
             feedbacks: Batch of CombinedFeedback objects (numeric + textual)
             task: Task object
@@ -476,31 +494,26 @@ class GPOGradientComputer(GradientComputer):
         Returns:
             A string prompt for gradient generation
         """
-        # Extract numeric and textual feedback from combined feedbacks
-        numeric_summary = []
-        textual_summary = []
-
-        for combined_fb in feedbacks:
-            # Add all numeric feedbacks
+        feedback_sections = []
+        for i, combined_fb in enumerate(feedbacks, 1):
+            section_lines = [f"Batch {i} (samples: {', '.join(combined_fb.aggregated_from_samples)}):"]
             for nf in combined_fb.numeric_feedbacks:
-                numeric_summary.append(
-                    f"- {nf.metric_name}: {nf.value:.4f} ({nf.optimization_direction})"
+                section_lines.append(
+                    f"  - {nf.metric_name}: {nf.value:.4f} ({nf.optimization_direction})"
                 )
-            # Add all textual feedbacks
             for tf in combined_fb.textual_feedbacks:
-                textual_summary.append(f"- {tf.feedback_text}")
+                section_lines.append(f"  - Textual: {tf.feedback_text}")
+            if len(combined_fb.numeric_feedbacks) == 0 and len(combined_fb.textual_feedbacks) == 0:
+                section_lines.append("  (no feedback)")
+            feedback_sections.append("\n".join(section_lines))
 
         prompt = f"""You are optimizing the task: {task.task_name}
 
-Current prompt instructions:
+Current prompt template:
 {prompt_template.to_str()}
 
-Feedback on performance:
-Numeric feedback:
-{chr(10).join(numeric_summary) if len(numeric_summary) > 0 else "None"}
-
-Textual feedback:
-{chr(10).join(textual_summary) if len(textual_summary) > 0 else "None"}
+Feedback on performance (grouped by sample batch):
+{chr(10).join(feedback_sections) if len(feedback_sections) > 0 else "None"}
 
 Based on this feedback, suggest how to update or improve the instructions for this task.
 Do not give abstract advice (e.g. "add more detail" or "consider providing examples").
@@ -614,6 +627,7 @@ class TextGradGradientComputer(GradientComputer):
         Build a prompt for the LLM to generate text gradients for a task.
 
         For TextGrad, we only use textual feedback (no numeric metrics).
+        Groups feedback by sample batch for clarity.
 
         Args:
             feedbacks: Batch of feedbacks (should be textual only)
@@ -624,20 +638,29 @@ class TextGradGradientComputer(GradientComputer):
         Returns:
             A string prompt for gradient generation
         """
-        # Extract only textual feedback (TextGrad doesn't use numeric)
-        textual_summary = [
-            f"- {fb.feedback_text}"
-            for fb in feedbacks
-            if isinstance(fb, TextualFeedback)
-        ]
+        from collections import OrderedDict
+
+        groups: OrderedDict[frozenset, Dict[str, list]] = OrderedDict()
+        for fb in feedbacks:
+            if not isinstance(fb, TextualFeedback):
+                continue
+            key = frozenset(fb.aggregated_from_samples)
+            if key not in groups:
+                groups[key] = {"samples": list(key), "items": []}
+            groups[key]["items"].append(f"  - {fb.feedback_text}")
+
+        feedback_sections = []
+        for i, (key, group) in enumerate(groups.items(), 1):
+            header = f"Batch {i} (samples: {', '.join(group['samples'])}):"
+            feedback_sections.append(header + "\n" + "\n".join(group["items"]))
 
         prompt = f"""You are optimizing the task: {task.task_name}
 
-Current prompt instructions:
+Current prompt template:
 {prompt_template.to_str()}
 
-Textual feedback on performance:
-{chr(10).join(textual_summary) if textual_summary else "No feedback available"}
+Textual feedback on performance (grouped by sample batch):
+{chr(10).join(feedback_sections) if len(feedback_sections) > 0 else "No feedback available"}
 
 Based on this textual feedback, suggest how to update or improve the instructions for this task.
 Do not give abstract advice (e.g. "add more detail" or "consider providing examples").
@@ -645,3 +668,205 @@ Instead, write the specific sentences or phrases that should be added to, remove
 Return concrete, ready-to-use instruction text in plain text.
 """
         return prompt
+
+
+class PE2GradientComputer(GradientComputer):
+    """PE2 Gradient Computer: builds the multi-turn Step 1 conversation from
+    the PE2 meta-prompt and generates structured per-example reasoning.
+
+    PE2 does NOT use separate loss feedback.  Instead, it shows the proposal
+    model the raw predictions and ground truths alongside the five structured
+    reasoning questions.  The "gradient" is the model's own structured analysis.
+
+    This component also stores the full conversation prefix (system + task
+    description + acknowledgment + data turn) so the PE2Optimizer can
+    continue the conversation for Step 2.
+    """
+
+    aliases = ["pe2"]
+
+    def compute(
+        self,
+        feedbacks: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]],
+        prompt_template: PromptTemplate,
+        tasks: List[Task],
+        llm_pool: Any,
+        gradient_batch_size: int,
+        verbosity: int = 1,
+        **kwargs,
+    ) -> Dict[Task, List[TextGradient]]:
+        predictions = kwargs.get("predictions")
+        ground_truths = kwargs.get("ground_truths")
+        if predictions is None or ground_truths is None:
+            raise ValueError(
+                "PE2GradientComputer requires 'predictions' and 'ground_truths' in kwargs"
+            )
+
+        full_template: str = kwargs.get(
+            "full_template",
+            "{{prompt}}\n{{input}}",
+        )
+        batch_size_shown: int = kwargs.get("pe2_batch_size", 2)
+
+        step1_prompt = self._build_pe2_step1_prompt(
+            predictions=predictions,
+            ground_truths=ground_truths,
+            tasks=tasks,
+            prompt_template=prompt_template,
+            full_template=full_template,
+            batch_size_shown=batch_size_shown,
+        )
+
+        prompts = apply_prompt_suffix([step1_prompt], llm_pool)
+        responses = llm_pool.call_llm_batch(
+            prompts=prompts, verbosity=verbosity
+        ).result(timeout=promptmoo_config.defaults.batch_invocation_timeout)
+
+        reasoning_text = responses[0] if len(responses) > 0 else ""
+
+        pe2_conversation = kwargs.get("_pe2_conversation", {})
+        pe2_conversation["step1_prompt"] = step1_prompt
+        pe2_conversation["step1_reasoning"] = reasoning_text
+
+        combined_gradient = TextGradient(
+            task_name="all_tasks",
+            gradient_text=reasoning_text,
+            based_on_feedbacks=[],
+            gradient_prompt=step1_prompt,
+        )
+
+        result: Dict[Task, List[TextGradient]] = {}
+        for task in tasks:
+            result[task] = [combined_gradient]
+        return result
+
+    def _build_pe2_step1_prompt(
+        self,
+        *,
+        predictions: List,
+        ground_truths: List,
+        tasks: List[Task],
+        prompt_template: PromptTemplate,
+        full_template: str,
+        batch_size_shown: int,
+    ) -> str:
+        """Build the PE2 Step 1 prompt: the full multi-turn conversation
+        serialized as a single string (system + task description +
+        acknowledgment + data with five-question template).
+        """
+        current_prompt_text = prompt_template.to_str()
+
+        examples_text = self._format_examples(
+            predictions=predictions,
+            ground_truths=ground_truths,
+            tasks=tasks,
+            max_examples=batch_size_shown,
+        )
+
+        num_examples = min(batch_size_shown, len(predictions))
+
+        prompt = f"""[System] You are a helpful assistant.
+
+[User]
+A prompt is a text paragraph that outlines the expected actions and instructs the model to generate a specific output. This prompt is concatenated with the input text, and the model then creates the required output.
+
+In our collaboration, we'll work together to refine a prompt. The process consists of two main steps:
+
+## Step 1
+I will provide you with the current prompt, how the prompt is concatenated with the input text (i.e., "full template"), along with {num_examples} example(s) that are associated with this prompt. Each example contains the input, the final answer produced by the model, and the ground-truth label to the input. Your task is to analyze the examples, determining whether the existing prompt is describing the task reflected by these examples precisely, and suggest changes to the prompt.
+
+## Step 2
+Next, you will carefully review your reasoning in step 1, integrate the insights to craft a new, optimized prompt. Some extra instructions will be provided too.
+
+[Assistant]
+Sure, I'd be happy to help you with this prompt engineering problem. Please provide me with the current prompt and the examples you have.
+
+[User]
+## Prompt
+{current_prompt_text}
+
+## Full Template
+This describes how the prompt of interest is concatenated with the input text. The prompt may appear before the input text, or after the input text. Optionally the full template may contain other template information.
+```
+{full_template}
+```
+
+## Examples
+{examples_text}
+
+## Instructions
+For some of these examples, the output does not match with the label. This may be due to the prompt being misleading or not describing the task precisely.
+
+Please examine the example(s) carefully. Note that the ground-truth labels are __absolutely correct__, but the prompts (task descriptions) may be incorrect and need modification. For each example, provide reasoning according to the following template:
+
+### Example <id>
+Input: <input summary>
+Output: <model output>
+Label: <ground-truth label>
+Is the output correct compared to the label: <yes or no, and your reasoning>
+Is the output correctly following the given prompt: <yes or no, and your reasoning>
+Is the prompt correctly describing the task shown by the input-label pair: <yes or no, and your reasoning>
+To output the correct label, is it necessary to edit the prompt: <yes or no, and your reasoning>
+If yes, provide detailed analysis and actionable suggestions to edit the prompt: <analysis and suggestions>"""
+
+        return prompt
+
+    def _format_examples(
+        self,
+        *,
+        predictions: List,
+        ground_truths: List,
+        tasks: List[Task],
+        max_examples: int,
+    ) -> str:
+        """Format prediction/ground-truth pairs for the PE2 examples section.
+
+        Prioritizes failure examples (hard negative sampling) following
+        the default PE2 configuration.
+        """
+        failures = []
+        successes = []
+
+        for pred, gt in zip(predictions, ground_truths):
+            is_failure = False
+            for task in tasks:
+                pred_val = pred.task_outputs.get(task.task_name)
+                gt_val = gt.ground_truths.get(task.task_name)
+                if pred_val is not None and gt_val is not None and pred_val != gt_val:
+                    is_failure = True
+                    break
+            if is_failure:
+                failures.append((pred, gt))
+            else:
+                successes.append((pred, gt))
+
+        selected = failures[:max_examples]
+        if len(selected) < max_examples:
+            selected.extend(successes[: max_examples - len(selected)])
+
+        lines = []
+        for idx, (pred, gt) in enumerate(selected, 1):
+            lines.append(f"### Example {idx}")
+
+            input_parts = []
+            for col, val in gt.inputs.items():
+                text = str(val)
+                if len(text) > 300:
+                    text = text[:300] + "..."
+                input_parts.append(f"{col}: {text}")
+            lines.append("Input: " + "; ".join(input_parts))
+
+            output_parts = []
+            for task in tasks:
+                val = pred.task_outputs.get(task.task_name, "N/A")
+                output_parts.append(f"{task.task_name}={val}")
+            lines.append("Output: " + ", ".join(output_parts))
+
+            label_parts = []
+            for task in tasks:
+                val = gt.ground_truths.get(task.task_name, "N/A")
+                label_parts.append(f"{task.task_name}={val}")
+            lines.append("Label: " + ", ".join(label_parts))
+            lines.append("")
+
+        return "\n".join(lines)

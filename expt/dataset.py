@@ -30,10 +30,10 @@ class SummEval(Dataset):
     )
 
     task_output_formats: ClassVar[dict] = {
-        "fluency": "1 (worst) | 2 | 3 | 4 | 5 (best)",
-        "relevance": "1 (worst) | 2 | 3 | 4 | 5 (best)",
-        "coherence": "1 (worst) | 2 | 3 | 4 | 5 (best)",
-        "consistency": "1 (worst) | 2 | 3 | 4 | 5 (best)",
+        "fluency": "<1-5>",
+        "relevance": "<1-5>",
+        "coherence": "<1-5>",
+        "consistency": "<1-5>",
     }
 
     task_losses: ClassVar[dict] = {

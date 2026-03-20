@@ -44,7 +44,7 @@ try:
 except (ImportError, AttributeError):
     pass
 
-from prompt_moo.algorithm import GPO, OPRO, TextGrad
+from prompt_moo.algorithm import GPO, OPRO, PE2, TextGrad
 from prompt_moo.config import promptmoo_config
 from prompt_moo.data_input import Dataset
 from prompt_moo.data_structures import Task
@@ -799,6 +799,16 @@ class AlgorithmRunner(Worker):
                     optimizer_llm=optimizer_llm,
                     task_losses=task_losses,
                     k=5,
+                    **common_params,
+                )
+            elif algo_name == "pe2":
+                algo = PE2(
+                    task_llm=task_llm,
+                    gradient_llm=optimizer_llm,
+                    optimizer_llm=optimizer_llm,
+                    task_losses=task_losses,
+                    pe2_batch_size=kwargs.get("pe2_batch_size", 2),
+                    max_prompt_tokens=kwargs.get("max_prompt_tokens", 50),
                     **common_params,
                 )
             else:
