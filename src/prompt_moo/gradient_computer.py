@@ -524,10 +524,20 @@ Return concrete, ready-to-use instruction text in plain text.
 
 
 class TextGradGradientComputer(GradientComputer):
-    """
-    TextGrad-specific Gradient Computer:
-    - Generates textual gradients from textual feedback only
-    - Uses LLM to refine and structure feedback into actionable improvement suggestions
+    """TextGrad-specific Gradient Computer (Yuksekgonul et al., 2024).
+
+    Implements the backward operator ``∇_LLM(variable, successor, ∂L/∂successor)``
+    from the paper.  For each per-instance feedback, the gradient LLM sees:
+
+    - ``<LM_SYSTEM_PROMPT>``: the current prompt template (the *variable*)
+    - ``<LM_INPUT>``:  the input data for this instance
+    - ``<LM_OUTPUT>``: the task LLM's prediction (the *successor*)
+    - ``<OBJECTIVE_FUNCTION>``: the loss LLM's criticism (∂L/∂successor)
+    - ``<VARIABLE>``: the specific instruction text to give feedback on
+
+    Must be used with ``gradient_batch_size=1`` so each instance gets its own
+    gradient computation, matching the paper's per-instance backward pass that
+    are concatenated via ``tg.sum``.
     """
 
     aliases = ["textgrad"]
@@ -542,21 +552,20 @@ class TextGradGradientComputer(GradientComputer):
         verbosity: int = 1,
         **kwargs,
     ) -> Dict[Task, List[TextGradient]]:
-        """
-        Compute TextGrad-style gradients from textual feedbacks.
+        predictions = kwargs.get("predictions")
+        ground_truths = kwargs.get("ground_truths")
 
-        Args:
-            feedbacks: Textual feedbacks from loss computer
-            prompt_template: Current prompt
-            tasks: Task definitions
-            llm_pool: LLM pool to generate textual gradients
-            gradient_batch_size: Number of feedbacks per gradient computation
-            verbosity: 0=silent, 1=default, 2=detailed, 3=debug (with LLM I/O)
-            **kwargs: Algorithm-specific context
+        pred_by_sample = {}
+        if predictions is not None:
+            for p in predictions:
+                pred_by_sample[p.sample_id] = p
+        gt_by_sample = {}
+        if ground_truths is not None:
+            for g in ground_truths:
+                gt_by_sample[g.sample_id] = g
 
-        Returns:
-            Dict mapping task keys to lists of TextGradient
-        """
+        input_col_labels: Dict[str, str] = kwargs.get("input_col_labels", {})
+
         result = {}
 
         for task, feedback_list in feedbacks.items():
@@ -564,24 +573,23 @@ class TextGradGradientComputer(GradientComputer):
                 result[task] = []
                 continue
 
-            # Batch feedbacks for gradient computation
             feedback_batches = self._batch_feedbacks(
                 feedbacks=feedback_list,
                 batch_size=gradient_batch_size,
             )
 
-            # Build all gradient prompts first
             prompts = []
             for fb_batch in feedback_batches:
-                grad_prompt = self._build_gradient_prompt(
+                grad_prompt = self._build_textgrad_gradient_prompt(
                     feedbacks=fb_batch,
                     task=task,
                     prompt_template=prompt_template,
-                    tasks=tasks,
+                    pred_by_sample=pred_by_sample,
+                    gt_by_sample=gt_by_sample,
+                    input_col_labels=input_col_labels,
                 )
                 prompts.append(grad_prompt)
 
-            # Call LLM with all prompts in a single batch
             gradients = []
             if len(prompts) > 0:
                 try:
@@ -615,58 +623,82 @@ class TextGradGradientComputer(GradientComputer):
 
         return result
 
-    def _build_gradient_prompt(
-        self,
+    @staticmethod
+    def _build_textgrad_gradient_prompt(
         *,
         feedbacks: List[Union[NumericFeedback, TextualFeedback]],
         task: Task,
         prompt_template: PromptTemplate,
-        tasks: List[Task],
+        pred_by_sample: Dict[str, Any],
+        gt_by_sample: Dict[str, Any],
+        input_col_labels: Dict[str, str],
     ) -> str:
+        """Build a TextGrad backward-pass prompt following the paper's
+        ``∇_LLM(variable, successor, ∂L/∂successor)`` operator.
+
+        The prompt uses the paper's tag convention so the gradient LLM sees the
+        full forward-pass conversation alongside the downstream criticism.
         """
-        Build a prompt for the LLM to generate text gradients for a task.
+        current_instruction = ""
+        instruction_dict = getattr(prompt_template, "instruction", None)
+        if isinstance(instruction_dict, dict):
+            current_instruction = instruction_dict.get(
+                task.task_name, task.task_instruction
+            )
+        else:
+            current_instruction = task.task_instruction
 
-        For TextGrad, we only use textual feedback (no numeric metrics).
-        Groups feedback by sample batch for clarity.
+        prompt = (
+            "You are the gradient (feedback) engine in an optimization system. "
+            "Your job is to give constructive criticism to a prompt variable, "
+            "given how it was used and the downstream evaluation.\n"
+            "DO NOT propose a new version of the variable; only describe "
+            "what should change and why.\n\n"
+        )
 
-        Args:
-            feedbacks: Batch of feedbacks (should be textual only)
-            task: Task object
-            prompt_template: Current prompt template
-            tasks: List of all tasks
+        prompt += "You will give feedback to a variable with the following role: "
+        prompt += f"<ROLE>instruction for the '{task.task_name}' task in the system prompt</ROLE>\n\n"
 
-        Returns:
-            A string prompt for gradient generation
-        """
-        from collections import OrderedDict
-
-        groups: OrderedDict[frozenset, Dict[str, list]] = OrderedDict()
         for fb in feedbacks:
             if not isinstance(fb, TextualFeedback):
                 continue
-            key = frozenset(fb.aggregated_from_samples)
-            if key not in groups:
-                groups[key] = {"samples": list(key), "items": []}
-            groups[key]["items"].append(f"  - {fb.feedback_text}")
 
-        feedback_sections = []
-        for i, (key, group) in enumerate(groups.items(), 1):
-            header = f"Batch {i} (samples: {', '.join(group['samples'])}):"
-            feedback_sections.append(header + "\n" + "\n".join(group["items"]))
+            sample_ids = fb.aggregated_from_samples
+            for sid in sample_ids:
+                pred_obj = pred_by_sample.get(sid)
+                gt_obj = gt_by_sample.get(sid)
 
-        prompt = f"""You are optimizing the task: {task.task_name}
+                prompt += "Here is a conversation with the task LLM:\n\n"
+                prompt += f"<LM_SYSTEM_PROMPT>\n{prompt_template.to_str()}\n</LM_SYSTEM_PROMPT>\n\n"
 
-Current prompt template:
-{prompt_template.to_str()}
+                if gt_obj is not None:
+                    prompt += "<LM_INPUT>\n"
+                    for col, val in gt_obj.inputs.items():
+                        label = input_col_labels.get(col, col)
+                        text = str(val)
+                        if len(text) > 500:
+                            text = text[:500] + "..."
+                        prompt += f"{label}: {text}\n"
+                    prompt += "</LM_INPUT>\n\n"
 
-Textual feedback on performance (grouped by sample batch):
-{chr(10).join(feedback_sections) if len(feedback_sections) > 0 else "No feedback available"}
+                if pred_obj is not None:
+                    pred_val = pred_obj.task_outputs.get(task.task_name, "N/A")
+                    prompt += f"<LM_OUTPUT>\n{task.task_name}: {pred_val}\n</LM_OUTPUT>\n\n"
 
-Based on this textual feedback, suggest how to update or improve the instructions for this task.
-Do not give abstract advice (e.g. "add more detail" or "consider providing examples").
-Instead, write the specific sentences or phrases that should be added to, removed from, or changed in the current instruction to address the issues in the feedback.
-Return concrete, ready-to-use instruction text in plain text.
-"""
+            prompt += (
+                f"<OBJECTIVE_FUNCTION>\n{fb.feedback_text}\n</OBJECTIVE_FUNCTION>\n\n"
+            )
+
+        prompt += (
+            f"We are interested in giving feedback to the instruction for '{task.task_name}'. "
+            f"Specifically, give feedback to the following span:\n\n"
+            f"<VARIABLE>{current_instruction}</VARIABLE>\n\n"
+            f"Given the conversation above and the objective function feedback, "
+            f"describe how this instruction could be improved. "
+            f"Be specific: reference the input data and the model's output to explain "
+            f"what the instruction should say differently."
+        )
+
         return prompt
 
 

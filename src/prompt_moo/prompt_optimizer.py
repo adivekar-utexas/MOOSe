@@ -641,14 +641,21 @@ The JSON structure should be:
 
 
 class TextGradOptimizer(PromptOptimizer):
-    """
-    TextGrad-Specific Prompt Optimizer:
-    1. Takes textual gradients from gradient computer
-    2. Generates updated instruction based on gradients
-    3. Returns new prompt with improved instructions
+    """TextGrad-Specific Prompt Optimizer (Yuksekgonul et al., 2024).
 
-    Unlike GPO, TextGrad focuses on direct instruction updates based on
-    natural language criticism without trajectory or step size scheduling.
+    Implements the TGD.step operator from the paper.  The optimizer sees:
+
+    - ``<ROLE>``: the role of the variable being improved
+    - ``<VARIABLE>``: the current instruction text for each task
+    - ``<CONTEXT>``: a concrete forward-pass example (``<LM_SYSTEM_PROMPT>``,
+      ``<LM_INPUT>``, ``<LM_OUTPUT>``) so the optimizer understands how the
+      prompt is actually used
+    - ``<FEEDBACK>``: the concatenated per-instance textual gradients
+
+    Per-instance gradients are newline-concatenated (the textual analog of
+    ``tg.sum``), matching the paper: "gradients propagating from multiple
+    instances are concatenated together, thus the optimizer sees all of the
+    feedback."
     """
 
     aliases: ClassVar[List[str]] = ["textgrad"]
@@ -661,21 +668,12 @@ class TextGradOptimizer(PromptOptimizer):
         tasks: List[Task],
         **kwargs: Dict[str, Any],
     ) -> str:
-        """Create TextGrad meta-prompt based on current instructions and gradients.
+        predictions = kwargs.get("predictions", [])
+        ground_truths = kwargs.get("ground_truths", [])
+        input_col_labels: Dict[str, str] = kwargs.get("input_col_labels", {})
 
-        Args:
-            gradients: Textual gradients for each task
-            current_prompt: Current prompt template
-            tasks: List of tasks
-            **kwargs: Unused
-
-        Returns:
-            Meta-prompt string
-        """
-        # Format gradients for meta-prompt
         gradient_text = self._format_gradients_for_meta_prompt(gradients)
 
-        # Get current instructions
         current_instructions = current_prompt.instruction
         current_instructions_text = "\n".join(
             [
@@ -684,7 +682,13 @@ class TextGradOptimizer(PromptOptimizer):
             ]
         )
 
-        # Example instruction placeholders
+        context_block = self._build_context_block(
+            predictions=predictions,
+            ground_truths=ground_truths,
+            prompt_template=current_prompt,
+            input_col_labels=input_col_labels,
+        )
+
         example_instruction = ",\n".join(
             [
                 f'        "{task.task_name}": "Improved instruction for {task.task_name} based on the feedback provided."'
@@ -692,24 +696,29 @@ class TextGradOptimizer(PromptOptimizer):
             ]
         )
 
-        meta_prompt = f"""
-You are an expert prompt engineer. You are optimizing task instructions based on improvement suggestions.
+        meta_prompt = f"""You are part of an optimization system that improves text. You will receive feedback and use it to improve the variable. Pay attention to the role description and context.
+
+<ROLE>task instructions in the system prompt to a language model</ROLE>
 
 The task LLM receives the following prompt template (the instruction section is what you are optimizing):
 ---
 {current_prompt.to_template_str() if hasattr(current_prompt, "to_template_str") else current_prompt.to_str()}
 ---
 
-**Current Instructions:**
+**Current Instructions (the <VARIABLE> to improve):**
+<VARIABLE>
 {{
 {current_instructions_text}
 }}
+</VARIABLE>
 
-**Improvement Suggestions:**
+{context_block}
+
+<FEEDBACK>
 {gradient_text}
+</FEEDBACK>
 
-Based on the suggestions above, generate improved instructions for each task.
-Update the instructions to address the issues and incorporate the recommendations.
+Improve the instructions using the feedback provided in <FEEDBACK> tags.
 
 Generate exactly ONE improved instruction set **as a single JSON dictionary only**.
 Do not include any text outside the JSON.
@@ -719,8 +728,7 @@ The JSON structure should be:
   "instructions": {{
 {example_instruction}
   }}
-}}
-        """.strip()
+}}""".strip()
 
         return meta_prompt
 
@@ -731,19 +739,6 @@ The JSON structure should be:
         tasks: List[Task],
         **kwargs: Dict[str, Any],
     ) -> Dict[str, str]:
-        """Parse TextGrad meta-prompt response.
-
-        Args:
-            response: Raw LLM response
-            tasks: List of tasks
-            **kwargs: Unused
-
-        Returns:
-            Dict mapping task names to new instructions
-
-        Raises:
-            ValueError: If parsing fails
-        """
         json_str = response.strip().replace("{{", "{").replace("}}", "}")
         start = json_str.find("{")
         end = json_str.rfind("}") + 1
@@ -789,29 +784,66 @@ The JSON structure should be:
                 f"[TextGradOptimizer] Failed to parse candidate instructions from response:\n{response}"
             )
 
-        # Return instructions for each task
         return {
             task.task_name: candidate.get(task.task_name, task.task_instruction)
             for task in tasks
         }
 
+    @staticmethod
     def _format_gradients_for_meta_prompt(
-        self,
         gradients: Dict[Task, List[TextGradient]],
     ) -> str:
-        """Format gradients into readable text for meta-prompt.
-
-        Args:
-            gradients: Dict mapping tasks to their gradients
-
-        Returns:
-            Formatted string of gradients
-        """
+        """Concatenate per-instance gradients with newlines (tg.sum analog)."""
         formatted: List[str] = []
         for task, grad_list in gradients.items():
-            gtext = " ".join(g.gradient_text for g in grad_list)
-            formatted.append(f"Task '{task.task_name}':\n  {gtext}")
+            task_header = f"Feedback for task '{task.task_name}':"
+            per_instance = [f"  - {g.gradient_text}" for g in grad_list]
+            formatted.append(task_header + "\n" + "\n".join(per_instance))
         return "\n\n".join(formatted)
+
+    @staticmethod
+    def _build_context_block(
+        *,
+        predictions: list,
+        ground_truths: list,
+        prompt_template: PromptTemplate,
+        input_col_labels: Dict[str, str],
+    ) -> str:
+        """Build a <CONTEXT> block showing one concrete forward-pass example.
+
+        The paper's TGD optimizer prompt includes the full conversation
+        (<LM_SYSTEM_PROMPT>, <LM_INPUT>, <LM_OUTPUT>) so the optimizer can
+        see how the prompt was actually used.  We show the first available
+        example.
+        """
+        if len(predictions) == 0 or len(ground_truths) == 0:
+            return ""
+
+        pred = predictions[0]
+        gt = ground_truths[0]
+
+        lines = ["<CONTEXT>", "", "Here is a representative conversation:", ""]
+        lines.append(f"<LM_SYSTEM_PROMPT>\n{prompt_template.to_str()}\n</LM_SYSTEM_PROMPT>")
+        lines.append("")
+
+        lines.append("<LM_INPUT>")
+        for col, val in gt.inputs.items():
+            label = input_col_labels.get(col, col)
+            text = str(val)
+            if len(text) > 500:
+                text = text[:500] + "..."
+            lines.append(f"{label}: {text}")
+        lines.append("</LM_INPUT>")
+        lines.append("")
+
+        lines.append("<LM_OUTPUT>")
+        for task_name, val in pred.task_outputs.items():
+            lines.append(f"{task_name}: {val}")
+        lines.append("</LM_OUTPUT>")
+        lines.append("")
+        lines.append("</CONTEXT>")
+
+        return "\n".join(lines)
 
 
 class PE2Optimizer(PromptOptimizer):
