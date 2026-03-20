@@ -90,18 +90,47 @@ class MultiObjectivePromptTemplate(PromptTemplate):
         }
 
     def to_str(self) -> str:
-        """Convert the template to a string.
+        """Convert the template to a complete prompt string for the task LLM.
+
+        The instruction dict (which the optimizer updates each step) is the
+        single source of per-task guidance.  Task names are listed once; the
+        frozen ``task_description`` is deliberately omitted to avoid competing
+        with the mutable instruction.
 
         Returns:
-            Formatted prompt string with all tasks and instructions
+            Formatted prompt string with skeleton and per-task instructions.
         """
-        tasks_str = "\n".join([f"- {str(t)}" for t in self.tasks])
-        instr_str = "\n".join(f"{k} : {v}" for k, v in self.instruction.items())
+        task_names = [t.task_name for t in self.tasks]
+        if len(task_names) == 1:
+            tasks_header = f"## Task: {task_names[0]}"
+        else:
+            tasks_header = "## Tasks: " + ", ".join(task_names)
+
+        instr_lines = []
+        for task_name, instr_text in self.instruction.items():
+            instr_lines.append(f"- {task_name}: {instr_text}")
+        instr_str = "\n".join(instr_lines)
+
         return (
             f"{self.skeleton.strip()}\n\n"
-            f"## Tasks:\n {tasks_str}\n\n"
-            f"## Instruction:\n {instr_str}\n"
+            f"{tasks_header}\n\n"
+            f"## Instructions:\n{instr_str}\n"
         )
+
+    def to_template_str(self) -> str:
+        """Render the prompt template with placeholders instead of real data.
+
+        Used by optimizer meta-prompts so the optimizer LLM can see the full
+        structure of the prompt the task LLM receives, without exposing actual
+        data points (which would cause overfitting).
+
+        Returns:
+            Template string with ``{input_col_name}`` placeholders for data.
+        """
+        prompt_body = self.to_str()
+        prompt_body += "\n## Sample Point\n"
+        prompt_body += "(input data will be inserted here)\n"
+        return prompt_body
 
 
 TemplateTypes = AutoEnum.create("TemplateTypes", ["UNI", "MULTI"])

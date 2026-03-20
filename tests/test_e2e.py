@@ -409,7 +409,7 @@ class TestSharedLimitsE2E:
         4. Verify all 10 calls complete (proves no deadlock)
         """
         from concurry import CallLimit, LimitSet, RateLimit, ResourceLimit
-        from runner import LLM_CONFIGS, _build_provider_params, _build_retry_config
+        from runner import LLM_CONFIGS, _build_litellm_params, _build_retry_config
         from slowburn import SlowBurnLLM
 
         cfg = promptmoo_config.defaults
@@ -438,7 +438,11 @@ class TestSharedLimitsE2E:
             temperature=0.1,
             max_tokens=50,
             timeout=60.0,
-            litellm_params=_build_provider_params(providers) or {},
+            litellm_params=_build_litellm_params(
+                providers=providers,
+                model_name=model_name,
+                reasoning=False,
+            ),
         )
 
         worker_b = SlowBurnLLM.options(
@@ -452,7 +456,11 @@ class TestSharedLimitsE2E:
             temperature=0.1,
             max_tokens=50,
             timeout=60.0,
-            litellm_params=_build_provider_params(providers) or {},
+            litellm_params=_build_litellm_params(
+                providers=providers,
+                model_name=model_name,
+                reasoning=False,
+            ),
         )
 
         try:

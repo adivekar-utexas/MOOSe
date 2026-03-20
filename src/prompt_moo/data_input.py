@@ -1,6 +1,6 @@
 import os
 from abc import ABC, abstractmethod
-from typing import ClassVar, List, Optional
+from typing import ClassVar, Dict, List, Optional
 
 import pandas as pd
 from morphic import Registry, Typed
@@ -20,6 +20,12 @@ class Dataset(Typed, Registry, ABC):
     # Task output format specifications for dynamic prompt generation
     # Maps task_name -> output format string (e.g., "1|2|3|4|5" or '"option1" | "option2"')
     task_output_formats: ClassVar[dict] = {}
+
+    # Human-readable labels for input columns used in the task LLM prompt.
+    # Maps raw column name -> display label shown to the task LLM.
+    # Subclasses MUST override this so the task prompt uses meaningful labels
+    # instead of raw DataFrame column names.
+    input_col_labels: ClassVar[Dict[str, str]] = {}
 
     data_dir: str
 
