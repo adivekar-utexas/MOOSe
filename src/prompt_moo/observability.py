@@ -160,8 +160,10 @@ class ObservabilityManager:
             try:
                 with open(self.steps_jsonl_path, "r") as f:
                     self._total_steps_logged = sum(1 for line in f if line.strip())
-            except Exception:
-                pass
+            except Exception as e:
+                raise IOError(
+                    f"Could not read steps_summary.jsonl:\n{format_exception_msg(e)}"
+                ) from e
 
         with open(self.summary_path, "w") as f:
             json.dump(
@@ -267,8 +269,10 @@ class ObservabilityManager:
                         for elem in trajectory.get_topk()
                     ]
                     serialized_context["trajectory_k"] = trajectory.k
-                except Exception:
-                    serialized_context["trajectory"] = str(value)
+                except Exception as e:
+                    raise RuntimeError(
+                        f"Failed to serialize trajectory:\n{format_exception_msg(e)}"
+                    ) from e
             elif key == "batch":
                 continue
             else:
@@ -299,8 +303,10 @@ class ObservabilityManager:
                     ]
                     serialized_state["trajectory_k"] = trajectory.k
                     serialized_state["trajectory_size"] = len(trajectory)
-                except Exception:
-                    serialized_state["trajectory"] = str(value)
+                except Exception as e:
+                    raise RuntimeError(
+                        f"Failed to serialize trajectory state:\n{format_exception_msg(e)}"
+                    ) from e
             else:
                 serialized_state[key] = value
 
@@ -368,23 +374,25 @@ class ObservabilityManager:
             step: Step number.
             results: Evaluation results dictionary.
         """
-        prompt: str = results.get("task_prompt", "")
-        preds: List[PredictionResult] = results.get("prompt_predictions", [])
-        inputs: List[Any] = results.get("dataset_inputs", [])
+        prompt: str = results["task_prompt"]
+        preds: List[PredictionResult] = results["prompt_predictions"]
+        inputs: List[Any] = results["dataset_inputs"]
 
         pred_map = {p.sample_id: p for p in preds}
         input_map = {s.sample_id: s for s in inputs}
 
         flattened = []
         for sid, sample in input_map.items():
-            pred_obj = pred_map.get(sid)
-            pred_outputs = pred_obj.task_outputs if pred_obj else {}
+            pred_obj: Optional[PredictionResult] = pred_map.get(sid)
+            if pred_obj is None:
+                raise ValueError(f"No prediction found for sample {sid}")
+            pred_outputs = pred_obj.task_outputs
 
             ground_truths = sample.ground_truths
             ground_truth_flat = {f"gt_{k}": v for k, v in ground_truths.items()}
             pred_flat = {f"pred_{k}": v for k, v in pred_outputs.items()}
 
-            raw_response = pred_obj.raw_response if pred_obj else None
+            raw_response = pred_obj.raw_response
 
             row = {
                 "step": step,
@@ -436,15 +444,17 @@ class ObservabilityManager:
         print(f"[Observer] Wrote step {step} → {step_parquet_path}")
 
         step_entry = {
-            "step": self.current_step_data.get("step"),
-            "timestamp": self.current_step_data.get("timestamp"),
+            "step": self.current_step_data["step"],
+            "timestamp": self.current_step_data["timestamp"],
             "has_evaluation": "evaluation" in self.current_step_data,
         }
         try:
             with open(self.steps_jsonl_path, "a") as f:
                 f.write(json.dumps(step_entry) + "\n")
         except Exception as e:
-            print(f"[Observer] Warning: could not append to steps_summary.jsonl: {e}")
+            raise IOError(
+                f"Could not append to steps_summary.jsonl:\n{format_exception_msg(e)}"
+            ) from e
 
         self.current_step_data = {}
 
@@ -454,10 +464,16 @@ class ObservabilityManager:
     def log_error(self, step: int, error: str) -> None:
         """Log an error for the current run.
 
+        This is a last-resort handler called when the training loop itself has
+        failed.  It must NOT raise — doing so would mask the original error.
+        Failures here are printed to stderr as a best-effort fallback.
+
         Args:
             step: Step number where error occurred.
             error: Error message.
         """
+        import sys
+
         error_at = datetime.now().isoformat()
         try:
             error_entry = {
@@ -469,7 +485,12 @@ class ObservabilityManager:
             with open(self.steps_jsonl_path, "a") as f:
                 f.write(json.dumps(error_entry) + "\n")
         except Exception as e:
-            print(f"[Observer] Error JSONL append failed: {e}")
+            print(
+                f"[Observer] CRITICAL: Error JSONL append failed "
+                f"(original error at step {step} may be lost):\n"
+                f"{format_exception_msg(e)}",
+                file=sys.stderr,
+            )
 
         try:
             with open(self.summary_path, "r") as f:
@@ -481,10 +502,13 @@ class ObservabilityManager:
 
             with open(self.summary_path, "w") as f:
                 json.dump(summary, f, indent=2)
-
-            print(f"[Observer] Error logged → {self.summary_path}")
         except Exception as e:
-            print(f"[Observer] Error summary update failed: {e}")
+            print(
+                f"[Observer] CRITICAL: Error summary update failed "
+                f"(original error at step {step} may be lost):\n"
+                f"{format_exception_msg(e)}",
+                file=sys.stderr,
+            )
 
     # ------------------------------------------------------------------
     # Finalization

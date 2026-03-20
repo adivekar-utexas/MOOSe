@@ -9,8 +9,10 @@ from typing import Any, ClassVar, Dict, List, Optional, Tuple, Union
 
 import numpy as np
 from morphic import Registry, Typed
+from morphic.typed import format_exception_msg
 from sklearn.metrics import f1_score
 
+from .config import promptmoo_config
 from .data_structures import (
     DatasetSample,
     NumericFeedback,
@@ -18,7 +20,6 @@ from .data_structures import (
     Task,
     TextualFeedback,
 )
-from .config import promptmoo_config
 from .llm_utils import apply_prompt_suffix
 
 # Export validator for use when creating LLM pools
@@ -113,7 +114,11 @@ class TaskLevelLossComputer(LossComputer):
         Returns:
             Dict mapping task_name to list of feedback objects
         """
-        loss_functions = kwargs.get("loss_functions", {})
+        loss_functions = kwargs.get("loss_functions")
+        if loss_functions is None:
+            raise ValueError(
+                f"{self.__class__.__name__}.compute() requires 'loss_functions' in kwargs"
+            )
         result = {}
 
         for task in tasks:
@@ -165,19 +170,22 @@ class TaskLevelLossComputer(LossComputer):
                             prompts=prompts, verbosity=verbosity
                         ).result(timeout=cfg.batch_invocation_timeout)
 
-                        for (pred_batch, _gt_batch), response in zip(
-                            task_batches, responses
+                        for (pred_batch, _gt_batch), prompt, response in zip(
+                            task_batches, prompts, responses
                         ):
                             sample_ids = [p.sample_id for p in pred_batch]
                             textual = TextualFeedback(
                                 task_name=task.task_name,
                                 feedback_text=response,
                                 aggregated_from_samples=sample_ids,
-                                feedback_prompt=None,
+                                feedback_prompt=prompt,
                             )
                             feedbacks.append(textual)
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        raise RuntimeError(
+                            f"{self.__class__.__name__}: textual feedback LLM call "
+                            f"failed for task {task.task_name}:\n{format_exception_msg(e)}"
+                        ) from e
 
             result[task] = feedbacks
 
@@ -251,8 +259,11 @@ class TaskLevelLossComputer(LossComputer):
                 optimization_direction=direction,
                 aggregated_from_samples=sample_ids,
             )
-        except Exception:
-            return None
+        except Exception as e:
+            raise RuntimeError(
+                f"{self.__class__.__name__}: numeric loss computation "
+                f"failed for task {task.task_name} ({metric_name}):\n{format_exception_msg(e)}"
+            ) from e
 
     def _compute_accuracy(
         self,
@@ -367,7 +378,11 @@ class OPROLossComputer(LossComputer):
         if llm_pool is not None:
             pass  # Ignore, don't assert to allow flexibility
 
-        loss_functions = kwargs.get("loss_functions", {})
+        loss_functions = kwargs.get("loss_functions")
+        if loss_functions is None:
+            raise ValueError(
+                f"{self.__class__.__name__}.compute() requires 'loss_functions' in kwargs"
+            )
         result = {}
 
         # Use TaskLevelLossComputer's methods
@@ -430,7 +445,11 @@ class GPOLossComputer(LossComputer):
         - Textual feedback if llm_pool is provided and enabled for that task
         """
 
-        loss_functions = kwargs.get("loss_functions", {})
+        loss_functions = kwargs.get("loss_functions")
+        if loss_functions is None:
+            raise ValueError(
+                f"{self.__class__.__name__}.compute() requires 'loss_functions' in kwargs"
+            )
         if verbosity >= 2:
             print(loss_functions)
         result: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]] = {}
@@ -486,19 +505,22 @@ class GPOLossComputer(LossComputer):
                             prompts=prompts, verbosity=verbosity
                         ).result(timeout=cfg.batch_invocation_timeout)
 
-                        for (pred_batch, _gt_batch), response in zip(
-                            task_batches, responses
+                        for (pred_batch, _gt_batch), prompt, response in zip(
+                            task_batches, prompts, responses
                         ):
                             sample_ids = [p.sample_id for p in pred_batch]
                             textual = TextualFeedback(
                                 task_name=task.task_name,
                                 feedback_text=response,
                                 aggregated_from_samples=sample_ids,
-                                feedback_prompt=None,
+                                feedback_prompt=prompt,
                             )
                             feedbacks.append(textual)
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        raise RuntimeError(
+                            f"{self.__class__.__name__}: textual feedback LLM call "
+                            f"failed for task {task.task_name}:\n{format_exception_msg(e)}"
+                        ) from e
 
             result[task] = feedbacks
 
@@ -545,7 +567,11 @@ class TextGradLossComputer(LossComputer):
                 "TextGrad requires an LLM pool for textual feedback generation"
             )
 
-        loss_functions = kwargs.get("loss_functions", {})
+        loss_functions = kwargs.get("loss_functions")
+        if loss_functions is None:
+            raise ValueError(
+                f"{self.__class__.__name__}.compute() requires 'loss_functions' in kwargs"
+            )
         result: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]] = {}
 
         task_computer = TaskLevelLossComputer()
@@ -589,19 +615,22 @@ class TextGradLossComputer(LossComputer):
                         prompts=prompts, verbosity=verbosity
                     ).result(timeout=cfg.batch_invocation_timeout)
 
-                    for (pred_batch, _gt_batch), response in zip(
-                        task_batches, responses
+                    for (pred_batch, _gt_batch), prompt, response in zip(
+                        task_batches, prompts, responses
                     ):
                         sample_ids = [p.sample_id for p in pred_batch]
                         textual = TextualFeedback(
                             task_name=task.task_name,
                             feedback_text=response,
                             aggregated_from_samples=sample_ids,
-                            feedback_prompt=None,
+                            feedback_prompt=prompt,
                         )
                         feedbacks.append(textual)
-                except Exception:
-                    pass
+                except Exception as e:
+                    raise RuntimeError(
+                        f"TextGradLossComputer: textual feedback LLM call "
+                        f"failed for task {task.task_name}:\n{format_exception_msg(e)}"
+                    ) from e
 
             result[task] = feedbacks
 

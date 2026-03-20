@@ -1,11 +1,12 @@
-import os, re, json, hashlib
-from typing import Dict, List, Optional, Union, Any, ClassVar
-from pydantic import BaseModel, Field, conint
-from morphic import Typed, Registry
+import hashlib
+import json
+import os
+from typing import Any, ClassVar, Dict, Optional
+
+from morphic import Registry, Typed
+
 
 # from morphic.string import hash as hash_str
-from .data_structures import Task
-from .data_input import Dataset
 
 
 class SingleRunContext(Typed, Registry):
@@ -173,21 +174,15 @@ class ExptRunContext(Typed, Registry):
 
 
 if __name__ == "__main__":
+    import sys
+
+    sys.path.insert(0, "expt")
+    from dataset import SummEval
+
     dir_path = "../outputs/1_t"
     dataset_config = {
-        "prompt_prefix": "Evaluate the summary. Output JSON with the requested metric scores. Do NOT include reasoning or explanations. Each metric should contain a single integer. Formats like '4/5' or '4|5' are invalid.",
-        "task_output_formats": {
-            "fluency": "An integer between 1 to 5",  # "1|2|3|4|5",
-            "coherence": "An integer between 1 to 5",  # "1|2|3|4|5",
-            "relevance": "An integer between 1 to 5",  # "1|2|3|4|5",
-            "consistency": "An integer between 1 to 5",  # "1|2|3|4|5",
-        },
-        "task_losses": {
-            "fluency": "accuracy",
-            "coherence": "accuracy",
-            "relevance": "accuracy",
-            "consistency": "accuracy",
-        },
+        "task_output_formats": SummEval.task_output_formats,
+        "task_losses": SummEval.task_losses,
     }
 
     ctx = ExptRunContext.build(

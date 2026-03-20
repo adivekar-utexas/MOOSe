@@ -160,7 +160,7 @@ class TestMultiObjectivePromptTemplateToTemplateStr:
 
 @pytest.mark.unit
 class TestBuildPromptSkeletonIntegration:
-    """Integration tests verifying runner.py skeleton changes."""
+    """Integration tests verifying skeleton content comes from dataset.py."""
 
     def test_skeleton_no_invalid_format_priming(self):
         """Skeleton should NOT contain invalid format examples like '4/5'."""
@@ -168,14 +168,15 @@ class TestBuildPromptSkeletonIntegration:
         import os
 
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "expt"))
-        from runner import DATASET_CONFIGS
+        from dataset import SummEval, WildGuard, BRIGHTER
 
-        for dataset_name, config in DATASET_CONFIGS.items():
-            prefix = config["prompt_prefix"]
-            assert "4/5" not in prefix, f"{dataset_name} skeleton primes with '4/5'"
-            assert "4|5" not in prefix, f"{dataset_name} skeleton primes with '4|5'"
-            assert "0/3" not in prefix, f"{dataset_name} skeleton primes with '0/3'"
-            assert "0|3" not in prefix, f"{dataset_name} skeleton primes with '0|3'"
+        for ds_cls in [SummEval, WildGuard, BRIGHTER]:
+            prefix = ds_cls.prompt_prefix
+            name = ds_cls.dataset_name
+            assert "4/5" not in prefix, f"{name} skeleton primes with '4/5'"
+            assert "4|5" not in prefix, f"{name} skeleton primes with '4|5'"
+            assert "0/3" not in prefix, f"{name} skeleton primes with '0/3'"
+            assert "0|3" not in prefix, f"{name} skeleton primes with '0|3'"
 
     def test_skeleton_uses_task_not_metric(self):
         """Skeleton should say 'task' not 'metric'."""
@@ -183,12 +184,13 @@ class TestBuildPromptSkeletonIntegration:
         import os
 
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "expt"))
-        from runner import DATASET_CONFIGS
+        from dataset import SummEval, WildGuard, BRIGHTER
 
-        for dataset_name, config in DATASET_CONFIGS.items():
-            prefix = config["prompt_prefix"]
+        for ds_cls in [SummEval, WildGuard, BRIGHTER]:
+            prefix = ds_cls.prompt_prefix
+            name = ds_cls.dataset_name
             assert "metric" not in prefix.lower(), (
-                f"{dataset_name} skeleton still uses 'metric': {prefix!r}"
+                f"{name} skeleton still uses 'metric': {prefix!r}"
             )
 
     def test_output_formats_show_valid_values(self):
@@ -197,10 +199,9 @@ class TestBuildPromptSkeletonIntegration:
         import os
 
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "expt"))
-        from runner import DATASET_CONFIGS
+        from dataset import SummEval
 
-        summeval_formats = DATASET_CONFIGS["SummEval"]["task_output_formats"]
-        for task_name, fmt in summeval_formats.items():
+        for task_name, fmt in SummEval.task_output_formats.items():
             assert "|" in fmt, (
                 f"SummEval {task_name} format should use '|' separators: {fmt!r}"
             )
@@ -210,6 +211,19 @@ class TestBuildPromptSkeletonIntegration:
             assert "best" in fmt.lower() or "intense" in fmt.lower(), (
                 f"SummEval {task_name} format should label the high end: {fmt!r}"
             )
+
+    def test_no_dataset_configs_in_runner(self):
+        """runner.py should NOT have a DATASET_CONFIGS dict."""
+        import sys
+        import os
+
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "expt"))
+        import runner
+
+        assert not hasattr(runner, "DATASET_CONFIGS"), (
+            "DATASET_CONFIGS still exists in runner.py. "
+            "All dataset-specific content should live in dataset.py."
+        )
 
 
 @pytest.mark.unit

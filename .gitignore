@@ -8,3 +8,4 @@ __pycache__/*
 expt/outputs/*
 expt/outputs_old/*
 outputs/
+tests/e2e_outputs/*

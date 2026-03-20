@@ -8,6 +8,7 @@ from abc import ABC, abstractmethod
 from typing import Any, ClassVar, Dict, List, Optional, Union
 
 from morphic import Registry, Typed
+from morphic.typed import format_exception_msg
 
 from .config import promptmoo_config
 from .data_structures import (
@@ -167,8 +168,9 @@ class StandardGradientComputer(GradientComputer):
                         prompts=prompts, verbosity=verbosity
                     ).result(timeout=promptmoo_config.defaults.batch_invocation_timeout)
 
-                    for fb_batch, response in zip(feedback_batches, responses):
-                        # Create TextGradient
+                    for fb_batch, prompt, response in zip(
+                        feedback_batches, prompts, responses
+                    ):
                         feedback_ids = []
                         for fb in fb_batch:
                             feedback_ids.extend(fb.aggregated_from_samples)
@@ -177,12 +179,14 @@ class StandardGradientComputer(GradientComputer):
                             task_name=task.task_name,
                             gradient_text=response,
                             based_on_feedbacks=feedback_ids,
-                            gradient_prompt=None,  # Not storing prompt for brevity
+                            gradient_prompt=prompt,
                         )
                         gradients.append(gradient)
-                except Exception:
-                    # Skip all batches on error
-                    pass
+                except Exception as e:
+                    raise RuntimeError(
+                        f"{self.__class__.__name__}: gradient LLM call "
+                        f"failed for task {task.task_name}:\n{format_exception_msg(e)}"
+                    ) from e
 
             result[task] = gradients
 
@@ -351,25 +355,26 @@ class GPOGradientComputer(GradientComputer):
                         prompts=prompts, verbosity=verbosity
                     ).result(timeout=promptmoo_config.defaults.batch_invocation_timeout)
 
-                    for fb_batch, response in zip(feedback_batches, responses):
-                        # Aggregate feedback IDs from all combined feedbacks
+                    for fb_batch, prompt, response in zip(
+                        feedback_batches, prompts, responses
+                    ):
                         feedback_ids = []
                         for combined_fb in fb_batch:
                             if len(combined_fb.aggregated_from_samples) > 0:
                                 feedback_ids.extend(combined_fb.aggregated_from_samples)
 
-                        # Create and store the gradient
                         gradient = TextGradient(
                             task_name=task.task_name,
                             gradient_text=response,
                             based_on_feedbacks=feedback_ids,
-                            gradient_prompt=None,  # Not storing prompt for brevity
+                            gradient_prompt=prompt,
                         )
                         gradients.append(gradient)
                 except Exception as e:
-                    print(
-                        f"[WARN] Failed to compute gradient for {task.task_name}: {e}"
-                    )
+                    raise RuntimeError(
+                        f"Failed to compute gradient for {task.task_name}:\n"
+                        f"{format_exception_msg(e)}"
+                    ) from e
 
             result[task] = gradients
 
@@ -570,25 +575,26 @@ class TextGradGradientComputer(GradientComputer):
                         prompts=prompts, verbosity=verbosity
                     ).result(timeout=promptmoo_config.defaults.batch_invocation_timeout)
 
-                    for fb_batch, response in zip(feedback_batches, responses):
-                        # Aggregate feedback IDs
+                    for fb_batch, prompt, response in zip(
+                        feedback_batches, prompts, responses
+                    ):
                         feedback_ids = []
                         for fb in fb_batch:
                             if len(fb.aggregated_from_samples) > 0:
                                 feedback_ids.extend(fb.aggregated_from_samples)
 
-                        # Create and store the gradient
                         gradient = TextGradient(
                             task_name=task.task_name,
                             gradient_text=response,
                             based_on_feedbacks=feedback_ids,
-                            gradient_prompt=None,  # Not storing prompt for brevity
+                            gradient_prompt=prompt,
                         )
                         gradients.append(gradient)
                 except Exception as e:
-                    print(
-                        f"[WARN] Failed to compute gradient for {task.task_name}: {e}"
-                    )
+                    raise RuntimeError(
+                        f"Failed to compute gradient for {task.task_name}:\n"
+                        f"{format_exception_msg(e)}"
+                    ) from e
 
             result[task] = gradients
 

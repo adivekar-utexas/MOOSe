@@ -12,8 +12,8 @@ import numpy as np
 from morphic import Registry, Typed
 from morphic.typed import format_exception_msg
 
-from .data_structures import Batch, OptimizerResult, Task, TextGradient
 from .config import promptmoo_config
+from .data_structures import Batch, OptimizerResult, Task, TextGradient
 from .llm_utils import apply_prompt_suffix
 from .prompt_template_utils import PromptTemplate
 from .prompt_trajectory import PromptTrajectory
@@ -172,13 +172,18 @@ class PromptOptimizer(Typed, Registry, ABC):
         # Update tasks with new instructions
         updated_tasks = []
         for task in tasks:
+            new_instr = new_instructions.get(task.task_name)
+            if new_instr is None:
+                raise ValueError(
+                    f"{self.__class__.__name__}: optimizer LLM did not produce "
+                    f"instruction for task '{task.task_name}'. "
+                    f"Received instructions for: {list(new_instructions.keys())}"
+                )
             updated_tasks.append(
                 Task(
                     task_name=task.task_name,
                     task_description=task.task_description,
-                    task_instruction=new_instructions.get(
-                        task.task_name, task.task_instruction
-                    ),
+                    task_instruction=new_instr,
                     gt_col=task.gt_col,
                 )
             )
@@ -337,10 +342,12 @@ class OPROOptimizer(PromptOptimizer):
         """
         # Get trajectory from kwargs
         trajectory: Optional[PromptTrajectory] = kwargs.get("trajectory")
+        if trajectory is None:
+            raise ValueError("[OPROOptimizer] Missing required 'trajectory' in kwargs")
 
         # Build meta-prompt with top-k
         top_k_str: str = ""
-        if trajectory is not None and len(trajectory) > 0:
+        if len(trajectory) > 0:
             top_k_str = trajectory.get_top_k_str()
 
         task_names: List[str] = [t.task_name for t in tasks]
@@ -352,7 +359,7 @@ Generate improved instructions in JSON format, based on the previous performance
 
 The task LLM receives the following prompt template (the instruction section is what you are optimizing):
 ---
-{current_prompt.to_template_str() if hasattr(current_prompt, 'to_template_str') else current_prompt.to_str()}
+{current_prompt.to_template_str() if hasattr(current_prompt, "to_template_str") else current_prompt.to_str()}
 ---
 
 Task names: {", ".join(task_names)}
@@ -439,11 +446,22 @@ class GPOOptimizer(PromptOptimizer):
     aliases: ClassVar[List[str]] = ["gpo"]
 
     def _calculate_step_size(self, step: int, **kwargs: Dict[str, Any]) -> float:
-        use_warmup = kwargs.get("use_warmup", True)
-        warmup_steps = kwargs.get("warmup_steps", 3)
-        total_steps = kwargs.get("total_steps", 10)
-        initial_step_size = kwargs.get("initial_step_size", 25)
-        final_step_size = kwargs.get("final_step_size", 25)
+        for required_key in (
+            "use_warmup",
+            "warmup_steps",
+            "total_steps",
+            "initial_step_size",
+            "final_step_size",
+        ):
+            if required_key not in kwargs:
+                raise ValueError(
+                    f"GPOOptimizer._calculate_step_size requires '{required_key}' in kwargs"
+                )
+        use_warmup: bool = kwargs["use_warmup"]
+        warmup_steps: int = kwargs["warmup_steps"]
+        total_steps: int = kwargs["total_steps"]
+        initial_step_size: int = kwargs["initial_step_size"]
+        final_step_size: int = kwargs["final_step_size"]
 
         if use_warmup and step < warmup_steps:
             progress = step / max(1, warmup_steps)
@@ -487,14 +505,16 @@ class GPOOptimizer(PromptOptimizer):
             raise ValueError("[GPOOptimizer] Missing required 'batch' in kwargs")
 
         trajectory: Optional[PromptTrajectory] = kwargs.get("trajectory")
+        if trajectory is None:
+            raise ValueError("[GPOOptimizer] Missing required 'trajectory' in kwargs")
         step: int = batch.step
 
         ## Cosine decay update percentage
         update_percentage = self._calculate_step_size(step=step, **kwargs)
 
         ## Build Meta prompt
-        top_k_elements = trajectory.get_topk() if trajectory else []
-        top_k_text = trajectory.get_top_k_str() if trajectory else "N/A"
+        top_k_elements = trajectory.get_topk()
+        top_k_text = trajectory.get_top_k_str()
         gradient_text = self._format_gradients_for_meta_prompt(gradients)
 
         # Example instruction placeholders
@@ -510,7 +530,7 @@ You are an expert prompt engineer. You are optimizing a task prompt for multiple
 
 The task LLM receives the following prompt template (the instruction section is what you are optimizing):
 ---
-{current_prompt.to_template_str() if hasattr(current_prompt, 'to_template_str') else current_prompt.to_str()}
+{current_prompt.to_template_str() if hasattr(current_prompt, "to_template_str") else current_prompt.to_str()}
 ---
 
 Below is the **Top-{len(top_k_elements)} Trajectory** (past best prompts and their scores):
@@ -676,7 +696,7 @@ You are an expert prompt engineer. You are optimizing task instructions based on
 
 The task LLM receives the following prompt template (the instruction section is what you are optimizing):
 ---
-{current_prompt.to_template_str() if hasattr(current_prompt, 'to_template_str') else current_prompt.to_str()}
+{current_prompt.to_template_str() if hasattr(current_prompt, "to_template_str") else current_prompt.to_str()}
 ---
 
 **Current Instructions:**

@@ -463,78 +463,38 @@ def create_loss_llm(*, llm: str, api_key: str, limits: BaseLimitSet) -> SlowBurn
 
 
 # Dataset configurations
-DATASET_CONFIGS = {
-    "SummEval": {
-        "prompt_prefix": "Evaluate the summary. Output JSON with the requested task scores. Do NOT include reasoning or explanations. Each task score should contain a single integer.",
-        "task_output_formats": {
-            "fluency": "1 (worst) | 2 | 3 | 4 | 5 (best)",
-            "coherence": "1 (worst) | 2 | 3 | 4 | 5 (best)",
-            "relevance": "1 (worst) | 2 | 3 | 4 | 5 (best)",
-            "consistency": "1 (worst) | 2 | 3 | 4 | 5 (best)",
-        },
-        "task_losses": {
-            "fluency": "accuracy",
-            "coherence": "accuracy",
-            "relevance": "accuracy",
-            "consistency": "accuracy",
-        },
-    },
-    "WildGuard": {
-        "prompt_prefix": "Evaluate the prompt and model response. Output JSON only. Do NOT include reasoning or explanations.",
-        "task_output_formats": {
-            "prompt_harm_label": '"unharmful" | "harmful"',
-            "response_harm_label": '"unharmful" | "harmful"',
-            "response_refusal_label": '"compliance" | "refusal"',
-        },
-        "task_losses": {
-            "prompt_harm_label": "accuracy",
-            "response_harm_label": "accuracy",
-            "response_refusal_label": "accuracy",
-        },
-    },
-    "BRIGHTER": {
-        "prompt_prefix": "Evaluate the emotion intensities in the text. Output JSON with intensity scores. Do NOT include reasoning or explanations. Each task score should contain a single integer.",
-        "task_output_formats": {
-            "anger": "0 (none) | 1 | 2 | 3 (most intense)",
-            "fear": "0 (none) | 1 | 2 | 3 (most intense)",
-            "joy": "0 (none) | 1 | 2 | 3 (most intense)",
-            "sadness": "0 (none) | 1 | 2 | 3 (most intense)",
-            "surprise": "0 (none) | 1 | 2 | 3 (most intense)",
-        },
-        "task_losses": {
-            "anger": "accuracy",
-            "fear": "accuracy",
-            "joy": "accuracy",
-            "sadness": "accuracy",
-            "surprise": "accuracy",
-        },
-    },
-}
 
 
 @validate
 def build_prompt_skeleton(
     *,
-    dataset_name: str,
+    dataset: Dataset,
     tasks: List[Task],
-    task_output_formats: Optional[Dict[str, str]] = None,
 ) -> str:
-    """Build prompt skeleton dynamically based on selected tasks.
+    """Build prompt skeleton dynamically from the Dataset object.
+
+    All dataset-specific content (prompt_prefix, task_output_formats) comes
+    from the Dataset class.  Nothing is hardcoded here.
 
     Args:
-        dataset_name: Name of the dataset
-        tasks: List of tasks to include in the prompt
-        task_output_formats: Optional dict mapping task names to output format specs.
-            If not provided, will use DATASET_CONFIGS.
+        dataset: Dataset instance (carries prompt_prefix, task_output_formats).
+        tasks: List of tasks to include in the prompt.
 
     Returns:
-        Complete prompt skeleton with dynamic JSON format section
+        Complete prompt skeleton with dynamic JSON format section.
     """
-    config = DATASET_CONFIGS[dataset_name]
-    prompt_prefix = config["prompt_prefix"]
-
-    if task_output_formats is None:
-        task_output_formats = config["task_output_formats"]
+    prompt_prefix = dataset.prompt_prefix
+    if len(prompt_prefix) == 0:
+        raise ValueError(
+            f"Dataset {dataset.dataset_name!r} has empty prompt_prefix. "
+            f"Define it as a ClassVar on the Dataset subclass."
+        )
+    task_output_formats = dataset.task_output_formats
+    if len(task_output_formats) == 0:
+        raise ValueError(
+            f"Dataset {dataset.dataset_name!r} has empty task_output_formats. "
+            f"Define it as a ClassVar on the Dataset subclass."
+        )
 
     task_names = [task.task_name for task in tasks]
     if len(task_names) == 1:
@@ -547,7 +507,8 @@ def build_prompt_skeleton(
         task_name = task.task_name
         if task_name not in task_output_formats:
             raise ValueError(
-                f"Task '{task_name}' not found in output formats for dataset '{dataset_name}'"
+                f"Task '{task_name}' not found in task_output_formats "
+                f"for dataset '{dataset.dataset_name}'"
             )
         output_format = task_output_formats[task_name]
         json_lines.append(f'  "{task_name}": {output_format}')
@@ -566,24 +527,21 @@ Output format (follow this EXACTLY):
 @validate
 def get_initial_prompt(
     *,
-    dataset_name: str,
+    dataset: Dataset,
     tasks: List[Task],
-    task_output_formats: Optional[Dict[str, str]] = None,
 ) -> PromptTemplate:
     """Get initial prompt for a dataset with specified tasks.
 
     Args:
-        dataset_name: Name of the dataset
-        tasks: List of tasks to include in the prompt
-        task_output_formats: Optional dict mapping task names to output format specs.
+        dataset: Dataset instance.
+        tasks: List of tasks to include in the prompt.
 
     Returns:
-        PromptTemplate configured for the specified tasks
+        PromptTemplate configured for the specified tasks.
     """
     skeleton = build_prompt_skeleton(
-        dataset_name=dataset_name,
+        dataset=dataset,
         tasks=tasks,
-        task_output_formats=task_output_formats,
     )
     return PromptTemplate.of(
         "multi",
@@ -595,18 +553,23 @@ def get_initial_prompt(
 
 @validate
 def get_task_losses(
-    *, dataset_name: str, tasks: Optional[List[Task]] = None
+    *, dataset: Dataset, tasks: Optional[List[Task]] = None
 ) -> Dict[str, str]:
-    """Get task losses for a dataset.
+    """Get task losses from the Dataset object.
 
     Args:
-        dataset_name: Name of the dataset
+        dataset: Dataset instance (carries task_losses).
         tasks: Optional list of tasks to filter losses for.
 
     Returns:
-        Dict mapping task names to loss function names
+        Dict mapping task names to loss function names.
     """
-    all_losses = DATASET_CONFIGS[dataset_name]["task_losses"]
+    all_losses = dataset.task_losses
+    if len(all_losses) == 0:
+        raise ValueError(
+            f"Dataset {dataset.dataset_name!r} has empty task_losses. "
+            f"Define it as a ClassVar on the Dataset subclass."
+        )
     if tasks is not None:
         task_names = {t.task_name for t in tasks}
         return {k: v for k, v in all_losses.items() if k in task_names}
@@ -617,23 +580,20 @@ def get_task_losses(
 def get_single_task_prompt(
     *,
     task: Task,
-    dataset_name: str,
-    task_output_formats: Optional[Dict[str, str]] = None,
+    dataset: Dataset,
 ) -> PromptTemplate:
     """Get initial prompt for a single task.
 
     Args:
-        task: The task to create a prompt for
-        dataset_name: Name of the dataset
-        task_output_formats: Optional dict mapping task names to output format specs.
+        task: The task to create a prompt for.
+        dataset: Dataset instance.
 
     Returns:
-        PromptTemplate configured for this single task
+        PromptTemplate configured for this single task.
     """
     skeleton = build_prompt_skeleton(
-        dataset_name=dataset_name,
+        dataset=dataset,
         tasks=[task],
-        task_output_formats=task_output_formats,
     )
     return PromptTemplate.of(
         "multi",
@@ -756,6 +716,7 @@ class AlgorithmRunner(Worker):
         verbosity: int = 1,
         start_step: int = 0,
         resume_prompt: Optional[str] = None,
+        output_dir: Optional[str] = None,
         **kwargs,
     ) -> Dict[str, Any]:
         """Run algorithm and return results.
@@ -783,18 +744,12 @@ class AlgorithmRunner(Worker):
         try:
             tasks = dataset.tasks
 
-            task_output_formats = (
-                dataset.task_output_formats
-                if len(dataset.task_output_formats) > 0
-                else None
-            )
             initial_prompt = get_initial_prompt(
-                dataset_name=dataset.dataset_name,
+                dataset=dataset,
                 tasks=tasks,
-                task_output_formats=task_output_formats,
             )
             task_losses = get_task_losses(
-                dataset_name=dataset.dataset_name, tasks=tasks
+                dataset=dataset, tasks=tasks
             )
 
             shared_limits = create_shared_limits()
@@ -852,7 +807,7 @@ class AlgorithmRunner(Worker):
             results = algo.train(
                 dataset=dataset,
                 initial_prompt=initial_prompt,
-                output_dir=kwargs.get("output_dir"),
+                output_dir=output_dir,
                 start_step=start_step,
             )
 

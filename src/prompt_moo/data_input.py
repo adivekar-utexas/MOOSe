@@ -27,6 +27,15 @@ class Dataset(Typed, Registry, ABC):
     # instead of raw DataFrame column names.
     input_col_labels: ClassVar[Dict[str, str]] = {}
 
+    # Dataset-specific prefix for the task LLM prompt skeleton.
+    # Describes the high-level task (e.g., "Evaluate the summary.") and
+    # output constraints (e.g., "Do NOT include reasoning.").
+    prompt_prefix: ClassVar[str] = ""
+
+    # Maps task_name -> loss metric name (e.g., "accuracy", "f1").
+    # Used by the training loop to configure per-task loss computation.
+    task_losses: ClassVar[Dict[str, str]] = {}
+
     data_dir: str
 
     @classmethod

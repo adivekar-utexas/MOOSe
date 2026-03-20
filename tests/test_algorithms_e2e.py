@@ -124,7 +124,7 @@ class TestOPROAlgorithm:
 
                 assert len(algo.trajectory) >= 1
                 print(f"OPRO: {len(algo.trajectory)} trajectory elements")
-                print(f"Final prompt: {result['final_prompt'].to_str()[:200]!r}")
+                print(f"Final prompt: {result['final_prompt'].to_str()!r}")
         finally:
             _stop_all(llms)
 
@@ -197,7 +197,7 @@ class TestGPOAlgorithm:
 
                 assert len(algo.trajectory) >= 1
                 print(f"GPO: {len(algo.trajectory)} trajectory elements")
-                print(f"Final prompt: {result['final_prompt'].to_str()[:200]!r}")
+                print(f"Final prompt: {result['final_prompt'].to_str()!r}")
         finally:
             _stop_all(llms)
 
@@ -267,7 +267,7 @@ class TestTextGradAlgorithm:
                 assert algo._previous_instructions is not None
                 assert "fluency" in algo._previous_instructions
                 print(f"TextGrad final instructions: {algo._previous_instructions}")
-                print(f"Final prompt: {result['final_prompt'].to_str()[:200]!r}")
+                print(f"Final prompt: {result['final_prompt'].to_str()!r}")
         finally:
             _stop_all(llms)
 
