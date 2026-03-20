@@ -828,3 +828,281 @@ class TextGrad(PromptAlgorithm):
         return {
             "previous_instructions": self._previous_instructions,
         }
+
+
+class PE2(PromptAlgorithm):
+    """PE2 algorithm implementation (Ye et al., ICLR 2024).
+
+    PE2 uses a single "proposal model" in a multi-turn conversation to
+    both analyze errors (Step 1: structured five-question reasoning) and
+    generate an improved prompt (Step 2: refinement).
+
+    Key differences from GPO/TextGrad:
+    - The gradient and optimizer steps share conversation context
+    - The gradient step sees raw predictions + ground truths (not loss feedback)
+    - No trajectory is maintained (the default PE2 does not use momentum)
+    - A single proposal LLM serves as both gradient_llm and optimizer_llm
+    """
+
+    aliases = ["pe2"]
+
+    loss_computer: Dict[str, Any] = {"name": "pe2"}
+    gradient_computer: Dict[str, Any] = {"name": "pe2"}
+    prompt_optimizer: Dict[str, Any] = {"name": "pe2"}
+
+    task_losses: Dict[str, str] = {}
+
+    pe2_batch_size: int = 2
+    max_prompt_tokens: int = 50
+    step_size: Optional[int] = None
+
+    _pe2_conversation: Optional[Dict[str, str]] = None
+    _previous_instructions: Optional[Dict[str, str]] = None
+    _last_predictions: Optional[list] = None
+    _last_ground_truths: Optional[list] = None
+
+    def _get_algorithm_context(
+        self, step: int, batch: Optional[Batch] = None
+    ) -> Dict[str, Any]:
+        loss_functions = {}
+        for task in self.tasks:
+            if task.task_name in self.task_losses:
+                loss_functions[task.task_name] = {
+                    "metric": self.task_losses[task.task_name],
+                    "use_textual": False,
+                }
+            else:
+                raise ValueError(f"Unsupported task: {task.task_name}")
+
+        if self._pe2_conversation is None:
+            self._pe2_conversation = {}
+
+        context: Dict[str, Any] = {
+            "algorithm": "pe2",
+            "step": step,
+            "loss_functions": loss_functions,
+            "_pe2_conversation": self._pe2_conversation,
+            "pe2_batch_size": self.pe2_batch_size,
+            "max_prompt_tokens": self.max_prompt_tokens,
+        }
+
+        if self.step_size is not None:
+            context["step_size"] = self.step_size
+
+        if self._last_predictions is not None:
+            context["predictions"] = self._last_predictions
+        if self._last_ground_truths is not None:
+            context["ground_truths"] = self._last_ground_truths
+
+        if batch is not None:
+            context["batch"] = batch
+
+        return context
+
+    def train(
+        self,
+        dataset: Dataset,
+        initial_prompt: PromptTemplate,
+        output_dir: Optional[str] = None,
+        start_step: int = 0,
+    ) -> Dict[str, Any]:
+        """Override train to inject predictions/ground_truths into the
+        algorithm context before the gradient step.
+        """
+        from datetime import datetime
+
+        run_id = datetime.now().strftime("%Y%m%d_%H%M%S")
+
+        _substep_delay = self.substep_delay
+        if _substep_delay is None:
+            _substep_delay = promptmoo_config.defaults.substep_delay
+        if output_dir is None:
+            output_dir = (
+                f"outputs/{self.class_name}_{dataset.dataset_name}_{self.name}_{run_id}"
+            )
+        os.makedirs(output_dir, exist_ok=True)
+        if self.verbosity >= 1:
+            print(f"Output directory: {output_dir}")
+
+        run_config = {
+            "algorithm": self.__class__.__name__,
+            "task_predictor": self.task_predictor,
+            "loss_computer": self.loss_computer,
+            "gradient_computer": self.gradient_computer,
+            "prompt_optimizer": self.prompt_optimizer,
+            "steps": self.steps,
+            "batch_size": self.batch_size,
+            "loss_batch_size": self.loss_batch_size,
+            "gradient_batch_size": self.gradient_batch_size,
+            "eval_every": self.eval_every,
+            "tasks": [t.model_dump() for t in self.tasks],
+            "initial_prompt": initial_prompt.to_str(),
+            "start_step": start_step,
+            "pe2_batch_size": self.pe2_batch_size,
+            "max_prompt_tokens": self.max_prompt_tokens,
+            "step_size": self.step_size,
+        }
+        from .observability import ObservabilityManager
+
+        observer = ObservabilityManager(output_dir)
+        observer.log_config(run_config)
+
+        predictor = TaskPredictor.of(self.task_predictor["name"])
+        loss_comp = LossComputer.of(self.loss_computer["name"])
+        grad_comp = GradientComputer.of(self.gradient_computer["name"])
+        optimizer = PromptOptimizer.of(self.prompt_optimizer["name"])
+
+        current_prompt = initial_prompt
+        train_data = dataset.train()
+
+        disable_progress_bar = self.verbosity == 0
+        current_step = start_step
+        try:
+            for step in ProgressBar(
+                list(range(start_step, self.steps)),
+                desc="PE2 Progress",
+                disable=disable_progress_bar,
+                style="notebook",
+            ):
+                current_step = step
+                if self.verbosity >= 2:
+                    print(f"\n===== Step {step + 1}/{self.steps} =====")
+                observer.log_step_start(step)
+
+                batch = self._sample_batch(data=train_data, dataset=dataset, step=step)
+                observer.log_batch(batch)
+
+                step_prefix = f"[Step {step + 1}/{self.steps}]"
+
+                # Step 1: Predict
+                if self.verbosity >= 2:
+                    print(f"\n{step_prefix} 1/4: Predicting...")
+                predictions = predictor.predict(
+                    batch,
+                    current_prompt,
+                    self.task_llm,
+                    verbosity=self.verbosity,
+                    input_col_labels=dataset.input_col_labels,
+                )
+                observer.log_predictions(predictions)
+
+                self._last_predictions = predictions
+                self._last_ground_truths = batch.samples
+                self._pe2_conversation = {}
+
+                algorithm_context = self._get_algorithm_context(step)
+                observer.log_algorithm_context(algorithm_context)
+
+                if _substep_delay > 0:
+                    import time
+                    time.sleep(_substep_delay)
+
+                # Step 2: Compute losses (numeric only for PE2)
+                if self.verbosity >= 2:
+                    print(f"\n{step_prefix} 2/4: Computing losses...")
+                feedbacks = loss_comp.compute(
+                    predictions=predictions,
+                    ground_truths=batch.samples,
+                    tasks=self.tasks,
+                    llm_pool=None,
+                    loss_batch_size=self.loss_batch_size,
+                    verbosity=self.verbosity,
+                    **algorithm_context,
+                )
+                observer.log_feedbacks(feedbacks)
+
+                if _substep_delay > 0:
+                    import time
+                    time.sleep(_substep_delay)
+
+                # Step 3: Compute gradients (PE2 Step 1: structured reasoning)
+                if self.verbosity >= 2:
+                    print(f"\n{step_prefix} 3/4: PE2 Step 1 reasoning...")
+
+                proposal_llm = self.gradient_llm or self.optimizer_llm
+                gradients = grad_comp.compute(
+                    feedbacks=feedbacks,
+                    prompt_template=current_prompt,
+                    tasks=self.tasks,
+                    llm_pool=proposal_llm,
+                    gradient_batch_size=self.gradient_batch_size,
+                    verbosity=self.verbosity,
+                    **algorithm_context,
+                )
+                observer.log_gradients(gradients)
+
+                if _substep_delay > 0:
+                    import time
+                    time.sleep(_substep_delay)
+
+                # Step 4: Optimize prompt (PE2 Step 2: refinement)
+                if self.verbosity >= 2:
+                    print(f"\n{step_prefix} 4/4: PE2 Step 2 refinement...")
+                candidates_context = self._get_algorithm_context(step=step, batch=batch)
+                optimizer_result = optimizer.optimize(
+                    gradients,
+                    current_prompt,
+                    self.tasks,
+                    self.optimizer_llm,
+                    verbosity=self.verbosity,
+                    **candidates_context,
+                )
+                new_prompt = optimizer_result.new_prompt
+                observer.log_prompt_update(
+                    current_prompt,
+                    new_prompt,
+                    meta_prompt=optimizer_result.meta_prompt,
+                    optimizer_response=optimizer_result.raw_response,
+                )
+
+                self._update_state(step, feedbacks, gradients, new_prompt)
+                current_prompt = new_prompt
+
+                observer.log_algorithm_state(self._get_algorithm_state())
+
+                if step % self.eval_every == 0 or step == self.steps - 1:
+                    if self.verbosity >= 2:
+                        print(f"\n{step_prefix} Evaluating...")
+                    eval_results: Dict[str, Any] = self.evaluate(
+                        dataset=dataset,
+                        prompt=current_prompt,
+                        step=step,
+                    )
+                    observer.log_evaluation(step, eval_results)
+
+                observer.log_step_end(step)
+
+            observer.finalize()
+            if self.verbosity >= 1:
+                print(f"\nTraining complete! Results saved to: {output_dir}")
+            try:
+                run_logs = ObservabilityManager.read_run_logs(output_dir)
+            except Exception as e:
+                raise IOError(
+                    f"Failed to read run logs from {output_dir!r}:\n"
+                    f"{format_exception_msg(e)}"
+                ) from e
+            return {
+                "run_id": run_id,
+                "run_config": run_config,
+                "output_dir": output_dir,
+                "final_prompt": current_prompt,
+                "run_logs": run_logs,
+            }
+        except Exception as e:
+            observer.log_error(current_step, str(e))
+            raise e
+
+    def _update_state(
+        self, step: int, feedbacks: Dict, gradients: Dict, new_prompt: PromptTemplate
+    ):
+        instructions = new_prompt.instruction
+        self._previous_instructions = instructions
+        self._last_predictions = None
+        self._last_ground_truths = None
+        self._pe2_conversation = None
+
+    def _get_algorithm_state(self) -> Dict[str, Any]:
+        return {
+            "previous_instructions": self._previous_instructions,
+        }

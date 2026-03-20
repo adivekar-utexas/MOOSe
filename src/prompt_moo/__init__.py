@@ -16,7 +16,7 @@ Key Components:
 """
 
 # Core algorithm classes
-from .algorithm import GPO, OPRO, PromptAlgorithm, TextGrad
+from .algorithm import GPO, OPRO, PE2, PromptAlgorithm, TextGrad
 
 # Configuration
 from .config import PromptMOOConfig, PromptMOODefaults, promptmoo_config, temp_config
@@ -42,6 +42,7 @@ from .loss_computer import (
     GPOLossComputer,
     LossComputer,
     OPROLossComputer,
+    PE2LossComputer,
     TaskLevelLossComputer,
     TextGradLossComputer,
 )
@@ -49,6 +50,7 @@ from .gradient_computer import (
     GradientComputer,
     GPOGradientComputer,
     OPROGradientComputer,
+    PE2GradientComputer,
     StandardGradientComputer,
     TextGradGradientComputer,
 )
@@ -56,6 +58,7 @@ from .prompt_optimizer import (
     GPOOptimizer,
     LLMBasedOptimizer,
     OPROOptimizer,
+    PE2Optimizer,
     PromptOptimizer,
     TextGradOptimizer,
 )
@@ -72,6 +75,7 @@ __all__ = [
     "OPRO",
     "GPO",
     "TextGrad",
+    "PE2",
     # Configuration
     "promptmoo_config",
     "temp_config",
@@ -93,16 +97,19 @@ __all__ = [
     "TaskLevelLossComputer",
     "OPROLossComputer",
     "GPOLossComputer",
+    "PE2LossComputer",
     "TextGradLossComputer",
     "GradientComputer",
     "StandardGradientComputer",
     "OPROGradientComputer",
     "GPOGradientComputer",
+    "PE2GradientComputer",
     "TextGradGradientComputer",
     "PromptOptimizer",
     "LLMBasedOptimizer",
     "OPROOptimizer",
     "GPOOptimizer",
+    "PE2Optimizer",
     "TextGradOptimizer",
     # Supporting
     "Dataset",

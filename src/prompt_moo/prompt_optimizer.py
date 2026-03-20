@@ -229,7 +229,7 @@ class LLMBasedOptimizer(PromptOptimizer):
         """
         prompt = """You are a meta-optimizer that improves prompts based on feedback.
 
-Current prompt instructions:
+Current prompt template:
 """
         prompt += current_prompt.to_str()
         prompt += "\n\nImprovement suggestions:\n"
@@ -539,8 +539,9 @@ Below is the **Top-{len(top_k_elements)} Trajectory** (past best prompts and the
 Below are the **Gradients / Improvement suggestions** from the last step:
 {gradient_text}
 
-Update only about **{update_percentage}%** of the words from the current instruction for each task, . 
-Preserve as much useful context as possible from the existing prompt.
+Update only about **{update_percentage}%** of the words from the current instruction for each task.
+Your primary goal is to incorporate the improvement suggestions above. You may make the instruction shorter, longer, or restructure it entirely.
+Preserve aspects that are working well, but remove or rewrite aspects that are causing errors.
 
 Generate exactly ONE improved candidate prompt **as a single JSON dictionary only**. 
 Do not include any text outside the JSON.
@@ -811,3 +812,127 @@ The JSON structure should be:
             gtext = " ".join(g.gradient_text for g in grad_list)
             formatted.append(f"Task '{task.task_name}':\n  {gtext}")
         return "\n\n".join(formatted)
+
+
+class PE2Optimizer(PromptOptimizer):
+    """PE2-specific Prompt Optimizer: continues the multi-turn conversation
+    from the PE2GradientComputer's Step 1 reasoning into Step 2 (prompt
+    refinement).
+
+    PE2's key architectural property is that the "gradient" (structured
+    reasoning) and "update" (new prompt) happen in a single multi-turn
+    conversation with the same model.  In PromptMOO's modular pipeline
+    we approximate this by concatenating the full Step 1 conversation
+    (including the model's own reasoning output) with the Step 2
+    instructions into a single prompt.
+    """
+
+    aliases: ClassVar[List[str]] = ["pe2"]
+
+    def create_meta_prompt(
+        self,
+        *,
+        gradients: Dict[Task, List[TextGradient]],
+        current_prompt: PromptTemplate,
+        tasks: List[Task],
+        **kwargs: Dict[str, Any],
+    ) -> str:
+        pe2_conversation = kwargs.get("_pe2_conversation", {})
+        step1_prompt = pe2_conversation.get("step1_prompt", "")
+        step1_reasoning = pe2_conversation.get("step1_reasoning", "")
+
+        max_prompt_tokens: int = kwargs.get("max_prompt_tokens", 50)
+        step_size: Optional[int] = kwargs.get("step_size")
+
+        current_prompt_text = current_prompt.to_str()
+
+        step_size_line = ""
+        if step_size is not None:
+            step_size_line = (
+                f"* You are allowed to change up to {step_size} words in the original prompt.\n"
+            )
+
+        example_instruction = ",\n".join(
+            [
+                f'        "{t.task_name}": "improved instruction for {t.task_name}"'
+                for t in tasks
+            ]
+        )
+
+        meta_prompt = f"""{step1_prompt}
+
+[Assistant]
+{step1_reasoning}
+
+[User]
+Now please carefully review your reasoning in Step 1 and help with Step 2: refining the prompt.
+
+## Current Prompt
+{current_prompt_text}
+
+## Instructions
+{step_size_line}* The total length of each task instruction should be less than {max_prompt_tokens} words.
+* Please help edit the per-task instructions so that the updated prompt will not fail on these examples anymore.
+* Return ONLY a valid JSON object mapping each task name to its improved instruction.
+
+The JSON structure should be:
+{{
+  "instructions": {{
+{example_instruction}
+  }}
+}}
+
+Do not include any text outside the JSON."""
+
+        return meta_prompt
+
+    def parse_meta_prompt_response(
+        self,
+        *,
+        response: str,
+        tasks: List[Task],
+        **kwargs: Dict[str, Any],
+    ) -> Dict[str, str]:
+        cleaned = response.strip()
+
+        start = cleaned.find("{")
+        end = cleaned.rfind("}") + 1
+
+        if start == -1 or end == 0:
+            raise ValueError(
+                f"[PE2Optimizer] No JSON object found in LLM output:\n{response}"
+            )
+
+        json_str = cleaned[start:end].replace("\n", " ").strip()
+
+        try:
+            response_json: Dict[str, Any] = json.loads(json_str)
+        except json.JSONDecodeError:
+            json_str_fallback = (
+                json_str
+                .replace("{{", "{")
+                .replace("}}", "}")
+                .removeprefix('"')
+                .removesuffix('"')
+            )
+            try:
+                response_json = json.loads(json_str_fallback)
+            except Exception as e:
+                raise ValueError(
+                    f"[PE2Optimizer] Failed to parse JSON: {format_exception_msg(e)}.\n"
+                    f"Response:\n{response}\nExtracted string:\n{json_str}"
+                )
+
+        if "instructions" in response_json and isinstance(
+            response_json["instructions"], dict
+        ):
+            candidate = response_json["instructions"]
+        elif isinstance(response_json, dict):
+            candidate = response_json
+        else:
+            raise ValueError(f"[PE2Optimizer] Invalid response format: {response}")
+
+        return {
+            task.task_name: candidate.get(task.task_name, task.task_instruction)
+            for task in tasks
+        }

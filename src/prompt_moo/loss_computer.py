@@ -566,6 +566,60 @@ class GPOLossComputer(LossComputer):
         return result
 
 
+class PE2LossComputer(LossComputer):
+    """PE2-specific Loss Computer: numeric losses only, no textual feedback.
+
+    PE2 does not use a separate loss LLM.  Instead, the proposal model
+    sees raw predictions and ground truths directly in the gradient step.
+    This loss computer computes numeric metrics (accuracy) purely for
+    trajectory tracking and observability; the actual "feedback" consumed
+    by PE2's gradient step is the raw prediction data, not these numbers.
+    """
+
+    aliases = ["pe2"]
+
+    def compute(
+        self,
+        predictions: List[PredictionResult],
+        ground_truths: List[DatasetSample],
+        tasks: List[Task],
+        llm_pool: Optional[Any],
+        loss_batch_size: int,
+        verbosity: int = 1,
+        **kwargs,
+    ) -> Dict[Task, List[Union[NumericFeedback, TextualFeedback]]]:
+        loss_functions = kwargs.get("loss_functions")
+        if loss_functions is None:
+            raise ValueError(
+                f"{self.__class__.__name__}.compute() requires 'loss_functions' in kwargs"
+            )
+        result = {}
+        task_computer = TaskLevelLossComputer()
+
+        for task in tasks:
+            if task.task_name not in loss_functions:
+                continue
+            loss_fn_config = loss_functions[task.task_name]
+            task_batches = task_computer._batch_predictions(
+                predictions=predictions,
+                ground_truths=ground_truths,
+                task=task,
+                batch_size=loss_batch_size,
+            )
+            feedbacks = []
+            for pred_batch, gt_batch in task_batches:
+                numeric = task_computer._compute_numeric_loss(
+                    predictions=pred_batch,
+                    ground_truths=gt_batch,
+                    task=task,
+                    loss_fn_config=loss_fn_config,
+                )
+                if numeric is not None:
+                    feedbacks.append(numeric)
+            result[task] = feedbacks
+        return result
+
+
 class TextGradLossComputer(LossComputer):
     """
     TextGrad-specific Loss Computer:
