@@ -6,7 +6,7 @@ This is Step 1 of the optimization pipeline.
 
 import json
 from abc import ABC, abstractmethod
-from typing import Any, List
+from typing import Any, Dict, List
 
 from morphic import Registry, Typed
 from morphic.typed import format_exception_msg
@@ -153,7 +153,12 @@ class StandardTaskPredictor(TaskPredictor):
         Returns:
             List of PredictionResult objects
         """
-        input_col_labels = kwargs.get("input_col_labels", {})
+        input_col_labels: Dict[str, str] = kwargs.get("input_col_labels")
+        if input_col_labels is None:
+            raise ValueError(
+                "StandardTaskPredictor.predict() requires 'input_col_labels' in kwargs. "
+                "Pass the dataset's input_col_labels dict."
+            )
 
         prompts = []
         for sample in batch.samples:

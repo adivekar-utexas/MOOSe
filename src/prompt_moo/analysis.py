@@ -1,18 +1,18 @@
 import os
-import pandas as pd
-import numpy as np
 
-import hvplot.pandas  # required for hvplot
 import holoviews as hv
+import numpy as np
+import pandas as pd
 
 hv.extension("bokeh")
 
-from typing import Dict, List, Optional, Tuple, ClassVar
-from morphic import Typed, Registry
+from typing import ClassVar, Dict, List, Optional, Tuple
+
+from morphic import Registry, Typed
 from morphic.typed import format_exception_msg
 
-from .data_structures import TaskMetricResult, StepMultiMetricResult
 from .context_manager import ExptRunContext, SingleRunContext
+from .data_structures import StepMultiMetricResult, TaskMetricResult
 
 
 class Analysis(Typed, Registry):
@@ -486,22 +486,16 @@ class ExptEvaluator(Typed, Registry):
 
 
 if __name__ == "__main__":
+    import sys
+
+    sys.path.insert(0, "expt")
+    from dataset import SummEval
+
     mega_dir_path = "./outputs/All_Together_B48_L3_G4/"
     dirs: List[str] = ["2", "3", "4", "5_5", "6"]
     dataset_config = {
-        "prompt_prefix": "Evaluate the summary. Output JSON with the requested metric scores. Do NOT include reasoning or explanations. Each metric should contain a single integer. Formats like '4/5' or '4|5' are invalid.",
-        "task_output_formats": {
-            "fluency": "An integer between 1 to 5",  # "1|2|3|4|5",
-            "coherence": "An integer between 1 to 5",  # "1|2|3|4|5",
-            "relevance": "An integer between 1 to 5",  # "1|2|3|4|5",
-            "consistency": "An integer between 1 to 5",  # "1|2|3|4|5",
-        },
-        "task_losses": {
-            "fluency": "accuracy",
-            "coherence": "accuracy",
-            "relevance": "accuracy",
-            "consistency": "accuracy",
-        },
+        "task_output_formats": SummEval.task_output_formats,
+        "task_losses": SummEval.task_losses,
     }
 
     for dir in dirs:

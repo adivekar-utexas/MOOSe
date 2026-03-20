@@ -90,7 +90,7 @@ class TestFactoryWorkerRealCalls:
         for r in results:
             assert isinstance(r, str)
             assert len(r) > 0
-        print(f"Results: {[r.strip()[:50] for r in results]}")
+        print(f"Results: {[r.strip() for r in results]}")
 
     def test_batch_10_json_responses(self):
         """Batch of 10 evaluation prompts produce JSON-parseable results."""
@@ -293,7 +293,7 @@ class TestConfigIntegration:
                 short_result = short_llm.call_llm(
                     prompt="Write a 500 word essay about cats.",
                 ).result(timeout=30.0)
-                print(f"Short response ({len(short_result)} chars): {short_result[:100]!r}")
+                print(f"Short response ({len(short_result)} chars): {short_result!r}")
             finally:
                 short_llm.stop()
 
@@ -303,7 +303,7 @@ class TestConfigIntegration:
             normal_result = normal_llm.call_llm(
                 prompt="Write a 500 word essay about cats.",
             ).result(timeout=30.0)
-            print(f"Normal response ({len(normal_result)} chars): {normal_result[:100]!r}")
+            print(f"Normal response ({len(normal_result)} chars): {normal_result!r}")
         finally:
             normal_llm.stop()
 
@@ -341,13 +341,15 @@ class TestTaskPredictorE2E:
             create_task_llm,
             get_initial_prompt,
         )
+        from dataset import SummEval
 
         limits = create_shared_limits()
         llm = create_task_llm(llm="llama3.1", api_key=api_key, limits=limits)
 
         try:
+            summeval = SummEval(data_dir="./")
             prompt_template = get_initial_prompt(
-                dataset_name="SummEval",
+                dataset=summeval,
                 tasks=[FLUENCY_TASK],
             )
 
@@ -377,7 +379,7 @@ class TestTaskPredictorE2E:
             for pred in predictions:
                 assert isinstance(pred, PredictionResult)
                 assert pred.raw_response is not None
-                print(f"  Sample {pred.sample_id}: outputs={pred.task_outputs}, raw={pred.raw_response[:80]!r}")
+                print(f"  Sample {pred.sample_id}: outputs={pred.task_outputs}, raw={pred.raw_response!r}")
 
             has_fluency = sum(1 for p in predictions if "fluency" in p.task_outputs)
             print(f"  {has_fluency}/{len(predictions)} predictions have fluency scores")

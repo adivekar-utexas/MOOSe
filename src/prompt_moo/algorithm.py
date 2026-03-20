@@ -17,6 +17,7 @@ from concurry import ProgressBar
 from morphic import Registry, Typed
 from morphic.typed import format_exception_msg
 
+from .config import promptmoo_config
 from .data_input import Dataset
 from .data_structures import (
     Batch,
@@ -30,13 +31,11 @@ from .observability import ObservabilityManager
 from .prompt_optimizer import PromptOptimizer
 from .prompt_template_utils import PromptTemplate
 from .prompt_trajectory import (
-    PromptTrajectory,
-    TrajectoryElement,
-    OPROTrajectoryElement,
     GPOTrajectoryElement,
+    OPROTrajectoryElement,
+    PromptTrajectory,
 )
 from .task_predictor import TaskPredictor
-from .config import promptmoo_config
 
 
 class PromptAlgorithm(Typed, Registry, ABC):
@@ -169,7 +168,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
                     current_prompt,
                     self.task_llm,
                     verbosity=self.verbosity,
-                    input_col_labels=getattr(dataset, "input_col_labels", {}),
+                    input_col_labels=dataset.input_col_labels,
                     **self._get_algorithm_context(step),
                 )
                 observer.log_predictions(predictions)
@@ -412,7 +411,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
             prompt,
             self.task_llm,
             verbosity=self.verbosity,
-            input_col_labels=getattr(dataset, "input_col_labels", {}),
+            input_col_labels=dataset.input_col_labels,
             **context_kwargs,
         )
 
@@ -549,10 +548,8 @@ class OPRO(PromptAlgorithm):
             print(
                 f"[OPRO Debug] Trajectory element count: {len(self.trajectory)}/{self.k}"
             )
-            print(f"[OPRO Debug] Top-k string preview:")
+            print("[OPRO Debug] Top-k string:")
             print(top_k_str)
-            # print(f"[OPRO Debug] Top-k string preview (last 500 chars):")
-            # print(top_k_str[-500:])
 
     def _get_algorithm_state(self) -> Dict[str, Any]:
         """Get OPRO algorithm state.
@@ -740,10 +737,8 @@ class GPO(PromptAlgorithm):
             print(
                 f"[GPO Debug] Trajectory element count: {len(self.trajectory)}/{self.k}"
             )
-            print(f"[GPO Debug] Top-k string preview (first 500 chars):")
-            print(top_k_str[:500])
-            print(f"[GPO Debug] Top-k string preview (last 500 chars):")
-            print(top_k_str[-500:])
+            print("[GPO Debug] Top-k string:")
+            print(top_k_str)
 
     def _get_algorithm_state(self) -> Dict[str, Any]:
         """Get GPO algorithm state.
