@@ -21,6 +21,7 @@ from .data_structures import (
     TextualFeedback,
 )
 from .llm_utils import apply_prompt_suffix
+from .prompt_template_utils import PromptTemplate
 
 # Export validator for use when creating LLM pools
 __all__ = [
@@ -61,6 +62,7 @@ class LossComputer(Typed, Registry, ABC):
         predictions: List[PredictionResult],
         ground_truths: List[DatasetSample],
         tasks: List[Task],
+        prompt_template: PromptTemplate,
         llm_pool: Optional[Any],
         loss_batch_size: int,
         verbosity: int = 1,
@@ -72,6 +74,8 @@ class LossComputer(Typed, Registry, ABC):
             predictions: List of prediction results from task predictor
             ground_truths: List of dataset samples with ground truth values
             tasks: List of tasks to compute losses for
+            prompt_template: Current prompt template (used for the actual optimized
+                instruction text in textual feedback prompts)
             llm_pool: Optional LLM pool for computing textual feedback
             loss_batch_size: Batch size for grouping predictions/samples
             verbosity: 0=silent, 1=default, 2=detailed, 3=debug (with LLM I/O)
@@ -95,6 +99,7 @@ class TaskLevelLossComputer(LossComputer):
         predictions: List[PredictionResult],
         ground_truths: List[DatasetSample],
         tasks: List[Task],
+        prompt_template: PromptTemplate,
         llm_pool: Optional[Any],
         loss_batch_size: int,
         verbosity: int = 1,
@@ -106,6 +111,7 @@ class TaskLevelLossComputer(LossComputer):
             predictions: Prediction results
             ground_truths: Ground truth samples
             tasks: Tasks to compute losses for
+            prompt_template: Current prompt template (carries the optimized instruction)
             llm_pool: Optional LLM for textual feedback
             loss_batch_size: Loss batch size
             verbosity: 0=silent, 1=default, 2=detailed, 3=debug (with LLM I/O)
@@ -157,6 +163,7 @@ class TaskLevelLossComputer(LossComputer):
                         predictions=pred_batch,
                         ground_truths=gt_batch,
                         task=task,
+                        prompt_template=prompt_template,
                         loss_fn_config=loss_fn_config,
                     )
                     prompts.append(feedback_prompt)
@@ -323,13 +330,22 @@ class TaskLevelLossComputer(LossComputer):
         predictions: List[PredictionResult],
         ground_truths: List[DatasetSample],
         task: Task,
+        prompt_template: PromptTemplate,
         loss_fn_config: dict,
     ) -> str:
-        """Build prompt for textual feedback generation."""
+        """Build prompt for textual feedback generation.
+
+        Uses the current optimized instruction from ``prompt_template`` rather
+        than the frozen ``task.task_instruction`` so the loss LLM evaluates
+        predictions against the instruction the task LLM actually received.
+        """
+        current_instruction = self._get_current_instruction(
+            task=task, prompt_template=prompt_template
+        )
         prompt = f"""You are given evaluation results for the task: {task.task_name}
 
 Task Description: {task.task_description}
-Task Instruction: {task.task_instruction}
+Task Instruction: {current_instruction}
 
 Analyze the following predictions and ground truths, and provide feedback on what's wrong:
 
@@ -344,6 +360,25 @@ Analyze the following predictions and ground truths, and provide feedback on wha
         prompt += "\nProvide 2-3 sentences of feedback on what's wrong with these predictions:"
         return prompt
 
+    @staticmethod
+    def _get_current_instruction(
+        *,
+        task: Task,
+        prompt_template: PromptTemplate,
+    ) -> str:
+        """Return the current optimized instruction for *task*.
+
+        Reads from the prompt template's ``instruction`` dict when available
+        (multi-objective templates), falling back to ``task.task_instruction``
+        for uni-objective templates or when the task key is missing.
+        """
+        instruction_dict = getattr(prompt_template, "instruction", None)
+        if isinstance(instruction_dict, dict):
+            return instruction_dict.get(task.task_name, task.task_instruction)
+        if isinstance(instruction_dict, str):
+            return instruction_dict
+        return task.task_instruction
+
 
 class OPROLossComputer(LossComputer):
     """OPRO-specific: only numeric losses, no textual feedback."""
@@ -355,6 +390,7 @@ class OPROLossComputer(LossComputer):
         predictions: List[PredictionResult],
         ground_truths: List[DatasetSample],
         tasks: List[Task],
+        prompt_template: PromptTemplate,
         llm_pool: Optional[Any],
         loss_batch_size: int,
         verbosity: int = 1,
@@ -366,6 +402,7 @@ class OPROLossComputer(LossComputer):
             predictions: Prediction results
             ground_truths: Ground truth samples
             tasks: Tasks to compute losses for
+            prompt_template: Current prompt template (unused by OPRO — numeric only)
             llm_pool: Unused (OPRO doesn't use textual feedback)
             loss_batch_size: Batch size for processing predictions
             verbosity: 0=silent, 1=default, 2=detailed, 3=debug (with LLM I/O)
@@ -434,6 +471,7 @@ class GPOLossComputer(LossComputer):
         predictions: List[PredictionResult],
         ground_truths: List[DatasetSample],
         tasks: List[Task],
+        prompt_template: PromptTemplate,
         llm_pool: Optional[Any],
         loss_batch_size: int,
         verbosity: int = 1,
@@ -492,6 +530,7 @@ class GPOLossComputer(LossComputer):
                         predictions=pred_batch,
                         ground_truths=gt_batch,
                         task=task,
+                        prompt_template=prompt_template,
                         loss_fn_config=loss_fn_config,
                     )
                     prompts.append(feedback_prompt)
@@ -542,6 +581,7 @@ class TextGradLossComputer(LossComputer):
         predictions: List[PredictionResult],
         ground_truths: List[DatasetSample],
         tasks: List[Task],
+        prompt_template: PromptTemplate,
         llm_pool: Optional[Any],
         loss_batch_size: int,
         verbosity: int = 1,
@@ -554,6 +594,7 @@ class TextGradLossComputer(LossComputer):
             predictions: Model predictions
             ground_truths: Ground truth samples
             tasks: List of tasks to compute feedback for
+            prompt_template: Current prompt template (carries the optimized instruction)
             llm_pool: LLM worker pool for generating textual feedback
             loss_batch_size: Batch size for processing predictions
             verbosity: 0=silent, 1=default, 2=detailed, 3=debug (with LLM I/O)
@@ -601,6 +642,7 @@ class TextGradLossComputer(LossComputer):
                     predictions=pred_batch,
                     ground_truths=gt_batch,
                     task=task,
+                    prompt_template=prompt_template,
                     loss_fn_config=loss_fn_config,
                 )
                 prompts.append(feedback_prompt)

@@ -464,7 +464,7 @@ class GPOOptimizer(PromptOptimizer):
         final_step_size: int = kwargs["final_step_size"]
 
         if use_warmup and step < warmup_steps:
-            progress = step / max(1, warmup_steps)
+            progress = (step + 1) / max(1, warmup_steps)
             current_step_size = initial_step_size * progress
 
         else:

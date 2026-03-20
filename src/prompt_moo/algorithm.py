@@ -190,6 +190,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
                     predictions=predictions,
                     ground_truths=batch.samples,
                     tasks=self.tasks,
+                    prompt_template=current_prompt,
                     llm_pool=self.loss_llm,
                     loss_batch_size=self.loss_batch_size,
                     verbosity=self.verbosity,
