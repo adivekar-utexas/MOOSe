@@ -487,7 +487,7 @@ def _run_algorithm_e2e(
                     k=3,
                     warmup_steps=1,
                     num_candidates=2,
-                    trajectory_strategy="importance",
+                    trajectory_strategy="relevance",
                     **common_params,
                 )
             elif algo_name == "textgrad":
