@@ -6,6 +6,19 @@ alwaysApply: true
 
 ## Code Quality Standards
 
+### No Backward Compatibility
+
+This project has a small number of developers/consumers. Backward compatibility is overhead, not a feature.
+
+- **Never maintain backward compatibility** with deprecated patterns or old APIs
+- When making breaking changes, update all code and tests immediately
+- Remove deprecated code paths rather than maintaining them
+- Focus on the best current design, not historical compatibility
+- **Do NOT insert deprecation warnings**, shim layers, compatibility wrappers, or version-checking fallbacks
+- **Do NOT rename old functions** to `_legacy_*` or `_compat_*` — delete them outright
+
+LLMs trained on public codebases reflexively produce backward-compatibility scaffolding (deprecation decorators, `warnings.warn(...)`, adapter classes). This is the correct pattern for libraries with thousands of consumers; it is pure noise here.
+
 ### Kwargs-Only Functions
 - **All functions with 3+ parameters MUST use kwargs-only syntax**
 - Place `*,` after `self` to enforce named arguments
@@ -30,22 +43,589 @@ result = obj.my_function(param1="value", param2=42, param3=True)
 ```
 
 ### Type Hints
-- Always include type hints for all function parameters and return values
-- Use proper type annotations from `typing` module
-- Include type hints for class attributes
+- **Always include type hints** for all function parameters and return values
+- **Always use capitalized `typing` imports**: `List`, `Dict`, `Set`, `Tuple`, `Optional`, `Union`, `FrozenSet`
+- Do NOT use lowercase built-in generics (`list[str]`, `dict[str, int]`) or pipe unions (`str | None`) even though Python 3.10+ supports them
+- **Rationale:** Capitalized typing imports are visually distinct and grep-able. `List` is unambiguously a type annotation; `list` could be a variable name, a builtin call, or a type hint. This makes bulk find-and-replace across files reliable, and makes it immediately clear when reading code that a line involves type annotations.
+- Use `-> None` for functions that return no value (side-effect functions, lifecycle hooks)
+- Use `-> NoReturn` ONLY for functions that genuinely never return (unconditional `raise`, `sys.exit()`, infinite loops)
+- Include type hints for class attributes and instance variables
+- Never use bare `Any` without a good reason — prefer specific types
+- Use `TypedDict` for structured dictionaries instead of `Dict[str, Any]`
+- Use `Protocol` for duck-typed interfaces instead of requiring inheritance
+
+❌ Bad (lowercase generics, pipe unions):
+```python
+def process(items: list[str], config: dict[str, int] | None = None) -> str | None:
+    pass
+```
+
+✅ Good (capitalized typing imports):
+```python
+from typing import List, Dict, Optional
+
+def process(items: List[str], config: Optional[Dict[str, int]] = None) -> Optional[str]:
+    pass
+```
+
+❌ Bad (NoReturn misuse):
+```python
+from typing import NoReturn
+
+def on_start(self) -> NoReturn:  # ❌ This function returns normally!
+    self._setup_resources()
+```
+
+✅ Good:
+```python
+def on_start(self) -> None:  # Returns normally, no value
+    self._setup_resources()
+
+def fatal_error(msg: str) -> NoReturn:  # Genuinely never returns
+    raise RuntimeError(msg)
+```
+
+### Explicit Checks
+
+#### Collection Emptiness (DEVIATES FROM PEP 8 — INTENTIONAL)
+- **Never use `not x` to check if a collection is empty**
+- **Always use `len(x) == 0`** for emptiness checks
+- **Use `len(x) > 0`** for non-empty checks
+
+**Rationale:** This rule intentionally deviates from PEP 8 and the Google Python Style Guide, both of which recommend `if not seq:`. We enforce `len(x)` for three reasons:
+
+1. **`len()` signals container type.** `len(x)` only works on sized containers. `not x` works on anything with `__bool__`, including `False`, `0`, `None`, and `""`. Writing `len(x)` communicates "x is a collection" in a way that `not x` does not. `len(False)` raises `TypeError` — that is a *feature*, not a bug, because it catches type confusion at the call site.
+2. **Truthiness conflates distinct concepts.** `not x` is true for `None`, `0`, `False`, `""`, `[]`, `{}`, and `set()`. These are semantically different. In a prompt optimization pipeline that passes diverse data types across LLM boundaries, treating emptiness and falsiness as the same concept produces subtle bugs.
+3. **Uniform behavior across collection types.** NumPy arrays and Pandas DataFrames raise `ValueError` when cast to bool if they have more than one element. `len()` works uniformly across all sized containers.
+
+**Linter suppression:** Disable Pylint C1802 (`use-implicit-booleaness-not-len`) and Ruff PLC1802 for this project.
+
+❌ Bad:
+```python
+if not my_list:
+    pass
+if my_dict:
+    pass
+if not feedbacks:
+    pass
+```
+
+✅ Good:
+```python
+if len(my_list) == 0:
+    pass
+if len(my_dict) > 0:
+    pass
+if len(feedbacks) == 0:
+    pass
+```
+
+#### None Checks
+- When checking whether a variable is `None`: **always use `is None` or `is not None`**
+- **Never use `not x` or `if x` as a proxy for None checking** — `0`, `""`, `[]`, and `False` are valid non-None values that would be incorrectly treated as None
+- This is PEP 8, Google Python Style Guide, and Flake8 E711/E712 — universally agreed upon
+
+**Why `is` not `==`:** `None` is a singleton. `is` tests object identity (is this the exact same object?), which is always correct. `==` tests equality, which can be overridden by `__eq__` methods and produce surprising results with custom objects.
+
+❌ Bad:
+```python
+if not value:      # ❌ Catches 0, "", [], False — not just None
+    pass
+if value:          # ❌ Misses 0, "", [], False as valid non-None
+    pass
+if value == None:  # ❌ Uses equality, not identity
+    pass
+```
+
+✅ Good:
+```python
+if value is None:
+    pass
+if value is not None:
+    pass
+```
+
+### Code Style
+- Follow PEP 8 style guidelines
+- Use descriptive variable names: `timeout_seconds` not `t`, `task_count` not `n`
+- Boolean variables and functions: prefix with `is_`, `has_`, `can_`, `should_`
+- Keep functions focused and single-purpose (Single Responsibility Principle)
+- Add comprehensive docstrings for all public APIs (Google style with Args/Returns/Raises)
+- Include usage examples in docstrings for complex functionality
+
+#### Guard Clauses and Early Returns
+
+Reduce nesting by checking preconditions first and returning/raising early. This keeps the happy path at low indentation and makes control flow obvious.
+
+❌ Bad (deeply nested):
+```python
+def compute_loss(self, task: Task) -> float:
+    if task is not None:
+        if task.task_name in self.loss_functions:
+            if len(self.predictions) > 0:
+                return self._compute(task)
+            else:
+                raise ValueError("No predictions")
+        else:
+            raise ValueError("Unknown task")
+    else:
+        raise ValueError("task is None")
+```
+
+✅ Good (guard clauses):
+```python
+def compute_loss(self, task: Task) -> float:
+    if task is None:
+        raise ValueError("task is None")
+    if task.task_name not in self.loss_functions:
+        raise ValueError("Unknown task")
+    if len(self.predictions) == 0:
+        raise ValueError("No predictions")
+    return self._compute(task)
+```
+
+#### Naming Conventions
+
+- `snake_case` for functions, methods, variables, modules
+- `CamelCase` for classes
+- `UPPER_SNAKE_CASE` for module-level constants
+- Prefix private attributes with `_`: `self._internal_state`
+- Name by intent, not implementation: `failed_predictions` not `bad_list`
+- Include units where ambiguous: `timeout_seconds`, `max_retries`, `delay_ms`
+- Avoid abbreviations: `configuration` not `cfg`, `response` not `resp`, `message` not `msg`
+
+#### String Formatting
+
+- **Always use f-strings** (Python 3.6+), not `.format()` or `%` formatting
+- f-strings are faster, more readable, and less error-prone
+
+❌ Bad:
+```python
+print("Task {} scored {} on step {}".format(task_name, score, step))
+print("Task %s scored %f on step %d" % (task_name, score, step))
+```
+
+✅ Good:
+```python
+print(f"Task {task_name} scored {score} on step {step}")
+```
+
+#### Import Ordering
+
+Follow PEP 8 / isort convention. Three groups separated by blank lines:
+
+```python
+# 1. Standard library
+import os
+import time
+from typing import List, Optional
+
+# 2. Third-party
+import pandas as pd
+from morphic import Registry, Typed
+
+# 3. Local/project
+from prompt_moo.config import promptmoo_config
+from prompt_moo.data_structures import Task
+```
 
 ### Exception Handling
-- **Never fail silently** - always raise exceptions for error conditions
+
+- **Catch narrow, specific exceptions** (`ValueError`, `TypeError`, `TimeoutError`), never bare `except:` or `except Exception:`
+- **Raise low, catch high**: let lower-level functions raise; catch at application boundaries (the training loop, the `AlgorithmRunner`)
+- **Never silently swallow exceptions**: `except: pass` hides bugs. If you must catch broadly, at minimum log the exception
+- **Use custom exception classes** for domain-specific errors (`PromptParsingError`, `LLMBatchError`) — callers can then catch precisely what they need
+- **Include context in error messages**: the message should contain enough information to diagnose the problem without a debugger
+- **Never fail silently** — always raise exceptions for error conditions
 - Don't return empty strings or None as error indicators
-- Use descriptive exception messages
+
+❌ Bad:
+```python
+try:
+    result = llm_pool.call_llm_batch(prompts=prompts)
+except Exception:
+    pass
+```
+
+✅ Good:
+```python
+try:
+    result = llm_pool.call_llm_batch(prompts=prompts)
+except TimeoutError:
+    raise RuntimeError(
+        f"LLM batch call timed out for task {task.task_name} "
+        f"with {len(prompts)} prompts"
+    )
+except ValueError as e:
+    raise PromptParsingError(
+        f"Failed to parse LLM response for {task.task_name}: {e}"
+    ) from e
+```
+
+### Fail Fast
+
+Detect invalid state at the earliest possible point. Invalid inputs should raise exceptions at the function boundary where they enter, not deep inside nested calls where the traceback is useless.
+
+- Validate arguments at the top of public methods before any work is done
+- Raise specific, descriptive exceptions immediately when preconditions are violated
+- Prefer raising over returning sentinel values (`None`, `-1`, `False`) for error conditions
+
+```python
+def compute(self, *, predictions: List[PredictionResult], tasks: List[Task]) -> Dict:
+    if predictions is None:
+        raise ValueError("predictions must not be None")
+    if len(tasks) == 0:
+        raise ValueError("tasks list must not be empty")
+    if self.llm_pool is None:
+        raise RuntimeError("LLM pool not initialized — call setup() first")
+    return self._compute_internal(predictions, tasks)
+```
 
 ### LLM Integration
 - Use `retry_until` validators for LLM calls that require parsing
 - Define parsing validators for each component that calls LLMs
 - Let retries handle transient parsing failures
 
-### Code Style
-- Follow PEP 8 style guidelines
-- Use descriptive variable names
-- Add comprehensive docstrings for all public APIs
+### Mutable Default Arguments
 
+**Never use mutable objects as default argument values.** This is a classic Python trap: the default is shared across all calls, so mutations persist between invocations.
+
+❌ Bad:
+```python
+def compute_feedbacks(self, tasks: List[Task] = []) -> List[NumericFeedback]:
+    tasks.append(self._default_task)  # ❌ Mutates the shared default!
+    return [self._compute(t) for t in tasks]
+```
+
+✅ Good:
+```python
+def compute_feedbacks(self, tasks: Optional[List[Task]] = None) -> List[NumericFeedback]:
+    if tasks is None:
+        tasks = []
+    tasks.append(self._default_task)
+    return [self._compute(t) for t in tasks]
+```
+
+This applies to all mutable types: `list`, `dict`, `set`, `bytearray`, and any custom mutable class.
+
+### Context Managers
+
+Use `with` statements for any resource that must be released: files, locks, connections, temporary directories.
+
+- Always use `with` for file I/O: `with open(path) as f:`
+- Implement `__enter__`/`__exit__` (or use `@contextmanager`) for custom resources that need cleanup
+- Prefer `contextlib.suppress(ExceptionType)` over `try/except: pass` when intentionally ignoring specific exceptions
+
+❌ Bad:
+```python
+f = open(self.summary_path, "w")
+json.dump(summary, f, indent=2)
+f.close()
+```
+
+✅ Good:
+```python
+with open(self.summary_path, "w") as f:
+    json.dump(summary, f, indent=2)
+```
+
+### Testing
+- Write comprehensive test coverage for all features
+- Update tests immediately when making breaking changes
+- Test both success and failure cases (use `pytest.raises` for expected exceptions)
+- Include edge cases and error conditions (empty inputs, `None` values, boundary values)
+- Use descriptive test names: `test_gpo_trajectory_push_maintains_topk_ordering`
+- Follow the AAA pattern: Arrange (setup), Act (call), Assert (verify)
+- Use `@pytest.mark.parametrize` to cover multiple scenarios from a single test function
+- Never catch and suppress test failures — fix the code or the test
+
+### Configuration System
+
+PromptMOO uses a global configuration singleton (`promptmoo_config`) following the same pattern as Concurry. All tunable defaults live in `PromptMOODefaults`.
+
+- Call sites read from `promptmoo_config.defaults.<field>` at call time
+- Use `temp_config()` context manager for scoped overrides in tests
+- If a docstring mentions a default value, reference the config key, not a hardcoded value
+
+✅ Correct:
+```python
+def __init__(self, timeout: Optional[float] = None):
+    """
+    Args:
+        timeout: Request timeout.
+            Defaults to promptmoo_config.defaults.task_llm_timeout.
+    """
+```
+
+❌ Wrong:
+```python
+def __init__(self, timeout: Optional[float] = None):
+    """
+    Args:
+        timeout: Request timeout. Defaults to 60.0.  # ❌ Hardcoded
+    """
+```
+
+When adding a new configurable parameter:
+
+1. Add to `PromptMOODefaults` with concrete default value
+2. Update `temp_config()` validation (automatic via Pydantic fields)
+3. Update calling code to read from config
+4. Update docstrings to reference config key
+5. Add tests
+
+
+## Morphic Typed & Registry Patterns
+
+PromptMOO's data model is built on `morphic.Typed` (immutable Pydantic BaseModel) and `morphic.Registry` (inheritance-based class registration with string-based factory lookup). Understanding these two base classes is essential to writing idiomatic PromptMOO code.
+
+### Quick Reference: What Typed Gives You for Free
+
+| Feature | How | Manual Code It Replaces |
+|---|---|---|
+| Immutability | `frozen=True` by default | No need for `__slots__`, `@dataclass(frozen=True)` |
+| Validation on construction | Pydantic field types | Manual `if not isinstance(...)` checks |
+| Type coercion | Automatic (`"25"` → `int(25)`) | Manual `int(x)` calls |
+| Serialization | `.model_dump()` → dict | Hand-written `.to_dict()` methods |
+| Factory method | `MyClass.of(...)` or `Base.of("subclass", ...)` | Manual `__init__` wiring |
+| Lifecycle hooks | `pre_initialize`, `pre_validate`, `post_initialize`, `post_validate` | `__init__` overrides with `object.__setattr__` |
+| Registry lookup | `Base.of("opro", ...)` | Manual if/elif chains or dict dispatches |
+| Nested model coercion | `dict` → `Typed` subclass automatically | Manual `MyModel(**d)` construction |
+
+### Anti-Pattern 1: Hand-Written `to_dict()` Methods
+
+`Typed` inherits Pydantic's `.model_dump()` which serializes all fields to a dict recursively. Never write a custom `to_dict()` on a `Typed` subclass.
+
+❌ Bad (hand-written serialization on a Typed subclass):
+```python
+class Task(Typed):
+    task_name: str
+    task_description: str
+    task_instruction: str
+
+    def to_dict(self) -> Dict[str, str]:
+        return {
+            "task_name": self.task_name,
+            "task_description": self.task_description,
+            "task_instruction": self.task_instruction,
+        }
+
+# Call sites:
+task_dicts = [t.to_dict() for t in self.tasks]
+```
+
+✅ Good (use the built-in):
+```python
+class Task(Typed):
+    task_name: str
+    task_description: str
+    task_instruction: str
+
+# Call sites:
+task_dicts = [t.model_dump() for t in self.tasks]
+```
+
+**Exception:** If you need to *exclude* certain fields or rename keys for a specific serialization context, use `model_dump(include=..., exclude=...)` rather than writing a custom method.
+
+### Anti-Pattern 2: Using `object.__setattr__` to Mutate Typed Fields
+
+`Typed` is frozen (immutable). Calling `object.__setattr__(self, "field", value)` bypasses Pydantic validation and breaks the immutability contract. If you need to normalize a field during construction, use `model_post_init` (Pydantic's built-in hook) or Typed's `pre_initialize` lifecycle hook.
+
+❌ Bad (bypassing frozen with `object.__setattr__`):
+```python
+class PromptTrajectory(Typed):
+    metric_priority: Union[str, List[str]]
+
+    def model_post_init(self, __context: Any) -> None:
+        if isinstance(self.metric_priority, str):
+            object.__setattr__(self, "metric_priority", [self.metric_priority])
+```
+
+✅ Good (normalize in `pre_initialize` before Pydantic validates):
+```python
+class PromptTrajectory(Typed):
+    metric_priority: List[str]  # Always a list after construction
+
+    @classmethod
+    def pre_initialize(cls, data: dict) -> None:
+        mp = data.get("metric_priority")
+        if isinstance(mp, str):
+            data["metric_priority"] = [mp]
+```
+
+**When `object.__setattr__` IS acceptable:**
+- On non-Typed objects (e.g., stamping `_prompt_suffix` on a SlowBurnLLM worker)
+- On `MutableTyped` subclasses (which are not frozen)
+- In `PromptMOOConfig.reset_to_defaults()` — the config object is `MutableTyped`
+
+### Anti-Pattern 3: Mutable State as Typed Fields with `= None`
+
+`Typed` fields are frozen after construction. Storing mutable per-step state (`_last_predictions`, `_trajectory`, `_pe2_conversation`) as `Optional[X] = None` on a `Typed` class and then mutating them via `self._field = new_value` silently fails (or requires `object.__setattr__` hacks). Use Pydantic's `PrivateAttr` for mutable internal state on frozen models.
+
+❌ Bad (mutable state as regular Typed fields):
+```python
+class TextGrad(PromptAlgorithm):  # PromptAlgorithm is Typed
+    _previous_instructions: Optional[Dict[str, str]] = None
+    _last_predictions: Optional[list] = None
+
+    def _update_state(self, ...):
+        self._previous_instructions = instructions  # ❌ Fails on frozen model
+```
+
+✅ Good (use `PrivateAttr` for mutable state):
+```python
+from pydantic import PrivateAttr
+
+class TextGrad(PromptAlgorithm):
+    _previous_instructions: Optional[Dict[str, str]] = PrivateAttr(default=None)
+    _last_predictions: Optional[list] = PrivateAttr(default=None)
+
+    def _update_state(self, ...):
+        self._previous_instructions = instructions  # ✅ PrivateAttr is mutable
+```
+
+**Rule of thumb:** If a field is set once at construction and never changes, it is a Typed field. If it is mutated during the object's lifetime (e.g., per-step state in the training loop), it must be a `PrivateAttr`.
+
+### Anti-Pattern 4: Manual Registry Dispatch Instead of `Registry.of()`
+
+The `Registry` pattern provides `Base.of("key", **kwargs)` which resolves the correct subclass by name/alias. Never write manual if/elif dispatch chains or dict-based lookups to select subclasses.
+
+❌ Bad (manual dispatch):
+```python
+if algo_name == "gpo":
+    loss_comp = GPOLossComputer()
+elif algo_name == "opro":
+    loss_comp = OPROLossComputer()
+elif algo_name == "textgrad":
+    loss_comp = TextGradLossComputer()
+else:
+    raise ValueError(f"Unknown algorithm: {algo_name}")
+```
+
+✅ Good (use Registry):
+```python
+loss_comp = LossComputer.of(algo_name)
+```
+
+This works because each subclass registers itself via `aliases = ["opro"]` (or its class name is auto-registered). The `of()` method handles case-insensitive matching, alias resolution, and hierarchy scoping automatically.
+
+**Note:** PromptMOO's training loop already uses this pattern correctly (`TaskPredictor.of(...)`, `LossComputer.of(...)`, etc.). The anti-pattern appears in ad-hoc code or new contributions that bypass the registry.
+
+### Anti-Pattern 5: Ignoring Typed's Validation for Constructor Inputs
+
+`Typed` automatically coerces compatible types (e.g., `"25"` → `int(25)`, `dict` → nested `Typed` subclass). Never add manual type-conversion code before constructing a Typed object.
+
+❌ Bad (manual coercion before Typed construction):
+```python
+port = int(config["port"])
+ssl = bool(config["ssl"])
+db = DatabaseConfig(port=port, ssl=ssl, ...)
+```
+
+✅ Good (let Typed/Pydantic handle coercion):
+```python
+db = DatabaseConfig(port=config["port"], ssl=config["ssl"], ...)
+```
+
+Similarly, when passing a `dict` to a field typed as a `Typed` subclass, Pydantic automatically coerces the dict into the model:
+
+```python
+class Address(Typed):
+    street: str
+    city: str
+
+class Employee(Typed):
+    name: str
+    address: Address
+
+# Both work — Pydantic coerces the dict:
+emp = Employee(name="Alice", address={"street": "123 Main", "city": "Springfield"})
+emp = Employee(name="Alice", address=Address(street="123 Main", city="Springfield"))
+```
+
+### Anti-Pattern 6: Using Bare `dict` for Algorithm Component Config
+
+In `PromptAlgorithm`, component configurations are stored as `Dict[str, Any]` (e.g., `loss_computer: Dict[str, Any] = {"name": "opro"}`). When adding new algorithm-specific config, avoid extending these bare dicts with ad-hoc keys. Instead, define a `Typed` config class.
+
+❌ Bad (ad-hoc dict keys with no validation):
+```python
+loss_functions[task.task_name] = {
+    "metric": "accuracy",
+    "use_textual": True,
+    "threshold": 0.5,     # ← easy to typo as "threshhold"
+    "max_retries": "3",   # ← string instead of int, no validation
+}
+```
+
+✅ Good (validated config class):
+```python
+class LossFunctionConfig(Typed):
+    metric: str
+    use_textual: bool = False
+    threshold: float = 0.5
+    max_retries: int = 3
+
+loss_functions[task.task_name] = LossFunctionConfig(
+    metric="accuracy",
+    use_textual=True,
+)
+```
+
+### Anti-Pattern 7: Not Using `aliases` for Registry Subclasses
+
+Every `Registry` subclass is automatically registered under its class name. If you want additional lookup keys (e.g., `"opro"` for `OPROLossComputer`), use `aliases` instead of relying on call sites to know the full class name.
+
+❌ Bad (no aliases — call sites must know full class name):
+```python
+class OPROLossComputer(LossComputer):
+    pass
+
+# Call site must use exact class name:
+loss_comp = LossComputer.of("OPROLossComputer")
+```
+
+✅ Good (aliases for convenient lookup):
+```python
+class OPROLossComputer(LossComputer):
+    aliases = ["opro"]
+
+# Call site uses short name:
+loss_comp = LossComputer.of("opro")
+```
+
+### Anti-Pattern 8: Plain Classes Where Typed Would Add Value
+
+`ObservabilityManager` is currently a plain Python class with a manual `__init__`. If it stored its configuration as Typed fields, it would get free validation, serialization, and immutability of config-level attributes.
+
+❌ Current (plain class, manual attribute assignment):
+```python
+class ObservabilityManager:
+    def __init__(self, output_dir: str) -> None:
+        self.output_dir = output_dir
+        self.run_logs_dir = os.path.join(output_dir, "run_logs")
+        self.summary_path = os.path.join(output_dir, "run_summary.json")
+        # ... more derived paths
+        self.current_step_data = {}
+        self._total_steps_logged = 0
+```
+
+✅ Better (Typed for config, PrivateAttr for mutable state):
+```python
+class ObservabilityManager(Typed):
+    output_dir: str
+    run_logs_dir: str
+    summary_path: str
+    prompts_dir: str
+
+    _current_step_data: Dict[str, Any] = PrivateAttr(default_factory=dict)
+    _total_steps_logged: int = PrivateAttr(default=0)
+
+    @classmethod
+    def pre_initialize(cls, data: dict) -> None:
+        output_dir = data["output_dir"]
+        data.setdefault("run_logs_dir", os.path.join(output_dir, "run_logs"))
+        data.setdefault("summary_path", os.path.join(output_dir, "run_summary.json"))
+        data.setdefault("prompts_dir", os.path.join(output_dir, "prompts"))
+```
+
+**Judgment call:** Not every class needs to be `Typed`. Use `Typed` when you want immutable config + validation + serialization. Use plain classes (or `MutableTyped`) for stateful service objects where the overhead of frozen fields is not worth it.
