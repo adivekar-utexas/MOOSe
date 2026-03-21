@@ -176,6 +176,8 @@ class TestGPOPaperDefaults:
             steps=10, batch_size=2, loss_batch_size=2, gradient_batch_size=2,
             eval_every=5, name="t", task_losses=TASK_LOSSES,
         )
+        gpo._input_col_labels = {}
+        gpo._task_demonstrations = []
         ctx = gpo._get_algorithm_context(step=0)
         assert ctx["use_textual_feedback"] is False
         for task_name, cfg in ctx["loss_functions"].items():

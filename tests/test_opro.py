@@ -557,22 +557,51 @@ class TestOPROE2E:
         return DS(data_dir=tmp_dir)
 
     def test_e2e_runs(self):
+        """E2E: OPRO trains for 2 steps and produces expected outputs.
+
+        Validates:
+        - Training completes and returns a final prompt
+        - Run logs are written to disk
+        - Trajectory contains the correct instructions: each element's
+          instructions must be the prompt that was evaluated at that step
+          (i.e., the prompt the task LLM actually saw), paired with the
+          scores computed from that evaluation.
+        """
         from prompt_moo.algorithm import OPRO
         from prompt_moo.config import temp_config
+
+        initial_instr = {t.task_name: t.task_instruction for t in TASKS}
+        step0_new = {"fluency": "new f", "consistency": "new c"}
+
+        optimizer_resp = json.dumps({"instructions": step0_new})
+
         tmp = tempfile.mkdtemp()
         try:
             ds = self._make_dataset(tmp)
-            resp = json.dumps({"instructions": {"fluency": "new f", "consistency": "new c"}})
+            initial_prompt = _make_prompt()
             with temp_config(substep_delay=0.0, batch_invocation_timeout=10.0):
                 opro = OPRO(
-                    task_llm=_MockLLM(), optimizer_llm=_MockLLM([resp] * 10),
+                    task_llm=_MockLLM(), optimizer_llm=_MockLLM([optimizer_resp] * 10),
                     tasks=TASKS, steps=2, batch_size=2, loss_batch_size=2,
                     gradient_batch_size=2, eval_every=1, name="e2e",
                     task_losses=TASK_LOSSES, k=5, num_task_demonstrations=2, verbosity=0,
                 )
                 out = os.path.join(tmp, "out")
-                results = opro.train(dataset=ds, initial_prompt=_make_prompt(), output_dir=out)
+                results = opro.train(dataset=ds, initial_prompt=initial_prompt, output_dir=out)
+
             assert results["final_prompt"] is not None
             assert os.path.isdir(os.path.join(out, "run_logs"))
+
+            topk = opro.trajectory.get_topk()
+            assert len(topk) == 2
+            stored_instructions = [e.instructions for e in topk]
+            assert initial_instr in stored_instructions, (
+                f"Trajectory should contain the initial prompt instructions "
+                f"(evaluated at step 0), got: {stored_instructions}"
+            )
+            assert step0_new in stored_instructions, (
+                f"Trajectory should contain step 0's optimizer output "
+                f"(evaluated at step 1), got: {stored_instructions}"
+            )
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
