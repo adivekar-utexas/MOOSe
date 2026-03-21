@@ -281,11 +281,13 @@ class TestGPOOptimizerMetaPrompt:
         from prompt_moo.prompt_optimizer import GPOOptimizer
 
         optimizer = GPOOptimizer()
-        trajectory = PromptTrajectory(k=7)
+        trajectory = PromptTrajectory(k=7, order="best_to_worst", metric_priority="accuracy")
         trajectory.push(GPOTrajectoryElement(
-            loss_fns={"fluency": {"metric": "accuracy", "type": "max"}},
-            scores={"fluency": {"accuracy": 0.50}},
-            grads={"fluency": "accuracy: 0.5000"},
+            numeric_scores={"fluency": [
+                NumericFeedback(task_name="fluency", metric_name="accuracy", value=0.50,
+                                optimization_direction="maximize", aggregated_from_samples=[]),
+            ]},
+            text_gradients=[],
             instructions={"fluency": "Rate fluency.", "consistency": "Rate consistency."},
         ))
 
@@ -362,12 +364,12 @@ class TestGPOTrajectory:
 
     def test_default_str_shows_only_instructions_and_scores(self):
         elem = GPOTrajectoryElement(
-            loss_fns={"fluency": {"metric": "accuracy", "type": "max"}},
-            scores={"fluency": {"accuracy": 0.65}},
-            grads={"fluency": "accuracy: 0.6500"},
+            numeric_scores={"fluency": [
+                NumericFeedback(task_name="fluency", metric_name="accuracy", value=0.65,
+                                optimization_direction="maximize", aggregated_from_samples=[]),
+            ]},
+            text_gradients=[],
             instructions={"fluency": "Rate fluency from 1 to 5."},
-            text_grads=None,
-            numerical_grads=None,
         )
         s = str(elem)
         assert "Instructions:" in s
@@ -376,12 +378,12 @@ class TestGPOTrajectory:
 
     def test_hybrid_str_shows_textual_gradients(self):
         elem = GPOTrajectoryElement(
-            loss_fns={"fluency": {"metric": "accuracy", "type": "max"}},
-            scores={"fluency": {"accuracy": 0.65}},
-            grads={"fluency": "accuracy: 0.6500"},
+            numeric_scores={"fluency": [
+                NumericFeedback(task_name="fluency", metric_name="accuracy", value=0.65,
+                                optimization_direction="maximize", aggregated_from_samples=[]),
+            ]},
+            text_gradients=["Add calibration guidance", "Mention score boundaries"],
             instructions={"fluency": "Rate fluency from 1 to 5."},
-            text_grads=["Add calibration guidance", "Mention score boundaries"],
-            numerical_grads="accuracy: 0.6500",
         )
         s = str(elem)
         assert "Textual Gradients (2)" in s

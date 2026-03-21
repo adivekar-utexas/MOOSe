@@ -260,11 +260,13 @@ class ObservabilityManager:
                 try:
                     serialized_context["trajectory"] = [
                         {
-                            "loss_fns": elem.loss_fns,
-                            "scores": elem.scores,
-                            "grads": elem.grads,
+                            "numeric_scores": {
+                                tn: [fb.model_dump() for fb in fbs]
+                                for tn, fbs in elem.numeric_scores.items()
+                            },
+                            "text_gradients": elem.text_gradients,
                             "instructions": elem.instructions,
-                            "ranking_metric": elem.ranking_metric(),
+                            "ranking_key": list(trajectory._ranking_key(elem)),
                         }
                         for elem in trajectory.get_topk()
                     ]
@@ -298,11 +300,13 @@ class ObservabilityManager:
                 try:
                     serialized_state["trajectory"] = [
                         {
-                            "loss_fns": elem.loss_fns,
-                            "scores": elem.scores,
-                            "grads": elem.grads,
+                            "numeric_scores": {
+                                tn: [fb.model_dump() for fb in fbs]
+                                for tn, fbs in elem.numeric_scores.items()
+                            },
+                            "text_gradients": elem.text_gradients,
                             "instructions": elem.instructions,
-                            "ranking_metric": elem.ranking_metric(),
+                            "ranking_key": list(trajectory._ranking_key(elem)),
                         }
                         for elem in trajectory.get_topk()
                     ]

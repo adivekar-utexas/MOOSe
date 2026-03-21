@@ -237,7 +237,7 @@ def test_prompt_optimizer(openrouter_api_key):
 
     print(gradients)
 
-    prompt_trajectory = PromptTrajectory(k=3)
+    prompt_trajectory = PromptTrajectory(k=3, order="worst_to_best", metric_priority="accuracy")
     text_gradients = TextGradients(history=[], top_k=prompt_trajectory)
 
     text_gradients.push_element(

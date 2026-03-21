@@ -120,6 +120,23 @@ class NumericFeedback(Typed):
     optimization_direction: Literal["maximize", "minimize"]
     aggregated_from_samples: List[str]
 
+    @property
+    def normalized_score(self) -> float:
+        """Return value oriented so that higher is always better."""
+        return -self.value if self.optimization_direction == "minimize" else self.value
+
+    def to_score_str(self) -> str:
+        """Format the score as an integer for trajectory display.
+
+        Metrics in [0, 1] (accuracy, f1, precision, recall) are displayed as
+        integer percentages (e.g. 0.7083 -> "71").  Other metrics are
+        displayed as plain integers rounded to nearest whole number.
+        """
+        metric_lower = self.metric_name.lower()
+        if metric_lower in ("accuracy", "acc", "f1", "precision", "recall"):
+            return str(round(self.value * 100))
+        return str(round(self.value))
+
 
 class TextualFeedback(Typed):
     """Textual description of errors/issues in predictions.
