@@ -7,10 +7,8 @@ This is Step 2 of the optimization pipeline.
 from abc import ABC, abstractmethod
 from typing import Any, ClassVar, Dict, List, Optional, Tuple, Union
 
-import numpy as np
 from morphic import Registry, Typed
 from morphic.typed import format_exception_msg
-from sklearn.metrics import f1_score
 
 from .config import promptmoo_config
 from .data_structures import (
@@ -21,6 +19,7 @@ from .data_structures import (
     TextualFeedback,
 )
 from .llm_utils import apply_prompt_suffix
+from .metrics import Metric
 from .prompt_template_utils import PromptTemplate
 from .types import COMBINE_ALL_TASKS, SEPARATE_TASKS
 
@@ -241,44 +240,62 @@ class TaskLevelLossComputer(LossComputer):
         task: Task,
         loss_fn_config: dict,
     ) -> Optional[NumericFeedback]:
-        """Compute numeric loss for a batch.
+        """Compute numeric loss for a batch using the Metric registry.
+
+        Resolves the metric name from ``loss_fn_config["metric"]`` to a
+        ``Metric`` subclass via ``Metric.get_subclass()``, extracts
+        y_true/y_pred arrays, computes the value, and wraps the result in
+        a ``NumericFeedback`` containing the ``Metric`` instance.
+
+        Metric-specific kwargs (e.g. ``num_classes`` for LCE) are extracted
+        from ``loss_fn_config`` and forwarded to both ``compute()`` and
+        the ``Metric`` constructor.
 
         Args:
-            predictions: Batch of predictions
-            ground_truths: Batch of ground truths
-            task: Task to compute loss for
-            loss_fn_config: Loss function configuration
+            predictions: Batch of predictions.
+            ground_truths: Batch of ground truths.
+            task: Task to compute loss for.
+            loss_fn_config: Must contain ``"metric"`` key (e.g. ``"accuracy"``).
+                May contain additional metric-specific keys (e.g. ``"num_classes"``
+                for LCE).
 
         Returns:
-            NumericFeedback object or None if computation fails
+            NumericFeedback object, or None if no valid pairs found.
         """
         metric_name = loss_fn_config.get("metric", "accuracy")
-        metric_name_lower = metric_name.lower()
-
-        # Determine optimization direction
-        if metric_name_lower in ["accuracy", "f1"]:
-            direction = "maximize"
-        else:
-            direction = "minimize"
 
         try:
-            if metric_name_lower in ["accuracy", "acc"]:
-                value = self._compute_accuracy(
-                    predictions, ground_truths, task.task_name
-                )
-            elif metric_name_lower in ["f1"]:
-                value = self._compute_f1(predictions, ground_truths, task.task_name)
-            elif metric_name_lower in ["lce", "ce"]:
-                value = self._compute_lce(predictions, ground_truths, task.task_name)
-            else:
-                return None
+            metric_cls = Metric.get_subclass(metric_name)
+        except (KeyError, ValueError) as e:
+            raise ValueError(
+                f"{self.__class__.__name__}: unknown metric {metric_name!r}. "
+                f"Register it as a Metric subclass in metrics.py."
+            ) from e
 
+        metric_kwargs = {
+            k: v for k, v in loss_fn_config.items()
+            if k not in ("metric", "use_textual")
+        }
+
+        y_true, y_pred = self._extract_task_arrays(
+            predictions=predictions,
+            ground_truths=ground_truths,
+            task_name=task.task_name,
+        )
+        if len(y_true) == 0:
+            return None
+
+        try:
+            value = metric_cls.compute(y_true=y_true, y_pred=y_pred, **metric_kwargs)
+            constructor_kwargs = {
+                k: v for k, v in metric_kwargs.items()
+                if k in metric_cls.model_fields
+            }
+            metric_instance = metric_cls(value=value, **constructor_kwargs)
             sample_ids = [p.sample_id for p in predictions]
             return NumericFeedback(
                 task_name=task.task_name,
-                metric_name=metric_name,
-                value=value,
-                optimization_direction=direction,
+                metric=metric_instance,
                 aggregated_from_samples=sample_ids,
             )
         except (KeyError, ValueError, ZeroDivisionError) as e:
@@ -287,57 +304,33 @@ class TaskLevelLossComputer(LossComputer):
                 f"failed for task {task.task_name} ({metric_name}):\n{format_exception_msg(e)}"
             ) from e
 
-    def _compute_accuracy(
-        self,
+    @staticmethod
+    def _extract_task_arrays(
+        *,
         predictions: List[PredictionResult],
         ground_truths: List[DatasetSample],
         task_name: str,
-    ) -> float:
-        """Compute accuracy."""
-        correct = 0
-        total = 0
-        for pred, gt in zip(predictions, ground_truths):
-            if task_name in pred.task_outputs and task_name in gt.ground_truths:
-                if pred.task_outputs[task_name] == gt.ground_truths[task_name]:
-                    correct += 1
-                total += 1
-        return correct / total if total > 0 else 0.0
+    ) -> Tuple[List[Any], List[Any]]:
+        """Extract aligned (y_true, y_pred) lists for a single task.
 
-    def _compute_f1(
-        self,
-        predictions: List[PredictionResult],
-        ground_truths: List[DatasetSample],
-        task_name: str,
-    ) -> float:
-        """Compute F1 score."""
+        Skips samples where either the prediction or the ground truth is
+        missing for the given task.
+
+        Args:
+            predictions: Batch of prediction results.
+            ground_truths: Batch of ground truth samples.
+            task_name: Task to extract values for.
+
+        Returns:
+            Tuple of (y_true, y_pred) lists with matching lengths.
+        """
         y_true = []
         y_pred = []
         for pred, gt in zip(predictions, ground_truths):
             if task_name in pred.task_outputs and task_name in gt.ground_truths:
                 y_true.append(gt.ground_truths[task_name])
                 y_pred.append(pred.task_outputs[task_name])
-
-        if len(y_true) == 0:
-            return 0.0
-
-        return float(f1_score(y_true=y_true, y_pred=y_pred, average="macro"))
-
-    def _compute_lce(
-        self,
-        predictions: List[PredictionResult],
-        ground_truths: List[DatasetSample],
-        task_name: str,
-    ) -> float:
-        """Compute log cross-entropy."""
-        losses = []
-        for pred, gt in zip(predictions, ground_truths):
-            if task_name in pred.task_outputs and task_name in gt.ground_truths:
-                pred_val = pred.task_outputs[task_name]
-                # Normalize to probability
-                prob = pred_val / 5.0
-                losses.append(-np.log(prob + 1e-12))
-
-        return float(np.mean(losses)) if len(losses) > 0 else 0.0
+        return y_true, y_pred
 
     def _build_feedback_prompt(
         self,

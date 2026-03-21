@@ -1,7 +1,6 @@
 import os
 
 import holoviews as hv
-import numpy as np
 import pandas as pd
 
 hv.extension("bokeh")
@@ -13,134 +12,11 @@ from morphic.typed import format_exception_msg
 
 from .context_manager import ExptRunContext, SingleRunContext
 from .data_structures import StepMultiMetricResult, TaskMetricResult
+from .metrics import Accuracy, F1, Metric, Precision, Recall  # noqa: F401 (re-exported)
 
 
 class Analysis(Typed, Registry):
     _allow_subclass_override: ClassVar[bool] = True
-
-
-####################### METRIC SUBCLASS #######################
-
-
-class Metric(Analysis):
-    """
-    Base metric class.
-    """
-
-    name: str
-
-    def compute(self, y_true, y_pred) -> float:
-        raise NotImplementedError
-
-
-class Accuracy(Metric):
-    """
-    Accuracy metric.
-    """
-
-    name: str = "accuracy"
-
-    def compute(self, y_true, y_pred) -> float:
-        y_true = np.array(y_true)
-        y_pred = np.array(y_pred)
-
-        if len(y_true) != len(y_pred):
-            raise ValueError("y_true and y_pred must have the same length")
-
-        if len(y_true) == 0:
-            return 0.0
-
-        return float((y_true == y_pred).mean())
-
-
-class Precision(Metric):
-    name: str = "precision"
-
-    def compute(self, y_true, y_pred) -> float:
-        y_true = np.array(y_true)
-        y_pred = np.array(y_pred)
-
-        mask = ~pd.isna(y_true) & ~pd.isna(y_pred)
-        y_true = y_true[mask]
-        y_pred = y_pred[mask]
-
-        if len(y_true) == 0:
-            return 0.0
-
-        classes = np.unique(np.concatenate([y_true, y_pred]))
-        precisions = []
-
-        for cls in classes:
-            tp = np.sum((y_true == cls) & (y_pred == cls))
-            fp = np.sum((y_true != cls) & (y_pred == cls))
-
-            precision = tp / (tp + fp) if (tp + fp) > 0 else 0.0
-            precisions.append(precision)
-
-        return float(np.mean(precisions))
-
-
-class Recall(Metric):
-    name: str = "recall"
-
-    def compute(self, y_true, y_pred) -> float:
-        y_true = np.array(y_true)
-        y_pred = np.array(y_pred)
-
-        mask = ~pd.isna(y_true) & ~pd.isna(y_pred)
-        y_true = y_true[mask]
-        y_pred = y_pred[mask]
-
-        if len(y_true) == 0:
-            return 0.0
-
-        classes = np.unique(np.concatenate([y_true, y_pred]))
-        recalls = []
-
-        for cls in classes:
-            tp = np.sum((y_true == cls) & (y_pred == cls))
-            fn = np.sum((y_true == cls) & (y_pred != cls))
-
-            recall = tp / (tp + fn) if (tp + fn) > 0 else 0.0
-            recalls.append(recall)
-
-        return float(np.mean(recalls))
-
-
-class F1(Metric):
-    name: str = "f1"
-    average: str = "macro"
-
-    def compute(self, y_true, y_pred) -> float:
-        y_true = np.array(y_true)
-        y_pred = np.array(y_pred)
-
-        mask = ~pd.isna(y_true) & ~pd.isna(y_pred)
-        y_true = y_true[mask]
-        y_pred = y_pred[mask]
-
-        if len(y_true) == 0:
-            return 0.0
-
-        classes = np.unique(np.concatenate([y_true, y_pred]))
-        f1_scores = []
-
-        for cls in classes:
-            tp = np.sum((y_true == cls) & (y_pred == cls))
-            fp = np.sum((y_true != cls) & (y_pred == cls))
-            fn = np.sum((y_true == cls) & (y_pred != cls))
-
-            precision = tp / (tp + fp) if (tp + fp) > 0 else 0.0
-            recall = tp / (tp + fn) if (tp + fn) > 0 else 0.0
-
-            if precision + recall == 0:
-                f1 = 0.0
-            else:
-                f1 = 2 * precision * recall / (precision + recall)
-
-            f1_scores.append(f1)
-
-        return float(np.mean(f1_scores))
 
 
 ###################### VISUALIZATION SUBCLASS ##############################
@@ -373,17 +249,14 @@ class ExptEvaluator(Typed, Registry):
             ) from e
         task_results: List[TaskMetricResult] = []
 
-        # Metric registry
-        metric_map = {
-            "accuracy": Accuracy.of(),
-            "f1": F1.of(),
-            "precision": Precision.of(),
-            "recall": Recall.of(),
-        }
-
         for m in metrics:
-            if m not in metric_map:
-                raise ValueError(f"Unsupported metric: {m}")
+            try:
+                Metric.get_subclass(m)
+            except (KeyError, ValueError):
+                raise ValueError(
+                    f"Unsupported metric: {m!r}. "
+                    f"Register it as a Metric subclass in metrics.py."
+                )
 
         for t in tasks:
             gt = f"gt_{t}"
@@ -411,7 +284,8 @@ class ExptEvaluator(Typed, Registry):
             metric_values = {}
 
             for m in metrics:
-                metric_values[m] = metric_map[m].compute(y_true, y_pred)
+                metric_cls = Metric.get_subclass(m)
+                metric_values[m] = metric_cls.compute(y_true=list(y_true), y_pred=list(y_pred))
 
             task_results.append(
                 TaskMetricResult.of(

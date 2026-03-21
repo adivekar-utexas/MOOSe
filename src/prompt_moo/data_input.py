@@ -36,6 +36,13 @@ class Dataset(Typed, Registry, ABC):
     # Used by the training loop to configure per-task loss computation.
     task_losses: ClassVar[Dict[str, str]] = {}
 
+    # Maps task_name -> number of ordinal classes for that task.
+    # Required by metrics that need to normalize predictions to probabilities
+    # (e.g., LCE divides by num_classes to get a probability).
+    # Subclasses MUST set this if they use ordinal-scale metrics.
+    # Example: {"fluency": 5, "coherence": 5} for a 1-5 scale.
+    num_classes: ClassVar[Dict[str, int]] = {}
+
     data_dir: str
 
     @classmethod

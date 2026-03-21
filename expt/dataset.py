@@ -43,6 +43,13 @@ class SummEval(Dataset):
         "consistency": "accuracy",
     }
 
+    num_classes: ClassVar[dict] = {
+        "fluency": 5,
+        "relevance": 5,
+        "coherence": 5,
+        "consistency": 5,
+    }
+
     tasks: ClassVar[List[Task]] = [
         Task(
             task_name="fluency",
@@ -136,6 +143,12 @@ class WildGuard(Dataset):
         "prompt_harm_label": "accuracy",
         "response_harm_label": "accuracy",
         "response_refusal_label": "accuracy",
+    }
+
+    num_classes: ClassVar[dict] = {
+        "prompt_harm_label": 2,
+        "response_harm_label": 2,
+        "response_refusal_label": 2,
     }
 
     tasks: ClassVar[List[Task]] = [
@@ -237,6 +250,14 @@ class BRIGHTER(Dataset):
         "joy": "accuracy",
         "sadness": "accuracy",
         "surprise": "accuracy",
+    }
+
+    num_classes: ClassVar[dict] = {
+        "anger": 4,
+        "fear": 4,
+        "joy": 4,
+        "sadness": 4,
+        "surprise": 4,
     }
 
     tasks: ClassVar[List[Task]] = [

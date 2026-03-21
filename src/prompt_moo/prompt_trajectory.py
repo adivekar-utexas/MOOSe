@@ -353,16 +353,16 @@ class GPOTrajectoryElement(TrajectoryElement):
             )
         )
 
-        all_int_scores = []
+        all_scores = []
         per_task_parts = []
         for task_name, feedbacks in self.numeric_scores.items():
             for fb in feedbacks:
                 score_str = fb.to_score_str()
-                all_int_scores.append(int(score_str))
+                all_scores.append(float(score_str))
                 per_task_parts.append(f"{task_name}({fb.metric_name})={score_str}")
 
-        if len(all_int_scores) > 0:
-            aggregate = round(sum(all_int_scores) / len(all_int_scores))
+        if len(all_scores) > 0:
+            aggregate = round(sum(all_scores) / len(all_scores), 1)
             lines.append(f"Score: {aggregate}")
             if len(per_task_parts) > 1:
                 lines.append(f"  Per-task: {', '.join(per_task_parts)}")

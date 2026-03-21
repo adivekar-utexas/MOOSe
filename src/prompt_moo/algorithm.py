@@ -100,6 +100,9 @@ class PromptAlgorithm(Typed, Registry, ABC):
     _input_col_labels: Optional[Dict[str, str]] = None
     # (input, ground_truth) demonstrations for the optimizer meta-prompt.
     _task_demonstrations: Optional[List[DatasetSample]] = None
+    # Per-task number of ordinal classes, from the Dataset.
+    # Used by metrics like LCE that normalize predictions to probabilities.
+    _num_classes: Optional[Dict[str, int]] = None
 
     def train(
         self,
@@ -161,6 +164,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
         current_prompt = initial_prompt
         train_data = dataset.train()
         self._input_col_labels = dataset.input_col_labels
+        self._num_classes = dataset.num_classes
 
         # Control progress bar based on verbosity
         disable_progress_bar = self.verbosity == 0
@@ -453,6 +457,33 @@ class PromptAlgorithm(Typed, Registry, ABC):
             )
         return self._task_demonstrations
 
+    def _build_loss_fn_config(
+        self,
+        *,
+        task_name: str,
+        use_textual: bool,
+    ) -> Dict[str, Any]:
+        """Build per-task loss function config dict with metric-specific kwargs.
+
+        Injects ``num_classes`` from ``self._num_classes`` when the dataset
+        provides it for this task (required by metrics like LCE).
+
+        Args:
+            task_name: Name of the task.
+            use_textual: Whether to enable textual feedback for this task.
+
+        Returns:
+            Config dict suitable for ``_compute_numeric_loss(loss_fn_config=...)``.
+        """
+        config: Dict[str, Any] = {
+            "metric": self.task_losses[task_name],
+            "use_textual": use_textual,
+        }
+        num_classes = (self._num_classes or {}).get(task_name)
+        if num_classes is not None:
+            config["num_classes"] = num_classes
+        return config
+
     def _evaluate_candidate_prompt(
         self,
         *,
@@ -711,10 +742,10 @@ class OPRO(PromptAlgorithm):
         loss_functions = {}
         for task in self.tasks:
             if task.task_name in self.task_losses:
-                loss_functions[task.task_name] = {
-                    "metric": self.task_losses[task.task_name],
-                    "use_textual": False,
-                }
+                loss_functions[task.task_name] = self._build_loss_fn_config(
+                    task_name=task.task_name,
+                    use_textual=False,
+                )
             else:
                 raise ValueError(f"Unsupported task: {task.task_name}")
         return {
@@ -906,10 +937,10 @@ class GPO(PromptAlgorithm):
         loss_functions = {}
         for task in self.tasks:
             if task.task_name in self.task_losses:
-                loss_functions[task.task_name] = {
-                    "metric": self.task_losses[task.task_name],
-                    "use_textual": self.use_textual_feedback,
-                }
+                loss_functions[task.task_name] = self._build_loss_fn_config(
+                    task_name=task.task_name,
+                    use_textual=self.use_textual_feedback,
+                )
             else:
                 raise ValueError(f"Unsupported task: {task.task_name}")
 
@@ -1172,6 +1203,8 @@ class TextGrad(PromptAlgorithm):
 
         current_prompt = initial_prompt
         train_data = dataset.train()
+        self._input_col_labels = dataset.input_col_labels
+        self._num_classes = dataset.num_classes
 
         disable_progress_bar = self.verbosity == 0
         current_step = start_step
@@ -1399,10 +1432,10 @@ class PE2(PromptAlgorithm):
         loss_functions = {}
         for task in self.tasks:
             if task.task_name in self.task_losses:
-                loss_functions[task.task_name] = {
-                    "metric": self.task_losses[task.task_name],
-                    "use_textual": False,
-                }
+                loss_functions[task.task_name] = self._build_loss_fn_config(
+                    task_name=task.task_name,
+                    use_textual=False,
+                )
             else:
                 raise ValueError(f"Unsupported task: {task.task_name}")
 
@@ -1413,6 +1446,7 @@ class PE2(PromptAlgorithm):
             "algorithm": "pe2",
             "step": step,
             "loss_functions": loss_functions,
+            "input_col_labels": self._require_input_col_labels(),
             "_pe2_conversation": self._pe2_conversation,
             "pe2_batch_size": self.pe2_batch_size,
             "max_prompt_tokens": self.max_prompt_tokens,
@@ -1486,6 +1520,8 @@ class PE2(PromptAlgorithm):
 
         current_prompt = initial_prompt
         train_data = dataset.train()
+        self._input_col_labels = dataset.input_col_labels
+        self._num_classes = dataset.num_classes
 
         disable_progress_bar = self.verbosity == 0
         current_step = start_step
@@ -1532,6 +1568,10 @@ class PE2(PromptAlgorithm):
                 # Step 2: Compute losses (numeric only for PE2)
                 if self.verbosity >= 2:
                     print(f"\n{step_prefix} 2/4: Computing losses...")
+                loss_context = {
+                    k: v for k, v in algorithm_context.items()
+                    if k not in ("predictions", "ground_truths")
+                }
                 feedbacks = loss_comp.compute(
                     predictions=predictions,
                     ground_truths=batch.samples,
@@ -1540,7 +1580,7 @@ class PE2(PromptAlgorithm):
                     llm_pool=None,
                     loss_batch_size=self.loss_batch_size,
                     verbosity=self.verbosity,
-                    **algorithm_context,
+                    **loss_context,
                 )
                 observer.log_feedbacks(feedbacks)
 

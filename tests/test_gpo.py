@@ -38,6 +38,7 @@ from prompt_moo.data_structures import (
     TextGradient,
     TextualFeedback,
 )
+from prompt_moo.metrics import Accuracy
 from prompt_moo.prompt_template_utils import PromptTemplate
 from prompt_moo.prompt_trajectory import GPOTrajectoryElement, PromptTrajectory
 
@@ -227,14 +228,14 @@ class TestGPOGradientComputer:
         return {
             TASKS[0]: [
                 NumericFeedback(
-                    task_name="fluency", metric_name="accuracy", value=0.50,
-                    optimization_direction="maximize", aggregated_from_samples=["s0", "s1"],
+                    task_name="fluency", metric=Accuracy(value=0.50),
+                    aggregated_from_samples=["s0", "s1"],
                 ),
             ],
             TASKS[1]: [
                 NumericFeedback(
-                    task_name="consistency", metric_name="accuracy", value=0.75,
-                    optimization_direction="maximize", aggregated_from_samples=["s0", "s1"],
+                    task_name="consistency", metric=Accuracy(value=0.75),
+                    aggregated_from_samples=["s0", "s1"],
                 ),
             ],
         }
@@ -286,8 +287,8 @@ class TestGPOOptimizerMetaPrompt:
         trajectory = PromptTrajectory(k=7, order="best_to_worst", metric_priority="accuracy")
         trajectory.push(GPOTrajectoryElement(
             numeric_scores={"fluency": [
-                NumericFeedback(task_name="fluency", metric_name="accuracy", value=0.50,
-                                optimization_direction="maximize", aggregated_from_samples=[]),
+                NumericFeedback(task_name="fluency", metric=Accuracy(value=0.50),
+                                aggregated_from_samples=[]),
             ]},
             text_gradients=[],
             instructions={"fluency": "Rate fluency.", "consistency": "Rate consistency."},
@@ -329,7 +330,7 @@ class TestGPOOptimizerMetaPrompt:
     def test_contains_trajectory(self):
         meta = self._build_meta_prompt(use_textual_feedback=False)
         assert "Trajectory" in meta
-        assert "accuracy: 0.5" in meta
+        assert "Score: 50.0" in meta
 
     def test_contains_edit_distance_percentage(self):
         meta = self._build_meta_prompt(use_textual_feedback=False)
@@ -367,22 +368,22 @@ class TestGPOTrajectory:
     def test_default_str_shows_only_instructions_and_scores(self):
         elem = GPOTrajectoryElement(
             numeric_scores={"fluency": [
-                NumericFeedback(task_name="fluency", metric_name="accuracy", value=0.65,
-                                optimization_direction="maximize", aggregated_from_samples=[]),
+                NumericFeedback(task_name="fluency", metric=Accuracy(value=0.65),
+                                aggregated_from_samples=[]),
             ]},
             text_gradients=[],
             instructions={"fluency": "Rate fluency from 1 to 5."},
         )
         s = str(elem)
         assert "Instructions:" in s
-        assert "Scores:" in s
+        assert "Score:" in s
         assert "Textual Gradients" not in s
 
     def test_hybrid_str_shows_textual_gradients(self):
         elem = GPOTrajectoryElement(
             numeric_scores={"fluency": [
-                NumericFeedback(task_name="fluency", metric_name="accuracy", value=0.65,
-                                optimization_direction="maximize", aggregated_from_samples=[]),
+                NumericFeedback(task_name="fluency", metric=Accuracy(value=0.65),
+                                aggregated_from_samples=[]),
             ]},
             text_gradients=["Add calibration guidance", "Mention score boundaries"],
             instructions={"fluency": "Rate fluency from 1 to 5."},
@@ -408,6 +409,7 @@ class _MockDataset:
     }
     task_losses = TASK_LOSSES
     tasks = TASKS
+    num_classes = {}
 
     def __init__(self):
         self._train = pd.DataFrame([
@@ -542,9 +544,10 @@ class TestGPOE2E:
             assert "consistency" in feedbacks_dict
             for task_name, fbs in feedbacks_dict.items():
                 for fb in fbs:
-                    assert fb.get("metric_name") is not None, (
+                    metric_dict = fb.get("metric")
+                    assert metric_dict is not None and metric_dict.get("name") is not None, (
                         f"Step {step_num}, task {task_name}: feedback should be NumericFeedback "
-                        f"(has metric_name), got keys: {list(fb.keys())}"
+                        f"(has metric.name), got keys: {list(fb.keys())}"
                     )
                     assert "feedback_text" not in fb, (
                         f"Step {step_num}, task {task_name}: GPO default should NOT produce "

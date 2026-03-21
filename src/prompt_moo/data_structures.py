@@ -15,7 +15,7 @@ This module contains:
 - OptimizerResult: Result from prompt optimizer
 """
 
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, List, Optional
 
 from morphic import Typed
 
@@ -99,36 +99,51 @@ class PredictionResult(Typed):
 class NumericFeedback(Typed):
     """Numeric loss/score for evaluation.
 
+    The ``metric`` field holds a ``Metric`` instance (e.g. ``Accuracy(value=0.71)``)
+    which is the single source of truth for the metric's name, optimization
+    direction, display formatting, and normalized score.
+
+    Delegation properties (``metric_name``, ``value``, ``optimization_direction``,
+    ``normalized_score``, ``to_score_str``) are provided so that all downstream
+    code that reads these attributes continues to work unchanged.
+
     Attributes:
-        task_name: Name of the task this feedback is for
-        metric_name: Name of the metric (e.g., "accuracy", "f1", "lce")
-        value: Numeric value of the metric
-        optimization_direction: Whether to maximize or minimize this metric
-        aggregated_from_samples: List of sample IDs this feedback was computed from
+        task_name: Name of the task this feedback is for.
+        metric: Metric instance holding the computed score.
+        aggregated_from_samples: List of sample IDs this feedback was computed from.
     """
 
     task_name: str
-    metric_name: str
-    value: float
-    optimization_direction: Literal["maximize", "minimize"]
+    metric: Any  # Metric instance (Any: Morphic Typed can't resolve forward refs)
     aggregated_from_samples: List[str]
+
+    @property
+    def metric_name(self) -> str:
+        """Canonical metric name (e.g. ``"accuracy"``, ``"lce"``)."""
+        return self.metric.name
+
+    @property
+    def value(self) -> float:
+        """Raw numeric score."""
+        return self.metric.value
+
+    @property
+    def optimization_direction(self) -> str:
+        """``"maximize"`` or ``"minimize"``."""
+        return self.metric.optimization_direction
 
     @property
     def normalized_score(self) -> float:
         """Return value oriented so that higher is always better."""
-        return -self.value if self.optimization_direction == "minimize" else self.value
+        return self.metric.normalized_score
 
     def to_score_str(self) -> str:
-        """Format the score as an integer for trajectory display.
+        """Format the score for trajectory display.
 
-        Metrics in [0, 1] (accuracy, f1, precision, recall) are displayed as
-        integer percentages (e.g. 0.7083 -> "71").  Other metrics are
-        displayed as plain integers rounded to nearest whole number.
+        Delegates to the Metric subclass which knows how to format its
+        own values (e.g. Accuracy returns ``"70.8"``, LCE returns ``"0.342"``).
         """
-        metric_lower = self.metric_name.lower()
-        if metric_lower in ("accuracy", "acc", "f1", "precision", "recall"):
-            return str(round(self.value * 100))
-        return str(round(self.value))
+        return self.metric.to_score_str()
 
 
 class TextualFeedback(Typed):
