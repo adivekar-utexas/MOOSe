@@ -566,13 +566,17 @@ class OPRO(PromptAlgorithm):
 
 
 class GPO(PromptAlgorithm):
-    """
-    GPO algorithm implementation.
+    """GPO algorithm implementation (Tang et al., AAAI 2025).
 
-    GPO performs iterative prompt optimization using:
-    - Retrieval-based trajectory for update direction
-    - Meta-prompt generation for candidate prompts
-    - Candidate evaluation + best selection
+    Faithful to the paper: by default GPO uses only deterministic numeric
+    scoring (no Loss LLM, no Gradient LLM).  The optimizer LLM sees the
+    trajectory of (prompt, score) pairs, the current prompt template, and
+    a cosine-decay edit distance constraint.
+
+    Set ``use_textual_feedback=True`` to enable the non-paper hybrid mode
+    that adds LLM-generated textual feedback (Loss LLM) and LLM-generated
+    gradients (Gradient LLM).  This is useful for the gradient conflict
+    analysis in the PromptMOO paper but is NOT the GPO paper's design.
     """
 
     aliases = ["gpo"]
@@ -581,14 +585,16 @@ class GPO(PromptAlgorithm):
     gradient_computer: Dict[str, Any] = Field(default_factory=lambda: {"name": "gpo"})
     prompt_optimizer: Dict[str, Any] = Field(default_factory=lambda: {"name": "gpo"})
 
-    k: int = 5  # Number of past prompts to  retrieve for update direction
-    warmup_steps: int = 3
-    initial_step_size: int = (
-        25  ## How much % of the initial instruction would be updated initially
-    )
-    final_step_size: int = 20  ## How much % of the instruction will be updated finally.
-    use_warmup: bool = True
-    task_losses: Dict[str, str] = Field(default_factory=dict)  # Map of task_name -> Metric Name
+    k: int = 7  # Paper: "best performance when setting the length of the trajectory to 7"
+    warmup_steps: int = 0
+    initial_step_size: int = 25
+    final_step_size: int = 5  # Paper: "reduce to approximately 20% of its maximum value"
+    use_warmup: bool = False  # Paper: "the warmup strategy does not yield improvement"
+    task_losses: Dict[str, str] = Field(default_factory=dict)
+
+    # Paper-faithful default: no LLM-generated textual feedback or gradients.
+    # Set True to enable the hybrid mode (Loss LLM + Gradient LLM).
+    use_textual_feedback: bool = False
 
     # Trajectory
     _trajectory: Optional[PromptTrajectory] = None
@@ -603,19 +609,19 @@ class GPO(PromptAlgorithm):
     def _get_algorithm_context(
         self, step: int, batch: Optional[Batch] = None
     ) -> Dict[str, Any]:
-        """
-        Get GPO-specific context for loss, gradient, and optimizer components.
+        """Get GPO-specific context for loss, gradient, and optimizer components.
 
-        Includes:
-        - Trajectory: full past prompt-performance history
-        - Loss functions configuration per task
+        When ``use_textual_feedback`` is False (default, paper-faithful):
+        loss uses numeric-only scoring, gradient is a deterministic score
+        summary (no LLM call), and the optimizer meta-prompt omits
+        the "gradients" section.
         """
         loss_functions = {}
         for task in self.tasks:
             if task.task_name in self.task_losses:
                 loss_functions[task.task_name] = {
                     "metric": self.task_losses[task.task_name],
-                    "use_textual": True,  # GPO may leverage textual signals
+                    "use_textual": self.use_textual_feedback,
                 }
             else:
                 raise ValueError(f"Unsupported task: {task.task_name}")
@@ -629,6 +635,7 @@ class GPO(PromptAlgorithm):
             "trajectory": self.trajectory,
             "loss_functions": loss_functions,
             "top_k_retrieve": self.k,
+            "use_textual_feedback": self.use_textual_feedback,
         }
 
         if batch is not None:
@@ -639,19 +646,17 @@ class GPO(PromptAlgorithm):
     def _update_state(
         self, step: int, feedbacks: Dict, gradients: Dict, new_prompt: PromptTemplate
     ):
-        """
-        Update GPO Trajectory after each step.
+        """Update GPO trajectory after each step.
 
-        Collects:
-        - scores from feeddbacks (loss/metric)
-        - Gradients as textual signals for meta-prompt
-        - new prompt instructions
-        - loss functions metadata for retrieval
-        """
+        Paper-faithful mode (use_textual_feedback=False): stores only
+        (instructions, scores) in the trajectory, matching the GPO paper's
+        meta-prompt which shows only (Prompt, Score) pairs.
 
-        ## Extract scores per task from feedback - AVERAGE scores per metric across batches
+        Hybrid mode (use_textual_feedback=True): additionally stores
+        textual gradients in the trajectory for gradient conflict analysis.
+        """
         scores = {}
-        score_counts = {}  # Track count for averaging
+        score_counts = {}
         for task, feedback_list in feedbacks.items():
             if task.task_name not in scores:
                 scores[task.task_name] = {}
@@ -665,72 +670,52 @@ class GPO(PromptAlgorithm):
                     scores[task.task_name][metric] += fb.value
                     score_counts[task.task_name][metric] += 1
 
-        # Compute averages
         for task_name in scores:
             for metric in scores[task_name]:
                 count = score_counts[task_name][metric]
                 if count > 0:
                     scores[task_name][metric] /= count
 
-        ## Extract gradients as textual descriptions
-        # grads = {}
-        # for task, grad_list in gradients.items():
-        #     grads[task.task_name] = " ".join(g.gradient_text for g in grad_list)
-        ## GPO uses textual gradients + numerical summary
-        ## Store as list format: [textual_grad_1, ..., textual_grad_N, numerical_summary]
+        # Deterministic score summary (like OPRO) — no LLM-generated text
         grads = {}
-        for task, grad_list in gradients.items():
-            # Each grad in grad_list is a Textual gradient from LLM
-            textual_grads = [g.gradient_text for g in grad_list]
+        for task_name, task_scores in scores.items():
+            metric_strs = [
+                f"{metric}: {value:.4f}" for metric, value in task_scores.items()
+            ]
+            grads[task_name] = ", ".join(metric_strs)
 
-            # Add numerical summary as the last element
-            task_scores = scores.get(task.task_name, {})
-            numerical_summary = ", ".join(
-                f"{metric}: {score:.4f}" for metric, score in task_scores.items()
-            )
-
-            # Combine textual gradients and numerical summary
-            all_grads = textual_grads + [f"[Score] {numerical_summary}"]
-            grads[task.task_name] = " | ".join(all_grads)
-
-        ## Extract the prompt instruction content
         instructions = new_prompt.instruction
 
-        ## Build loss_fns dictionary (metric + max/min objective)
         loss_fns = {}
         for task in self.tasks:
             if task.task_name in self.task_losses:
                 metric = self.task_losses[task.task_name]
                 loss_type = "max" if metric.lower() in ["accuracy", "f1"] else "min"
-                loss_fns[task.task_name] = {
-                    "metric": metric,
-                    "type": loss_type,
-                }
+                loss_fns[task.task_name] = {"metric": metric, "type": loss_type}
             else:
                 raise ValueError(f"Unsupported task: {task.task_name}")
 
-        ## Create Trajectory Element for retrieval in next steps
-        # Extract textual gradients and numerical summary for GPOTrajectoryElement
-        text_grads_list = []
-        numerical_summary = None
-        for task, grad_list in gradients.items():
-            text_grads_list.extend([g.gradient_text for g in grad_list])
-            task_scores = scores.get(task.task_name, {})
-            numerical_summary = ", ".join(
-                f"{m}: {v:.4f}" for m, v in task_scores.items()
-            )
+        # Only store textual gradients in the trajectory when hybrid mode is on
+        text_grads_list: List[str] = []
+        numerical_summary: Optional[str] = None
+        if self.use_textual_feedback:
+            for task, grad_list in gradients.items():
+                text_grads_list.extend([g.gradient_text for g in grad_list])
+                task_scores = scores.get(task.task_name, {})
+                numerical_summary = ", ".join(
+                    f"{m}: {v:.4f}" for m, v in task_scores.items()
+                )
 
         element = GPOTrajectoryElement(
             loss_fns=loss_fns,
             scores=scores,
             grads=grads,
             instructions=instructions,
-            text_grads=text_grads_list,
+            text_grads=text_grads_list if len(text_grads_list) > 0 else None,
             numerical_grads=numerical_summary,
         )
         self.trajectory.push(element)
 
-        # Debug output when verbosity >= 2
         if self.verbosity >= 2:
             top_k_str = self.trajectory.get_top_k_str()
             print(

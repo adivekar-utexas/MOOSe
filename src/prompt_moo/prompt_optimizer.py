@@ -461,17 +461,12 @@ class GPOOptimizer(PromptOptimizer):
     ) -> str:
         """Build GPO meta-prompt with trajectory and step-size scheduling.
 
-        Args:
-            gradients: Gradients from gradient computer
-            current_prompt: Current prompt template
-            tasks: List of tasks
-            **kwargs: Must contain 'batch' and 'trajectory'
+        Paper-faithful mode (use_textual_feedback=False): the meta-prompt
+        contains only trajectory (prompt, score) pairs + current prompt
+        template + edit distance constraint.  No "gradient" section.
 
-        Returns:
-            Meta-prompt string
-
-        Raises:
-            ValueError: If 'batch' is missing from kwargs
+        Hybrid mode (use_textual_feedback=True): additionally includes
+        LLM-generated improvement suggestions.
         """
         batch: Optional[Batch] = kwargs.get("batch")
         if batch is None:
@@ -482,15 +477,29 @@ class GPOOptimizer(PromptOptimizer):
             raise ValueError("[GPOOptimizer] Missing required 'trajectory' in kwargs")
         step: int = batch.step
 
-        ## Cosine decay update percentage
         update_percentage = self._calculate_step_size(step=step, **kwargs)
 
-        ## Build Meta prompt
         top_k_elements = trajectory.get_topk()
         top_k_text = trajectory.get_top_k_str()
-        gradient_text = self._format_gradients_for_meta_prompt(gradients)
 
-        # Example instruction placeholders
+        use_textual = kwargs.get("use_textual_feedback", False)
+        has_llm_gradients = use_textual and any(
+            g.gradient_prompt is not None
+            for grad_list in gradients.values()
+            for g in grad_list
+        )
+
+        gradient_section = ""
+        if has_llm_gradients:
+            gradient_text = self._format_gradients_for_meta_prompt(gradients)
+            gradient_section = f"""
+Below are the **Gradients / Improvement suggestions** from the last step:
+{gradient_text}
+
+Your primary goal is to incorporate the improvement suggestions above. You may make the instruction shorter, longer, or restructure it entirely.
+Preserve aspects that are working well, but remove or rewrite aspects that are causing errors.
+"""
+
         example_instruction = ",\n".join(
             [
                 f'        "{task.task_name}": "Improved instruction for {task.task_name} based on all the things provided to you in this prompt."'
@@ -508,13 +517,9 @@ The task LLM receives the following prompt template (the instruction section is 
 
 Below is the **Top-{len(top_k_elements)} Trajectory** (past best prompts and their scores):
 {top_k_text}
-
-Below are the **Gradients / Improvement suggestions** from the last step:
-{gradient_text}
-
+{gradient_section}
+Carefully analyze the previous prompts and their scores, and write a new improved prompt.
 Update only about **{update_percentage}%** of the words from the current instruction for each task.
-Your primary goal is to incorporate the improvement suggestions above. You may make the instruction shorter, longer, or restructure it entirely.
-Preserve aspects that are working well, but remove or rewrite aspects that are causing errors.
 
 Generate exactly ONE improved candidate prompt **as a single JSON dictionary only**. 
 Do not include any text outside the JSON.
