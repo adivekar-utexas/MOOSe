@@ -187,7 +187,12 @@ class TestTextGradLossPrompt:
         assert "3" in prompt, "Prediction value (3) must be in prompt"
         assert "4" in prompt, "Ground truth value (4) must be in prompt"
 
-    def test_loss_prompt_contains_task_instruction(self):
+    def test_loss_prompt_contains_task_description_not_instruction(self):
+        """The loss prompt should include the frozen task_description (so the
+        evaluator knows which quality dimension to judge) but must NOT include
+        the mutable task_instruction (the optimization variable).  Leaking the
+        instruction into the loss would let the loss signal depend on the
+        variable being optimized."""
         from prompt_moo.loss_computer import TextGradLossComputer
 
         prompt_template = _make_prompt_template()
@@ -202,7 +207,13 @@ class TestTextGradLossPrompt:
             input_col_labels=INPUT_COL_LABELS,
         )
 
-        assert "Rate fluency" in prompt
+        assert "Evaluate the fluency and readability" in prompt, (
+            "Loss prompt must include the frozen task_description"
+        )
+        assert "Rate fluency" not in prompt, (
+            "Loss prompt must NOT include the mutable task_instruction — "
+            "this would leak the optimization variable into the loss signal"
+        )
 
 
 class TestTextGradGradientPrompt:
@@ -339,6 +350,15 @@ class TestTextGradOptimizerPrompt:
     def test_optimizer_prompt_context_includes_input_data(self):
         meta = self._build_meta_prompt()
         assert "The cat sat on the mat." in meta
+
+    def test_optimizer_prompt_context_includes_all_examples(self):
+        """Context block should show all forward-pass conversations, not just
+        the first, so the optimizer can ground per-instance feedback."""
+        meta = self._build_meta_prompt()
+        assert "The cat sat on the mat." in meta
+        assert "Dogs are great pets" in meta
+        assert "Conversation 1/" in meta
+        assert "Conversation 2/" in meta
 
     def test_optimizer_gradients_are_newline_separated(self):
         """Per-instance gradients should be newline-separated (tg.sum analog),
@@ -483,3 +503,265 @@ class TestTextGradE2EPromptFlow:
         assert "Add guidance about scoring" in meta_prompt
         assert "Instruct the model to penalize" in meta_prompt
         assert "The cat sat on the mat." in meta_prompt
+
+
+class TestTextGradMultiTaskStrategyValidation:
+    """Validate that combine/separate constraints are enforced."""
+
+    def test_default_strategy_is_sep_sep_combine(self):
+        from prompt_moo.algorithm import TextGrad
+
+        tg = TextGrad(
+            task_llm=None,
+            optimizer_llm=None,
+            tasks=TASKS,
+            steps=1,
+            batch_size=2,
+            loss_batch_size=1,
+            gradient_batch_size=1,
+            eval_every=1,
+            name="test",
+        )
+        assert tg.loss_task_strategy == "separate_tasks"
+        assert tg.gradient_task_strategy == "separate_tasks"
+        assert tg.optimizer_task_strategy == "combine_all_tasks"
+
+    def test_all_combine_is_valid(self):
+        from prompt_moo.algorithm import TextGrad
+
+        tg = TextGrad(
+            task_llm=None,
+            optimizer_llm=None,
+            tasks=TASKS,
+            steps=1,
+            batch_size=2,
+            loss_batch_size=1,
+            gradient_batch_size=1,
+            eval_every=1,
+            name="test",
+            loss_task_strategy="combine_all_tasks",
+            gradient_task_strategy="combine_all_tasks",
+            optimizer_task_strategy="combine_all_tasks",
+        )
+        assert tg.loss_task_strategy == "combine_all_tasks"
+
+    def test_all_separate_is_valid(self):
+        from prompt_moo.algorithm import TextGrad
+
+        tg = TextGrad(
+            task_llm=None,
+            optimizer_llm=None,
+            tasks=TASKS,
+            steps=1,
+            batch_size=2,
+            loss_batch_size=1,
+            gradient_batch_size=1,
+            eval_every=1,
+            name="test",
+            loss_task_strategy="separate_tasks",
+            gradient_task_strategy="separate_tasks",
+            optimizer_task_strategy="separate_tasks",
+        )
+        assert tg.optimizer_task_strategy == "separate_tasks"
+
+    def test_loss_combine_gradient_separate_raises(self):
+        from prompt_moo.algorithm import TextGrad
+
+        with pytest.raises(ValueError, match="gradient_task_strategy must also be"):
+            TextGrad(
+                task_llm=None,
+                optimizer_llm=None,
+                tasks=TASKS,
+                steps=1,
+                batch_size=2,
+                loss_batch_size=1,
+                gradient_batch_size=1,
+                eval_every=1,
+                name="test",
+                loss_task_strategy="combine_all_tasks",
+                gradient_task_strategy="separate_tasks",
+                optimizer_task_strategy="combine_all_tasks",
+            )
+
+    def test_gradient_combine_optimizer_separate_raises(self):
+        from prompt_moo.algorithm import TextGrad
+
+        with pytest.raises(ValueError, match="optimizer_task_strategy must also be"):
+            TextGrad(
+                task_llm=None,
+                optimizer_llm=None,
+                tasks=TASKS,
+                steps=1,
+                batch_size=2,
+                loss_batch_size=1,
+                gradient_batch_size=1,
+                eval_every=1,
+                name="test",
+                loss_task_strategy="separate_tasks",
+                gradient_task_strategy="combine_all_tasks",
+                optimizer_task_strategy="separate_tasks",
+            )
+
+
+class TestTextGradCombinedLossPrompt:
+    """Verify combine_all_tasks loss prompt includes all tasks' predictions."""
+
+    def test_combined_loss_prompt_shows_all_tasks(self):
+        from prompt_moo.loss_computer import TextGradLossComputer
+
+        prompt_template = _make_prompt_template()
+        preds = _make_predictions()[:1]
+        gts = _make_samples()[:1]
+
+        prompt = TextGradLossComputer._build_textgrad_combined_feedback_prompt(
+            predictions=preds,
+            ground_truths=gts,
+            tasks=TASKS,
+            prompt_template=prompt_template,
+            input_col_labels=INPUT_COL_LABELS,
+        )
+
+        assert "fluency" in prompt
+        assert "consistency" in prompt
+        assert "Model Predictions:" in prompt
+        assert "Ground Truths:" in prompt
+        assert "3" in prompt  # fluency prediction
+        assert "5" in prompt  # consistency prediction
+        assert "4" in prompt  # fluency GT
+
+    def test_combined_loss_prompt_omits_mutable_instruction(self):
+        from prompt_moo.loss_computer import TextGradLossComputer
+
+        prompt_template = _make_prompt_template()
+        preds = _make_predictions()[:1]
+        gts = _make_samples()[:1]
+
+        prompt = TextGradLossComputer._build_textgrad_combined_feedback_prompt(
+            predictions=preds,
+            ground_truths=gts,
+            tasks=TASKS,
+            prompt_template=prompt_template,
+            input_col_labels=INPUT_COL_LABELS,
+        )
+
+        assert "Rate fluency" not in prompt
+        assert "Rate consistency" not in prompt
+
+
+class TestTextGradCombinedGradientPrompt:
+    """Verify combine_all_tasks gradient prompt shows full output."""
+
+    def test_combined_gradient_prompt_shows_all_task_outputs(self):
+        from prompt_moo.gradient_computer import TextGradGradientComputer
+
+        prompt_template = _make_prompt_template()
+        preds = _make_predictions()
+        gts = _make_samples()
+
+        pred_by_sample = {p.sample_id: p for p in preds}
+        gt_by_sample = {g.sample_id: g for g in gts}
+
+        fb = TextualFeedback(
+            task_name="fluency",
+            feedback_text="The model overpredicted fluency.",
+            aggregated_from_samples=["s0"],
+            feedback_prompt=None,
+        )
+
+        prompt = TextGradGradientComputer._build_textgrad_combined_gradient_prompt(
+            feedbacks=[fb],
+            tasks=TASKS,
+            prompt_template=prompt_template,
+            pred_by_sample=pred_by_sample,
+            gt_by_sample=gt_by_sample,
+            input_col_labels=INPUT_COL_LABELS,
+        )
+
+        assert "<LM_OUTPUT>" in prompt
+        assert "fluency: 3" in prompt
+        assert "consistency: 5" in prompt
+        assert "<VARIABLE>" in prompt
+        assert "Rate fluency" in prompt
+        assert "Rate consistency" in prompt
+
+    def test_combined_gradient_prompt_deduplicates_samples(self):
+        """When feedbacks from different tasks reference the same sample,
+        the conversation should appear only once."""
+        from prompt_moo.gradient_computer import TextGradGradientComputer
+
+        prompt_template = _make_prompt_template()
+        preds = _make_predictions()
+        gts = _make_samples()
+
+        pred_by_sample = {p.sample_id: p for p in preds}
+        gt_by_sample = {g.sample_id: g for g in gts}
+
+        fb1 = TextualFeedback(
+            task_name="fluency",
+            feedback_text="Fluency feedback for s0",
+            aggregated_from_samples=["s0"],
+            feedback_prompt=None,
+        )
+        fb2 = TextualFeedback(
+            task_name="consistency",
+            feedback_text="Consistency feedback for s0",
+            aggregated_from_samples=["s0"],
+            feedback_prompt=None,
+        )
+
+        prompt = TextGradGradientComputer._build_textgrad_combined_gradient_prompt(
+            feedbacks=[fb1, fb2],
+            tasks=TASKS,
+            prompt_template=prompt_template,
+            pred_by_sample=pred_by_sample,
+            gt_by_sample=gt_by_sample,
+            input_col_labels=INPUT_COL_LABELS,
+        )
+
+        assert prompt.count("<LM_INPUT>") == 1, (
+            "Same sample referenced by two tasks should produce one conversation"
+        )
+
+
+class TestTextGradSeparateOptimizer:
+    """Verify the single-task optimizer prompt in separate_tasks mode."""
+
+    def test_single_task_meta_prompt_targets_one_task(self):
+        from prompt_moo.prompt_optimizer import TextGradOptimizer
+
+        prompt_template = _make_prompt_template()
+        preds = _make_predictions()
+        gts = _make_samples()
+
+        gradients = [
+            TextGradient(
+                task_name="fluency",
+                gradient_text="Improve fluency instruction specificity.",
+                based_on_feedbacks=["s0"],
+                gradient_prompt=None,
+            ),
+        ]
+
+        optimizer = TextGradOptimizer()
+        meta = optimizer._create_single_task_meta_prompt(
+            gradients=gradients,
+            task=TASKS[0],
+            current_prompt=prompt_template,
+            predictions=preds,
+            ground_truths=gts,
+            input_col_labels=INPUT_COL_LABELS,
+        )
+
+        assert "<VARIABLE>" in meta
+        variable_start = meta.index("<VARIABLE>")
+        variable_end = meta.index("</VARIABLE>")
+        variable_content = meta[variable_start:variable_end]
+        assert "Rate fluency" in variable_content, (
+            "VARIABLE section must contain the target task's instruction"
+        )
+        assert "Rate consistency" not in variable_content, (
+            "VARIABLE section must NOT contain the other task's instruction"
+        )
+        assert "<FEEDBACK>" in meta
+        assert "Improve fluency instruction" in meta
+        assert "Output ONLY the improved instruction text" in meta

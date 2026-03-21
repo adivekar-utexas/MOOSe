@@ -4,18 +4,37 @@ Prompt Trajectory: Tracks optimization history for algorithms like OPRO and GPO.
 Each trajectory element stores the prompt instructions, the ``NumericFeedback``
 objects that scored them (carrying their own ``optimization_direction``), and
 optional LLM-generated textual gradients.  The ``PromptTrajectory`` container
-maintains a top-k heap ranked by a direction-aware, optionally task-weighted
-metric derived from the stored feedbacks.
+maintains a heap ranked by a direction-aware, optionally task-weighted metric
+derived from the stored feedbacks.
+
+GPO's paper-faithful mode stores the **full** unbounded history (``k=None``)
+and retrieves the ``k`` most semantically similar entries at query time via
+``get_most_similar()``, using a sentence-transformer embedding model.
 """
 
 import heapq
 import json
 from typing import Any, Dict, List, Literal, Optional, Tuple, Union
 
+import numpy as np
 from morphic import Typed
 from pydantic import PrivateAttr, conint
 
 from .data_structures import NumericFeedback
+
+
+def _instructions_to_text(instructions: Union[str, Dict[str, str]]) -> str:
+    """Flatten instructions into a single string for embedding.
+
+    For multi-task dicts, concatenates ``task_name: instruction`` pairs
+    separated by newlines so the embedding captures all task content.
+    """
+    if isinstance(instructions, str):
+        return instructions
+    return "\n".join(
+        f"{task_name}: {instruction_text}"
+        for task_name, instruction_text in instructions.items()
+    )
 
 
 class TrajectoryElement(Typed):
@@ -101,17 +120,26 @@ class TrajectoryElement(Typed):
 
 
 class PromptTrajectory(Typed):
-    """Maintains a top-k heap of trajectory elements for optimization history.
+    """Maintains a heap of trajectory elements for optimization history.
 
-    The heap retains the k elements with the *highest* ranking keys
-    (direction-aware, optionally weighted).  ``get_topk()`` returns them
-    sorted according to ``order``.
+    When ``k`` is an integer, the heap retains only the ``k`` elements with
+    the *highest* ranking keys (direction-aware, optionally weighted),
+    discarding lower-ranked elements as new ones are pushed.  This is the
+    behaviour used by OPRO (top-20 by score).
+
+    When ``k`` is ``None``, the heap grows unbounded — every pushed element
+    is retained.  This is the behaviour needed by GPO, which stores the
+    full optimization history and retrieves from it at query time via
+    ``get_most_similar()``.
+
+    ``get_topk()`` returns elements sorted according to ``order``.
 
     Args:
-        k: Maximum number of elements to retain.
-        order: Sort order for ``get_topk()`` — must be passed explicitly.
+        k: Maximum number of elements to retain, or ``None`` for unbounded
+            storage.  **Has no default** — callers must set it explicitly.
+        order: Sort order for ``get_topk()``.
             ``"worst_to_best"``: ascending (OPRO recency-bias pattern).
-            ``"best_to_worst"``: descending (GPO).
+            ``"best_to_worst"``: descending.
         metric_priority: Ordered list of metric names for lexicographic
             ranking.  The first metric is the primary sort key.  Accepts
             a single string (converted to a one-element list internally).
@@ -119,7 +147,7 @@ class PromptTrajectory(Typed):
             to 1.0).  ``None`` means equal weight across all tasks.
     """
 
-    k: conint(ge=1)
+    k: Optional[conint(ge=1)]
     order: Literal["worst_to_best", "best_to_worst"]
     metric_priority: Union[str, List[str]]
     task_weights: Optional[Dict[str, float]] = None
@@ -128,6 +156,12 @@ class PromptTrajectory(Typed):
         default_factory=list
     )
     _push_counter: int = PrivateAttr(default=0)
+
+    # Embedding storage: maps push_counter -> L2-normalized embedding vector.
+    # Populated only when the caller passes embeddings via push().
+    # Using a dict (keyed by the unique push_counter) avoids the parallel-list
+    # desync problem that heapq rearrangement causes.
+    _embedding_by_id: Dict[int, np.ndarray] = PrivateAttr(default_factory=dict)
 
     def model_post_init(self, __context: Any) -> None:
         if isinstance(self.metric_priority, str):
@@ -146,11 +180,24 @@ class PromptTrajectory(Typed):
             task_weights=self.task_weights,
         )
 
-    def push(self, element: TrajectoryElement) -> None:
-        """Push a new element and maintain top-k by ranking key.
+    def push(
+        self,
+        element: TrajectoryElement,
+        *,
+        embedding: Optional[np.ndarray] = None,
+    ) -> None:
+        """Push a new element, optionally maintaining top-k by ranking key.
 
-        Validates that all metrics referenced by ``metric_priority``
-        appear in the element's ``numeric_scores``.
+        When ``k`` is not ``None``, evicts the lowest-ranked element if
+        the heap exceeds ``k``.  When ``k`` is ``None``, the heap grows
+        unbounded.
+
+        Args:
+            element: The trajectory element to store.
+            embedding: Optional L2-normalized embedding vector for this
+                element's instructions.  Required for ``get_most_similar()``
+                to work.  When ``None``, similarity retrieval will skip
+                this element.
         """
         found_metrics = {
             fb.metric_name
@@ -167,26 +214,92 @@ class PromptTrajectory(Typed):
 
         key = self._ranking_key(element)
         self._push_counter += 1
-        heapq.heappush(self._heap, (key, self._push_counter, element))
-        if len(self._heap) > self.k:
-            heapq.heappop(self._heap)
+        push_id = self._push_counter
+        heapq.heappush(self._heap, (key, push_id, element))
 
-    def get_topk(self) -> List[TrajectoryElement]:
+        if embedding is not None:
+            self._embedding_by_id[push_id] = embedding
+
+        if self.k is not None and len(self._heap) > self.k:
+            evicted = heapq.heappop(self._heap)
+            evicted_id = evicted[1]
+            self._embedding_by_id.pop(evicted_id, None)
+
+    def get_topk(self, *, limit: Optional[int] = None) -> List[TrajectoryElement]:
         """Return elements sorted according to ``self.order``.
 
         ``"worst_to_best"``: ascending ranking key (worst first, best last).
         ``"best_to_worst"``: descending ranking key (best first, worst last).
+
+        Args:
+            limit: Maximum number of elements to return.  ``None`` returns all.
+                When the heap is larger than ``limit``, the top-ranked elements
+                (highest ranking keys) are selected first, then sorted according
+                to ``self.order``.
         """
         ascending = self.order == "worst_to_best"
-        sorted_items = sorted(self._heap, key=lambda x: x[0], reverse=not ascending)
+
+        if limit is not None and len(self._heap) > limit:
+            top_items = heapq.nlargest(limit, self._heap, key=lambda x: x[0])
+            sorted_items = sorted(top_items, key=lambda x: x[0], reverse=not ascending)
+        else:
+            sorted_items = sorted(self._heap, key=lambda x: x[0], reverse=not ascending)
+
         return [elem for _key, _cnt, elem in sorted_items]
+
+    def get_most_similar(
+        self,
+        *,
+        query_embedding: np.ndarray,
+        limit: int,
+    ) -> List[TrajectoryElement]:
+        """Retrieve the ``limit`` most semantically similar elements.
+
+        Computes cosine similarity between ``query_embedding`` and the stored
+        embeddings (both must be L2-normalized, so similarity = dot product).
+        Returns elements sorted in **ascending** similarity order: least
+        similar first, most similar last.  This matches the GPO paper's
+        meta-prompt structure where the most relevant prompts appear closest
+        to the generation instruction.
+
+        Elements pushed without an embedding are skipped.
+
+        Args:
+            query_embedding: L2-normalized embedding of the current prompt.
+            limit: Maximum number of elements to return.
+
+        Returns:
+            List of TrajectoryElement sorted by ascending similarity.
+
+        Raises:
+            ValueError: If no elements have embeddings.
+        """
+        if len(self._heap) == 0:
+            return []
+
+        scored: List[Tuple[float, int, TrajectoryElement]] = []
+        for (rank_key, push_idx, element) in self._heap:
+            emb = self._embedding_by_id.get(push_idx)
+            if emb is None:
+                continue
+            similarity = float(np.dot(query_embedding, emb))
+            scored.append((similarity, push_idx, element))
+
+        if len(scored) == 0:
+            return []
+
+        scored.sort(key=lambda x: x[0], reverse=True)
+        top_scored = scored[:limit]
+
+        top_scored.sort(key=lambda x: x[0])
+        return [elem for _sim, _idx, elem in top_scored]
 
     def __len__(self) -> int:
         return len(self._heap)
 
-    def get_top_k_str(self) -> str:
+    def get_top_k_str(self, *, limit: Optional[int] = None) -> str:
         """Newline-joined ``str()`` of elements in ``get_topk()`` order."""
-        return "\n".join([str(e) for e in self.get_topk()])
+        return "\n".join([str(e) for e in self.get_topk(limit=limit)])
 
 
 # ---------------------------------------------------------------------------
