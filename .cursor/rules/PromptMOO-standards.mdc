@@ -184,6 +184,54 @@ def compute_loss(self, task: Task) -> float:
     return self._compute(task)
 ```
 
+#### Exhaustive Dispatch: `if-elif-else` with a Raising `else`
+
+When a variable has a **closed set of valid values** and you are dispatching behavior based on it, always use a full `if-elif-else` ladder where the `else` branch raises an exception. This makes two things immediately clear to the reader: (a) exactly which values are handled, and (b) that no value falls through silently.
+
+Contrast this with a **feature flag** (a boolean or optional condition that enables/disables a behavior). Feature flags correctly use a bare `if` with no `else`, because the "else" case is "do nothing, proceed normally" — not an error.
+
+**Closed-set dispatch — ALWAYS use `if-elif-else` with raising `else`:**
+
+❌ Bad (validate-then-dispatch — reader must remember the set of valid values):
+```python
+strategy: str = kwargs.get("optimizer_task_strategy", COMBINE_ALL_TASKS)
+if strategy not in (SEPARATE_TASKS, COMBINE_ALL_TASKS):
+    raise ValueError(f"Unknown strategy={strategy!r}")
+
+if strategy == SEPARATE_TASKS:
+    return self._optimize_separate(...)
+return super().optimize(...)  # ← reader must infer this is the COMBINE_ALL_TASKS case
+```
+
+✅ Good (exhaustive dispatch — every case is explicit, invalid values caught):
+```python
+if strategy == SEPARATE_TASKS:
+    return self._optimize_separate(...)
+elif strategy == COMBINE_ALL_TASKS:
+    return super().optimize(...)
+else:
+    raise ValueError(
+        f"Unknown optimizer_task_strategy={strategy!r}. "
+        f"Must be {SEPARATE_TASKS!r} or {COMBINE_ALL_TASKS!r}."
+    )
+```
+
+**Why the `else` matters:** Without it, adding a third strategy value later silently falls through to the last branch. With `else: raise`, the new value is caught immediately. This is the textual equivalent of a `match/case` with exhaustiveness checking.
+
+**Feature flag — bare `if` is correct:**
+
+✅ Good (optional behavior, not a dispatch):
+```python
+if self.trajectory_strategy == "relevance":
+    context["embed_fn"] = self._embed_instructions
+```
+
+Here, the `if` block enables an optional feature. There is no `else` because the alternative is "don't add `embed_fn` to the context" — that is a valid default, not an error. An `else` branch would be empty noise.
+
+**Decision rule:** Ask "is the `else` case an error, or is it 'do nothing'?"
+- **Error** (closed set dispatch) → `if-elif-else` with raising `else`
+- **Do nothing** (feature flag) → bare `if`, no `else`
+
 #### Naming Conventions
 
 - `snake_case` for functions, methods, variables, modules
@@ -281,6 +329,65 @@ def compute(self, *, predictions: List[PredictionResult], tasks: List[Task]) -> 
     return self._compute_internal(predictions, tasks)
 ```
 
+### Never Hide Known Parameters in `**kwargs`
+
+**If you know a parameter's name at the time you write the function, it MUST be an explicit parameter with a type annotation.** Using `kwargs.get("predictions")` to extract a value that the function *always expects* is as bad as `.get(key, None)` — it silently returns `None` instead of raising, hides the interface from callers, and completely defeats type checking.
+
+This is not a style preference. It is a correctness issue:
+
+1. **`@validate` and `@field_validator` cannot see kwargs.** Morphic's `@validate` decorator and Pydantic validators use the function signature to enforce types at runtime. A parameter extracted via `kwargs.get()` is invisible to them — it arrives as an untyped `Any` inside a `dict`, bypassing every safety net.
+2. **Static type checkers are blind.** mypy, pyright, and IDE autocomplete cannot infer the type of `kwargs.get("predictions")`. The caller gets no autocomplete, no type errors, no hover documentation.
+3. **Silent `None` on missing keys.** `kwargs.get("predictions")` returns `None` when the caller forgets to pass `predictions`. The function proceeds with `None`, producing a confusing `AttributeError` or wrong result ten lines later instead of a clear `TypeError: missing required argument` at the call boundary.
+4. **The function signature lies.** When you read `def compute(self, **kwargs)`, you have no idea what the function actually needs. You must read the implementation to discover that it does `kwargs.get("predictions")`, `kwargs.get("ground_truths")`, `kwargs.get("input_col_labels")`, etc. This is a hidden interface.
+
+❌ Bad (known parameters hidden in `**kwargs`):
+```python
+def compute(
+    self,
+    feedbacks: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]],
+    prompt_template: PromptTemplate,
+    tasks: List[Task],
+    llm_pool: Any,
+    gradient_batch_size: int,
+    verbosity: int = 1,
+    **kwargs,
+) -> Dict[Task, List[TextGradient]]:
+    predictions = kwargs.get("predictions")      # ❌ Hidden param, silent None
+    ground_truths = kwargs.get("ground_truths")  # ❌ Hidden param, silent None
+    input_col_labels = kwargs.get("input_col_labels", {})  # ❌ Hidden default
+
+    pred_by_sample = {}
+    if predictions is not None:          # ❌ Now you need a None guard
+        for p in predictions:
+            pred_by_sample[p.sample_id] = p
+```
+
+✅ Good (all known parameters are explicit):
+```python
+def compute(
+    self,
+    feedbacks: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]],
+    prompt_template: PromptTemplate,
+    tasks: List[Task],
+    llm_pool: Any,
+    gradient_batch_size: int,
+    verbosity: int = 1,
+    *,
+    predictions: Optional[List[PredictionResult]] = None,
+    ground_truths: Optional[List[DatasetSample]] = None,
+    input_col_labels: Optional[Dict[str, str]] = None,
+    **kwargs,
+) -> Dict[Task, List[TextGradient]]:
+    pred_by_sample = {}
+    if predictions is not None:
+        for p in predictions:
+            pred_by_sample[p.sample_id] = p
+```
+
+**The rule is simple:** if you are writing `kwargs.get("some_name")` and `some_name` is a string literal you typed yourself, that parameter MUST be promoted to an explicit function parameter. `**kwargs` is for truly unknown, pass-through parameters (e.g., forwarding to a parent class or a third-party library). It is never a substitute for declaring your interface.
+
+**Corollary — `**kwargs` in an abstract method signature:** When a base class defines `def compute(self, ..., **kwargs)` and every subclass does `kwargs.get("predictions")`, the base class signature is wrong. Add `predictions: Optional[List[PredictionResult]] = None` to the base class and all subclasses. The `**kwargs` should only carry genuinely algorithm-specific extensions that differ across subclasses and cannot be enumerated on the base.
+
 ### LLM Integration
 - Use `retry_until` validators for LLM calls that require parsing
 - Define parsing validators for each component that calls LLMs
@@ -339,40 +446,86 @@ with open(self.summary_path, "w") as f:
 - Use `@pytest.mark.parametrize` to cover multiple scenarios from a single test function
 - Never catch and suppress test failures — fix the code or the test
 
-### Configuration System
+### Configuration System: Two Layers
 
-PromptMOO uses a global configuration singleton (`promptmoo_config`) following the same pattern as Concurry. All tunable defaults live in `PromptMOODefaults`.
+PromptMOO has **two distinct layers** of configuration. Never put a parameter in the wrong layer.
 
+#### Layer 1: Global Execution Config (`promptmoo_config`)
+
+`promptmoo_config` (in `config.py`) is a mutable singleton for **infrastructure-level** settings that do NOT affect algorithm behavior or experimental results. These are things you would change when switching between local dev and a production cluster, not between experiments.
+
+**Belongs in `promptmoo_config`:**
+- LLM timeouts, max_tokens, temperatures (per role)
+- Rate limits (RPM, TPM, max parallel calls)
+- Retry settings (algorithm, wait, jitter, count)
+- Batch invocation timeout
+- Substep delay between pipeline steps
+- Verbosity
+
+**Rules:**
 - Call sites read from `promptmoo_config.defaults.<field>` at call time
 - Use `temp_config()` context manager for scoped overrides in tests
-- If a docstring mentions a default value, reference the config key, not a hardcoded value
+- If a docstring mentions one of these defaults, reference the config key
 
-✅ Correct:
-```python
-def __init__(self, timeout: Optional[float] = None):
-    """
-    Args:
-        timeout: Request timeout.
-            Defaults to promptmoo_config.defaults.task_llm_timeout.
-    """
-```
-
-❌ Wrong:
-```python
-def __init__(self, timeout: Optional[float] = None):
-    """
-    Args:
-        timeout: Request timeout. Defaults to 60.0.  # ❌ Hardcoded
-    """
-```
-
-When adding a new configurable parameter:
+When adding a new **execution-level** parameter:
 
 1. Add to `PromptMOODefaults` with concrete default value
-2. Update `temp_config()` validation (automatic via Pydantic fields)
-3. Update calling code to read from config
-4. Update docstrings to reference config key
-5. Add tests
+2. Update calling code to read from config
+3. Update docstrings to reference config key
+
+#### Layer 2: Algorithm Hyperparameters (on algorithm classes)
+
+Algorithm hyperparameters that **affect optimization behavior and experimental results** live as fields directly on the algorithm classes (`GPO`, `OPRO`, `TextGrad`, `PE2`). These are set per-experiment and must be visible in the experiment config for reproducibility.
+
+**Belongs on algorithm classes (NOT in `promptmoo_config`):**
+- `k` (trajectory size)
+- `warmup_steps`, `initial_step_size`, `final_step_size`
+- `use_warmup`, `use_textual_feedback`
+- `num_task_demonstrations`
+- `num_candidates`
+- `trajectory_strategy`, `embedding_model_name`
+- `task_losses`
+- `pe2_batch_size`, `max_prompt_tokens`, `step_size`
+
+**Why:** These parameters directly change what prompts the optimizer produces. If `k=5` vs `k=20` gives different results, it is an algorithm hyperparameter, not an infrastructure setting. Storing it in a global singleton would make it invisible in experiment configs and break reproducibility when running multiple algorithms concurrently.
+
+✅ Good (algorithm hyperparameter as a class field with paper-sourced default):
+```python
+class GPO(PromptAlgorithm):
+    k: int = 7  # Paper: "best performance when setting the length of the trajectory to 7"
+    warmup_steps: int = 0
+    initial_step_size: int = 25
+    use_textual_feedback: bool = False
+```
+
+❌ Bad (algorithm hyperparameter hidden in global config):
+```python
+# In config.py — WRONG:
+class PromptMOODefaults(MutableTyped):
+    gpo_k: int = 7
+    gpo_warmup_steps: int = 0
+```
+
+✅ Good (infrastructure setting in global config):
+```python
+# In config.py — CORRECT:
+class PromptMOODefaults(MutableTyped):
+    task_llm_timeout: confloat(gt=0.0) = 60.0
+    max_rpm: conint(ge=1) = 1_000
+```
+
+❌ Bad (infrastructure setting hardcoded on an algorithm class):
+```python
+class GPO(PromptAlgorithm):
+    llm_timeout: float = 60.0  # ❌ This is infrastructure, not an algorithm hyperparameter
+```
+
+#### Decision Rule
+
+Ask: **"If I change this value, do I get a different experimental result?"**
+
+- **Yes** → algorithm class field (e.g., `GPO.k`, `TextGrad.loss_batch_size`)
+- **No** → `promptmoo_config` (e.g., `task_llm_timeout`, `max_rpm`, `retry_wait`)
 
 
 ## Morphic Typed & Registry Patterns
