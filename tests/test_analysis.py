@@ -1,11 +1,11 @@
 """
 Unit tests for typed metric output classes, Metrics, and ExptEvaluator.
+
+Migrated from test/test_analysis.py (the old test directory).
 """
 
-import sys
-sys.path.append(r'D:\\promptMOOC\\src\\')
-
 import os
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -15,13 +15,9 @@ from prompt_moo.data_structures import (
     ExptMetricReport,
     StepMetricResult,
 )
-from prompt_moo.context_manager import ExptRunContext, SingleRunContext
+from prompt_moo.context_manager import SingleRunContext
 from prompt_moo.analysis import ExptEvaluator, Accuracy, F1
 
-
-# ---------------------------------------------------------------------------
-# Fixtures
-# ---------------------------------------------------------------------------
 
 DATASET_CONFIG = {
     "prompt_prefix": "Test prefix",
@@ -61,10 +57,6 @@ def _make_eval_parquet(directory: str, step: int, accuracy: float) -> str:
     return path
 
 
-# ---------------------------------------------------------------------------
-# Metric tests
-# ---------------------------------------------------------------------------
-
 class TestMetrics:
 
     def test_accuracy_basic(self):
@@ -95,10 +87,6 @@ class TestMetrics:
         assert 0.0 <= f1 <= 1.0
 
 
-# ---------------------------------------------------------------------------
-# StepMetricResult tests
-# ---------------------------------------------------------------------------
-
 class TestStepMetricResult:
 
     def test_creation(self):
@@ -121,10 +109,6 @@ class TestStepMetricResult:
         with pytest.raises(Exception):
             result.step = 10
 
-
-# ---------------------------------------------------------------------------
-# AlgoMetricSeries tests
-# ---------------------------------------------------------------------------
 
 class TestAlgoMetricSeries:
 
@@ -151,10 +135,6 @@ class TestAlgoMetricSeries:
         assert len(series.steps) == 3
 
 
-# ---------------------------------------------------------------------------
-# ExptMetricReport tests
-# ---------------------------------------------------------------------------
-
 class TestExptMetricReport:
 
     def test_creation(self):
@@ -175,10 +155,6 @@ class TestExptMetricReport:
 
         assert "GPO_unique" in report.algo_reports
 
-
-# ---------------------------------------------------------------------------
-# compute_all_metrics tests
-# ---------------------------------------------------------------------------
 
 class TestComputeAllMetrics:
 
@@ -208,6 +184,7 @@ class TestComputeAllMetrics:
             run_ctx=run_ctx,
             step=0,
             split="eval",
+            metrics=["accuracy", "f1", "precision", "recall"],
         )
 
         assert result.unique_id == run_ctx.unique_id
@@ -218,10 +195,6 @@ class TestComputeAllMetrics:
             assert task_metric.accuracy is not None
             assert 0.0 <= task_metric.f1 <= 1.0
 
-
-# ---------------------------------------------------------------------------
-# generate_single_run_df tests
-# ---------------------------------------------------------------------------
 
 class TestGenerateSingleRunDF:
 
@@ -248,9 +221,9 @@ class TestGenerateSingleRunDF:
             run_ctx=run_ctx,
             split="eval",
             k=5,
+            metrics=["accuracy", "f1", "precision", "recall"],
         )
 
-        # 2 steps (0, 5) × 2 tasks = 4 rows
         assert len(df) == 4
 
         assert set(df.columns) == {
@@ -261,6 +234,8 @@ class TestGenerateSingleRunDF:
             "task_name",
             "accuracy",
             "f1",
+            "precision",
+            "recall",
         }
 
         assert df["unique_id"].iloc[0] == run_ctx.unique_id

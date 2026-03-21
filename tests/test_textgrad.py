@@ -765,3 +765,193 @@ class TestTextGradSeparateOptimizer:
         assert "<FEEDBACK>" in meta
         assert "Improve fluency instruction" in meta
         assert "Output ONLY the improved instruction text" in meta
+
+
+# -----------------------------------------------------------------------
+# Separate-tasks optimizer: full compute flow with mock LLM
+# -----------------------------------------------------------------------
+
+
+class _MockFuture:
+    def __init__(self, value):
+        self._value = value
+
+    def result(self, timeout=None):
+        return self._value
+
+
+class _TextGradMockLLM:
+    """Mock LLM that returns distinct per-task instruction strings."""
+
+    _prompt_suffix = ""
+
+    def __init__(self):
+        self._call_count = 0
+
+    def call_llm_batch(self, *, prompts, verbosity=1, validator=None, **kw):
+        self._call_count += 1
+        results = [f"improved_instruction_{i}" for i in range(len(prompts))]
+        return _MockFuture(results)
+
+    def stop(self):
+        pass
+
+
+class TestTextGradSeparateOptimizerCompute:
+    """Test the full _optimize_separate() flow with a mock LLM.
+
+    _optimize_separate() makes K independent optimizer calls (one per task)
+    and merges the results into a single OptimizerResult.
+    """
+
+    def test_separate_makes_one_call_per_task(self):
+        from prompt_moo.prompt_optimizer import TextGradOptimizer
+
+        optimizer = TextGradOptimizer()
+        mock_llm = _TextGradMockLLM()
+
+        gradients = {
+            TASKS[0]: [TextGradient(
+                task_name="fluency", gradient_text="fix fluency",
+                based_on_feedbacks=["s0"], gradient_prompt=None,
+            )],
+            TASKS[1]: [TextGradient(
+                task_name="consistency", gradient_text="fix consistency",
+                based_on_feedbacks=["s0"], gradient_prompt=None,
+            )],
+        }
+
+        result = optimizer.optimize(
+            gradients, _make_prompt_template(), TASKS, mock_llm,
+            verbosity=0,
+            optimizer_task_strategy="separate_tasks",
+            predictions=_make_predictions(),
+            ground_truths=_make_samples(),
+            input_col_labels=INPUT_COL_LABELS,
+        )
+
+        assert result.new_prompt is not None
+        assert "fluency" in result.new_prompt.instruction
+        assert "consistency" in result.new_prompt.instruction
+
+    def test_separate_result_has_distinct_per_task_instructions(self):
+        from prompt_moo.prompt_optimizer import TextGradOptimizer
+
+        optimizer = TextGradOptimizer()
+        mock_llm = _TextGradMockLLM()
+
+        gradients = {
+            TASKS[0]: [TextGradient(
+                task_name="fluency", gradient_text="fix fluency",
+                based_on_feedbacks=["s0"], gradient_prompt=None,
+            )],
+            TASKS[1]: [TextGradient(
+                task_name="consistency", gradient_text="fix consistency",
+                based_on_feedbacks=["s0"], gradient_prompt=None,
+            )],
+        }
+
+        result = optimizer.optimize(
+            gradients, _make_prompt_template(), TASKS, mock_llm,
+            verbosity=0,
+            optimizer_task_strategy="separate_tasks",
+            predictions=_make_predictions(),
+            ground_truths=_make_samples(),
+            input_col_labels=INPUT_COL_LABELS,
+        )
+
+        fluency_instr = result.new_prompt.instruction["fluency"]
+        consistency_instr = result.new_prompt.instruction["consistency"]
+        assert fluency_instr != consistency_instr
+
+
+# -----------------------------------------------------------------------
+# Combined loss and gradient compute flow with mock LLM
+# -----------------------------------------------------------------------
+
+
+class _TextGradFeedbackMockLLM:
+    """Mock LLM for loss/gradient that returns text feedback."""
+
+    _prompt_suffix = ""
+
+    def call_llm_batch(self, *, prompts, verbosity=1, validator=None, **kw):
+        results = [f"Feedback for prompt {i}" for i in range(len(prompts))]
+        return _MockFuture(results)
+
+
+class TestTextGradCombinedLossCompute:
+    """Test the full _compute_combined() flow on TextGradLossComputer."""
+
+    def test_combined_loss_returns_feedback_for_all_tasks(self):
+        from prompt_moo.loss_computer import TextGradLossComputer
+
+        lc = TextGradLossComputer()
+        mock_llm = _TextGradFeedbackMockLLM()
+
+        feedbacks = lc.compute(
+            predictions=_make_predictions()[:1],
+            ground_truths=_make_samples()[:1],
+            tasks=TASKS,
+            prompt_template=_make_prompt_template(),
+            llm_pool=mock_llm,
+            loss_batch_size=1,
+            verbosity=0,
+            loss_functions={
+                "fluency": {"use_textual": True},
+                "consistency": {"use_textual": True},
+            },
+            loss_task_strategy="combine_all_tasks",
+            input_col_labels=INPUT_COL_LABELS,
+        )
+
+        assert TASKS[0] in feedbacks
+        assert TASKS[1] in feedbacks
+        for task in TASKS:
+            assert len(feedbacks[task]) > 0
+            from prompt_moo.data_structures import TextualFeedback
+            assert isinstance(feedbacks[task][0], TextualFeedback)
+
+
+class TestTextGradCombinedGradientCompute:
+    """Test the full _compute_combined() flow on TextGradGradientComputer."""
+
+    def test_combined_gradient_returns_gradient_for_all_tasks(self):
+        from prompt_moo.gradient_computer import TextGradGradientComputer
+
+        gc = TextGradGradientComputer()
+        mock_llm = _TextGradFeedbackMockLLM()
+
+        from prompt_moo.data_structures import TextualFeedback
+        feedbacks = {
+            TASKS[0]: [TextualFeedback(
+                task_name="fluency",
+                feedback_text="Fluency was bad",
+                aggregated_from_samples=["s0"],
+                feedback_prompt="prompt",
+            )],
+            TASKS[1]: [TextualFeedback(
+                task_name="consistency",
+                feedback_text="Consistency was ok",
+                aggregated_from_samples=["s0"],
+                feedback_prompt="prompt",
+            )],
+        }
+
+        gradients = gc.compute(
+            feedbacks=feedbacks,
+            prompt_template=_make_prompt_template(),
+            tasks=TASKS,
+            llm_pool=mock_llm,
+            gradient_batch_size=1,
+            verbosity=0,
+            predictions=_make_predictions()[:1],
+            ground_truths=_make_samples()[:1],
+            input_col_labels=INPUT_COL_LABELS,
+            gradient_task_strategy="combine_all_tasks",
+        )
+
+        assert TASKS[0] in gradients
+        assert TASKS[1] in gradients
+        for task in TASKS:
+            assert len(gradients[task]) > 0

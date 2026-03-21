@@ -163,9 +163,13 @@ class PromptTrajectory(Typed):
     # desync problem that heapq rearrangement causes.
     _embedding_by_id: Dict[int, np.ndarray] = PrivateAttr(default_factory=dict)
 
+    @classmethod
+    def pre_initialize(cls, data: dict) -> None:
+        mp = data.get("metric_priority")
+        if isinstance(mp, str):
+            data["metric_priority"] = [mp]
+
     def model_post_init(self, __context: Any) -> None:
-        if isinstance(self.metric_priority, str):
-            object.__setattr__(self, "metric_priority", [self.metric_priority])
         if self.task_weights is not None:
             total = sum(self.task_weights.values())
             if abs(total - 1.0) > 1e-6:

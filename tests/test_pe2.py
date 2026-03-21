@@ -128,6 +128,7 @@ class TestPE2LossComputer:
             predictions=preds,
             ground_truths=gts,
             tasks=TASKS,
+            prompt_template=_make_template(),
             llm_pool=None,
             loss_batch_size=4,
             verbosity=0,
@@ -153,6 +154,7 @@ class TestPE2LossComputer:
             predictions=preds,
             ground_truths=gts,
             tasks=[FLUENCY],
+            prompt_template=_make_template(),
             llm_pool=None,
             loss_batch_size=4,
             verbosity=0,
@@ -170,6 +172,7 @@ class TestPE2LossComputer:
                 predictions=preds,
                 ground_truths=gts,
                 tasks=TASKS,
+                prompt_template=_make_template(),
                 llm_pool=None,
                 loss_batch_size=4,
             )
@@ -182,6 +185,7 @@ class TestPE2LossComputer:
             predictions=preds,
             ground_truths=gts,
             tasks=TASKS,
+            prompt_template=_make_template(),
             llm_pool=None,
             loss_batch_size=2,
             verbosity=0,
@@ -888,6 +892,7 @@ class TestPE2GoldenLossOutput:
         ]
         result = comp.compute(
             predictions=preds, ground_truths=gts, tasks=[FLUENCY],
+            prompt_template=_make_single_template(),
             llm_pool=None, loss_batch_size=10, verbosity=0,
             loss_functions={"fluency": {"metric": "accuracy"}},
         )
@@ -910,6 +915,7 @@ class TestPE2GoldenLossOutput:
         ]
         result = comp.compute(
             predictions=preds, ground_truths=gts, tasks=[FLUENCY],
+            prompt_template=_make_single_template(),
             llm_pool=None, loss_batch_size=10, verbosity=0,
             loss_functions={"fluency": {"metric": "accuracy"}},
         )
@@ -929,6 +935,7 @@ class TestPE2GoldenLossOutput:
         ]
         result = comp.compute(
             predictions=preds, ground_truths=gts, tasks=TASKS,
+            prompt_template=_make_template(),
             llm_pool=None, loss_batch_size=10, verbosity=0,
             loss_functions={
                 "fluency": {"metric": "accuracy"},
@@ -1113,7 +1120,8 @@ class TestPE2EndToEnd:
         loss_functions = {"fluency": {"metric": "accuracy"}}
         feedbacks = loss_comp.compute(
             predictions=preds, ground_truths=gts,
-            tasks=SINGLE_TASK, llm_pool=None,
+            tasks=SINGLE_TASK, prompt_template=tmpl,
+            llm_pool=None,
             loss_batch_size=10, verbosity=0,
             loss_functions=loss_functions,
         )
@@ -1204,7 +1212,8 @@ class TestPE2EndToEnd:
         loss_comp = PE2LossComputer()
         feedbacks = loss_comp.compute(
             predictions=preds, ground_truths=gts,
-            tasks=SINGLE_TASK, llm_pool=None,
+            tasks=SINGLE_TASK, prompt_template=tmpl,
+            llm_pool=None,
             loss_batch_size=10, verbosity=0,
             loss_functions={"fluency": {"metric": "accuracy"}},
         )

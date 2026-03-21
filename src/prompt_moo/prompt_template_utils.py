@@ -85,7 +85,7 @@ class MultiObjectivePromptTemplate(PromptTemplate):
         """
         return {
             "skeleton": self.skeleton,
-            "tasks": [t.to_dict() for t in self.tasks],
+            "tasks": [t.model_dump() for t in self.tasks],
             "instruction": self.instruction,
         }
 

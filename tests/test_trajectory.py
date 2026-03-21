@@ -683,3 +683,73 @@ class TestGetTopKStr:
         ))
         text = t.get_top_k_str()
         assert text.index("high_loss") < text.index("low_loss")
+
+
+# =====================================================================
+# PromptTrajectory.get_topk(limit=N) pagination
+# =====================================================================
+
+class TestGetTopKWithLimit:
+    """Test get_topk(limit=N) where N < heap size."""
+
+    def _elem(self, value: float, instr: str = "x") -> OPROTrajectoryElement:
+        return OPROTrajectoryElement(
+            instructions=instr,
+            numeric_scores={"t": [_fb(value=value)]},
+            text_gradients=[],
+        )
+
+    def test_limit_returns_top_n_elements(self):
+        t = PromptTrajectory(k=10, order="worst_to_best", metric_priority="accuracy")
+        for v in [0.10, 0.30, 0.50, 0.70, 0.90]:
+            t.push(self._elem(v, f"v{v}"))
+
+        topk = t.get_topk(limit=3)
+        assert len(topk) == 3
+        values = [e.numeric_scores["t"][0].value for e in topk]
+        assert 0.90 in values
+        assert 0.70 in values
+        assert 0.50 in values
+
+    def test_limit_respects_order_worst_to_best(self):
+        t = PromptTrajectory(k=10, order="worst_to_best", metric_priority="accuracy")
+        for v in [0.10, 0.30, 0.50, 0.70, 0.90]:
+            t.push(self._elem(v))
+
+        topk = t.get_topk(limit=3)
+        values = [e.numeric_scores["t"][0].value for e in topk]
+        assert values == sorted(values)
+
+    def test_limit_respects_order_best_to_worst(self):
+        t = PromptTrajectory(k=10, order="best_to_worst", metric_priority="accuracy")
+        for v in [0.10, 0.30, 0.50, 0.70, 0.90]:
+            t.push(self._elem(v))
+
+        topk = t.get_topk(limit=3)
+        values = [e.numeric_scores["t"][0].value for e in topk]
+        assert values == sorted(values, reverse=True)
+
+    def test_limit_none_returns_all(self):
+        t = PromptTrajectory(k=10, order="worst_to_best", metric_priority="accuracy")
+        for v in [0.10, 0.30, 0.50]:
+            t.push(self._elem(v))
+
+        topk = t.get_topk(limit=None)
+        assert len(topk) == 3
+
+    def test_limit_greater_than_heap_returns_all(self):
+        t = PromptTrajectory(k=10, order="worst_to_best", metric_priority="accuracy")
+        for v in [0.10, 0.30]:
+            t.push(self._elem(v))
+
+        topk = t.get_topk(limit=10)
+        assert len(topk) == 2
+
+    def test_limit_1_returns_best(self):
+        t = PromptTrajectory(k=10, order="worst_to_best", metric_priority="accuracy")
+        for v in [0.10, 0.90, 0.50]:
+            t.push(self._elem(v))
+
+        topk = t.get_topk(limit=1)
+        assert len(topk) == 1
+        assert topk[0].numeric_scores["t"][0].value == 0.90

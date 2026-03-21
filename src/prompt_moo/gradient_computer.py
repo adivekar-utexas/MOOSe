@@ -64,7 +64,13 @@ class GradientComputer(Typed, Registry, ABC):
         llm_pool: Optional[Any],
         gradient_batch_size: int,
         verbosity: int = 1,
-        **kwargs: Dict,
+        *,
+        use_textual_feedback: bool = False,
+        predictions: Optional[List[Any]] = None,
+        ground_truths: Optional[List[Any]] = None,
+        input_col_labels: Optional[Dict[str, str]] = None,
+        gradient_task_strategy: Optional[str] = None,
+        **kwargs: Any,
     ) -> Dict[Task, List[TextGradient]]:
         """Compute text gradients from feedbacks.
 
@@ -75,6 +81,11 @@ class GradientComputer(Typed, Registry, ABC):
             llm_pool: LLM pool for gradient generation
             gradient_batch_size: Batch size for grouping feedbacks
             verbosity: 0=silent, 1=default, 2=detailed, 3=debug (with LLM I/O)
+            use_textual_feedback: Whether to use textual feedback for gradient generation
+            predictions: List of prediction results (used by TextGrad, PE2)
+            ground_truths: List of ground truth samples (used by TextGrad, PE2)
+            input_col_labels: Mapping of column names to display labels (used by TextGrad)
+            gradient_task_strategy: Multi-task gradient strategy (used by TextGrad)
             **kwargs: Algorithm-specific context
 
         Returns:
@@ -121,7 +132,13 @@ class StandardGradientComputer(GradientComputer):
         llm_pool: Any,
         gradient_batch_size: int,
         verbosity: int = 1,
-        **kwargs,
+        *,
+        use_textual_feedback: bool = False,
+        predictions: Optional[List[Any]] = None,
+        ground_truths: Optional[List[Any]] = None,
+        input_col_labels: Optional[Dict[str, str]] = None,
+        gradient_task_strategy: Optional[str] = None,
+        **kwargs: Any,
     ) -> Dict[Task, List[TextGradient]]:
         """Compute gradients using LLM for improvement suggestions.
 
@@ -132,6 +149,11 @@ class StandardGradientComputer(GradientComputer):
             llm_pool: LLM pool
             gradient_batch_size: Gradient batch size
             verbosity: 0=silent, 1=default, 2=detailed, 3=debug (with LLM I/O)
+            use_textual_feedback: Whether to use textual feedback (unused)
+            predictions: Prediction results (unused)
+            ground_truths: Ground truth samples (unused)
+            input_col_labels: Column label mapping (unused)
+            gradient_task_strategy: Multi-task strategy (unused)
             **kwargs: Unused
 
         Returns:
@@ -262,7 +284,13 @@ class OPROGradientComputer(GradientComputer):
         llm_pool: Any,
         gradient_batch_size: int,
         verbosity: int = 1,
-        **kwargs,
+        *,
+        use_textual_feedback: bool = False,
+        predictions: Optional[List[Any]] = None,
+        ground_truths: Optional[List[Any]] = None,
+        input_col_labels: Optional[Dict[str, str]] = None,
+        gradient_task_strategy: Optional[str] = None,
+        **kwargs: Any,
     ) -> Dict[Task, List[TextGradient]]:
         """Convert numeric feedbacks to summary gradients (no LLM calls).
 
@@ -276,6 +304,11 @@ class OPROGradientComputer(GradientComputer):
             llm_pool: LLM pool (unused)
             gradient_batch_size: Batch size (unused - OPRO aggregates all feedbacks)
             verbosity: 0=silent, 1=default, 2=detailed, 3=debug (with LLM I/O)
+            use_textual_feedback: Whether to use textual feedback (unused)
+            predictions: Prediction results (unused)
+            ground_truths: Ground truth samples (unused)
+            input_col_labels: Column label mapping (unused)
+            gradient_task_strategy: Multi-task strategy (unused)
             **kwargs: Unused
 
         Returns:
@@ -314,10 +347,10 @@ class GPOGradientComputer(GradientComputer):
     The GPO paper found that LLM-generated "reflection" gradients hurt
     performance compared to trajectory-only optimization.
 
-    Hybrid mode (when ``use_textual_feedback=True`` is passed via kwargs):
-    combines numeric and textual feedbacks and uses the Gradient LLM to
-    synthesize per-task improvement suggestions.  This enables the gradient
-    conflict analysis from the PromptMOO paper.
+    Hybrid mode (when ``use_textual_feedback=True``): combines numeric and
+    textual feedbacks and uses the Gradient LLM to synthesize per-task
+    improvement suggestions.  This enables the gradient conflict analysis
+    from the PromptMOO paper.
     """
 
     aliases = ["gpo"]
@@ -330,17 +363,21 @@ class GPOGradientComputer(GradientComputer):
         llm_pool: Any,
         gradient_batch_size: int,
         verbosity: int = 1,
-        **kwargs,
+        *,
+        use_textual_feedback: bool = False,
+        predictions: Optional[List[Any]] = None,
+        ground_truths: Optional[List[Any]] = None,
+        input_col_labels: Optional[Dict[str, str]] = None,
+        gradient_task_strategy: Optional[str] = None,
+        **kwargs: Any,
     ) -> Dict[Task, List[TextGradient]]:
-        use_textual = kwargs.get("use_textual_feedback", False)
-
         has_textual_feedbacks = any(
             isinstance(fb, TextualFeedback)
             for fbs in feedbacks.values()
             for fb in fbs
         )
 
-        if not use_textual or not has_textual_feedbacks:
+        if not use_textual_feedback or not has_textual_feedbacks:
             return self._compute_numeric_only(feedbacks=feedbacks)
 
         return self._compute_with_llm(
@@ -588,7 +625,7 @@ class TextGradGradientComputer(GradientComputer):
     gradient computation, matching the paper's per-instance backward pass that
     are concatenated via ``tg.sum``.
 
-    Multi-task strategy (``gradient_task_strategy`` in kwargs):
+    Multi-task strategy (``gradient_task_strategy``):
         ``"separate_tasks"`` (default): K gradient prompts per instance, each
             focused on one task.  ``<LM_OUTPUT>`` shows only that task's
             prediction; ``<VARIABLE>`` shows only that task's instruction.
@@ -608,11 +645,14 @@ class TextGradGradientComputer(GradientComputer):
         llm_pool: Any,
         gradient_batch_size: int,
         verbosity: int = 1,
-        **kwargs,
+        *,
+        use_textual_feedback: bool = False,
+        predictions: Optional[List[Any]] = None,
+        ground_truths: Optional[List[Any]] = None,
+        input_col_labels: Optional[Dict[str, str]] = None,
+        gradient_task_strategy: Optional[str] = None,
+        **kwargs: Any,
     ) -> Dict[Task, List[TextGradient]]:
-        predictions = kwargs.get("predictions")
-        ground_truths = kwargs.get("ground_truths")
-
         pred_by_sample = {}
         if predictions is not None:
             for p in predictions:
@@ -622,8 +662,8 @@ class TextGradGradientComputer(GradientComputer):
             for g in ground_truths:
                 gt_by_sample[g.sample_id] = g
 
-        input_col_labels: Dict[str, str] = kwargs.get("input_col_labels", {})
-        strategy: str = kwargs.get("gradient_task_strategy", SEPARATE_TASKS)
+        resolved_input_col_labels: Dict[str, str] = input_col_labels if input_col_labels is not None else {}
+        strategy: str = gradient_task_strategy if gradient_task_strategy is not None else SEPARATE_TASKS
         if strategy not in (SEPARATE_TASKS, COMBINE_ALL_TASKS):
             raise ValueError(
                 f"TextGradGradientComputer: unknown gradient_task_strategy={strategy!r}. "
@@ -639,7 +679,7 @@ class TextGradGradientComputer(GradientComputer):
                 gradient_batch_size=gradient_batch_size,
                 pred_by_sample=pred_by_sample,
                 gt_by_sample=gt_by_sample,
-                input_col_labels=input_col_labels,
+                input_col_labels=resolved_input_col_labels,
                 verbosity=verbosity,
             )
         return self._compute_separate(
@@ -650,7 +690,7 @@ class TextGradGradientComputer(GradientComputer):
             gradient_batch_size=gradient_batch_size,
             pred_by_sample=pred_by_sample,
             gt_by_sample=gt_by_sample,
-            input_col_labels=input_col_labels,
+            input_col_labels=resolved_input_col_labels,
             verbosity=verbosity,
         )
 
@@ -1002,13 +1042,17 @@ class PE2GradientComputer(GradientComputer):
         llm_pool: Any,
         gradient_batch_size: int,
         verbosity: int = 1,
-        **kwargs,
+        *,
+        use_textual_feedback: bool = False,
+        predictions: Optional[List[Any]] = None,
+        ground_truths: Optional[List[Any]] = None,
+        input_col_labels: Optional[Dict[str, str]] = None,
+        gradient_task_strategy: Optional[str] = None,
+        **kwargs: Any,
     ) -> Dict[Task, List[TextGradient]]:
-        predictions = kwargs.get("predictions")
-        ground_truths = kwargs.get("ground_truths")
         if predictions is None or ground_truths is None:
             raise ValueError(
-                "PE2GradientComputer requires 'predictions' and 'ground_truths' in kwargs"
+                "PE2GradientComputer requires 'predictions' and 'ground_truths'"
             )
 
         full_template: str = kwargs.get(
