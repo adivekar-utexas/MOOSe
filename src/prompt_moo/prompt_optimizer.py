@@ -17,7 +17,7 @@ from .data_structures import Batch, OptimizerResult, Task, TextGradient
 from .llm_utils import apply_prompt_suffix
 from .prompt_template_utils import PromptTemplate
 from .prompt_trajectory import PromptTrajectory
-from .types import strip_smart_quotes
+from .types import strip_smart_quotes, extract_instructions_json
 
 # Export validator for use when creating LLM pools
 __all__ = [
@@ -263,44 +263,9 @@ Use these exact task names: {", ".join(task_names)}
         tasks: List[Task],
         **kwargs: Dict[str, Any],
     ) -> Dict[str, str]:
-        """Parse instructions from LLM response.
-
-        Args:
-            response: Raw LLM response
-            tasks: List of tasks
-            **kwargs: Unused
-
-        Returns:
-            Dict mapping task names to new instructions
-
-        Raises:
-            ValueError: If parsing fails
-        """
-        json_str = response.strip().replace("{{", "{").replace("}}", "}")
-        start = json_str.find("{")
-        end = json_str.rfind("}") + 1
-
-        if start == -1 or end == 0:
-            raise ValueError(f"No JSON found in response:\n{response}")
-
-        json_str = strip_smart_quotes(
-            json_str[start:end].replace("\n", " ").strip()
-        )
-        try:
-            parsed: Dict[str, Any] = json.loads(json_str)
-
-            # Handle different response formats
-            if "instructions" in parsed and isinstance(parsed["instructions"], dict):
-                return parsed["instructions"]
-            elif isinstance(parsed, dict):
-                # Assume top-level keys are task names
-                return parsed
-            else:
-                raise ValueError(f"Invalid response format: {response}")
-        except (json.JSONDecodeError, KeyError, ValueError) as e:
-            raise ValueError(
-                f"Failed to parse JSON: {format_exception_msg(e)}. Response:\n{response}\nExtracted string:\n{json_str}"
-            )
+        """Parse instructions from LLM response."""
+        task_names = [t.task_name for t in tasks]
+        return extract_instructions_json(response, task_names=task_names)
 
 
 class OPROOptimizer(PromptOptimizer):
@@ -370,41 +335,9 @@ DO NOT include any explanations or text outside the JSON.
         tasks: List[Task],
         **kwargs: Dict[str, Any],
     ) -> Dict[str, str]:
-        """Parse JSON response from LLM.
-
-        Args:
-            response: Raw LLM response
-            tasks: List of tasks
-            **kwargs: Unused
-
-        Returns:
-            Dict of instructions
-
-        Raises:
-            ValueError: If parsing fails
-        """
-        json_str = response.strip().replace("{{", "{").replace("}}", "}")
-        start = json_str.find("{")
-        end = json_str.rfind("}") + 1
-
-        if start == -1 or end == 0:
-            raise ValueError(f"No JSON found in response:\n{response}")
-
-        json_str = strip_smart_quotes(
-            json_str[start:end].replace("\n", " ").strip()
-        )
-        try:
-            parsed: Dict[str, Any] = json.loads(json_str)
-            if "instructions" in parsed and isinstance(parsed["instructions"], dict):
-                return parsed["instructions"]
-            elif isinstance(parsed, dict):
-                return parsed
-            else:
-                raise ValueError(f"Invalid response format: {response}")
-        except (json.JSONDecodeError, KeyError, ValueError) as e:
-            raise ValueError(
-                f"Failed to parse JSON: {format_exception_msg(e)}. Response:\n{response}"
-            )
+        """Parse JSON response from LLM."""
+        task_names = [t.task_name for t in tasks]
+        return extract_instructions_json(response, task_names=task_names)
 
 
 class GPOOptimizer(PromptOptimizer):
@@ -554,37 +487,12 @@ The JSON structure should be:
         Raises:
             ValueError: If parsing fails
         """
-        json_str = response.strip().replace("{{", "{").replace("}}", "}")
-        start = json_str.find("{")
-        end = json_str.rfind("}") + 1
-
-        if start == -1 or end == 0:
-            raise ValueError(
-                f"[GPOOptimizer] No JSON object found in LLM output:\n{response}"
-            )
-
-        json_str = strip_smart_quotes(
-            json_str[start:end].replace("\n", " ").strip()
-        )
-
-        try:
-            response_json: Dict[str, Any] = json.loads(json_str)
-            candidate: Dict[str, str] = response_json["instructions"]
-        except (json.JSONDecodeError, KeyError, ValueError) as e:
-            raise ValueError(
-                f"[GPOOptimizer] Failed to parse JSON: {format_exception_msg(e)}. Response:\n{response}\nExtracted string:\n{json_str}"
-            )
-
-        if not isinstance(candidate, dict):
-            raise ValueError(
-                f"[GPOOptimizer] Failed to parse candidate instructions from response: {response}"
-            )
-
-        # Return instructions for each task
-        return {
-            task.task_name: candidate.get(task.task_name, task.task_instruction)
-            for task in tasks
-        }
+        task_names = [t.task_name for t in tasks]
+        result = extract_instructions_json(response, task_names=task_names)
+        for task in tasks:
+            if task.task_name not in result:
+                result[task.task_name] = task.task_instruction
+        return result
 
     def _format_gradients_for_meta_prompt(
         self, gradients: Dict[Task, List[TextGradient]]
@@ -703,35 +611,12 @@ The JSON structure should be:
         tasks: List[Task],
         **kwargs: Dict[str, Any],
     ) -> Dict[str, str]:
-        json_str = response.strip().replace("{{", "{").replace("}}", "}")
-        start = json_str.find("{")
-        end = json_str.rfind("}") + 1
-
-        if start == -1 or end == 0:
-            raise ValueError(
-                f"[TextGradOptimizer] No JSON object found in LLM output:\n{response}"
-            )
-
-        json_str = strip_smart_quotes(
-            json_str[start:end].replace("\n", " ").strip()
-        )
-        try:
-            response_json: Dict[str, Any] = json.loads(json_str)
-            candidate: Dict[str, str] = response_json["instructions"]
-        except (json.JSONDecodeError, KeyError, ValueError) as e:
-            raise ValueError(
-                f"[TextGradOptimizer] Failed to parse JSON: {format_exception_msg(e)}.\nResponse:\n{response}\nExtracted string:\n{json_str}"
-            )
-
-        if not isinstance(candidate, dict) or len(candidate) == 0:
-            raise ValueError(
-                f"[TextGradOptimizer] Failed to parse candidate instructions from response:\n{response}"
-            )
-
-        return {
-            task.task_name: candidate.get(task.task_name, task.task_instruction)
-            for task in tasks
-        }
+        task_names = [t.task_name for t in tasks]
+        result = extract_instructions_json(response, task_names=task_names)
+        for task in tasks:
+            if task.task_name not in result:
+                result[task.task_name] = task.task_instruction
+        return result
 
     @staticmethod
     def _format_gradients_for_meta_prompt(

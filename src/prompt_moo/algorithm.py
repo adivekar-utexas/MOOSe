@@ -893,9 +893,13 @@ class TextGrad(PromptAlgorithm):
                 if _substep_delay > 0:
                     time.sleep(_substep_delay)
 
-                # Step 3: Compute gradients
+                # Step 3: Compute gradients -- TextGrad needs per-instance
+                # predictions and ground_truths in the backward pass.
                 if self.verbosity >= 2:
                     print(f"\n{step_prefix} 3/4: Computing gradients...")
+                grad_context = self._get_algorithm_context(step)
+                grad_context["predictions"] = self._last_predictions
+                grad_context["ground_truths"] = self._last_ground_truths
                 gradients = grad_comp.compute(
                     feedbacks=feedbacks,
                     prompt_template=current_prompt,
@@ -903,24 +907,27 @@ class TextGrad(PromptAlgorithm):
                     llm_pool=self.gradient_llm,
                     gradient_batch_size=self.gradient_batch_size,
                     verbosity=self.verbosity,
-                    **self._get_algorithm_context(step),
+                    **grad_context,
                 )
                 observer.log_gradients(gradients)
 
                 if _substep_delay > 0:
                     time.sleep(_substep_delay)
 
-                # Step 4: Optimize prompt
+                # Step 4: Optimize prompt -- also needs predictions/ground_truths
+                # for the <CONTEXT> block in the TGD.step prompt.
                 if self.verbosity >= 2:
                     print(f"\n{step_prefix} 4/4: Optimizing prompt...")
-                candidates_context = self._get_algorithm_context(step=step, batch=batch)
+                opt_context = self._get_algorithm_context(step=step, batch=batch)
+                opt_context["predictions"] = self._last_predictions
+                opt_context["ground_truths"] = self._last_ground_truths
                 optimizer_result = optimizer.optimize(
                     gradients,
                     current_prompt,
                     self.tasks,
                     self.optimizer_llm,
                     verbosity=self.verbosity,
-                    **candidates_context,
+                    **opt_context,
                 )
                 new_prompt = optimizer_result.new_prompt
                 observer.log_prompt_update(
@@ -985,10 +992,6 @@ class TextGrad(PromptAlgorithm):
 
         if self._previous_instructions is not None:
             context["previous_instructions"] = self._previous_instructions
-        if self._last_predictions is not None:
-            context["predictions"] = self._last_predictions
-        if self._last_ground_truths is not None:
-            context["ground_truths"] = self._last_ground_truths
 
         if batch is not None:
             context["batch"] = batch
