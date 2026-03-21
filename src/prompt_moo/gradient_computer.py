@@ -306,7 +306,18 @@ class OPROGradientComputer(GradientComputer):
 
 
 class GPOGradientComputer(GradientComputer):
-    """GPO GradientComputer: Generate textual gradients for candidate prompts using feedbacks."""
+    """GPO Gradient Computer (Tang et al., AAAI 2025).
+
+    Paper-faithful mode (default): no LLM call.  Produces a deterministic
+    score summary from numeric feedbacks, identical to OPROGradientComputer.
+    The GPO paper found that LLM-generated "reflection" gradients hurt
+    performance compared to trajectory-only optimization.
+
+    Hybrid mode (when ``use_textual_feedback=True`` is passed via kwargs):
+    combines numeric and textual feedbacks and uses the Gradient LLM to
+    synthesize per-task improvement suggestions.  This enables the gradient
+    conflict analysis from the PromptMOO paper.
+    """
 
     aliases = ["gpo"]
 
@@ -320,20 +331,62 @@ class GPOGradientComputer(GradientComputer):
         verbosity: int = 1,
         **kwargs,
     ) -> Dict[Task, List[TextGradient]]:
-        """Compute GPO-style gradients from feedbacks.
+        use_textual = kwargs.get("use_textual_feedback", False)
 
-        Args:
-            feedbacks: Feedbacks from loss computer
-            prompt_template: Current prompt
-            tasks: Task definitions
-            llm_pool: LLM pool to generate textual gradients
-            gradient_batch_size: Number of feedbacks per gradient computation
-            verbosity: 0=silent, 1=default, 2=detailed, 3=debug (with LLM I/O)
-            **kwargs: Algorithm-specific context (e.g., trajectory)
+        has_textual_feedbacks = any(
+            isinstance(fb, TextualFeedback)
+            for fbs in feedbacks.values()
+            for fb in fbs
+        )
 
-        Returns:
-            Dict mapping task keys to lists of TextGradient
-        """
+        if not use_textual or not has_textual_feedbacks:
+            return self._compute_numeric_only(feedbacks=feedbacks)
+
+        return self._compute_with_llm(
+            feedbacks=feedbacks,
+            prompt_template=prompt_template,
+            tasks=tasks,
+            llm_pool=llm_pool,
+            gradient_batch_size=gradient_batch_size,
+            verbosity=verbosity,
+        )
+
+    def _compute_numeric_only(
+        self,
+        *,
+        feedbacks: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]],
+    ) -> Dict[Task, List[TextGradient]]:
+        """Deterministic score summary — no LLM call.  Matches the GPO paper."""
+        result = {}
+        for task, feedback_list in feedbacks.items():
+            scores = []
+            for fb in feedback_list:
+                if isinstance(fb, NumericFeedback):
+                    scores.append(f"{fb.metric_name}: {fb.value:.4f}")
+
+            if len(scores) > 0:
+                gradient = TextGradient(
+                    task_name=task.task_name,
+                    gradient_text=f"Average scores: {', '.join(scores)}",
+                    based_on_feedbacks=[],
+                    gradient_prompt=None,
+                )
+                result[task] = [gradient]
+            else:
+                result[task] = []
+        return result
+
+    def _compute_with_llm(
+        self,
+        *,
+        feedbacks: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]],
+        prompt_template: PromptTemplate,
+        tasks: List[Task],
+        llm_pool: Any,
+        gradient_batch_size: int,
+        verbosity: int,
+    ) -> Dict[Task, List[TextGradient]]:
+        """Hybrid mode: use LLM to generate textual gradients from combined feedback."""
         result = {}
 
         for task, feedback_list in feedbacks.items():
@@ -341,17 +394,13 @@ class GPOGradientComputer(GradientComputer):
                 result[task] = []
                 continue
 
-            # Combine numeric and textual feedbacks with the same samples
             combined_feedbacks = self._combine_feedbacks_by_samples(
                 feedbacks=feedback_list, task=task
             )
-
-            # Batch combined feedbacks for gradient computation
             feedback_batches = self._batch_combined_feedbacks(
                 feedbacks=combined_feedbacks, batch_size=gradient_batch_size
             )
 
-            # Build all gradient prompts first
             prompts = []
             for fb_batch in feedback_batches:
                 grad_prompt = self._build_gradient_prompt(
@@ -362,7 +411,6 @@ class GPOGradientComputer(GradientComputer):
                 )
                 prompts.append(grad_prompt)
 
-            # Call LLM with all prompts in a single batch
             gradients = []
             if len(prompts) > 0:
                 try:

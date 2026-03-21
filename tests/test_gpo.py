@@ -1,0 +1,606 @@
+"""
+Tests for the GPO algorithm implementation (Tang et al., AAAI 2025).
+
+Verifies that:
+
+1. Default configuration matches the paper:
+   - k=7, use_warmup=False, final_step_size=5 (20% of initial 25)
+   - use_textual_feedback=False (no Loss LLM, no Gradient LLM)
+2. Step 2 (Loss): deterministic numeric scoring only, NO LLM calls
+3. Step 3 (Gradient): deterministic score summary, NO LLM calls
+4. Step 4 (Optimizer): meta-prompt contains trajectory (prompt, score) pairs
+   + current prompt template + edit distance constraint, NO "gradient" section
+5. Trajectory stores only (instructions, scores), NO textual gradients
+6. Hybrid mode (use_textual_feedback=True) enables the full LLM pipeline
+7. E2E: the full pipeline runs, produces correct parquet files, and every
+   logged artifact matches paper expectations
+"""
+
+import json
+import os
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Union
+
+import pandas as pd
+import pytest
+
+sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
+
+from prompt_moo.data_structures import (
+    Batch,
+    DatasetSample,
+    NumericFeedback,
+    PredictionResult,
+    Task,
+    TextGradient,
+    TextualFeedback,
+)
+from prompt_moo.prompt_template_utils import PromptTemplate
+from prompt_moo.prompt_trajectory import GPOTrajectoryElement, PromptTrajectory
+
+TASKS = [
+    Task(
+        task_name="fluency",
+        task_description="Evaluate fluency",
+        task_instruction="Rate fluency from 1 to 5.",
+        gt_col="fluency",
+    ),
+    Task(
+        task_name="consistency",
+        task_description="Evaluate consistency",
+        task_instruction="Rate consistency from 1 to 5.",
+        gt_col="consistency",
+    ),
+]
+
+SKELETON = (
+    "Evaluate the summary. Output JSON with the requested task scores. "
+    "Do NOT include reasoning or explanations."
+)
+
+TASK_LOSSES = {"fluency": "accuracy", "consistency": "accuracy"}
+
+INPUT_COL_LABELS = {
+    "machine_summary": "Summary",
+    "text": "Source Text",
+}
+
+
+def _make_prompt_template() -> PromptTemplate:
+    return PromptTemplate.of(
+        "multi",
+        skeleton=SKELETON,
+        instruction={t.task_name: t.task_instruction for t in TASKS},
+        tasks=TASKS,
+    )
+
+
+def _make_samples() -> List[DatasetSample]:
+    return [
+        DatasetSample(
+            sample_id="s0",
+            inputs={"machine_summary": "The cat sat.", "text": "A story about a cat."},
+            ground_truths={"fluency": 4, "consistency": 5},
+        ),
+        DatasetSample(
+            sample_id="s1",
+            inputs={"machine_summary": "Dogs are great.", "text": "Dogs are loyal."},
+            ground_truths={"fluency": 3, "consistency": 2},
+        ),
+    ]
+
+
+def _make_predictions() -> List[PredictionResult]:
+    return [
+        PredictionResult(
+            sample_id="s0",
+            task_outputs={"fluency": 3, "consistency": 5},
+            raw_response='{"fluency": 3, "consistency": 5}',
+        ),
+        PredictionResult(
+            sample_id="s1",
+            task_outputs={"fluency": 5, "consistency": 4},
+            raw_response='{"fluency": 5, "consistency": 4}',
+        ),
+    ]
+
+
+# -----------------------------------------------------------------------
+# 1. Paper defaults
+# -----------------------------------------------------------------------
+
+
+class TestGPOPaperDefaults:
+    """GPO defaults must match the paper's winning configuration."""
+
+    def test_k_equals_7(self):
+        from prompt_moo.algorithm import GPO
+
+        gpo = GPO(
+            task_llm=None, optimizer_llm=None, tasks=TASKS,
+            steps=1, batch_size=2, loss_batch_size=2, gradient_batch_size=2,
+            eval_every=1, name="t", task_losses=TASK_LOSSES,
+        )
+        assert gpo.k == 7
+
+    def test_use_warmup_is_false(self):
+        from prompt_moo.algorithm import GPO
+
+        gpo = GPO(
+            task_llm=None, optimizer_llm=None, tasks=TASKS,
+            steps=1, batch_size=2, loss_batch_size=2, gradient_batch_size=2,
+            eval_every=1, name="t", task_losses=TASK_LOSSES,
+        )
+        assert gpo.use_warmup is False
+
+    def test_final_step_size_is_20_percent_of_initial(self):
+        from prompt_moo.algorithm import GPO
+
+        gpo = GPO(
+            task_llm=None, optimizer_llm=None, tasks=TASKS,
+            steps=1, batch_size=2, loss_batch_size=2, gradient_batch_size=2,
+            eval_every=1, name="t", task_losses=TASK_LOSSES,
+        )
+        assert gpo.initial_step_size == 25
+        assert gpo.final_step_size == 5
+        assert gpo.final_step_size == pytest.approx(gpo.initial_step_size * 0.20)
+
+    def test_use_textual_feedback_defaults_false(self):
+        from prompt_moo.algorithm import GPO
+
+        gpo = GPO(
+            task_llm=None, optimizer_llm=None, tasks=TASKS,
+            steps=1, batch_size=2, loss_batch_size=2, gradient_batch_size=2,
+            eval_every=1, name="t", task_losses=TASK_LOSSES,
+        )
+        assert gpo.use_textual_feedback is False
+
+    def test_algorithm_context_propagates_defaults(self):
+        from prompt_moo.algorithm import GPO
+
+        gpo = GPO(
+            task_llm=None, optimizer_llm=None, tasks=TASKS,
+            steps=10, batch_size=2, loss_batch_size=2, gradient_batch_size=2,
+            eval_every=5, name="t", task_losses=TASK_LOSSES,
+        )
+        ctx = gpo._get_algorithm_context(step=0)
+        assert ctx["use_textual_feedback"] is False
+        for task_name, cfg in ctx["loss_functions"].items():
+            assert cfg["use_textual"] is False
+
+
+# -----------------------------------------------------------------------
+# 2. Loss: numeric only
+# -----------------------------------------------------------------------
+
+
+class TestGPOLossComputer:
+    """GPO Loss Computer produces ONLY numeric feedback by default."""
+
+    def test_numeric_only_no_textual(self):
+        from prompt_moo.loss_computer import GPOLossComputer
+
+        loss_comp = GPOLossComputer()
+        feedbacks = loss_comp.compute(
+            predictions=_make_predictions(),
+            ground_truths=_make_samples(),
+            tasks=TASKS,
+            prompt_template=_make_prompt_template(),
+            llm_pool=None,
+            loss_batch_size=4,
+            loss_functions={
+                "fluency": {"metric": "accuracy", "use_textual": False},
+                "consistency": {"metric": "accuracy", "use_textual": False},
+            },
+        )
+        for task, fb_list in feedbacks.items():
+            for fb in fb_list:
+                assert isinstance(fb, NumericFeedback), (
+                    f"Expected NumericFeedback, got {type(fb).__name__}"
+                )
+
+
+# -----------------------------------------------------------------------
+# 3. Gradient: deterministic score summary, no LLM
+# -----------------------------------------------------------------------
+
+
+class TestGPOGradientComputer:
+    """GPO Gradient Computer produces a deterministic summary, no LLM call."""
+
+    def _make_numeric_feedbacks(self) -> Dict[Task, list]:
+        return {
+            TASKS[0]: [
+                NumericFeedback(
+                    task_name="fluency", metric_name="accuracy", value=0.50,
+                    optimization_direction="maximize", aggregated_from_samples=["s0", "s1"],
+                ),
+            ],
+            TASKS[1]: [
+                NumericFeedback(
+                    task_name="consistency", metric_name="accuracy", value=0.75,
+                    optimization_direction="maximize", aggregated_from_samples=["s0", "s1"],
+                ),
+            ],
+        }
+
+    def test_no_llm_call_needed(self):
+        from prompt_moo.gradient_computer import GPOGradientComputer
+
+        gradients = GPOGradientComputer().compute(
+            feedbacks=self._make_numeric_feedbacks(),
+            prompt_template=_make_prompt_template(),
+            tasks=TASKS,
+            llm_pool=None,
+            gradient_batch_size=4,
+            use_textual_feedback=False,
+        )
+        for task, grad_list in gradients.items():
+            assert len(grad_list) == 1
+            assert grad_list[0].gradient_prompt is None
+
+    def test_gradient_text_contains_scores(self):
+        from prompt_moo.gradient_computer import GPOGradientComputer
+
+        gradients = GPOGradientComputer().compute(
+            feedbacks=self._make_numeric_feedbacks(),
+            prompt_template=_make_prompt_template(),
+            tasks=TASKS,
+            llm_pool=None,
+            gradient_batch_size=4,
+            use_textual_feedback=False,
+        )
+        assert "0.5000" in gradients[TASKS[0]][0].gradient_text
+        assert "0.7500" in gradients[TASKS[1]][0].gradient_text
+
+
+# -----------------------------------------------------------------------
+# 4. Optimizer meta-prompt: trajectory + edit distance, no gradients
+# -----------------------------------------------------------------------
+
+
+class TestGPOOptimizerMetaPrompt:
+    """GPO optimizer meta-prompt matches the paper: trajectory + edit distance."""
+
+    def _build_meta_prompt(self, *, use_textual_feedback: bool = False) -> str:
+        from prompt_moo.prompt_optimizer import GPOOptimizer
+
+        optimizer = GPOOptimizer()
+        trajectory = PromptTrajectory(k=7)
+        trajectory.push(GPOTrajectoryElement(
+            loss_fns={"fluency": {"metric": "accuracy", "type": "max"}},
+            scores={"fluency": {"accuracy": 0.50}},
+            grads={"fluency": "accuracy: 0.5000"},
+            instructions={"fluency": "Rate fluency.", "consistency": "Rate consistency."},
+        ))
+
+        grad_prompt = "some LLM prompt" if use_textual_feedback else None
+        gradients = {
+            TASKS[0]: [TextGradient(
+                task_name="fluency",
+                gradient_text="Add calibration guidance for fluency." if use_textual_feedback else "Average scores: accuracy: 0.5000",
+                based_on_feedbacks=[],
+                gradient_prompt=grad_prompt,
+            )],
+        }
+
+        return optimizer.create_meta_prompt(
+            gradients=gradients,
+            current_prompt=_make_prompt_template(),
+            tasks=TASKS,
+            batch=Batch(step=5, samples=_make_samples()),
+            trajectory=trajectory,
+            use_warmup=False,
+            warmup_steps=0,
+            total_steps=100,
+            initial_step_size=25,
+            final_step_size=5,
+            use_textual_feedback=use_textual_feedback,
+        )
+
+    def test_default_omits_gradient_section(self):
+        meta = self._build_meta_prompt(use_textual_feedback=False)
+        assert "Gradients / Improvement suggestions" not in meta
+
+    def test_contains_trajectory(self):
+        meta = self._build_meta_prompt(use_textual_feedback=False)
+        assert "Trajectory" in meta
+        assert "accuracy: 0.5" in meta
+
+    def test_contains_edit_distance_percentage(self):
+        meta = self._build_meta_prompt(use_textual_feedback=False)
+        assert "%" in meta
+
+    def test_contains_analyze_instruction(self):
+        meta = self._build_meta_prompt(use_textual_feedback=False)
+        assert "Carefully analyze the previous prompts" in meta
+
+    def test_hybrid_includes_gradient_section(self):
+        meta = self._build_meta_prompt(use_textual_feedback=True)
+        assert "Gradients / Improvement suggestions" in meta
+        assert "Add calibration guidance" in meta
+
+
+# -----------------------------------------------------------------------
+# 5. Trajectory: only (instructions, scores) by default
+# -----------------------------------------------------------------------
+
+
+class TestGPOTrajectory:
+    """Trajectory element display matches the paper's (Prompt, Score) format."""
+
+    def test_default_str_shows_only_instructions_and_scores(self):
+        elem = GPOTrajectoryElement(
+            loss_fns={"fluency": {"metric": "accuracy", "type": "max"}},
+            scores={"fluency": {"accuracy": 0.65}},
+            grads={"fluency": "accuracy: 0.6500"},
+            instructions={"fluency": "Rate fluency from 1 to 5."},
+            text_grads=None,
+            numerical_grads=None,
+        )
+        s = str(elem)
+        assert "Instructions:" in s
+        assert "Scores:" in s
+        assert "Textual Gradients" not in s
+
+    def test_hybrid_str_shows_textual_gradients(self):
+        elem = GPOTrajectoryElement(
+            loss_fns={"fluency": {"metric": "accuracy", "type": "max"}},
+            scores={"fluency": {"accuracy": 0.65}},
+            grads={"fluency": "accuracy: 0.6500"},
+            instructions={"fluency": "Rate fluency from 1 to 5."},
+            text_grads=["Add calibration guidance", "Mention score boundaries"],
+            numerical_grads="accuracy: 0.6500",
+        )
+        s = str(elem)
+        assert "Textual Gradients (2)" in s
+
+
+# -----------------------------------------------------------------------
+# 6. E2E: full pipeline run with mock dataset, validate parquet output
+# -----------------------------------------------------------------------
+
+
+class _MockDataset:
+    """Minimal Dataset-like object for testing without real data files."""
+    dataset_name = "MockSummEval"
+    input_cols = ["machine_summary", "text"]
+    gt_cols = ["fluency", "consistency"]
+    input_col_labels = INPUT_COL_LABELS
+    task_output_formats = {
+        "fluency": "1|2|3|4|5",
+        "consistency": "1|2|3|4|5",
+    }
+    task_losses = TASK_LOSSES
+    tasks = TASKS
+
+    def __init__(self):
+        self._train = pd.DataFrame([
+            {"machine_summary": "Cat sat.", "text": "Cat story.", "fluency": 4, "consistency": 5},
+            {"machine_summary": "Dog ran.", "text": "Dog story.", "fluency": 3, "consistency": 2},
+            {"machine_summary": "Bird flew.", "text": "Bird story.", "fluency": 5, "consistency": 4},
+            {"machine_summary": "Fish swam.", "text": "Fish story.", "fluency": 2, "consistency": 3},
+        ])
+        self._test = self._train.copy()
+
+    def train(self):
+        return self._train
+
+    def test(self):
+        return self._test
+
+
+class _MockLLMPool:
+    """Fake LLM pool that returns deterministic responses without network calls."""
+
+    def __init__(self, *, role: str):
+        self._role = role
+
+    def call_llm_batch(self, prompts, verbosity=0, validator=None, **kwargs):
+        responses = []
+        for prompt in prompts:
+            resp = self._generate(prompt)
+            if validator is not None:
+                resp = validator(resp)
+            responses.append(resp)
+        return _MockFuture(responses)
+
+    def _generate(self, prompt: str) -> str:
+        if self._role == "task":
+            return '{"fluency": 3, "consistency": 4}'
+        if self._role == "optimizer":
+            return (
+                'Here is the improved instruction:\n'
+                + json.dumps({
+                    "instructions": {
+                        "fluency": "Improved fluency instruction from optimizer.",
+                        "consistency": "Improved consistency instruction from optimizer.",
+                    }
+                })
+            )
+        return "Mock response"
+
+    def stop(self):
+        pass
+
+
+class _MockFuture:
+    def __init__(self, value):
+        self._value = value
+
+    def result(self, timeout=None):
+        return self._value
+
+
+class TestGPOE2E:
+    """End-to-end test: runs the full GPO pipeline with mock LLMs,
+    then reads every parquet file and validates each step's data."""
+
+    @pytest.fixture()
+    def output_dir(self):
+        d = tempfile.mkdtemp(prefix="gpo_e2e_")
+        yield d
+        shutil.rmtree(d, ignore_errors=True)
+
+    def test_e2e_default_mode(self, output_dir):
+        from prompt_moo.algorithm import GPO
+        from prompt_moo.config import temp_config
+        from prompt_moo.observability import ObservabilityManager
+
+        dataset = _MockDataset()
+        task_llm = _MockLLMPool(role="task")
+        optimizer_llm = _MockLLMPool(role="optimizer")
+
+        steps = 3
+        with temp_config(substep_delay=0, verbosity=0):
+            algo = GPO(
+                task_llm=task_llm,
+                optimizer_llm=optimizer_llm,
+                tasks=TASKS,
+                steps=steps,
+                batch_size=2,
+                loss_batch_size=2,
+                gradient_batch_size=2,
+                eval_every=99,
+                name="e2e_test",
+                task_losses=TASK_LOSSES,
+                verbosity=2,
+            )
+
+            results = algo.train(
+                dataset=dataset,
+                initial_prompt=_make_prompt_template(),
+                output_dir=output_dir,
+            )
+
+        assert results is not None
+        assert "output_dir" in results
+        assert "final_prompt" in results
+
+        # --- Read and validate parquet files ---
+        run_logs = ObservabilityManager.read_run_logs(output_dir)
+        assert len(run_logs) == steps, f"Expected {steps} rows, got {len(run_logs)}"
+
+        for step_num in range(steps):
+            row = run_logs[run_logs["step"] == step_num].iloc[0]
+
+            # --- batch ---
+            batch_data = json.loads(row["batch"]) if isinstance(row["batch"], str) else row["batch"]
+            assert batch_data["num_samples"] == 2
+
+            # --- predictions ---
+            pred_data = json.loads(row["predictions"]) if isinstance(row["predictions"], str) else row["predictions"]
+            assert pred_data["num_predictions"] > 0
+            first_pred = pred_data["predictions"][0]
+            assert "task_outputs" in first_pred
+            assert "fluency" in first_pred["task_outputs"]
+            assert "consistency" in first_pred["task_outputs"]
+            assert "prompt" in first_pred
+            prompt_text = first_pred["prompt"]
+            assert "## Instructions:" in prompt_text
+            assert "## Sample" in prompt_text
+
+            # --- feedbacks: ONLY numeric, NO textual ---
+            fb_data = json.loads(row["feedbacks"]) if isinstance(row["feedbacks"], str) else row["feedbacks"]
+            feedbacks_dict = fb_data["feedbacks"]
+            assert "fluency" in feedbacks_dict
+            assert "consistency" in feedbacks_dict
+            for task_name, fbs in feedbacks_dict.items():
+                for fb in fbs:
+                    assert fb.get("metric_name") is not None, (
+                        f"Step {step_num}, task {task_name}: feedback should be NumericFeedback "
+                        f"(has metric_name), got keys: {list(fb.keys())}"
+                    )
+                    assert "feedback_text" not in fb, (
+                        f"Step {step_num}, task {task_name}: GPO default should NOT produce "
+                        f"TextualFeedback, but found 'feedback_text' key"
+                    )
+
+            # --- gradients: deterministic summary, no LLM prompt ---
+            grad_data = json.loads(row["gradients"]) if isinstance(row["gradients"], str) else row["gradients"]
+            gradients_dict = grad_data["gradients"]
+            for task_name, grads in gradients_dict.items():
+                for g in grads:
+                    assert g["gradient_prompt"] is None, (
+                        f"Step {step_num}, task {task_name}: GPO default gradient should have "
+                        f"gradient_prompt=None (no LLM call), got: {g['gradient_prompt']}"
+                    )
+                    assert "accuracy" in g["gradient_text"].lower()
+
+            # --- prompt_update: meta-prompt has trajectory, no gradient section ---
+            pu_data = json.loads(row["prompt_update"]) if isinstance(row["prompt_update"], str) else row["prompt_update"]
+            meta_prompt = pu_data["meta_prompt"]
+            assert meta_prompt is not None
+            assert "Trajectory" in meta_prompt
+            assert "Gradients / Improvement suggestions" not in meta_prompt, (
+                f"Step {step_num}: GPO default meta-prompt should NOT contain gradient section"
+            )
+            assert "%" in meta_prompt, "Meta-prompt should contain edit distance %"
+            assert "Carefully analyze the previous prompts" in meta_prompt
+
+            new_instr = pu_data["new_instruction"]
+            assert "fluency" in new_instr
+            assert "consistency" in new_instr
+
+            # --- algorithm_context: use_textual_feedback=False ---
+            ctx_data = json.loads(row["algorithm_context"]) if isinstance(row["algorithm_context"], str) else row["algorithm_context"]
+            assert ctx_data.get("use_textual_feedback") is False
+
+            # --- algorithm_state: trajectory present ---
+            state_data = json.loads(row["algorithm_state"]) if isinstance(row["algorithm_state"], str) else row["algorithm_state"]
+            if step_num > 0:
+                assert "trajectory" in state_data
+                traj_elements = state_data["trajectory"]
+                assert len(traj_elements) > 0
+
+        # --- Validate prompt files on disk ---
+        prompts_dir = os.path.join(output_dir, "prompts")
+        assert os.path.isdir(prompts_dir)
+        for step_num in range(steps):
+            for suffix in ["old.txt", "new.txt", "meta_prompt.txt"]:
+                fpath = os.path.join(prompts_dir, f"step_{step_num}_{suffix}")
+                assert os.path.exists(fpath), f"Missing: {fpath}"
+
+            meta_on_disk = Path(os.path.join(prompts_dir, f"step_{step_num}_meta_prompt.txt")).read_text()
+            assert "Trajectory" in meta_on_disk
+            assert "Gradients / Improvement suggestions" not in meta_on_disk
+
+        # --- Validate run_summary.json ---
+        summary_path = os.path.join(output_dir, "run_summary.json")
+        with open(summary_path) as f:
+            summary = json.load(f)
+        assert "completed_at" in summary
+        assert summary["total_steps"] == steps
+
+    def test_e2e_prompt_evolves_across_steps(self, output_dir):
+        """The optimizer produces new instructions at each step; verify they change."""
+        from prompt_moo.algorithm import GPO
+        from prompt_moo.config import temp_config
+        from prompt_moo.observability import ObservabilityManager
+
+        dataset = _MockDataset()
+        task_llm = _MockLLMPool(role="task")
+        optimizer_llm = _MockLLMPool(role="optimizer")
+
+        with temp_config(substep_delay=0, verbosity=0):
+            algo = GPO(
+                task_llm=task_llm, optimizer_llm=optimizer_llm,
+                tasks=TASKS, steps=2, batch_size=2, loss_batch_size=2,
+                gradient_batch_size=2, eval_every=99, name="evolve",
+                task_losses=TASK_LOSSES, verbosity=0,
+            )
+            results = algo.train(
+                dataset=dataset,
+                initial_prompt=_make_prompt_template(),
+                output_dir=output_dir,
+            )
+
+        run_logs = ObservabilityManager.read_run_logs(output_dir)
+        step0 = json.loads(run_logs.iloc[0]["prompt_update"])
+        step1 = json.loads(run_logs.iloc[1]["prompt_update"])
+
+        assert step0["new_instruction"]["fluency"] == "Improved fluency instruction from optimizer."
+        assert step1["old_instruction"]["fluency"] == "Improved fluency instruction from optimizer."
