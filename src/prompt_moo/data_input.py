@@ -59,7 +59,7 @@ class Dataset(Typed, Registry, ABC):
         path = self.train_path()
         try:
             df = pd.read_parquet(path, engine="pyarrow")
-        except Exception as e:
+        except (IOError, OSError, FileNotFoundError) as e:
             raise IOError(
                 f"Failed to read train parquet at {path!r}:\n{format_exception_msg(e)}"
             ) from e
@@ -73,7 +73,7 @@ class Dataset(Typed, Registry, ABC):
         path = self.test_path()
         try:
             df = pd.read_parquet(path, engine="pyarrow")
-        except Exception as e:
+        except (IOError, OSError, FileNotFoundError) as e:
             raise IOError(
                 f"Failed to read test parquet at {path!r}:\n{format_exception_msg(e)}"
             ) from e

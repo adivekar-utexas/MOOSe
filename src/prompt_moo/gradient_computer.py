@@ -182,7 +182,7 @@ class StandardGradientComputer(GradientComputer):
                             gradient_prompt=prompt,
                         )
                         gradients.append(gradient)
-                except Exception as e:
+                except (RuntimeError, TimeoutError, ValueError) as e:
                     raise RuntimeError(
                         f"{self.__class__.__name__}: gradient LLM call "
                         f"failed for task {task.task_name}:\n{format_exception_msg(e)}"
@@ -386,7 +386,7 @@ class GPOGradientComputer(GradientComputer):
                             gradient_prompt=prompt,
                         )
                         gradients.append(gradient)
-                except Exception as e:
+                except (RuntimeError, TimeoutError, ValueError) as e:
                     raise RuntimeError(
                         f"Failed to compute gradient for {task.task_name}:\n"
                         f"{format_exception_msg(e)}"
@@ -613,7 +613,7 @@ class TextGradGradientComputer(GradientComputer):
                             gradient_prompt=prompt,
                         )
                         gradients.append(gradient)
-                except Exception as e:
+                except (RuntimeError, TimeoutError, ValueError) as e:
                     raise RuntimeError(
                         f"Failed to compute gradient for {task.task_name}:\n"
                         f"{format_exception_msg(e)}"
@@ -676,8 +676,6 @@ class TextGradGradientComputer(GradientComputer):
                     for col, val in gt_obj.inputs.items():
                         label = input_col_labels.get(col, col)
                         text = str(val)
-                        if len(text) > 500:
-                            text = text[:500] + "..."
                         prompt += f"{label}: {text}\n"
                     prompt += "</LM_INPUT>\n\n"
 
@@ -883,8 +881,6 @@ If yes, provide detailed analysis and actionable suggestions to edit the prompt:
             input_parts = []
             for col, val in gt.inputs.items():
                 text = str(val)
-                if len(text) > 300:
-                    text = text[:300] + "..."
                 input_parts.append(f"{col}: {text}")
             lines.append("Input: " + "; ".join(input_parts))
 

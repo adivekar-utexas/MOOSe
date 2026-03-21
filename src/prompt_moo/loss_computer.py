@@ -188,7 +188,7 @@ class TaskLevelLossComputer(LossComputer):
                                 feedback_prompt=prompt,
                             )
                             feedbacks.append(textual)
-                    except Exception as e:
+                    except (RuntimeError, TimeoutError, ValueError) as e:
                         raise RuntimeError(
                             f"{self.__class__.__name__}: textual feedback LLM call "
                             f"failed for task {task.task_name}:\n{format_exception_msg(e)}"
@@ -266,7 +266,7 @@ class TaskLevelLossComputer(LossComputer):
                 optimization_direction=direction,
                 aggregated_from_samples=sample_ids,
             )
-        except Exception as e:
+        except (KeyError, ValueError, ZeroDivisionError) as e:
             raise RuntimeError(
                 f"{self.__class__.__name__}: numeric loss computation "
                 f"failed for task {task.task_name} ({metric_name}):\n{format_exception_msg(e)}"
@@ -555,7 +555,7 @@ class GPOLossComputer(LossComputer):
                                 feedback_prompt=prompt,
                             )
                             feedbacks.append(textual)
-                    except Exception as e:
+                    except (RuntimeError, TimeoutError, ValueError) as e:
                         raise RuntimeError(
                             f"{self.__class__.__name__}: textual feedback LLM call "
                             f"failed for task {task.task_name}:\n{format_exception_msg(e)}"
@@ -707,7 +707,7 @@ class TextGradLossComputer(LossComputer):
                             feedback_prompt=prompt,
                         )
                         feedbacks.append(textual)
-                except Exception as e:
+                except (RuntimeError, TimeoutError, ValueError) as e:
                     raise RuntimeError(
                         f"TextGradLossComputer: textual feedback LLM call "
                         f"failed for task {task.task_name}:\n{format_exception_msg(e)}"
@@ -749,8 +749,6 @@ class TextGradLossComputer(LossComputer):
             for col, val in gt.inputs.items():
                 label = input_col_labels.get(col, col)
                 text = str(val)
-                if len(text) > 500:
-                    text = text[:500] + "..."
                 prompt += f"{label}: {text}\n"
 
             pred_val = pred.task_outputs.get(task.task_name, "N/A")

@@ -443,8 +443,8 @@ class TestPE2HardNegativeSampling:
         assert "fluency=" in label_line
         assert "coherence=" in label_line
 
-    def test_long_input_truncated(self):
-        """Inputs longer than 300 chars are truncated."""
+    def test_long_input_not_truncated(self):
+        """Long inputs are passed through in full (no truncation)."""
         comp = PE2GradientComputer()
         long_text = "x" * 500
         preds = [
@@ -467,8 +467,7 @@ class TestPE2HardNegativeSampling:
             tasks=[FLUENCY],
             max_examples=1,
         )
-        assert "..." in text
-        assert "x" * 301 not in text
+        assert long_text in text
 
 
 # ===========================================================================

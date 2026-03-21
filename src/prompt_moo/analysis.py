@@ -180,7 +180,7 @@ class LinePlot(Visualizer):
             task_df = self.df[self.df["task_name"] == task].sort_values("step")
 
             color = None
-            if self.metric_colors:
+            if self.metric_colors is not None:
                 color = self.metric_colors.get(task)
 
             # Line (Curve)
@@ -241,7 +241,7 @@ class HeatmapPlot(Visualizer):
 
         try:
             eval_df = pd.read_parquet(parquet_path, engine="pyarrow")
-        except Exception as e:
+        except (IOError, OSError) as e:
             raise IOError(f"Failed to read parquet: {format_exception_msg(e)}")
 
         dataset_tasks = tuple(self.run_ctx.dataset_config["task_output_formats"].keys())
@@ -366,7 +366,7 @@ class ExptEvaluator(Typed, Registry):
 
         try:
             eval_df = pd.read_parquet(parquet_path, engine="pyarrow")
-        except Exception as e:
+        except (IOError, OSError) as e:
             raise IOError(
                 f"Failed to read evaluation parquet at {parquet_path!r}:\n"
                 f"{format_exception_msg(e)}"

@@ -131,7 +131,7 @@ class ObservabilityManager:
         for step_num, fpath in sorted_files:
             try:
                 part = pd.read_parquet(fpath, engine="pyarrow")
-            except Exception as e:
+            except (IOError, OSError) as e:
                 raise IOError(
                     f"Failed to read step parquet at {fpath!r}:\n"
                     f"{format_exception_msg(e)}"
@@ -160,7 +160,7 @@ class ObservabilityManager:
             try:
                 with open(self.steps_jsonl_path, "r") as f:
                     self._total_steps_logged = sum(1 for line in f if line.strip())
-            except Exception as e:
+            except (IOError, OSError, json.JSONDecodeError) as e:
                 raise IOError(
                     f"Could not read steps_summary.jsonl:\n{format_exception_msg(e)}"
                 ) from e
@@ -269,7 +269,7 @@ class ObservabilityManager:
                         for elem in trajectory.get_topk()
                     ]
                     serialized_context["trajectory_k"] = trajectory.k
-                except Exception as e:
+                except (TypeError, AttributeError) as e:
                     raise RuntimeError(
                         f"Failed to serialize trajectory:\n{format_exception_msg(e)}"
                     ) from e
@@ -303,7 +303,7 @@ class ObservabilityManager:
                     ]
                     serialized_state["trajectory_k"] = trajectory.k
                     serialized_state["trajectory_size"] = len(trajectory)
-                except Exception as e:
+                except (TypeError, AttributeError) as e:
                     raise RuntimeError(
                         f"Failed to serialize trajectory state:\n{format_exception_msg(e)}"
                     ) from e
@@ -451,7 +451,7 @@ class ObservabilityManager:
         try:
             with open(self.steps_jsonl_path, "a") as f:
                 f.write(json.dumps(step_entry) + "\n")
-        except Exception as e:
+        except (IOError, OSError) as e:
             raise IOError(
                 f"Could not append to steps_summary.jsonl:\n{format_exception_msg(e)}"
             ) from e
@@ -523,7 +523,7 @@ class ObservabilityManager:
             with open(self.steps_jsonl_path, "r") as f:
                 for line in f:
                     line = line.strip()
-                    if line:
+                    if len(line) > 0:
                         entry = json.loads(line)
                         if "type" not in entry or entry["type"] != "error":
                             steps_summary.append(entry)

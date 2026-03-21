@@ -11,6 +11,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 import pandas as pd
+from pydantic import Field
 
 # from tqdm import tqdm as ProgressBar
 from concurry import ProgressBar
@@ -51,7 +52,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
     _allow_subclass_override = True
 
     # Core components (configured via dicts or Registry keys)
-    task_predictor: Dict[str, Any] = {"name": "standard"}
+    task_predictor: Dict[str, Any] = Field(default_factory=lambda: {"name": "standard"})
     loss_computer: Dict[str, Any]
     gradient_computer: Dict[str, Any]
     prompt_optimizer: Dict[str, Any]
@@ -280,7 +281,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
                 print(f"\nTraining complete! Results saved to: {output_dir}")
             try:
                 run_logs = ObservabilityManager.read_run_logs(output_dir)
-            except Exception as e:
+            except (IOError, FileNotFoundError, OSError) as e:
                 raise IOError(
                     f"Failed to read run logs from {output_dir!r}:\n"
                     f"{format_exception_msg(e)}"
@@ -433,13 +434,13 @@ class OPRO(PromptAlgorithm):
     """
 
     # Component configuration (will be dicts with "name" key)
-    loss_computer: Dict[str, Any] = {"name": "opro"}
-    gradient_computer: Dict[str, Any] = {"name": "opro"}
-    prompt_optimizer: Dict[str, Any] = {"name": "opro"}
+    loss_computer: Dict[str, Any] = Field(default_factory=lambda: {"name": "opro"})
+    gradient_computer: Dict[str, Any] = Field(default_factory=lambda: {"name": "opro"})
+    prompt_optimizer: Dict[str, Any] = Field(default_factory=lambda: {"name": "opro"})
 
     # OPRO-specific parameters
     k: int = 3  # Top-k tracking
-    task_losses: Dict[str, str] = {}  # Map of task_name -> metric_name
+    task_losses: Dict[str, str] = Field(default_factory=dict)  # Map of task_name -> metric_name
 
     # Trajectory tracking (initialized lazily)
     _trajectory: Optional[PromptTrajectory] = None
@@ -576,9 +577,9 @@ class GPO(PromptAlgorithm):
 
     aliases = ["gpo"]
 
-    loss_computer: Dict[str, Any] = {"name": "gpo"}
-    gradient_computer: Dict[str, Any] = {"name": "gpo"}
-    prompt_optimizer: Dict[str, Any] = {"name": "gpo"}
+    loss_computer: Dict[str, Any] = Field(default_factory=lambda: {"name": "gpo"})
+    gradient_computer: Dict[str, Any] = Field(default_factory=lambda: {"name": "gpo"})
+    prompt_optimizer: Dict[str, Any] = Field(default_factory=lambda: {"name": "gpo"})
 
     k: int = 5  # Number of past prompts to  retrieve for update direction
     warmup_steps: int = 3
@@ -587,7 +588,7 @@ class GPO(PromptAlgorithm):
     )
     final_step_size: int = 20  ## How much % of the instruction will be updated finally.
     use_warmup: bool = True
-    task_losses: Dict[str, str] = {}  # Map of task_name -> Metric Name
+    task_losses: Dict[str, str] = Field(default_factory=dict)  # Map of task_name -> Metric Name
 
     # Trajectory
     _trajectory: Optional[PromptTrajectory] = None
@@ -682,7 +683,7 @@ class GPO(PromptAlgorithm):
             # Each grad in grad_list is a Textual gradient from LLM
             textual_grads = [g.gradient_text for g in grad_list]
 
-            # Add numerical summary ass the last element
+            # Add numerical summary as the last element
             task_scores = scores.get(task.task_name, {})
             numerical_summary = ", ".join(
                 f"{metric}: {score:.4f}" for metric, score in task_scores.items()
@@ -773,9 +774,9 @@ class TextGrad(PromptAlgorithm):
 
     aliases = ["text-g", "textgrad"]
 
-    loss_computer: Dict[str, Any] = {"name": "textgrad"}
-    gradient_computer: Dict[str, Any] = {"name": "textgrad"}
-    prompt_optimizer: Dict[str, Any] = {"name": "textgrad"}
+    loss_computer: Dict[str, Any] = Field(default_factory=lambda: {"name": "textgrad"})
+    gradient_computer: Dict[str, Any] = Field(default_factory=lambda: {"name": "textgrad"})
+    prompt_optimizer: Dict[str, Any] = Field(default_factory=lambda: {"name": "textgrad"})
 
     _previous_instructions: Optional[Dict[str, str]] = None
     _last_predictions: Optional[list] = None
@@ -966,7 +967,7 @@ class TextGrad(PromptAlgorithm):
                 print(f"\nTraining complete! Results saved to: {output_dir}")
             try:
                 run_logs = ObservabilityManager.read_run_logs(output_dir)
-            except Exception as e:
+            except (IOError, FileNotFoundError, OSError) as e:
                 raise IOError(
                     f"Failed to read run logs from {output_dir!r}:\n"
                     f"{format_exception_msg(e)}"
@@ -1039,11 +1040,11 @@ class PE2(PromptAlgorithm):
 
     aliases = ["pe2"]
 
-    loss_computer: Dict[str, Any] = {"name": "pe2"}
-    gradient_computer: Dict[str, Any] = {"name": "pe2"}
-    prompt_optimizer: Dict[str, Any] = {"name": "pe2"}
+    loss_computer: Dict[str, Any] = Field(default_factory=lambda: {"name": "pe2"})
+    gradient_computer: Dict[str, Any] = Field(default_factory=lambda: {"name": "pe2"})
+    prompt_optimizer: Dict[str, Any] = Field(default_factory=lambda: {"name": "pe2"})
 
-    task_losses: Dict[str, str] = {}
+    task_losses: Dict[str, str] = Field(default_factory=dict)
 
     pe2_batch_size: int = 2
     max_prompt_tokens: int = 50
@@ -1270,7 +1271,7 @@ class PE2(PromptAlgorithm):
                 print(f"\nTraining complete! Results saved to: {output_dir}")
             try:
                 run_logs = ObservabilityManager.read_run_logs(output_dir)
-            except Exception as e:
+            except (IOError, FileNotFoundError, OSError) as e:
                 raise IOError(
                     f"Failed to read run logs from {output_dir!r}:\n"
                     f"{format_exception_msg(e)}"

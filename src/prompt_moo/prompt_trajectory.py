@@ -144,8 +144,12 @@ class OPROTrajectoryElement(TrajectoryElement):
 class GPOTrajectoryElement(TrajectoryElement):
     """GPO-specific trajectory element - includes textual and numerical gradients."""
 
-    text_grads: List[str] = []
+    text_grads: Optional[List[str]] = None
     numerical_grads: Optional[str] = None
+
+    def model_post_init(self, __context: Any) -> None:
+        if self.text_grads is None:
+            object.__setattr__(self, "text_grads", [])
 
     def __str__(self) -> str:
         lines = []
@@ -161,10 +165,10 @@ class GPOTrajectoryElement(TrajectoryElement):
         for task_name, task_scores in self.scores.items():
             for metric, value in task_scores.items():
                 lines.append(f"  {task_name} - {metric}: {value:.4f}")
-        if self.text_grads:
+        if len(self.text_grads) > 0:
             lines.append(f"Textual Gradients ({len(self.text_grads)}):")
-            for i, grad in enumerate(self.text_grads, 1):
-                lines.append(f"  {i}. {grad}...")  # Truncate for readability
-        if self.numerical_grads:
+            for idx, grad in enumerate(self.text_grads, 1):
+                lines.append(f"  {idx}. {grad}")
+        if self.numerical_grads is not None:
             lines.append(f"Numerical Gradient: {self.numerical_grads}")
         return "\n".join(lines)
