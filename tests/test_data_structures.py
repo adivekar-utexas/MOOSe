@@ -16,6 +16,8 @@ from prompt_moo.data_structures import (
     TextGradient,
     TextualFeedback,
 )
+from prompt_moo.metrics import Accuracy
+from prompt_moo.metrics import Accuracy
 
 
 @pytest.mark.unit
@@ -120,13 +122,11 @@ class TestNumericFeedback:
     def test_create_numeric_feedback(self):
         fb = NumericFeedback(
             task_name="fluency",
-            metric_name="accuracy",
-            value=0.85,
-            optimization_direction="maximize",
+            metric=Accuracy(value=0.85),
             aggregated_from_samples=["s1", "s2", "s3"],
         )
-        assert fb.value == 0.85
-        assert fb.optimization_direction == "maximize"
+        assert fb.metric.value == 0.85
+        assert fb.metric.optimization_direction == "maximize"
         assert len(fb.aggregated_from_samples) == 3
 
 
@@ -147,8 +147,8 @@ class TestTextualFeedback:
 class TestCombinedFeedback:
     def test_create_combined(self):
         numeric = NumericFeedback(
-            task_name="flu", metric_name="acc", value=0.9,
-            optimization_direction="maximize", aggregated_from_samples=["s1"],
+            task_name="flu", metric=Accuracy(value=0.9),
+            aggregated_from_samples=["s1"],
         )
         textual = TextualFeedback(
             task_name="flu", feedback_text="Good grammar.",

@@ -13,13 +13,14 @@ Covers:
 
 import sys
 from pathlib import Path
-from typing import List
+from typing import Any, List
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
 from prompt_moo.data_structures import NumericFeedback
+from prompt_moo.metrics import Metric
 from prompt_moo.prompt_trajectory import (
     GPOTrajectoryElement,
     OPROTrajectoryElement,
@@ -30,11 +31,12 @@ from prompt_moo.prompt_trajectory import (
 
 def _fb(
     *, task: str = "t", metric: str = "accuracy",
-    value: float = 0.5, direction: str = "maximize",
+    value: float = 0.5, **metric_kwargs: Any,
 ) -> NumericFeedback:
+    metric_cls = Metric.get_subclass(metric)
     return NumericFeedback(
-        task_name=task, metric_name=metric, value=value,
-        optimization_direction=direction, aggregated_from_samples=[],
+        task_name=task, metric=metric_cls(value=value, **metric_kwargs),
+        aggregated_from_samples=[],
     )
 
 
@@ -44,22 +46,22 @@ def _fb(
 
 class TestNormalizedScore:
     def test_maximize_returns_value(self):
-        assert _fb(value=0.75, direction="maximize").normalized_score == 0.75
+        assert _fb(value=0.75).normalized_score == 0.75
 
     def test_minimize_returns_negated(self):
-        assert _fb(value=2.0, direction="minimize").normalized_score == -2.0
+        assert _fb(metric="lce", num_classes=5, value=2.0).normalized_score == -2.0
 
     def test_zero_maximize(self):
-        assert _fb(value=0.0, direction="maximize").normalized_score == 0.0
+        assert _fb(value=0.0).normalized_score == 0.0
 
     def test_zero_minimize(self):
-        assert _fb(value=0.0, direction="minimize").normalized_score == 0.0
+        assert _fb(metric="lce", num_classes=5, value=0.0).normalized_score == 0.0
 
     def test_negative_value_maximize(self):
-        assert _fb(value=-0.5, direction="maximize").normalized_score == -0.5
+        assert _fb(value=-0.5).normalized_score == -0.5
 
     def test_negative_value_minimize(self):
-        assert _fb(value=-0.5, direction="minimize").normalized_score == 0.5
+        assert _fb(metric="lce", num_classes=5, value=-0.5).normalized_score == 0.5
 
 
 # =====================================================================
@@ -68,34 +70,34 @@ class TestNormalizedScore:
 
 class TestToScoreStr:
     def test_accuracy_50_percent(self):
-        assert _fb(metric="accuracy", value=0.50).to_score_str() == "50"
+        assert _fb(metric="accuracy", value=0.50).to_score_str() == "50.0"
 
     def test_accuracy_rounding_up(self):
-        assert _fb(metric="accuracy", value=0.7083).to_score_str() == "71"
+        assert _fb(metric="accuracy", value=0.7083).to_score_str() == "70.8"
 
     def test_accuracy_rounding_down(self):
-        assert _fb(metric="accuracy", value=0.7049).to_score_str() == "70"
+        assert _fb(metric="accuracy", value=0.7049).to_score_str() == "70.5"
 
     def test_accuracy_100(self):
-        assert _fb(metric="accuracy", value=1.0).to_score_str() == "100"
+        assert _fb(metric="accuracy", value=1.0).to_score_str() == "100.0"
 
     def test_accuracy_0(self):
-        assert _fb(metric="accuracy", value=0.0).to_score_str() == "0"
+        assert _fb(metric="accuracy", value=0.0).to_score_str() == "0.0"
 
     def test_f1(self):
-        assert _fb(metric="f1", value=0.333).to_score_str() == "33"
+        assert _fb(metric="f1", value=0.333).to_score_str() == "33.3"
 
     def test_precision(self):
-        assert _fb(metric="precision", value=0.856).to_score_str() == "86"
+        assert _fb(metric="precision", value=0.856).to_score_str() == "85.6"
 
     def test_recall(self):
-        assert _fb(metric="recall", value=0.125).to_score_str() == "12"
+        assert _fb(metric="recall", value=0.125).to_score_str() == "12.5"
 
     def test_non_percentage_metric_rounds(self):
-        assert _fb(metric="lce", value=2.7).to_score_str() == "3"
+        assert _fb(metric="lce", num_classes=5, value=2.7).to_score_str() == "2.7"
 
     def test_acc_alias(self):
-        assert _fb(metric="acc", value=0.60).to_score_str() == "60"
+        assert _fb(metric="acc", value=0.60).to_score_str() == "60.0"
 
 
 # =====================================================================
@@ -129,7 +131,7 @@ class TestRankingKeyComprehensive:
     def test_single_task_minimize(self):
         elem = OPROTrajectoryElement(
             instructions="x",
-            numeric_scores={"t": [_fb(metric="lce", value=1.5, direction="minimize")]},
+            numeric_scores={"t": [_fb(metric="lce", num_classes=5, value=1.5)]},
             text_gradients=[],
         )
         assert elem.ranking_key(metric_priority=["lce"]) == pytest.approx((-1.5,))
@@ -221,8 +223,8 @@ class TestRankingKeyComprehensive:
         elem = OPROTrajectoryElement(
             instructions="x",
             numeric_scores={"t": [
-                _fb(value=0.80, direction="maximize"),
-                _fb(metric="lce", value=0.50, direction="minimize"),
+                _fb(value=0.80),
+                _fb(metric="lce", num_classes=5, value=0.50),
             ]},
             text_gradients=[],
         )
@@ -233,8 +235,8 @@ class TestRankingKeyComprehensive:
         elem = OPROTrajectoryElement(
             instructions="x",
             numeric_scores={
-                "quality": [_fb(task="quality", value=0.80, direction="maximize")],
-                "cost": [_fb(task="cost", metric="lce", value=1.0, direction="minimize")],
+                "quality": [_fb(task="quality", value=0.80)],
+                "cost": [_fb(task="cost", metric="lce", num_classes=5, value=1.0)],
             },
             text_gradients=[],
         )
@@ -373,7 +375,7 @@ class TestTrajectoryPushAndEviction:
         def _loss_elem(val: float, instr: str) -> OPROTrajectoryElement:
             return OPROTrajectoryElement(
                 instructions=instr,
-                numeric_scores={"t": [_fb(metric="lce", value=val, direction="minimize")]},
+                numeric_scores={"t": [_fb(metric="lce", num_classes=5, value=val)]},
                 text_gradients=[],
             )
         t = PromptTrajectory(k=2, order="worst_to_best", metric_priority="lce")
@@ -464,7 +466,7 @@ class TestOPROTrajectoryStr:
         assert s == (
             'Instructions: {"fluency": "Rate fluency carefully."}\n'
             'Scores:\n'
-            '  fluency (accuracy): 75'
+            '  fluency (accuracy): 75.0'
         )
 
     def test_multi_task(self):
@@ -549,7 +551,7 @@ class TestGPOTrajectoryStr:
             text_gradients=[],
         )
         s = str(elem)
-        assert "fluency - accuracy: 0.6543" in s
+        assert "Score: 65.4" in s
         assert "Textual Gradients" not in s
 
     def test_with_gradients(self):
@@ -573,18 +575,19 @@ class TestGPOTrajectoryStr:
             text_gradients=[],
         )
         s = str(elem)
-        assert "a - accuracy: 0.1234" in s
-        assert "b - accuracy: 0.5678" in s
+        aggregate = round((12.3 + 56.8) / 2, 1)
+        assert f"Score: {aggregate}" in s
+        assert "a(accuracy)=12.3" in s
+        assert "b(accuracy)=56.8" in s
 
-    def test_gpo_does_not_use_integer_format(self):
+    def test_gpo_uses_aggregate_score_format(self):
         elem = GPOTrajectoryElement(
             instructions="x",
             numeric_scores={"t": [_fb(value=0.75)]},
             text_gradients=[],
         )
         s = str(elem)
-        assert "0.7500" in s
-        assert "(accuracy): 75" not in s
+        assert "Score: 75.0" in s
 
 
 # =====================================================================
@@ -673,12 +676,12 @@ class TestGetTopKStr:
         t = PromptTrajectory(k=10, order="worst_to_best", metric_priority="lce")
         t.push(OPROTrajectoryElement(
             instructions="high_loss",
-            numeric_scores={"t": [_fb(metric="lce", value=5.0, direction="minimize")]},
+            numeric_scores={"t": [_fb(metric="lce", num_classes=5, value=5.0)]},
             text_gradients=[],
         ))
         t.push(OPROTrajectoryElement(
             instructions="low_loss",
-            numeric_scores={"t": [_fb(metric="lce", value=0.5, direction="minimize")]},
+            numeric_scores={"t": [_fb(metric="lce", num_classes=5, value=0.5)]},
             text_gradients=[],
         ))
         text = t.get_top_k_str()

@@ -43,6 +43,20 @@ from .prompt_template_utils import PromptTemplate
 from .prompt_trajectory import PromptTrajectory
 
 
+def _serialize_context_value(value: Any) -> Any:
+    """Serialize a value from the algorithm context for JSON/parquet storage.
+
+    Handles Morphic ``Typed`` objects (which are Pydantic BaseModels with
+    ``model_dump()``), lists of ``Typed`` objects, and passes through
+    plain JSON-serializable values unchanged.
+    """
+    if hasattr(value, "model_dump"):
+        return value.model_dump()
+    if isinstance(value, list) and len(value) > 0 and hasattr(value[0], "model_dump"):
+        return [item.model_dump() for item in value]
+    return value
+
+
 class ObservabilityManager:
     """Manages all logging and output for optimization runs.
 
@@ -285,7 +299,7 @@ class ObservabilityManager:
                         s.model_dump() for s in value
                     ]
             else:
-                serialized_context[key] = value
+                serialized_context[key] = _serialize_context_value(value)
 
         self.current_step_data["algorithm_context"] = serialized_context
 

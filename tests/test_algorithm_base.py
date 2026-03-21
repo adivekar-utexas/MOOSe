@@ -11,8 +11,11 @@ OPRO-specific tests despite testing base-class and cross-algorithm behavior.
 
 import pytest
 
+from typing import Any
+
 from prompt_moo.algorithm import GPO, OPRO, PromptAlgorithm, TextGrad
 from prompt_moo.data_structures import NumericFeedback, Task
+from prompt_moo.metrics import Metric
 
 
 TASKS = [
@@ -24,10 +27,11 @@ TASKS = [
 TASK_LOSSES = {"fluency": "accuracy", "consistency": "accuracy"}
 
 
-def _fb(*, task: str, metric: str, value: float, direction: str = "maximize") -> NumericFeedback:
+def _fb(*, task: str, metric: str, value: float, **metric_kwargs: Any) -> NumericFeedback:
+    metric_cls = Metric.get_subclass(metric)
     return NumericFeedback(
-        task_name=task, metric_name=metric, value=value,
-        optimization_direction=direction, aggregated_from_samples=[],
+        task_name=task, metric=metric_cls(value=value, **metric_kwargs),
+        aggregated_from_samples=[],
     )
 
 
@@ -46,7 +50,7 @@ class TestCandidateRankingScore:
 
     def test_single_minimize_metric_negated(self):
         scores = {
-            TASKS[0]: [_fb(task="fluency", metric="lce", value=2.0, direction="minimize")],
+            TASKS[0]: [_fb(task="fluency", metric="lce", value=2.0, num_classes=5)],
         }
         result = PromptAlgorithm._candidate_ranking_score(scores)
         assert result == pytest.approx(-2.0)
@@ -85,10 +89,10 @@ class TestCandidateRankingScore:
 
     def test_lower_loss_candidate_wins(self):
         scores_good = {
-            TASKS[0]: [_fb(task="fluency", metric="lce", value=0.5, direction="minimize")],
+            TASKS[0]: [_fb(task="fluency", metric="lce", value=0.5, num_classes=5)],
         }
         scores_bad = {
-            TASKS[0]: [_fb(task="fluency", metric="lce", value=3.0, direction="minimize")],
+            TASKS[0]: [_fb(task="fluency", metric="lce", value=3.0, num_classes=5)],
         }
         assert (
             PromptAlgorithm._candidate_ranking_score(scores_good)

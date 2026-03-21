@@ -65,6 +65,7 @@ from .prompt_optimizer import (
 
 # Supporting modules
 from .data_input import Dataset
+from .metrics import Accuracy, F1, LCE, Metric, Precision, Recall
 from .prompt_template_utils import PromptTemplate
 from .observability import ObservabilityManager
 from .prompt_trajectory import PromptTrajectory, TrajectoryElement
@@ -113,6 +114,12 @@ __all__ = [
     "TextGradOptimizer",
     # Supporting
     "Dataset",
+    "Metric",
+    "Accuracy",
+    "F1",
+    "Precision",
+    "Recall",
+    "LCE",
     "PromptTemplate",
     "ObservabilityManager",
     "PromptTrajectory",

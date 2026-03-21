@@ -35,6 +35,8 @@ from prompt_moo.data_structures import (
     TextGradient,
     TextualFeedback,
 )
+from prompt_moo.metrics import Metric
+from prompt_moo.metrics import Metric
 from prompt_moo.prompt_template_utils import PromptTemplate
 from prompt_moo.prompt_trajectory import (
     OPROTrajectoryElement,
@@ -79,11 +81,12 @@ def _make_predictions() -> List[PredictionResult]:
     ]
 
 
-def _fb(*, task: str, metric: str, value: float, direction: str = "maximize") -> NumericFeedback:
+def _fb(*, task: str, metric: str, value: float) -> NumericFeedback:
     """Shorthand factory for NumericFeedback."""
+    metric_cls = Metric.of(metric).__class__
     return NumericFeedback(
-        task_name=task, metric_name=metric, value=value,
-        optimization_direction=direction, aggregated_from_samples=[],
+        task_name=task, metric=metric_cls(value=value),
+        aggregated_from_samples=[],
     )
 
 

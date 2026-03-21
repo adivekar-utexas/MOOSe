@@ -37,6 +37,7 @@ from prompt_moo.data_structures import (
     Task,
     TextGradient,
 )
+from prompt_moo.metrics import Accuracy
 from prompt_moo.prompt_template_utils import PromptTemplate
 from prompt_moo.prompt_trajectory import (
     GPOTrajectoryElement,
@@ -84,9 +85,7 @@ def _make_prompt_template() -> PromptTemplate:
 def _make_feedback(*, task_name: str, value: float) -> NumericFeedback:
     return NumericFeedback(
         task_name=task_name,
-        metric_name="accuracy",
-        value=value,
-        optimization_direction="maximize",
+        metric=Accuracy(value=value),
         aggregated_from_samples=[],
     )
 

@@ -8,9 +8,20 @@ raw LLM responses, parsed outputs, feedbacks, gradients, meta-prompts,
 optimizer responses, trajectory state — is read from the ObservabilityManager's
 parquet/JSON output and dumped into a structured markdown file for inspection.
 
+Configuration via environment variables:
+    E2E_STEPS=2             Number of optimization steps (default: 6)
+    E2E_BATCH_SIZE=3        Batch size for training (default: 12)
+    E2E_LOSS_BATCH_SIZE=1   Batch size for loss computation (default: 2)
+    E2E_GRADIENT_BATCH_SIZE=1  Batch size for gradient computation (default: 3)
+    E2E_EVAL_EVERY=99999    Evaluate every N steps (default: 99999)
+    E2E_LLM_FAMILY=qwen3    LLM family key (default: qwen3)
+
 Usage:
     # Run ALL algorithms (single + all-task for each):
     pytest tests/test_e2e_unified.py -s -v --timeout=600
+
+    # Quick 2-step run for GPO single-task:
+    E2E_STEPS=2 E2E_BATCH_SIZE=3 pytest tests/test_e2e_unified.py -s -v --algorithms=gpo -k "single_task" --timeout=600
 
     # Run specific algorithm(s) via --algorithms flag:
     pytest tests/test_e2e_unified.py -s -v --algorithms=opro --timeout=600
@@ -34,13 +45,14 @@ Usage:
 
 Requires OPENROUTER_API_KEY in .env.
 """
+
 import json
 import os
 import shutil
 import sys
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional
 
 import pytest
 
@@ -52,12 +64,24 @@ from tests.conftest import skip_no_api_key
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
-STEPS = 6
-BATCH_SIZE = 3
-LOSS_BATCH_SIZE = 3
-GRADIENT_BATCH_SIZE = 3
-EVAL_EVERY = 99999
-LLM_FAMILY = "qwen3"
+# All test parameters can be overridden via environment variables.
+# This allows quick iteration without editing the file:
+#
+#     E2E_STEPS=2 E2E_BATCH_SIZE=3 pytest tests/test_e2e_unified.py -s -v --algorithms=gpo
+#
+# Env vars and their defaults:
+#     E2E_STEPS          Number of optimization steps (default: 6)
+#     E2E_BATCH_SIZE     Batch size for training (default: 12)
+#     E2E_LOSS_BATCH_SIZE    Batch size for loss computation (default: 2)
+#     E2E_GRADIENT_BATCH_SIZE  Batch size for gradient computation (default: 3)
+#     E2E_EVAL_EVERY     Evaluate every N steps; 99999 = only at start and end (default: 99999)
+#     E2E_LLM_FAMILY     LLM family key from runner.LLM_CONFIGS (default: qwen3)
+STEPS = int(os.environ.get("E2E_STEPS", "6"))
+BATCH_SIZE = int(os.environ.get("E2E_BATCH_SIZE", "12"))
+LOSS_BATCH_SIZE = int(os.environ.get("E2E_LOSS_BATCH_SIZE", "2"))
+GRADIENT_BATCH_SIZE = int(os.environ.get("E2E_GRADIENT_BATCH_SIZE", "3"))
+EVAL_EVERY = int(os.environ.get("E2E_EVAL_EVERY", "99999"))
+LLM_FAMILY = os.environ.get("E2E_LLM_FAMILY", "qwen3")
 
 ALL_ALGORITHMS = ["opro", "gpo", "textgrad", "pe2"]
 
@@ -85,8 +109,7 @@ def _get_requested_algorithms(request: Any) -> List[str]:
     invalid = [a for a in requested if a not in ALL_ALGORITHMS]
     if len(invalid) > 0:
         raise ValueError(
-            f"Unknown algorithm(s): {invalid}. "
-            f"Valid values: {ALL_ALGORITHMS}"
+            f"Unknown algorithm(s): {invalid}. Valid values: {ALL_ALGORITHMS}"
         )
     return requested
 
@@ -152,7 +175,7 @@ def _build_markdown_report(
             continue
 
         row = matching_rows.iloc[0]
-        lines.append(f"---")
+        lines.append("---")
         lines.append(f"## Step {step_num}")
         lines.append("")
 
@@ -201,7 +224,9 @@ def _append_step_section(
         lines.append("")
         lines.append(f"- Num samples: {batch_data.get('num_samples', 'N/A')}")
         sample_ids = [s.get("sample_id", "?") for s in batch_data.get("samples", [])]
-        lines.append(f"- Sample IDs: {', '.join(sample_ids[:5])}{'...' if len(sample_ids) > 5 else ''}")
+        lines.append(
+            f"- Sample IDs: {', '.join(sample_ids[:5])}{'...' if len(sample_ids) > 5 else ''}"
+        )
         lines.append("")
 
     # --- Step 1: Predictions ---
@@ -228,7 +253,7 @@ def _append_step_section(
 
             lines.append(f"**Raw response:** `{pred.get('raw_response', 'N/A')}`")
             lines.append("")
-            lines.append(f"**Parsed task_outputs:**")
+            lines.append("**Parsed task_outputs:**")
             lines.append("")
             lines.append("```json")
             lines.append(json.dumps(pred.get("task_outputs", {}), indent=2))
@@ -250,7 +275,9 @@ def _append_step_section(
                     f"{tn}: {[f'{fb.get('value', 0):.4f}' for fb in fbs]}"
                     for tn, fbs in telem.get("numeric_scores", {}).items()
                 )
-                lines.append(f"  - Element {tidx}: scores=[{scores_str}], ranking_key={telem.get('ranking_key')}")
+                lines.append(
+                    f"  - Element {tidx}: scores=[{scores_str}], ranking_key={telem.get('ranking_key')}"
+                )
 
         if "loss_functions" in ctx_data:
             lines.append(f"- Loss functions: {json.dumps(ctx_data['loss_functions'])}")
@@ -272,11 +299,11 @@ def _append_step_section(
             lines.append(f"#### Task: {task_name} ({len(fbs)} feedback(s))")
             lines.append("")
             for fidx, fb in enumerate(fbs):
-                if "metric_name" in fb:
+                metric_dict = fb.get("metric")
+                if isinstance(metric_dict, dict) and "name" in metric_dict:
                     lines.append(
                         f"- **NumericFeedback** [{fidx}]: "
-                        f"{fb['metric_name']} = {fb.get('value', 'N/A')} "
-                        f"({fb.get('optimization_direction', 'N/A')})"
+                        f"{metric_dict['name']} = {metric_dict.get('value', 'N/A')}"
                     )
                 if "feedback_text" in fb:
                     feedback_text = fb["feedback_text"]
@@ -290,7 +317,9 @@ def _append_step_section(
                             lines.append(f"  {line}")
                         lines.append("  ```")
                         lines.append("")
-                    lines.append(f"  **Loss LLM response:** {feedback_text[:500]}{'...' if len(feedback_text) > 500 else ''}")
+                    lines.append(
+                        f"  **Loss LLM response:** {feedback_text[:500]}{'...' if len(feedback_text) > 500 else ''}"
+                    )
                     lines.append("")
             lines.append("")
 
@@ -309,7 +338,9 @@ def _append_step_section(
             for gidx, g in enumerate(grads):
                 gradient_text = g.get("gradient_text", "N/A")
                 is_llm_generated = g.get("gradient_prompt") is not None
-                lines.append(f"- **TextGradient** [{gidx}] (LLM-generated: {is_llm_generated})")
+                lines.append(
+                    f"- **TextGradient** [{gidx}] (LLM-generated: {is_llm_generated})"
+                )
                 lines.append("")
 
                 if is_llm_generated:
@@ -321,7 +352,9 @@ def _append_step_section(
                     lines.append("  ```")
                     lines.append("")
 
-                lines.append(f"  **Gradient text:** {gradient_text[:500]}{'...' if len(gradient_text) > 500 else ''}")
+                lines.append(
+                    f"  **Gradient text:** {gradient_text[:500]}{'...' if len(gradient_text) > 500 else ''}"
+                )
                 lines.append("")
 
     # --- Step 4: Prompt Update ---
@@ -341,7 +374,9 @@ def _append_step_section(
 
         optimizer_response = pu_data.get("optimizer_response")
         if optimizer_response is not None:
-            lines.append(f"**Optimizer LLM raw response:** `{optimizer_response[:500]}{'...' if len(optimizer_response) > 500 else ''}`")
+            lines.append(
+                f"**Optimizer LLM raw response:** `{optimizer_response[:500]}{'...' if len(optimizer_response) > 500 else ''}`"
+            )
             lines.append("")
 
         old_instr = pu_data.get("old_instruction", {})
@@ -366,9 +401,13 @@ def _append_step_section(
         lines.append("")
         lines.append(f"- Keys: {list(state_data.keys())}")
         if "trajectory" in state_data:
-            lines.append(f"- Trajectory size: {state_data.get('trajectory_size', len(state_data['trajectory']))}")
+            lines.append(
+                f"- Trajectory size: {state_data.get('trajectory_size', len(state_data['trajectory']))}"
+            )
         if "previous_instructions" in state_data:
-            lines.append(f"- Previous instructions: {json.dumps(state_data['previous_instructions'], default=str)}")
+            lines.append(
+                f"- Previous instructions: {json.dumps(state_data['previous_instructions'], default=str)}"
+            )
         lines.append("")
 
     # --- Prompt files on disk ---
@@ -379,9 +418,11 @@ def _append_step_section(
         f"step_{step_num}_meta_prompt.txt",
         f"step_{step_num}_optimizer_response.txt",
     ]
-    existing_files = [f for f in prompt_files if os.path.exists(os.path.join(prompts_dir, f))]
+    existing_files = [
+        f for f in prompt_files if os.path.exists(os.path.join(prompts_dir, f))
+    ]
     if len(existing_files) > 0:
-        lines.append(f"### Prompt Files on Disk")
+        lines.append("### Prompt Files on Disk")
         lines.append("")
         lines.append(f"- Files: {', '.join(existing_files)}")
         lines.append("")
@@ -427,6 +468,7 @@ def _run_algorithm_e2e(
         get_initial_prompt,
         get_task_losses,
     )
+
     from prompt_moo.algorithm import GPO, OPRO, PE2, TextGrad
     from prompt_moo.config import temp_config
 
@@ -450,10 +492,18 @@ def _run_algorithm_e2e(
         task_losses = get_task_losses(dataset=dataset, tasks=tasks)
         shared_limits = create_shared_limits()
 
-        task_llm = create_task_llm(llm=LLM_FAMILY, api_key=api_key, limits=shared_limits)
-        optimizer_llm = create_optimizer_llm(llm=LLM_FAMILY, api_key=api_key, limits=shared_limits)
-        gradient_llm = create_gradient_llm(llm=LLM_FAMILY, api_key=api_key, limits=shared_limits)
-        loss_llm = create_loss_llm(llm=LLM_FAMILY, api_key=api_key, limits=shared_limits)
+        task_llm = create_task_llm(
+            llm=LLM_FAMILY, api_key=api_key, limits=shared_limits
+        )
+        optimizer_llm = create_optimizer_llm(
+            llm=LLM_FAMILY, api_key=api_key, limits=shared_limits
+        )
+        gradient_llm = create_gradient_llm(
+            llm=LLM_FAMILY, api_key=api_key, limits=shared_limits
+        )
+        loss_llm = create_loss_llm(
+            llm=LLM_FAMILY, api_key=api_key, limits=shared_limits
+        )
 
         is_textgrad = algo_name == "textgrad"
         common_params: Dict[str, Any] = {
@@ -649,6 +699,7 @@ class TestUnifiedE2E:
     @pytest.fixture(scope="class")
     def summeval_dataset(self):
         from dataset import SummEval
+
         return SummEval(data_dir="expt")
 
     # ------------------------------------------------------------------
@@ -667,53 +718,109 @@ class TestUnifiedE2E:
     def test_opro_single_task_e2e(self, request, api_key, summeval_dataset):
         """OPRO: single-task (coherence), full artifact dump to markdown."""
         self._skip_unless_requested(request, "opro")
-        coherence_task = [t for t in summeval_dataset.tasks if t.task_name == "coherence"][0]
-        self._run_single_mode(algo_name="opro", task_mode="single", tasks=[coherence_task], api_key=api_key, dataset=summeval_dataset)
+        coherence_task = [
+            t for t in summeval_dataset.tasks if t.task_name == "coherence"
+        ][0]
+        self._run_single_mode(
+            algo_name="opro",
+            task_mode="single",
+            tasks=[coherence_task],
+            api_key=api_key,
+            dataset=summeval_dataset,
+        )
 
     @pytest.mark.timeout(600)
     def test_opro_all_task_e2e(self, request, api_key, summeval_dataset):
         """OPRO: all-task (all 4 SummEval tasks), full artifact dump to markdown."""
         self._skip_unless_requested(request, "opro")
-        self._run_single_mode(algo_name="opro", task_mode="all", tasks=summeval_dataset.tasks, api_key=api_key, dataset=summeval_dataset)
+        self._run_single_mode(
+            algo_name="opro",
+            task_mode="all",
+            tasks=summeval_dataset.tasks,
+            api_key=api_key,
+            dataset=summeval_dataset,
+        )
 
     @pytest.mark.timeout(600)
     def test_gpo_single_task_e2e(self, request, api_key, summeval_dataset):
         """GPO: single-task (coherence), full artifact dump to markdown."""
         self._skip_unless_requested(request, "gpo")
-        coherence_task = [t for t in summeval_dataset.tasks if t.task_name == "coherence"][0]
-        self._run_single_mode(algo_name="gpo", task_mode="single", tasks=[coherence_task], api_key=api_key, dataset=summeval_dataset)
+        coherence_task = [
+            t for t in summeval_dataset.tasks if t.task_name == "coherence"
+        ][0]
+        self._run_single_mode(
+            algo_name="gpo",
+            task_mode="single",
+            tasks=[coherence_task],
+            api_key=api_key,
+            dataset=summeval_dataset,
+        )
 
     @pytest.mark.timeout(600)
     def test_gpo_all_task_e2e(self, request, api_key, summeval_dataset):
         """GPO: all-task (all 4 SummEval tasks), full artifact dump to markdown."""
         self._skip_unless_requested(request, "gpo")
-        self._run_single_mode(algo_name="gpo", task_mode="all", tasks=summeval_dataset.tasks, api_key=api_key, dataset=summeval_dataset)
+        self._run_single_mode(
+            algo_name="gpo",
+            task_mode="all",
+            tasks=summeval_dataset.tasks,
+            api_key=api_key,
+            dataset=summeval_dataset,
+        )
 
     @pytest.mark.timeout(600)
     def test_textgrad_single_task_e2e(self, request, api_key, summeval_dataset):
         """TextGrad: single-task (coherence), full artifact dump to markdown."""
         self._skip_unless_requested(request, "textgrad")
-        coherence_task = [t for t in summeval_dataset.tasks if t.task_name == "coherence"][0]
-        self._run_single_mode(algo_name="textgrad", task_mode="single", tasks=[coherence_task], api_key=api_key, dataset=summeval_dataset)
+        coherence_task = [
+            t for t in summeval_dataset.tasks if t.task_name == "coherence"
+        ][0]
+        self._run_single_mode(
+            algo_name="textgrad",
+            task_mode="single",
+            tasks=[coherence_task],
+            api_key=api_key,
+            dataset=summeval_dataset,
+        )
 
     @pytest.mark.timeout(600)
     def test_textgrad_all_task_e2e(self, request, api_key, summeval_dataset):
         """TextGrad: all-task (all 4 SummEval tasks), full artifact dump to markdown."""
         self._skip_unless_requested(request, "textgrad")
-        self._run_single_mode(algo_name="textgrad", task_mode="all", tasks=summeval_dataset.tasks, api_key=api_key, dataset=summeval_dataset)
+        self._run_single_mode(
+            algo_name="textgrad",
+            task_mode="all",
+            tasks=summeval_dataset.tasks,
+            api_key=api_key,
+            dataset=summeval_dataset,
+        )
 
     @pytest.mark.timeout(600)
     def test_pe2_single_task_e2e(self, request, api_key, summeval_dataset):
         """PE2: single-task (coherence), full artifact dump to markdown."""
         self._skip_unless_requested(request, "pe2")
-        coherence_task = [t for t in summeval_dataset.tasks if t.task_name == "coherence"][0]
-        self._run_single_mode(algo_name="pe2", task_mode="single", tasks=[coherence_task], api_key=api_key, dataset=summeval_dataset)
+        coherence_task = [
+            t for t in summeval_dataset.tasks if t.task_name == "coherence"
+        ][0]
+        self._run_single_mode(
+            algo_name="pe2",
+            task_mode="single",
+            tasks=[coherence_task],
+            api_key=api_key,
+            dataset=summeval_dataset,
+        )
 
     @pytest.mark.timeout(600)
     def test_pe2_all_task_e2e(self, request, api_key, summeval_dataset):
         """PE2: all-task (all 4 SummEval tasks), full artifact dump to markdown."""
         self._skip_unless_requested(request, "pe2")
-        self._run_single_mode(algo_name="pe2", task_mode="all", tasks=summeval_dataset.tasks, api_key=api_key, dataset=summeval_dataset)
+        self._run_single_mode(
+            algo_name="pe2",
+            task_mode="all",
+            tasks=summeval_dataset.tasks,
+            api_key=api_key,
+            dataset=summeval_dataset,
+        )
 
     def _run_single_mode(
         self,
@@ -752,9 +859,7 @@ class TestUnifiedE2E:
             output_dir=output_dir,
         )
 
-        assert result["status"] == "success", (
-            f"{algo_name} {task_mode}-task failed"
-        )
+        assert result["status"] == "success", f"{algo_name} {task_mode}-task failed"
         assert "results" in result
         assert "markdown_path" in result
         assert os.path.exists(result["markdown_path"])

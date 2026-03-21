@@ -63,18 +63,18 @@ class TestMetrics:
         metric = Accuracy.of()
         y_true = [1, 1, 0, 0]
         y_pred = [1, 0, 0, 0]
-        assert metric.compute(y_true, y_pred) == pytest.approx(0.75)
+        assert metric.compute(y_true=y_true, y_pred=y_pred) == pytest.approx(0.75)
 
     def test_accuracy_length_mismatch(self):
         metric = Accuracy.of()
         with pytest.raises(ValueError):
-            metric.compute([1, 2], [1])
+            metric.compute(y_true=[1, 2], y_pred=[1])
 
     def test_f1_macro_basic(self):
         metric = F1.of()
         y_true = [0, 1, 2, 0, 1, 2]
         y_pred = [0, 1, 1, 0, 2, 2]
-        f1 = metric.compute(y_true, y_pred)
+        f1 = metric.compute(y_true=y_true, y_pred=y_pred)
         assert isinstance(f1, float)
         assert 0.0 <= f1 <= 1.0
 
@@ -82,7 +82,7 @@ class TestMetrics:
         metric = F1.of()
         y_true = [1, 1, np.nan, 0]
         y_pred = [1, 0, 1, np.nan]
-        f1 = metric.compute(y_true, y_pred)
+        f1 = metric.compute(y_true=y_true, y_pred=y_pred)
         assert isinstance(f1, float)
         assert 0.0 <= f1 <= 1.0
 

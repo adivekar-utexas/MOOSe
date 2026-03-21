@@ -277,6 +277,78 @@ from prompt_moo.config import promptmoo_config
 from prompt_moo.data_structures import Task
 ```
 
+#### All Imports at the Top of the File (No Inline Imports)
+
+**Every import statement MUST go at the top of the file.** Never place `import` or `from ... import` inside a function, method, or class body.
+
+LLM coding assistants habitually produce inline imports. They do this because they generate code incrementally and inserting an import at the top of a file they are editing mid-function is inconvenient for them. This is an LLM workflow limitation, not a valid coding practice. The result is imports scattered throughout the file: `from datetime import datetime` appears at the top AND inside a method 1400 lines later, `import json` shows up in three different functions, and `import re` is buried inside a parser. This makes the dependency surface of the module invisible — you cannot glance at the top of the file and know what it depends on.
+
+**Why inline imports are harmful:**
+
+1. **Hidden dependencies.** The top-level import block is the module's manifest of external dependencies. An import buried in line 1444 is invisible when reviewing the file header, when running dependency analysis tools, and when auditing for circular imports.
+2. **Redundant re-imports.** Python caches modules in `sys.modules` so repeated imports are cheap, but they are visual noise. When `from datetime import datetime` appears at line 10 AND line 1444, a reader does not know whether the second import is redundant or whether it was added because the first was removed at some point. It creates ambiguity where none should exist.
+3. **False signal about import cost.** Inline imports in mainstream Python codebases signal "this import is expensive or optional." When you put `import torch` inside a function, a reader infers "we only want to pay the torch import cost if this function is called." Placing `from datetime import datetime` inline sends the same signal about a module that takes microseconds to import — it is a false alarm that wastes the reader's attention.
+4. **Circular import workarounds that should not exist.** If an inline import exists to break a circular import, the circular dependency is the bug. Fix the module structure instead of hiding the cycle inside a function body.
+
+❌ Bad (inline import of a standard library module):
+```python
+from datetime import datetime  # Already at top of file!
+
+class PE2(PromptAlgorithm):
+    def train(self, ...):
+        from datetime import datetime  # ❌ Redundant inline import
+        run_id = datetime.now().strftime("%Y%m%d_%H%M%S")
+```
+
+❌ Bad (inline import of a project module):
+```python
+def _update_state(self, ...):
+    from .observability import ObservabilityManager  # ❌ Inline project import
+    observer = ObservabilityManager(output_dir)
+```
+
+❌ Bad (inline import of a third-party module):
+```python
+def _build_gradient_prompt(self, ...):
+    from collections import OrderedDict  # ❌ stdlib, should be at top
+    groups: OrderedDict[frozenset, Dict[str, list]] = OrderedDict()
+```
+
+✅ Good (all imports at the top):
+```python
+import os
+import time
+from collections import OrderedDict
+from datetime import datetime
+from typing import Any, Dict, List, Optional
+
+import pandas as pd
+from morphic import Registry, Typed
+
+from prompt_moo.config import promptmoo_config
+from prompt_moo.observability import ObservabilityManager
+```
+
+**The only two exceptions where inline imports are acceptable:**
+
+1. **Concurry `Worker` methods and `@task` functions** that may be serialized and sent to a Ray cluster. Ray serializes the function bytecode and executes it in a remote process where the module's top-level imports may not be available. In this case, the import MUST be inside the function so it runs in the remote context. Mark these with a comment:
+```python
+class AlgorithmRunner(Worker):
+    def run(self, ...):
+        # Inline import required: Worker methods execute in Ray remote context
+        from prompt_moo.algorithm import GPO, OPRO, TextGrad
+```
+
+2. **Truly optional dependencies** that should not cause an import error when the module is loaded. Use `morphic.optional_dependency` for these — never a bare inline `import`:
+```python
+from morphic.imports import optional_dependency
+
+with optional_dependency("sentence_transformers", error="raise"):
+    from sentence_transformers import SentenceTransformer
+```
+
+**If you see an inline import that does not fall into one of these two categories, move it to the top of the file.**
+
 ### Exception Handling
 
 - **Catch narrow, specific exceptions** (`ValueError`, `TypeError`, `TimeoutError`), never bare `except:` or `except Exception:`
