@@ -25,6 +25,18 @@ class LLMPool(Protocol):
         ...
 
 
+_SMART_QUOTES = '"\u201c\u201d\u201e\u201f\u00ab\u00bb'
+
+
+def strip_smart_quotes(text: str) -> str:
+    """Strip all leading/trailing straight and curly quotes from *text*.
+
+    Replaces the repeated ``.removeprefix('\"').removesuffix('\"')`` chains
+    that appeared throughout the optimizer parsers.
+    """
+    return text.strip(_SMART_QUOTES)
+
+
 _JSON_BLOCK_RE = re.compile(r"\{.*\}", re.DOTALL)
 _ESCAPED_BRACE_OPEN_RE = re.compile(r"^(\s*)\{\{", re.MULTILINE)
 _ESCAPED_BRACE_CLOSE_RE = re.compile(r"\}\}(\s*)$", re.MULTILINE)

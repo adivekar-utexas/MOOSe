@@ -15,6 +15,7 @@ from .config import promptmoo_config
 from .data_structures import Batch, PredictionResult
 from .llm_utils import apply_prompt_suffix
 from .prompt_template_utils import PromptTemplate
+from .types import strip_smart_quotes
 
 # Export validator for use when creating LLM pools
 __all__ = ["TaskPredictor", "StandardTaskPredictor", "validate_task_response"]
@@ -51,19 +52,11 @@ def parse_task_response(response: str, **context) -> dict:
     if start == -1 or end == 0:
         raise ValueError(f"No JSON found in response:\n{response}")
 
-    json_str = (
-        response[start:end]
-        .removeprefix('"')
-        .removesuffix('"')
-        .removeprefix('"')
-        .removesuffix('"')
-        .removeprefix('"')
-        .removesuffix('"')
-    )
+    json_str = strip_smart_quotes(response[start:end])
 
     try:
         return json.loads(json_str)
-    except Exception as e:
+    except (json.JSONDecodeError, ValueError) as e:
         raise ValueError(
             f"Failed to parse JSON: {format_exception_msg(e)}.\nResponse:\n{response}"
         )

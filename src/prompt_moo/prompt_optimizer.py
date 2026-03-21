@@ -17,6 +17,7 @@ from .data_structures import Batch, OptimizerResult, Task, TextGradient
 from .llm_utils import apply_prompt_suffix
 from .prompt_template_utils import PromptTemplate
 from .prompt_trajectory import PromptTrajectory
+from .types import strip_smart_quotes
 
 # Export validator for use when creating LLM pools
 __all__ = [
@@ -282,22 +283,8 @@ Use these exact task names: {", ".join(task_names)}
         if start == -1 or end == 0:
             raise ValueError(f"No JSON found in response:\n{response}")
 
-        json_str = (
-            json_str[start:end]
-            .replace("\n", " ")
-            .strip()
-            .removeprefix('"')
-            .removesuffix('"')
-            .removeprefix('"')
-            .removesuffix('"')
-            .removeprefix('"')
-            .removesuffix('"')
-            .removeprefix('"')
-            .removesuffix('"')
-            .removeprefix('"')
-            .removesuffix('"')
-            .removeprefix('"')
-            .removesuffix('"')
+        json_str = strip_smart_quotes(
+            json_str[start:end].replace("\n", " ").strip()
         )
         try:
             parsed: Dict[str, Any] = json.loads(json_str)
@@ -310,7 +297,7 @@ Use these exact task names: {", ".join(task_names)}
                 return parsed
             else:
                 raise ValueError(f"Invalid response format: {response}")
-        except Exception as e:
+        except (json.JSONDecodeError, KeyError, ValueError) as e:
             raise ValueError(
                 f"Failed to parse JSON: {format_exception_msg(e)}. Response:\n{response}\nExtracted string:\n{json_str}"
             )
@@ -403,22 +390,8 @@ DO NOT include any explanations or text outside the JSON.
         if start == -1 or end == 0:
             raise ValueError(f"No JSON found in response:\n{response}")
 
-        json_str = (
-            json_str[start:end]
-            .replace("\n", " ")
-            .strip()
-            .removeprefix('"')
-            .removesuffix('"')
-            .removeprefix('"')
-            .removesuffix('"')
-            .removeprefix('"')
-            .removesuffix('"')
-            .removeprefix('"')
-            .removesuffix('"')
-            .removeprefix('"')
-            .removesuffix('"')
-            .removeprefix('"')
-            .removesuffix('"')
+        json_str = strip_smart_quotes(
+            json_str[start:end].replace("\n", " ").strip()
         )
         try:
             parsed: Dict[str, Any] = json.loads(json_str)
@@ -428,7 +401,7 @@ DO NOT include any explanations or text outside the JSON.
                 return parsed
             else:
                 raise ValueError(f"Invalid response format: {response}")
-        except Exception as e:
+        except (json.JSONDecodeError, KeyError, ValueError) as e:
             raise ValueError(
                 f"Failed to parse JSON: {format_exception_msg(e)}. Response:\n{response}"
             )
@@ -585,28 +558,14 @@ The JSON structure should be:
                 f"[GPOOptimizer] No JSON object found in LLM output:\n{response}"
             )
 
-        json_str = (
-            json_str[start:end]
-            .replace("\n", " ")
-            .strip()
-            .removeprefix('"')
-            .removesuffix('"')
-            .removeprefix('"')
-            .removesuffix('"')
-            .removeprefix('"')
-            .removesuffix('"')
-            .removeprefix('"')
-            .removesuffix('"')
-            .removeprefix('"')
-            .removesuffix('"')
-            .removeprefix('"')
-            .removesuffix('"')
+        json_str = strip_smart_quotes(
+            json_str[start:end].replace("\n", " ").strip()
         )
 
         try:
             response_json: Dict[str, Any] = json.loads(json_str)
             candidate: Dict[str, str] = response_json["instructions"]
-        except Exception as e:
+        except (json.JSONDecodeError, KeyError, ValueError) as e:
             raise ValueError(
                 f"[GPOOptimizer] Failed to parse JSON: {format_exception_msg(e)}. Response:\n{response}\nExtracted string:\n{json_str}"
             )
@@ -748,38 +707,18 @@ The JSON structure should be:
                 f"[TextGradOptimizer] No JSON object found in LLM output:\n{response}"
             )
 
-        json_str = (
-            json_str[start:end]
-            .replace("\n", " ")
-            .strip()
-            .removeprefix('"')
-            .removesuffix('"')
-            .removeprefix('"')
-            .removesuffix('"')
-            .removeprefix('"')
-            .removesuffix('"')
-            .removeprefix('"')
-            .removesuffix('"')
-            .removeprefix('"')
-            .removesuffix('"')
-            .removeprefix('"')
-            .removesuffix('"')
-            .removeprefix('"')
-            .removesuffix('"')
-            .removeprefix('"')
-            .removesuffix('"')
-            .removeprefix('"')
-            .removesuffix('"')
+        json_str = strip_smart_quotes(
+            json_str[start:end].replace("\n", " ").strip()
         )
         try:
             response_json: Dict[str, Any] = json.loads(json_str)
             candidate: Dict[str, str] = response_json["instructions"]
-        except Exception as e:
+        except (json.JSONDecodeError, KeyError, ValueError) as e:
             raise ValueError(
                 f"[TextGradOptimizer] Failed to parse JSON: {format_exception_msg(e)}.\nResponse:\n{response}\nExtracted string:\n{json_str}"
             )
 
-        if len(candidate) == 0 or not isinstance(candidate, dict):
+        if not isinstance(candidate, dict) or len(candidate) == 0:
             raise ValueError(
                 f"[TextGradOptimizer] Failed to parse candidate instructions from response:\n{response}"
             )
@@ -830,8 +769,6 @@ The JSON structure should be:
         for col, val in gt.inputs.items():
             label = input_col_labels.get(col, col)
             text = str(val)
-            if len(text) > 500:
-                text = text[:500] + "..."
             lines.append(f"{label}: {text}")
         lines.append("</LM_INPUT>")
         lines.append("")
@@ -940,16 +877,12 @@ Do not include any text outside the JSON."""
         try:
             response_json: Dict[str, Any] = json.loads(json_str)
         except json.JSONDecodeError:
-            json_str_fallback = (
-                json_str
-                .replace("{{", "{")
-                .replace("}}", "}")
-                .removeprefix('"')
-                .removesuffix('"')
+            json_str_fallback = strip_smart_quotes(
+                json_str.replace("{{", "{").replace("}}", "}")
             )
             try:
                 response_json = json.loads(json_str_fallback)
-            except Exception as e:
+            except (json.JSONDecodeError, KeyError, ValueError) as e:
                 raise ValueError(
                     f"[PE2Optimizer] Failed to parse JSON: {format_exception_msg(e)}.\n"
                     f"Response:\n{response}\nExtracted string:\n{json_str}"

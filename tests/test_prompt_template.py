@@ -194,22 +194,32 @@ class TestBuildPromptSkeletonIntegration:
             )
 
     def test_output_formats_show_valid_values(self):
-        """task_output_formats should enumerate valid values explicitly."""
+        """task_output_formats should indicate the valid value range."""
         import sys
         import os
 
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "expt"))
-        from dataset import SummEval
+        from dataset import SummEval, WildGuard, BRIGHTER
 
         for task_name, fmt in SummEval.task_output_formats.items():
+            assert "1" in fmt and "5" in fmt, (
+                f"SummEval {task_name} format should reference the 1-5 scale: {fmt!r}"
+            )
+
+        for task_name, fmt in WildGuard.task_output_formats.items():
             assert "|" in fmt, (
-                f"SummEval {task_name} format should use '|' separators: {fmt!r}"
+                f"WildGuard {task_name} format should use '|' separators: {fmt!r}"
             )
-            assert "worst" in fmt.lower() or "none" in fmt.lower(), (
-                f"SummEval {task_name} format should label the low end: {fmt!r}"
+
+        for task_name, fmt in BRIGHTER.task_output_formats.items():
+            assert "|" in fmt, (
+                f"BRIGHTER {task_name} format should use '|' separators: {fmt!r}"
             )
-            assert "best" in fmt.lower() or "intense" in fmt.lower(), (
-                f"SummEval {task_name} format should label the high end: {fmt!r}"
+            assert "none" in fmt.lower() or "0" in fmt, (
+                f"BRIGHTER {task_name} format should label the low end: {fmt!r}"
+            )
+            assert "intense" in fmt.lower() or "3" in fmt, (
+                f"BRIGHTER {task_name} format should label the high end: {fmt!r}"
             )
 
     def test_no_dataset_configs_in_runner(self):
