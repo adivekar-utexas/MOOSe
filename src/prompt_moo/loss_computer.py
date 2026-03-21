@@ -22,6 +22,7 @@ from .data_structures import (
 )
 from .llm_utils import apply_prompt_suffix
 from .prompt_template_utils import PromptTemplate
+from .types import COMBINE_ALL_TASKS, SEPARATE_TASKS
 
 # Export validator for use when creating LLM pools
 __all__ = [
@@ -631,6 +632,16 @@ class TextGradLossComputer(LossComputer):
     Must be used with ``loss_batch_size=1`` (enforced by the TextGrad
     algorithm class) so that each instance gets its own loss evaluation,
     matching the paper's ``tg.sum`` over per-instance losses.
+
+    Multi-task strategy (``loss_task_strategy`` in algorithm context):
+        ``"separate_tasks"`` (default): K independent loss calls per instance,
+            one per task.  Each evaluator sees only that task's prediction and
+            ground truth.  Returns ``Dict[Task, List[TextualFeedback]]``.
+        ``"combine_all_tasks"``: 1 loss call per instance covering all K tasks.
+            The evaluator sees all tasks' predictions and ground truths.
+            Returns the combined feedback under a synthetic ``_all_tasks`` key
+            AND copies it to each individual task key so downstream components
+            that iterate per-task still work.
     """
 
     aliases = ["textgrad"]
@@ -658,7 +669,51 @@ class TextGradLossComputer(LossComputer):
             )
 
         input_col_labels: Dict[str, str] = kwargs.get("input_col_labels", {})
+        strategy: str = kwargs.get("loss_task_strategy", SEPARATE_TASKS)
+        if strategy not in (SEPARATE_TASKS, COMBINE_ALL_TASKS):
+            raise ValueError(
+                f"TextGradLossComputer: unknown loss_task_strategy={strategy!r}. "
+                f"Must be {SEPARATE_TASKS!r} or {COMBINE_ALL_TASKS!r}."
+            )
 
+        if strategy == COMBINE_ALL_TASKS:
+            return self._compute_combined(
+                predictions=predictions,
+                ground_truths=ground_truths,
+                tasks=tasks,
+                prompt_template=prompt_template,
+                llm_pool=llm_pool,
+                loss_batch_size=loss_batch_size,
+                loss_functions=loss_functions,
+                input_col_labels=input_col_labels,
+                verbosity=verbosity,
+            )
+        return self._compute_separate(
+            predictions=predictions,
+            ground_truths=ground_truths,
+            tasks=tasks,
+            prompt_template=prompt_template,
+            llm_pool=llm_pool,
+            loss_batch_size=loss_batch_size,
+            loss_functions=loss_functions,
+            input_col_labels=input_col_labels,
+            verbosity=verbosity,
+        )
+
+    def _compute_separate(
+        self,
+        *,
+        predictions: List[PredictionResult],
+        ground_truths: List[DatasetSample],
+        tasks: List[Task],
+        prompt_template: PromptTemplate,
+        llm_pool: Any,
+        loss_batch_size: int,
+        loss_functions: Dict[str, Any],
+        input_col_labels: Dict[str, str],
+        verbosity: int,
+    ) -> Dict[Task, List[Union[NumericFeedback, TextualFeedback]]]:
+        """Separate-tasks mode: K independent loss calls per instance."""
         result: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]] = {}
         task_computer = TaskLevelLossComputer()
 
@@ -717,6 +772,83 @@ class TextGradLossComputer(LossComputer):
 
         return result
 
+    def _compute_combined(
+        self,
+        *,
+        predictions: List[PredictionResult],
+        ground_truths: List[DatasetSample],
+        tasks: List[Task],
+        prompt_template: PromptTemplate,
+        llm_pool: Any,
+        loss_batch_size: int,
+        loss_functions: Dict[str, Any],
+        input_col_labels: Dict[str, str],
+        verbosity: int,
+    ) -> Dict[Task, List[Union[NumericFeedback, TextualFeedback]]]:
+        """Combine-all-tasks mode: 1 loss call per instance covering all tasks."""
+        task_computer = TaskLevelLossComputer()
+        active_tasks = [t for t in tasks if t.task_name in loss_functions]
+        if len(active_tasks) == 0:
+            return {}
+
+        task_batches = task_computer._batch_predictions(
+            predictions=predictions,
+            ground_truths=ground_truths,
+            task=active_tasks[0],
+            batch_size=loss_batch_size,
+        )
+
+        prompts = []
+        for pred_batch, gt_batch in task_batches:
+            feedback_prompt = self._build_textgrad_combined_feedback_prompt(
+                predictions=pred_batch,
+                ground_truths=gt_batch,
+                tasks=active_tasks,
+                prompt_template=prompt_template,
+                input_col_labels=input_col_labels,
+            )
+            prompts.append(feedback_prompt)
+
+        combined_feedbacks: List[TextualFeedback] = []
+        if len(prompts) > 0:
+            try:
+                prompts = apply_prompt_suffix(prompts, llm_pool)
+                cfg = promptmoo_config.defaults
+                responses = llm_pool.call_llm_batch(
+                    prompts=prompts, verbosity=verbosity
+                ).result(timeout=cfg.batch_invocation_timeout)
+
+                for (pred_batch, _gt_batch), prompt, response in zip(
+                    task_batches, prompts, responses
+                ):
+                    sample_ids = [p.sample_id for p in pred_batch]
+                    textual = TextualFeedback(
+                        task_name="_combined",
+                        feedback_text=response,
+                        aggregated_from_samples=sample_ids,
+                        feedback_prompt=prompt,
+                    )
+                    combined_feedbacks.append(textual)
+            except (RuntimeError, TimeoutError, ValueError) as e:
+                raise RuntimeError(
+                    f"TextGradLossComputer: combined textual feedback LLM call "
+                    f"failed:\n{format_exception_msg(e)}"
+                ) from e
+
+        result: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]] = {}
+        for task in active_tasks:
+            result[task] = [
+                TextualFeedback(
+                    task_name=task.task_name,
+                    feedback_text=fb.feedback_text,
+                    aggregated_from_samples=fb.aggregated_from_samples,
+                    feedback_prompt=fb.feedback_prompt,
+                )
+                for fb in combined_feedbacks
+            ]
+
+        return result
+
     @staticmethod
     def _build_textgrad_feedback_prompt(
         *,
@@ -726,7 +858,7 @@ class TextGradLossComputer(LossComputer):
         prompt_template: PromptTemplate,
         input_col_labels: Dict[str, str],
     ) -> str:
-        """Build a per-instance loss prompt following the TextGrad paper.
+        """Build a per-instance, per-task loss prompt (separate_tasks mode).
 
         The paper's evaluator sees the question, the prediction, and the ground
         truth -- but NOT the prompt template or instruction text.  This is a
@@ -758,8 +890,62 @@ class TextGradLossComputer(LossComputer):
             prompt += "---\n\n"
 
         prompt += (
-            "Analyze why the model's prediction is wrong (if it is). "
-            "Consider whether the input data explains the error. "
-            "Provide 2-3 sentences of specific, actionable feedback on what went wrong:"
+            "Evaluate the model's prediction against the ground truth. "
+            "If the prediction is wrong, analyze the likely cause of the error "
+            "given the input data. "
+            "If the prediction is correct, note what the model did well and any "
+            "remaining weaknesses in how it handles this type of input. "
+            "Provide 2-3 sentences of specific, actionable feedback:"
+        )
+        return prompt
+
+    @staticmethod
+    def _build_textgrad_combined_feedback_prompt(
+        *,
+        predictions: List[PredictionResult],
+        ground_truths: List[DatasetSample],
+        tasks: List[Task],
+        prompt_template: PromptTemplate,
+        input_col_labels: Dict[str, str],
+    ) -> str:
+        """Build a per-instance, all-tasks loss prompt (combine_all_tasks mode).
+
+        Like the single-task variant, the evaluator sees the question,
+        predictions, and ground truths for ALL tasks at once, but still does
+        NOT see the prompt template or mutable instructions.
+        """
+        task_list = ", ".join(t.task_name for t in tasks)
+        prompt = f"You are evaluating a language model's output across {len(tasks)} tasks: {task_list}\n\n"
+
+        for task in tasks:
+            prompt += f"- {task.task_name}: {task.task_description}\n"
+        prompt += "\n"
+
+        for pred, gt in zip(predictions, ground_truths):
+            prompt += "--- Instance ---\n"
+
+            for col, val in gt.inputs.items():
+                label = input_col_labels.get(col, col)
+                text = str(val)
+                prompt += f"{label}: {text}\n"
+
+            prompt += "\nModel Predictions:\n"
+            for task in tasks:
+                pred_val = pred.task_outputs.get(task.task_name, "N/A")
+                prompt += f"  {task.task_name}: {pred_val}\n"
+
+            prompt += "\nGround Truths:\n"
+            for task in tasks:
+                gt_val = gt.ground_truths.get(task.task_name, "N/A")
+                prompt += f"  {task.task_name}: {gt_val}\n"
+
+            prompt += "---\n\n"
+
+        prompt += (
+            "For each task, evaluate the model's prediction against the ground truth. "
+            "If a prediction is wrong, analyze the likely cause of the error "
+            "given the input data. "
+            "If a prediction is correct, note what the model did well. "
+            "Provide specific, actionable feedback covering all tasks:"
         )
         return prompt

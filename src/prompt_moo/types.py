@@ -1,9 +1,13 @@
 """Shared types and utilities for PromptMOO."""
 
 import re
-from typing import Any, List, Optional, Protocol, runtime_checkable
+from typing import Any, List, Literal, Optional, Protocol, runtime_checkable
 
 from prompt_moo.exceptions import PromptParsingError
+
+TaskStrategy = Literal["separate_tasks", "combine_all_tasks"]
+SEPARATE_TASKS: TaskStrategy = "separate_tasks"
+COMBINE_ALL_TASKS: TaskStrategy = "combine_all_tasks"
 
 
 @runtime_checkable

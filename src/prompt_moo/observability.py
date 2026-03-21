@@ -277,6 +277,8 @@ class ObservabilityManager:
                     ) from e
             elif key == "batch":
                 continue
+            elif callable(value):
+                continue
             elif key == "task_demonstrations":
                 if value is not None and len(value) > 0:
                     serialized_context["task_demonstrations"] = [

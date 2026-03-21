@@ -8,10 +8,11 @@ import os
 import time
 from abc import ABC, abstractmethod
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional, Union
 
+import numpy as np
 import pandas as pd
-from pydantic import Field
+from pydantic import Field, PrivateAttr
 
 # from tqdm import tqdm as ProgressBar
 from concurry import ProgressBar
@@ -35,8 +36,10 @@ from .prompt_trajectory import (
     GPOTrajectoryElement,
     OPROTrajectoryElement,
     PromptTrajectory,
+    _instructions_to_text,
 )
 from .task_predictor import TaskPredictor
+from .types import COMBINE_ALL_TASKS
 
 
 class PromptAlgorithm(Typed, Registry, ABC):
@@ -83,6 +86,14 @@ class PromptAlgorithm(Typed, Registry, ABC):
     # prompt is applied.  Default 0 means no demonstrations (backward compat).
     # GPO sets this to 3 following the paper.
     num_task_demonstrations: int = 0
+
+    # Number of candidate prompts to generate per step.  When > 1, each
+    # candidate is evaluated on the current batch and the one with the
+    # highest direction-aware score is selected as the new prompt.  All
+    # candidates (not just the winner) are passed to _update_state so
+    # trajectory-based algorithms can add them all to the trajectory.
+    # OPRO paper default: 8.  Other algorithms default to 1.
+    num_candidates: int = 1
 
     # --- Set once at the start of train(), read by _get_algorithm_context ---
     # Human-readable labels for input columns, from the Dataset.
@@ -242,30 +253,85 @@ class PromptAlgorithm(Typed, Registry, ABC):
                 if _substep_delay > 0:
                     time.sleep(_substep_delay)
 
-                # Step 4: Optimize prompt
+                # Step 4: Optimize prompt (with optional multi-candidate selection)
                 if self.verbosity >= 2:
                     print(f"\n{step_prefix} 4/4: Optimizing prompt...")
                 candidates_context = self._get_algorithm_context(step=step, batch=batch)
-                optimizer_result = optimizer.optimize(
-                    gradients,
-                    current_prompt,
-                    self.tasks,
-                    self.optimizer_llm,
-                    verbosity=self.verbosity,
-                    **candidates_context,
-                )
-                new_prompt = optimizer_result.new_prompt
+
+                n_candidates = max(1, self.num_candidates)
+                candidate_prompts: List[PromptTemplate] = []
+                candidate_scores: List[Dict[Task, List[NumericFeedback]]] = []
+                candidate_meta_prompts: List[str] = []
+                candidate_raw_responses: List[str] = []
+
+                for ci in range(n_candidates):
+                    try:
+                        result_i = optimizer.optimize(
+                            gradients,
+                            current_prompt,
+                            self.tasks,
+                            self.optimizer_llm,
+                            verbosity=self.verbosity if ci == 0 else 0,
+                            **candidates_context,
+                        )
+                        candidate_prompts.append(result_i.new_prompt)
+                        candidate_meta_prompts.append(result_i.meta_prompt)
+                        candidate_raw_responses.append(result_i.raw_response)
+                    except (ValueError, RuntimeError) as exc:
+                        if self.verbosity >= 2:
+                            print(f"  Candidate {ci + 1}/{n_candidates} failed: {exc}")
+                        continue
+
+                if len(candidate_prompts) == 0:
+                    raise RuntimeError(
+                        f"All {n_candidates} candidate generations failed at step {step}."
+                    )
+
+                if len(candidate_prompts) == 1:
+                    best_idx = 0
+                else:
+                    if self.verbosity >= 2:
+                        print(
+                            f"  Evaluating {len(candidate_prompts)} candidates on "
+                            f"{len(batch.samples)} batch samples..."
+                        )
+                    for cand in candidate_prompts:
+                        scores_i = self._evaluate_candidate_prompt(
+                            candidate=cand, batch=batch, step=step,
+                        )
+                        candidate_scores.append(scores_i)
+
+                    ranking = [
+                        self._candidate_ranking_score(cs) for cs in candidate_scores
+                    ]
+                    best_idx = int(max(range(len(ranking)), key=lambda i: ranking[i]))
+                    if self.verbosity >= 2:
+                        ranking_strs = [f"{r:.4f}" for r in ranking]
+                        print(
+                            f"  Candidate scores: [{', '.join(ranking_strs)}] "
+                            f"-> best = #{best_idx + 1}"
+                        )
+
+                new_prompt = candidate_prompts[best_idx]
                 observer.log_prompt_update(
                     current_prompt,
                     new_prompt,
-                    meta_prompt=optimizer_result.meta_prompt,
-                    optimizer_response=optimizer_result.raw_response,
+                    meta_prompt=candidate_meta_prompts[best_idx],
+                    optimizer_response=candidate_raw_responses[best_idx],
                 )
                 if self.verbosity >= 2:
-                    print("  Generated new prompt")
+                    print(
+                        f"  Selected candidate #{best_idx + 1} "
+                        f"of {len(candidate_prompts)}"
+                    )
 
-                # Update algorithm state
-                self._update_state(step, feedbacks, gradients, current_prompt, new_prompt)
+                # Update algorithm state with all candidates so trajectory-based
+                # algorithms (OPRO, GPO) can add them all to the trajectory.
+                self._update_state(
+                    step, feedbacks, gradients, current_prompt, new_prompt,
+                    all_candidates=candidate_prompts,
+                    all_candidate_scores=candidate_scores,
+                )
                 current_prompt = new_prompt
 
                 # Log updated algorithm state
@@ -336,6 +402,8 @@ class PromptAlgorithm(Typed, Registry, ABC):
         gradients: Dict,
         current_prompt: PromptTemplate,
         new_prompt: PromptTemplate,
+        all_candidates: Optional[List[PromptTemplate]] = None,
+        all_candidate_scores: Optional[List[Dict[Task, List[NumericFeedback]]]] = None,
     ):
         """Update algorithm-specific state.
 
@@ -345,6 +413,12 @@ class PromptAlgorithm(Typed, Registry, ABC):
             gradients: Gradients from gradient computer
             current_prompt: The prompt that was evaluated this step (scores belong to this)
             new_prompt: The newly generated prompt (not yet evaluated)
+            all_candidates: All candidate prompts generated this step (for multi-
+                candidate algorithms that want to add all to the trajectory).
+                None when num_candidates == 1.
+            all_candidate_scores: Per-candidate NumericFeedback dicts, parallel
+                to all_candidates.  None when num_candidates == 1 or when
+                candidates were not evaluated (single candidate).
         """
         pass
 
@@ -378,6 +452,94 @@ class PromptAlgorithm(Typed, Registry, ABC):
                 f"set _task_demonstrations = [] first."
             )
         return self._task_demonstrations
+
+    def _evaluate_candidate_prompt(
+        self,
+        *,
+        candidate: PromptTemplate,
+        batch: Batch,
+        step: int,
+    ) -> Dict[Task, List[NumericFeedback]]:
+        """Run predict + numeric loss for a candidate prompt on the batch.
+
+        This is the common "score a candidate" operation used by multi-candidate
+        selection (OPRO generates 8 candidates per step, evaluates each, keeps
+        the best).  Only numeric metrics are computed — no LLM-based textual
+        feedback — because the purpose is fast, cheap candidate ranking.
+
+        Args:
+            candidate: The prompt template to evaluate.
+            batch: The training batch to evaluate on.
+            step: Current optimization step (for algorithm context).
+
+        Returns:
+            Dict mapping Task -> list of NumericFeedback for that candidate.
+        """
+        predictor = TaskPredictor.of(self.task_predictor["name"])
+        loss_comp = LossComputer.of(self.loss_computer["name"])
+        algorithm_context = self._get_algorithm_context(step)
+
+        predictions = predictor.predict(
+            batch,
+            candidate,
+            self.task_llm,
+            verbosity=0,
+            **algorithm_context,
+        )
+
+        force_numeric_context = dict(algorithm_context)
+        loss_fns = force_numeric_context.get("loss_functions", {})
+        numeric_only_loss_fns = {
+            k: {**v, "use_textual": False} for k, v in loss_fns.items()
+        }
+        force_numeric_context["loss_functions"] = numeric_only_loss_fns
+
+        feedbacks = loss_comp.compute(
+            predictions=predictions,
+            ground_truths=batch.samples,
+            tasks=self.tasks,
+            prompt_template=candidate,
+            llm_pool=None,
+            loss_batch_size=self.loss_batch_size,
+            verbosity=0,
+            **force_numeric_context,
+        )
+
+        numeric_scores: Dict[Task, List[NumericFeedback]] = {}
+        for task, fb_list in feedbacks.items():
+            nfbs = [fb for fb in fb_list if isinstance(fb, NumericFeedback)]
+            if len(nfbs) > 0:
+                numeric_scores[task] = nfbs
+        return numeric_scores
+
+    @staticmethod
+    def _candidate_ranking_score(
+        numeric_scores: Dict[Task, List[NumericFeedback]],
+    ) -> float:
+        """Compute a single scalar ranking score for candidate selection.
+
+        Uses NumericFeedback.normalized_score (higher-is-better regardless of
+        direction) so that "maximize accuracy" and "minimize loss" are handled
+        uniformly.  The ranking score is the mean of per-task means.
+
+        Args:
+            numeric_scores: Per-task numeric feedbacks for one candidate.
+
+        Returns:
+            Scalar ranking score (higher is better).
+        """
+        if len(numeric_scores) == 0:
+            return float("-inf")
+
+        task_means = []
+        for _task, feedbacks in numeric_scores.items():
+            if len(feedbacks) > 0:
+                task_mean = sum(fb.normalized_score for fb in feedbacks) / len(feedbacks)
+                task_means.append(task_mean)
+
+        if len(task_means) == 0:
+            return float("-inf")
+        return sum(task_means) / len(task_means)
 
     def _sample_batch(
         self, *, data: pd.DataFrame, dataset: Dataset, step: int, full: bool = False
@@ -528,8 +690,9 @@ class OPRO(PromptAlgorithm):
     k: int = 20  # Paper default: top 20 instructions in trajectory
     task_losses: Dict[str, str] = Field(default_factory=dict)
     num_task_demonstrations: int = 3
+    num_candidates: int = 8  # Paper: 8 candidates per step
 
-    _trajectory: Optional[PromptTrajectory] = None
+    _trajectory: Optional[PromptTrajectory] = PrivateAttr(default=None)
 
     @property
     def trajectory(self) -> PromptTrajectory:
@@ -568,12 +731,19 @@ class OPRO(PromptAlgorithm):
         gradients: Dict,
         current_prompt: PromptTemplate,
         new_prompt: PromptTemplate,
+        all_candidates: Optional[List[PromptTemplate]] = None,
+        all_candidate_scores: Optional[List[Dict[Task, List[NumericFeedback]]]] = None,
     ):
-        """Update OPRO trajectory with (evaluated_instructions, scores) pair.
+        """Update OPRO trajectory with (evaluated_instructions, scores) pairs.
 
-        The trajectory must pair the instructions that were *evaluated* this step
-        (current_prompt) with the scores computed from that evaluation.  The
-        new_prompt has not been evaluated yet and must NOT be stored with these scores.
+        The trajectory must pair instructions with the scores computed from
+        evaluating those instructions.
+
+        When multi-candidate generation is active (num_candidates > 1), ALL
+        candidates and their evaluation scores are pushed to the trajectory,
+        matching the OPRO paper where all 8 candidates per step enter the
+        history.  The current_prompt (which was scored via Steps 1-2) is also
+        added using the feedbacks from this step.
         """
         numeric_scores: Dict[str, List[NumericFeedback]] = {}
         for task, feedback_list in feedbacks.items():
@@ -587,6 +757,18 @@ class OPRO(PromptAlgorithm):
             text_gradients=[],
         )
         self.trajectory.push(element)
+
+        if all_candidates is not None and all_candidate_scores is not None:
+            for cand, cand_scores in zip(all_candidates, all_candidate_scores):
+                cand_ns: Dict[str, List[NumericFeedback]] = {
+                    task.task_name: fbs for task, fbs in cand_scores.items()
+                }
+                cand_element = OPROTrajectoryElement(
+                    instructions=cand.instruction,
+                    numeric_scores=cand_ns,
+                    text_gradients=[],
+                )
+                self.trajectory.push(cand_element)
 
         if self.verbosity >= 2:
             print(f"\n[OPRO Debug] Trajectory ({len(self.trajectory)}/{self.k}):")
@@ -603,6 +785,17 @@ class GPO(PromptAlgorithm):
     scoring (no Loss LLM, no Gradient LLM).  The optimizer LLM sees the
     trajectory of (prompt, score) pairs, the current prompt template, and
     a cosine-decay edit distance constraint.
+
+    The trajectory stores **all** past (prompt, score) pairs (unbounded).
+    At each step the ``k`` most relevant entries are retrieved using the
+    ``trajectory_strategy`` and shown to the optimizer in the meta-prompt.
+
+    Trajectory strategies (GPO paper Section 3.1 "Analogical Momentum"):
+        ``"relevance"``: Retrieve the k most semantically similar past prompts
+            using sentence-transformer embeddings + cosine similarity.  This is
+            the paper's winning configuration (+15% over recency).
+        ``"importance"``: Retrieve the k highest-scoring past prompts.  This is
+            the OPRO-style approach.
 
     Set ``use_textual_feedback=True`` to enable the non-paper hybrid mode
     that adds LLM-generated textual feedback (Loss LLM) and LLM-generated
@@ -627,23 +820,78 @@ class GPO(PromptAlgorithm):
     # into the meta-prompt of the prompt optimizer" (Appendix A)
     num_task_demonstrations: int = 3
 
+    # Paper: "8 candidate prompts generated per step" (Appendix A, line 38)
+    num_candidates: int = 8
+
     # Paper-faithful default: no LLM-generated textual feedback or gradients.
     # Set True to enable the hybrid mode (Loss LLM + Gradient LLM).
     use_textual_feedback: bool = False
 
-    # Trajectory
-    _trajectory: Optional[PromptTrajectory] = None
+    # Trajectory retrieval strategy (GPO paper Section 3.1).
+    # "relevance" = paper-faithful: semantic similarity via sentence-transformer.
+    # "importance" = fallback: top-k by score (same as OPRO).
+    trajectory_strategy: Literal["relevance", "importance"] = "relevance"
+
+    # Sentence-transformer model for embedding prompt instructions when
+    # trajectory_strategy="relevance".  Only loaded when first needed.
+    embedding_model_name: str = "mixedbread-ai/mxbai-embed-xsmall-v1"
+
+    # Trajectory order for presentation in the meta-prompt.
+    # Paper (Appendix F): trajectory shown ascending (worst first, best last)
+    # so the optimizer sees the best examples most recently in context.
+    # For "relevance" strategy, elements are sorted by ascending similarity
+    # regardless of this setting.
+    trajectory_order: Literal["worst_to_best", "best_to_worst"] = "worst_to_best"
+
+    # Trajectory — stores ALL past (prompt, score) pairs (k=None → unbounded).
+    _trajectory: Optional[PromptTrajectory] = PrivateAttr(default=None)
+    # Lazy-loaded sentence-transformer model (only for trajectory_strategy="relevance").
+    _embedding_model: Optional[Any] = PrivateAttr(default=None)
 
     @property
     def trajectory(self) -> PromptTrajectory:
         if self._trajectory is None:
             metrics = list(dict.fromkeys(self.task_losses.values()))
             self._trajectory = PromptTrajectory(
-                k=self.k,
-                order="best_to_worst",
+                k=None,
+                order=self.trajectory_order,
                 metric_priority=metrics,
             )
         return self._trajectory
+
+    def _get_embedding_model(self) -> Any:
+        """Lazy-load the sentence-transformer model for similarity retrieval.
+
+        Only called when ``trajectory_strategy="relevance"``.  The model is
+        loaded once and reused across all steps.
+
+        Returns:
+            A SentenceTransformer model instance.
+        """
+        if self._embedding_model is None:
+            from sentence_transformers import SentenceTransformer
+            self._embedding_model = SentenceTransformer(self.embedding_model_name)
+        return self._embedding_model
+
+    def _embed_instructions(
+        self,
+        *,
+        instructions: Union[str, Dict[str, str]],
+    ) -> "np.ndarray":
+        """Embed prompt instructions into an L2-normalized vector.
+
+        Args:
+            instructions: Single instruction string or dict mapping
+                task_name -> instruction text.
+
+        Returns:
+            1-D numpy array (L2-normalized) suitable for cosine similarity
+            via dot product.
+        """
+        text = _instructions_to_text(instructions)
+        model = self._get_embedding_model()
+        embedding = model.encode(text, normalize_embeddings=True)
+        return embedding
 
     def _get_algorithm_context(
         self, step: int, batch: Optional[Batch] = None
@@ -675,7 +923,11 @@ class GPO(PromptAlgorithm):
             "loss_functions": loss_functions,
             "top_k_retrieve": self.k,
             "use_textual_feedback": self.use_textual_feedback,
+            "trajectory_strategy": self.trajectory_strategy,
         }
+
+        if self.trajectory_strategy == "relevance":
+            context["embed_fn"] = self._embed_instructions
 
         task_demonstrations = self._require_task_demonstrations()
         if len(task_demonstrations) > 0:
@@ -695,12 +947,26 @@ class GPO(PromptAlgorithm):
         gradients: Dict,
         current_prompt: PromptTemplate,
         new_prompt: PromptTemplate,
+        all_candidates: Optional[List[PromptTemplate]] = None,
+        all_candidate_scores: Optional[List[Dict[Task, List[NumericFeedback]]]] = None,
     ):
-        """Update GPO trajectory with (evaluated_instructions, scores) pair.
+        """Update GPO trajectory with (evaluated_instructions, scores) pairs.
 
-        The trajectory must pair the instructions that were *evaluated* this step
-        (current_prompt) with the scores computed from that evaluation.
+        The trajectory must pair instructions with the scores computed from
+        evaluating those instructions.
+
+        When ``trajectory_strategy="relevance"``, each element is embedded
+        at push time so ``get_most_similar()`` can retrieve by cosine
+        similarity later.
+
+        When multi-candidate generation is active (num_candidates > 1), ALL
+        candidates and their evaluation scores are pushed to the trajectory,
+        matching the GPO paper where all candidates per step enter the history.
+        The current_prompt (which was scored via Steps 1-2) is also added using
+        the feedbacks from this step.
         """
+        use_embeddings = self.trajectory_strategy == "relevance"
+
         numeric_scores: Dict[str, List[NumericFeedback]] = {}
         for task, feedback_list in feedbacks.items():
             task_fbs = [fb for fb in feedback_list if isinstance(fb, NumericFeedback)]
@@ -717,11 +983,33 @@ class GPO(PromptAlgorithm):
             numeric_scores=numeric_scores,
             text_gradients=text_grads_list,
         )
-        self.trajectory.push(element)
+        embedding = (
+            self._embed_instructions(instructions=current_prompt.instruction)
+            if use_embeddings
+            else None
+        )
+        self.trajectory.push(element, embedding=embedding)
+
+        if all_candidates is not None and all_candidate_scores is not None:
+            for cand, cand_scores in zip(all_candidates, all_candidate_scores):
+                cand_ns: Dict[str, List[NumericFeedback]] = {
+                    task.task_name: fbs for task, fbs in cand_scores.items()
+                }
+                cand_element = GPOTrajectoryElement(
+                    instructions=cand.instruction,
+                    numeric_scores=cand_ns,
+                    text_gradients=[],
+                )
+                cand_embedding = (
+                    self._embed_instructions(instructions=cand.instruction)
+                    if use_embeddings
+                    else None
+                )
+                self.trajectory.push(cand_element, embedding=cand_embedding)
 
         if self.verbosity >= 2:
-            print(f"\n[GPO Debug] Trajectory ({len(self.trajectory)}/{self.k}):")
-            print(self.trajectory.get_top_k_str())
+            print(f"\n[GPO Debug] Trajectory ({len(self.trajectory)} total, retrieving top {self.k}):")
+            print(self.trajectory.get_top_k_str(limit=self.k))
 
     def _get_algorithm_state(self) -> Dict[str, Any]:
         """Get GPO algorithm state.
@@ -751,6 +1039,28 @@ class TextGrad(PromptAlgorithm):
     Per the paper's minibatch SGD design, ``loss_batch_size`` and
     ``gradient_batch_size`` MUST both be 1 so that each instance flows through
     the backward pass independently.
+
+    Multi-task strategy:
+        Each of the three LLM-calling stages (loss, gradient, optimizer) can
+        operate in one of two modes:
+
+        ``"separate_tasks"``:
+            K independent LLM calls, one per task.  Each call sees only
+            that task's prediction/feedback/gradient.
+
+        ``"combine_all_tasks"``:
+            1 LLM call covering all K tasks simultaneously.  The call
+            sees predictions/feedback/gradients for every task at once.
+
+        Constraint: once a stage uses ``"combine_all_tasks"``, all
+        downstream stages must also use ``"combine_all_tasks"`` (combined
+        output cannot be split back into per-task pieces).
+
+        Default: ``loss_task_strategy="separate_tasks"``,
+        ``gradient_task_strategy="separate_tasks"``,
+        ``optimizer_task_strategy="combine_all_tasks"`` — matching the
+        current implementation where loss and gradient run per-task but
+        the optimizer produces all instructions in one call.
     """
 
     aliases = ["text-g", "textgrad"]
@@ -759,17 +1069,25 @@ class TextGrad(PromptAlgorithm):
     gradient_computer: Dict[str, Any] = Field(default_factory=lambda: {"name": "textgrad"})
     prompt_optimizer: Dict[str, Any] = Field(default_factory=lambda: {"name": "textgrad"})
 
-    _previous_instructions: Optional[Dict[str, str]] = None
-    _last_predictions: Optional[list] = None
-    _last_ground_truths: Optional[list] = None
+    loss_task_strategy: Literal["separate_tasks", "combine_all_tasks"] = "separate_tasks"
+    gradient_task_strategy: Literal["separate_tasks", "combine_all_tasks"] = "separate_tasks"
+    optimizer_task_strategy: Literal["separate_tasks", "combine_all_tasks"] = "combine_all_tasks"
+
+    _previous_instructions: Optional[Dict[str, str]] = PrivateAttr(default=None)
+    _last_predictions: Optional[list] = PrivateAttr(default=None)
+    _last_ground_truths: Optional[list] = PrivateAttr(default=None)
 
     def post_initialize(self) -> None:
-        """Enforce per-instance loss and gradient computation.
+        """Enforce per-instance batch sizes and validate multi-task strategy.
 
         The original TextGrad paper (Yuksekgonul et al., 2024) computes
         per-instance losses and per-instance backward-pass gradients that are
         then concatenated via ``tg.sum``.  Aggregating multiple samples into a
         single loss or gradient prompt violates this design.
+
+        Multi-task strategy validation: once a stage combines all tasks,
+        all downstream stages must also combine (combined output cannot be
+        split back into per-task pieces).
         """
         if self.loss_batch_size != 1:
             raise ValueError(
@@ -783,6 +1101,26 @@ class TextGrad(PromptAlgorithm):
                 f"Each instance must receive its own backward-pass gradient via "
                 f"the ∇_LLM(variable, successor, ∂L/∂successor) operator."
             )
+
+        _COMBINE = "combine_all_tasks"
+        _SEPARATE = "separate_tasks"
+
+        if self.loss_task_strategy == _COMBINE:
+            if self.gradient_task_strategy != _COMBINE:
+                raise ValueError(
+                    f"loss_task_strategy='{COMBINE_ALL_TASKS}' produces combined "
+                    f"multi-task feedback that cannot be split back into per-task "
+                    f"pieces. gradient_task_strategy must also be '{COMBINE_ALL_TASKS}' "
+                    f"(got '{self.gradient_task_strategy}')."
+                )
+        if self.gradient_task_strategy == _COMBINE:
+            if self.optimizer_task_strategy != _COMBINE:
+                raise ValueError(
+                    f"gradient_task_strategy='{COMBINE_ALL_TASKS}' produces combined "
+                    f"multi-task gradients that cannot be split back into per-task "
+                    f"pieces. optimizer_task_strategy must also be '{COMBINE_ALL_TASKS}' "
+                    f"(got '{self.optimizer_task_strategy}')."
+                )
 
     def train(
         self,
@@ -990,6 +1328,9 @@ class TextGrad(PromptAlgorithm):
             "step": step,
             "loss_functions": loss_functions,
             "input_col_labels": self._require_input_col_labels(),
+            "loss_task_strategy": self.loss_task_strategy,
+            "gradient_task_strategy": self.gradient_task_strategy,
+            "optimizer_task_strategy": self.optimizer_task_strategy,
         }
 
         if self._previous_instructions is not None:
@@ -1007,6 +1348,8 @@ class TextGrad(PromptAlgorithm):
         gradients: Dict,
         current_prompt: PromptTemplate,
         new_prompt: PromptTemplate,
+        all_candidates: Optional[List[PromptTemplate]] = None,
+        all_candidate_scores: Optional[List[Dict[Task, List[NumericFeedback]]]] = None,
     ):
         instructions = new_prompt.instruction
         self._previous_instructions = instructions
@@ -1045,10 +1388,10 @@ class PE2(PromptAlgorithm):
     max_prompt_tokens: int = 50
     step_size: Optional[int] = None
 
-    _pe2_conversation: Optional[Dict[str, str]] = None
-    _previous_instructions: Optional[Dict[str, str]] = None
-    _last_predictions: Optional[list] = None
-    _last_ground_truths: Optional[list] = None
+    _pe2_conversation: Optional[Dict[str, str]] = PrivateAttr(default=None)
+    _previous_instructions: Optional[Dict[str, str]] = PrivateAttr(default=None)
+    _last_predictions: Optional[list] = PrivateAttr(default=None)
+    _last_ground_truths: Optional[list] = PrivateAttr(default=None)
 
     def _get_algorithm_context(
         self, step: int, batch: Optional[Batch] = None
@@ -1289,6 +1632,8 @@ class PE2(PromptAlgorithm):
         gradients: Dict,
         current_prompt: PromptTemplate,
         new_prompt: PromptTemplate,
+        all_candidates: Optional[List[PromptTemplate]] = None,
+        all_candidate_scores: Optional[List[Dict[Task, List[NumericFeedback]]]] = None,
     ):
         instructions = new_prompt.instruction
         self._previous_instructions = instructions

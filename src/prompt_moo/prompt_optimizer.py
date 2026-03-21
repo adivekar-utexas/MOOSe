@@ -17,7 +17,7 @@ from .data_structures import Batch, DatasetSample, OptimizerResult, Task, TextGr
 from .llm_utils import apply_prompt_suffix
 from .prompt_template_utils import PromptTemplate
 from .prompt_trajectory import PromptTrajectory
-from .types import strip_smart_quotes, extract_instructions_json
+from .types import COMBINE_ALL_TASKS, SEPARATE_TASKS, strip_smart_quotes, extract_instructions_json
 
 # Export validator for use when creating LLM pools
 __all__ = [
@@ -447,8 +447,25 @@ class GPOOptimizer(PromptOptimizer):
 
         update_percentage = self._calculate_step_size(step=step, **kwargs)
 
-        top_k_elements = trajectory.get_topk()
-        top_k_text = trajectory.get_top_k_str()
+        top_k_retrieve: Optional[int] = kwargs.get("top_k_retrieve")
+        trajectory_strategy: str = kwargs.get("trajectory_strategy", "importance")
+
+        if trajectory_strategy == "relevance":
+            embed_fn = kwargs.get("embed_fn")
+            if embed_fn is None:
+                raise ValueError(
+                    "[GPOOptimizer] trajectory_strategy='relevance' requires "
+                    "'embed_fn' in kwargs (set by GPO._get_algorithm_context)."
+                )
+            query_embedding = embed_fn(instructions=current_prompt.instruction)
+            top_k_elements = trajectory.get_most_similar(
+                query_embedding=query_embedding,
+                limit=top_k_retrieve or 7,
+            )
+        else:
+            top_k_elements = trajectory.get_topk(limit=top_k_retrieve)
+
+        top_k_text = "\n".join([str(e) for e in top_k_elements])
 
         use_textual = kwargs.get("use_textual_feedback", False)
         has_llm_gradients = use_textual and any(
@@ -603,7 +620,7 @@ class TextGradOptimizer(PromptOptimizer):
 
     - ``<ROLE>``: the role of the variable being improved
     - ``<VARIABLE>``: the current instruction text for each task
-    - ``<CONTEXT>``: a concrete forward-pass example (``<LM_SYSTEM_PROMPT>``,
+    - ``<CONTEXT>``: concrete forward-pass examples (``<LM_SYSTEM_PROMPT>``,
       ``<LM_INPUT>``, ``<LM_OUTPUT>``) so the optimizer understands how the
       prompt is actually used
     - ``<FEEDBACK>``: the concatenated per-instance textual gradients
@@ -612,9 +629,192 @@ class TextGradOptimizer(PromptOptimizer):
     ``tg.sum``), matching the paper: "gradients propagating from multiple
     instances are concatenated together, thus the optimizer sees all of the
     feedback."
+
+    Multi-task strategy (``optimizer_task_strategy`` in kwargs):
+        ``"combine_all_tasks"`` (default): 1 optimizer call producing a dict
+            of all task instructions simultaneously.
+        ``"separate_tasks"``: K independent optimizer calls, each updating
+            one task's instruction.  Each call sees only that task's
+            gradients and produces a single instruction string.
     """
 
     aliases: ClassVar[List[str]] = ["textgrad"]
+
+    def optimize(
+        self,
+        gradients: Dict[Task, List[TextGradient]],
+        current_prompt: PromptTemplate,
+        tasks: List[Task],
+        llm_pool: Any,
+        verbosity: int = 1,
+        **kwargs: Dict[str, Any],
+    ) -> OptimizerResult:
+        """Override to support separate_tasks mode with K independent calls."""
+        strategy: str = kwargs.get("optimizer_task_strategy", COMBINE_ALL_TASKS)
+        if strategy not in (SEPARATE_TASKS, COMBINE_ALL_TASKS):
+            raise ValueError(
+                f"TextGradOptimizer: unknown optimizer_task_strategy={strategy!r}. "
+                f"Must be {SEPARATE_TASKS!r} or {COMBINE_ALL_TASKS!r}."
+            )
+
+        if strategy == SEPARATE_TASKS:
+            return self._optimize_separate(
+                gradients=gradients,
+                current_prompt=current_prompt,
+                tasks=tasks,
+                llm_pool=llm_pool,
+                verbosity=verbosity,
+                **kwargs,
+            )
+        return super().optimize(
+            gradients=gradients,
+            current_prompt=current_prompt,
+            tasks=tasks,
+            llm_pool=llm_pool,
+            verbosity=verbosity,
+            **kwargs,
+        )
+
+    def _optimize_separate(
+        self,
+        *,
+        gradients: Dict[Task, List[TextGradient]],
+        current_prompt: PromptTemplate,
+        tasks: List[Task],
+        llm_pool: Any,
+        verbosity: int,
+        **kwargs: Dict[str, Any],
+    ) -> OptimizerResult:
+        """Separate-tasks mode: K independent optimizer calls.
+
+        Each call receives only one task's gradients and the <CONTEXT> with
+        that task's forward-pass data.  Produces one instruction per call.
+        Results are merged into a single OptimizerResult with all tasks.
+        """
+        predictions = kwargs.get("predictions")
+        ground_truths = kwargs.get("ground_truths")
+        if predictions is None:
+            raise ValueError(
+                "TextGradOptimizer separate_tasks mode requires 'predictions' in kwargs "
+                "to build per-task <CONTEXT> blocks."
+            )
+        if ground_truths is None:
+            raise ValueError(
+                "TextGradOptimizer separate_tasks mode requires 'ground_truths' in kwargs "
+                "to build per-task <CONTEXT> blocks."
+            )
+        input_col_labels: Dict[str, str] = kwargs.get("input_col_labels", {})
+
+        all_meta_prompts: List[str] = []
+        all_new_instructions: Dict[str, str] = {}
+
+        for task in tasks:
+            task_gradients = gradients.get(task, [])
+            meta_prompt = self._create_single_task_meta_prompt(
+                gradients=task_gradients,
+                task=task,
+                current_prompt=current_prompt,
+                predictions=predictions,
+                ground_truths=ground_truths,
+                input_col_labels=input_col_labels,
+            )
+            all_meta_prompts.append(meta_prompt)
+
+        from .llm_utils import apply_prompt_suffix
+
+        cfg = promptmoo_config.defaults
+        prompts_to_send = apply_prompt_suffix(all_meta_prompts, llm_pool)
+        responses = llm_pool.call_llm_batch(
+            prompts=prompts_to_send,
+            verbosity=verbosity,
+        ).result(timeout=cfg.batch_invocation_timeout)
+
+        if len(responses) != len(tasks):
+            raise ValueError(
+                f"TextGradOptimizer separate_tasks: expected {len(tasks)} responses, "
+                f"got {len(responses)}"
+            )
+
+        for task, response in zip(tasks, responses):
+            instruction = str(response).strip()
+            instruction = strip_smart_quotes(instruction)
+            if len(instruction) == 0:
+                instruction = task.task_instruction
+            all_new_instructions[task.task_name] = instruction
+
+        updated_tasks = []
+        for task in tasks:
+            updated_tasks.append(
+                Task(
+                    task_name=task.task_name,
+                    task_description=task.task_description,
+                    task_instruction=all_new_instructions[task.task_name],
+                    gt_col=task.gt_col,
+                )
+            )
+
+        new_prompt = PromptTemplate.of(
+            "multi",
+            skeleton=current_prompt.skeleton,
+            instruction=all_new_instructions,
+            tasks=updated_tasks,
+        )
+
+        combined_meta = "\n\n---\n\n".join(all_meta_prompts)
+        return OptimizerResult(
+            new_prompt=new_prompt,
+            meta_prompt=combined_meta,
+            raw_response=str(all_new_instructions),
+        )
+
+    def _create_single_task_meta_prompt(
+        self,
+        *,
+        gradients: List[TextGradient],
+        task: Task,
+        current_prompt: PromptTemplate,
+        predictions: List[Any],
+        ground_truths: List[Any],
+        input_col_labels: Dict[str, str],
+    ) -> str:
+        """Build an optimizer prompt for a single task (separate_tasks mode).
+
+        The prompt targets one task's instruction as the <VARIABLE>, includes
+        only that task's gradients in <FEEDBACK>, and shows the full context.
+        """
+        current_instructions = current_prompt.instruction
+        current_instr = current_instructions.get(task.task_name, task.task_instruction)
+
+        gradient_text = "\n".join(f"  - {g.gradient_text}" for g in gradients)
+
+        context_block = self._build_context_block(
+            predictions=predictions,
+            ground_truths=ground_truths,
+            prompt_template=current_prompt,
+            input_col_labels=input_col_labels,
+        )
+
+        return f"""You are part of an optimization system that improves text. You will receive feedback and use it to improve the variable. Pay attention to the role description and context.
+
+<ROLE>instruction for the '{task.task_name}' task in the system prompt to a language model</ROLE>
+
+The task LLM receives the following prompt template (the instruction section is what you are optimizing):
+---
+{current_prompt.to_template_str() if hasattr(current_prompt, "to_template_str") else current_prompt.to_str()}
+---
+
+**Current Instruction (the <VARIABLE> to improve):**
+<VARIABLE>{current_instr}</VARIABLE>
+
+{context_block}
+
+<FEEDBACK>
+{gradient_text}
+</FEEDBACK>
+
+Improve the instruction using the feedback provided in <FEEDBACK> tags.
+Output ONLY the improved instruction text for '{task.task_name}'. Do not include JSON, quotes, or any other formatting.
+""".strip()
 
     def create_meta_prompt(
         self,
@@ -624,6 +824,7 @@ class TextGradOptimizer(PromptOptimizer):
         tasks: List[Task],
         **kwargs: Dict[str, Any],
     ) -> str:
+        """Build the combine_all_tasks meta-prompt (default mode)."""
         predictions = kwargs.get("predictions", [])
         ground_truths = kwargs.get("ground_truths", [])
         input_col_labels: Dict[str, str] = kwargs.get("input_col_labels", {})
@@ -717,41 +918,50 @@ The JSON structure should be:
     @staticmethod
     def _build_context_block(
         *,
-        predictions: list,
-        ground_truths: list,
+        predictions: List[Any],
+        ground_truths: List[Any],
         prompt_template: PromptTemplate,
         input_col_labels: Dict[str, str],
     ) -> str:
-        """Build a <CONTEXT> block showing one concrete forward-pass example.
+        """Build a <CONTEXT> block showing all forward-pass conversations.
 
         The paper's TGD optimizer prompt includes the full conversation
         (<LM_SYSTEM_PROMPT>, <LM_INPUT>, <LM_OUTPUT>) so the optimizer can
-        see how the prompt was actually used.  We show the first available
-        example.
+        see how the prompt was actually used.  We show the system prompt
+        once, then every (input, output) pair so the optimizer can ground
+        each piece of per-instance feedback in the corresponding data.
         """
         if len(predictions) == 0 or len(ground_truths) == 0:
             return ""
 
-        pred = predictions[0]
-        gt = ground_truths[0]
+        lines = ["<CONTEXT>", ""]
 
-        lines = ["<CONTEXT>", "", "Here is a representative conversation:", ""]
         lines.append(f"<LM_SYSTEM_PROMPT>\n{prompt_template.to_str()}\n</LM_SYSTEM_PROMPT>")
         lines.append("")
 
-        lines.append("<LM_INPUT>")
-        for col, val in gt.inputs.items():
-            label = input_col_labels.get(col, col)
-            text = str(val)
-            lines.append(f"{label}: {text}")
-        lines.append("</LM_INPUT>")
-        lines.append("")
+        num_examples = min(len(predictions), len(ground_truths))
+        for idx in range(num_examples):
+            pred = predictions[idx]
+            gt = ground_truths[idx]
 
-        lines.append("<LM_OUTPUT>")
-        for task_name, val in pred.task_outputs.items():
-            lines.append(f"{task_name}: {val}")
-        lines.append("</LM_OUTPUT>")
-        lines.append("")
+            if num_examples > 1:
+                lines.append(f"--- Conversation {idx + 1}/{num_examples} ---")
+                lines.append("")
+
+            lines.append("<LM_INPUT>")
+            for col, val in gt.inputs.items():
+                label = input_col_labels.get(col, col)
+                text = str(val)
+                lines.append(f"{label}: {text}")
+            lines.append("</LM_INPUT>")
+            lines.append("")
+
+            lines.append("<LM_OUTPUT>")
+            for task_name, val in pred.task_outputs.items():
+                lines.append(f"{task_name}: {val}")
+            lines.append("</LM_OUTPUT>")
+            lines.append("")
+
         lines.append("</CONTEXT>")
 
         return "\n".join(lines)
