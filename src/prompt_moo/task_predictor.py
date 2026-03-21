@@ -24,6 +24,9 @@ __all__ = ["TaskPredictor", "StandardTaskPredictor", "validate_task_response"]
 def parse_task_response(response: str, **context) -> dict:
     """Parse JSON from LLM response.
 
+    Handles clean JSON, preamble/postamble text, code fences, and
+    escaped ``{{``/``}}`` braces from f-string template echo.
+
     Args:
         response: Raw LLM response text
 
@@ -44,18 +47,33 @@ def parse_task_response(response: str, **context) -> dict:
     if not isinstance(response, str):
         response = str(response)
 
-    # Extract JSON block from response
-    response = response.strip().replace("{{", "{").replace("}}", "}")
-    start = response.find("{")
-    end = response.rfind("}") + 1
+    text = response.strip()
+
+    # Strip markdown code fences if present
+    import re
+    fence_match = re.search(r"```(?:json)?\s*\n?(.*?)\n?\s*```", text, re.DOTALL)
+    if fence_match is not None:
+        inner = fence_match.group(1).strip()
+        if len(inner) > 0 and "{" in inner:
+            text = inner
+
+    start = text.find("{")
+    end = text.rfind("}") + 1
 
     if start == -1 or end == 0:
         raise ValueError(f"No JSON found in response:\n{response}")
 
-    json_str = strip_smart_quotes(response[start:end])
+    json_str = strip_smart_quotes(text[start:end])
 
     try:
         return json.loads(json_str)
+    except json.JSONDecodeError:
+        pass
+
+    # Fallback: try replacing escaped braces from template echo
+    fallback = json_str.replace("{{", "{").replace("}}", "}")
+    try:
+        return json.loads(fallback)
     except (json.JSONDecodeError, ValueError) as e:
         raise ValueError(
             f"Failed to parse JSON: {format_exception_msg(e)}.\nResponse:\n{response}"
@@ -76,15 +94,42 @@ def validate_task_response(result: str, **context) -> bool:
         return False
 
     try:
-        start = result.find("{")
-        end = result.rfind("}") + 1
-        if start == -1 or end == 0:
-            return False
-        json_str = result[start:end].replace("{{", "{").replace("}}", "}")
-        json.loads(json_str)
+        parse_task_response(result)
         return True
-    except (json.JSONDecodeError, ValueError):
+    except (ValueError, json.JSONDecodeError):
         return False
+
+
+def _extract_numeric_outputs(parsed: dict) -> dict:
+    """Extract numeric task scores from a parsed JSON dict.
+
+    Handles:
+    - int/float values (normal case): kept as-is
+    - String integers ("5"): coerced to int
+    - String floats ("4.5"): coerced to float
+    - Booleans: excluded (bool is subclass of int in Python)
+    - Strings, nulls, dicts: excluded
+    """
+    result = {}
+    for k, v in parsed.items():
+        if isinstance(v, bool):
+            continue
+        if isinstance(v, (int, float)):
+            result[k] = v
+            continue
+        if isinstance(v, str):
+            v_stripped = v.strip()
+            try:
+                result[k] = int(v_stripped)
+                continue
+            except ValueError:
+                pass
+            try:
+                result[k] = float(v_stripped)
+                continue
+            except ValueError:
+                pass
+    return result
 
 
 class TaskPredictor(Typed, Registry, ABC):
@@ -185,14 +230,9 @@ class StandardTaskPredictor(TaskPredictor):
             results.append(
                 PredictionResult(
                     sample_id=sample.sample_id,
-                    # task_outputs=outputs.get("scores", {})
-                    # if isinstance(outputs, dict)
-                    # else {},
-                    task_outputs={
-                        k: v for k, v in outputs.items() if isinstance(v, (int, float))
-                    },
+                    task_outputs=_extract_numeric_outputs(outputs),
                     raw_response=response,
-                    prompt=prompt,  # Store the LLM input for observability
+                    prompt=prompt,
                 )
             )
         if num_failed_parsing >= len(batch.samples) * failure_tolerance:

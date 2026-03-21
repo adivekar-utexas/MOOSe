@@ -239,7 +239,7 @@ class TestTextGradGradientPrompt:
         prompt = self._build_gradient_prompt()
         assert "<LM_SYSTEM_PROMPT>" in prompt
         assert "</LM_SYSTEM_PROMPT>" in prompt
-        assert SKELETON[:30] in prompt, "Gradient prompt must include the prompt template"
+        assert SKELETON in prompt, "Gradient prompt must include the prompt template"
 
     def test_gradient_prompt_contains_lm_input(self):
         prompt = self._build_gradient_prompt()
