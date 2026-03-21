@@ -275,6 +275,11 @@ class ObservabilityManager:
                     ) from e
             elif key == "batch":
                 continue
+            elif key == "task_demonstrations":
+                if value is not None and len(value) > 0:
+                    serialized_context["task_demonstrations"] = [
+                        s.model_dump() for s in value
+                    ]
             else:
                 serialized_context[key] = value
 

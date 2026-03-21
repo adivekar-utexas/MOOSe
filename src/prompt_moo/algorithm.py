@@ -78,6 +78,12 @@ class PromptAlgorithm(Typed, Registry, ABC):
     # Tasks
     tasks: List[Task]
 
+    # Task demonstrations: (input, ground_truth) examples sampled from the
+    # training set and shown to the optimizer LLM so it understands how the
+    # prompt is applied.  Default 0 means no demonstrations (backward compat).
+    # GPO sets this to 3 following the paper.
+    num_task_demonstrations: int = 0
+
     def train(
         self,
         dataset: Dataset,
@@ -156,6 +162,11 @@ class PromptAlgorithm(Typed, Registry, ABC):
                 # Sample batch
                 batch = self._sample_batch(data=train_data, dataset=dataset, step=step)
                 observer.log_batch(batch)
+
+                # Sample task demonstrations (excluded from batch) for optimizer context
+                self._task_demonstrations = self._sample_task_demonstrations(
+                    data=train_data, dataset=dataset, batch=batch, step=step,
+                )
 
                 step_prefix = f"[Step {step + 1}/{self.steps}]"
 
@@ -376,6 +387,50 @@ class PromptAlgorithm(Typed, Registry, ABC):
 
         return Batch(step=step, samples=samples)
 
+    def _sample_task_demonstrations(
+        self,
+        *,
+        data: pd.DataFrame,
+        dataset: Dataset,
+        batch: Batch,
+        step: int,
+    ) -> List[DatasetSample]:
+        """Sample task demonstrations from the training set, excluding the current batch.
+
+        These are (input, ground_truth) pairs shown to the optimizer LLM so it
+        understands how the prompt is applied to real data.  The GPO paper uses
+        3 such examples (Appendix A: "we randomly sample 3 examples from the
+        dataset and fill them into the meta-prompt of the prompt optimizer").
+
+        Returns an empty list when ``num_task_demonstrations == 0``.
+        """
+        if self.num_task_demonstrations <= 0:
+            return []
+
+        batch_sample_ids = {s.sample_id for s in batch.samples}
+
+        shuffled = data.sample(frac=1, random_state=step + 10_000).reset_index(drop=True)
+
+        demos: List[DatasetSample] = []
+        for idx, row in shuffled.iterrows():
+            if len(demos) >= self.num_task_demonstrations:
+                break
+            sample_id = f"step{step}_demo{idx}"
+            if sample_id in batch_sample_ids:
+                continue
+
+            inputs = {col: row[col] for col in dataset.input_cols if col in row}
+            ground_truths = {col: row[col] for col in dataset.gt_cols if col in row}
+            demos.append(
+                DatasetSample(
+                    sample_id=sample_id,
+                    inputs=inputs,
+                    ground_truths=ground_truths,
+                )
+            )
+
+        return demos
+
     def evaluate(
         self,
         dataset: Dataset,
@@ -592,6 +647,10 @@ class GPO(PromptAlgorithm):
     use_warmup: bool = False  # Paper: "the warmup strategy does not yield improvement"
     task_losses: Dict[str, str] = Field(default_factory=dict)
 
+    # Paper: "we randomly sample 3 examples from the dataset and fill them
+    # into the meta-prompt of the prompt optimizer" (Appendix A)
+    num_task_demonstrations: int = 3
+
     # Paper-faithful default: no LLM-generated textual feedback or gradients.
     # Set True to enable the hybrid mode (Loss LLM + Gradient LLM).
     use_textual_feedback: bool = False
@@ -637,6 +696,10 @@ class GPO(PromptAlgorithm):
             "top_k_retrieve": self.k,
             "use_textual_feedback": self.use_textual_feedback,
         }
+
+        task_demonstrations = getattr(self, "_task_demonstrations", None)
+        if task_demonstrations is not None and len(task_demonstrations) > 0:
+            context["task_demonstrations"] = task_demonstrations
 
         if batch is not None:
             context["batch"] = batch

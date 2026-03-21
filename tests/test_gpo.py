@@ -158,6 +158,16 @@ class TestGPOPaperDefaults:
         )
         assert gpo.use_textual_feedback is False
 
+    def test_num_task_demonstrations_defaults_to_3(self):
+        from prompt_moo.algorithm import GPO
+
+        gpo = GPO(
+            task_llm=None, optimizer_llm=None, tasks=TASKS,
+            steps=1, batch_size=2, loss_batch_size=2, gradient_batch_size=2,
+            eval_every=1, name="t", task_losses=TASK_LOSSES,
+        )
+        assert gpo.num_task_demonstrations == 3
+
     def test_algorithm_context_propagates_defaults(self):
         from prompt_moo.algorithm import GPO
 
@@ -265,7 +275,9 @@ class TestGPOGradientComputer:
 class TestGPOOptimizerMetaPrompt:
     """GPO optimizer meta-prompt matches the paper: trajectory + edit distance."""
 
-    def _build_meta_prompt(self, *, use_textual_feedback: bool = False) -> str:
+    def _build_meta_prompt(
+        self, *, use_textual_feedback: bool = False, include_demos: bool = False
+    ) -> str:
         from prompt_moo.prompt_optimizer import GPOOptimizer
 
         optimizer = GPOOptimizer()
@@ -287,7 +299,7 @@ class TestGPOOptimizerMetaPrompt:
             )],
         }
 
-        return optimizer.create_meta_prompt(
+        kwargs = dict(
             gradients=gradients,
             current_prompt=_make_prompt_template(),
             tasks=TASKS,
@@ -299,7 +311,12 @@ class TestGPOOptimizerMetaPrompt:
             initial_step_size=25,
             final_step_size=5,
             use_textual_feedback=use_textual_feedback,
+            input_col_labels=INPUT_COL_LABELS,
         )
+        if include_demos:
+            kwargs["task_demonstrations"] = _make_samples()[:2]
+
+        return optimizer.create_meta_prompt(**kwargs)
 
     def test_default_omits_gradient_section(self):
         meta = self._build_meta_prompt(use_textual_feedback=False)
@@ -322,6 +339,17 @@ class TestGPOOptimizerMetaPrompt:
         meta = self._build_meta_prompt(use_textual_feedback=True)
         assert "Gradients / Improvement suggestions" in meta
         assert "Add calibration guidance" in meta
+
+    def test_meta_prompt_includes_task_demonstrations(self):
+        meta = self._build_meta_prompt(include_demos=True)
+        assert "exemplars" in meta.lower() or "example" in meta.lower()
+        assert "The cat sat." in meta or "Cat sat." in meta
+        assert "fluency:" in meta.lower()
+        assert "consistency:" in meta.lower()
+
+    def test_meta_prompt_without_demos_has_no_examples_section(self):
+        meta = self._build_meta_prompt(include_demos=False)
+        assert "exemplars" not in meta.lower() or "Example 1:" not in meta
 
 
 # -----------------------------------------------------------------------
@@ -540,6 +568,9 @@ class TestGPOE2E:
             )
             assert "%" in meta_prompt, "Meta-prompt should contain edit distance %"
             assert "Carefully analyze the previous prompts" in meta_prompt
+            assert "exemplar" in meta_prompt.lower() or "example" in meta_prompt.lower(), (
+                f"Step {step_num}: GPO meta-prompt should contain task demonstrations"
+            )
 
             new_instr = pu_data["new_instruction"]
             assert "fluency" in new_instr

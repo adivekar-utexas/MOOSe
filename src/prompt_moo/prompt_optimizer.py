@@ -13,7 +13,7 @@ from morphic import Registry, Typed
 from morphic.typed import format_exception_msg
 
 from .config import promptmoo_config
-from .data_structures import Batch, OptimizerResult, Task, TextGradient
+from .data_structures import Batch, DatasetSample, OptimizerResult, Task, TextGradient
 from .llm_utils import apply_prompt_suffix
 from .prompt_template_utils import PromptTemplate
 from .prompt_trajectory import PromptTrajectory
@@ -433,6 +433,13 @@ Your primary goal is to incorporate the improvement suggestions above. You may m
 Preserve aspects that are working well, but remove or rewrite aspects that are causing errors.
 """
 
+        task_demos: List[DatasetSample] = kwargs.get("task_demonstrations", [])
+        demos_section = self._format_task_demonstrations(
+            demonstrations=task_demos,
+            tasks=tasks,
+            input_col_labels=kwargs.get("input_col_labels", {}),
+        )
+
         example_instruction = ",\n".join(
             [
                 f'        "{task.task_name}": "Improved instruction for {task.task_name} based on all the things provided to you in this prompt."'
@@ -450,7 +457,7 @@ The task LLM receives the following prompt template (the instruction section is 
 
 Below is the **Top-{len(top_k_elements)} Trajectory** (past best prompts and their scores):
 {top_k_text}
-{gradient_section}
+{demos_section}{gradient_section}
 Carefully analyze the previous prompts and their scores, and write a new improved prompt.
 Update only about **{update_percentage}%** of the words from the current instruction for each task.
 
@@ -510,6 +517,48 @@ The JSON structure should be:
             gtext = " ".join(g.gradient_text for g in grad_list)
             formatted.append(f"Task {task.task_name}: {gtext}")
         return "\n".join(formatted)
+
+    @staticmethod
+    def _format_task_demonstrations(
+        *,
+        demonstrations: List[DatasetSample],
+        tasks: List[Task],
+        input_col_labels: Dict[str, str],
+    ) -> str:
+        """Format task demonstrations for the meta-prompt.
+
+        Follows the GPO paper's format: shows (input, expected output) pairs so
+        the optimizer LLM understands how the prompt is applied to real data.
+        Returns an empty string when no demonstrations are available.
+        """
+        if len(demonstrations) == 0:
+            return ""
+
+        lines = [
+            "The following exemplars show how the prompt is applied to real data. "
+            "The input is what the task LLM receives (after the prompt), and the "
+            "output is the expected correct answer.",
+            "",
+        ]
+        for i, demo in enumerate(demonstrations, 1):
+            lines.append(f"Example {i}:")
+            lines.append("  Input:")
+            for col, val in demo.inputs.items():
+                label = input_col_labels.get(col, col)
+                text = str(val)
+                if len(text) > 200:
+                    text = text[:200] + "..."
+                lines.append(f"    {label}: {text}")
+            lines.append("  Expected output:")
+            gt_parts = []
+            for task in tasks:
+                gt_val = demo.ground_truths.get(task.task_name)
+                if gt_val is not None:
+                    gt_parts.append(f"{task.task_name}: {gt_val}")
+            lines.append(f"    {', '.join(gt_parts)}")
+            lines.append("")
+
+        return "\n".join(lines) + "\n"
 
 
 class TextGradOptimizer(PromptOptimizer):
