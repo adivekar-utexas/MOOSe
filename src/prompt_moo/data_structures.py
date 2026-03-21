@@ -53,13 +53,6 @@ class Task(Typed):  # Subclassing Typed makes Task immutable
     def __str__(self) -> str:
         return f"Task name: {self.task_name}\nTask description: {self.task_description}\nTask instruction: {self.task_instruction}"
 
-    def to_dict(self) -> Dict[str, str]:
-        return {
-            "task_name": self.task_name,
-            "task_description": self.task_description,
-            "task_instruction": self.task_instruction,
-        }
-
 
 class DatasetSample(Typed):
     """Single sample from dataset with inputs and ground truths.

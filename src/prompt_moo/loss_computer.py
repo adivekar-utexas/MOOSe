@@ -67,7 +67,11 @@ class LossComputer(Typed, Registry, ABC):
         llm_pool: Optional[Any],
         loss_batch_size: int,
         verbosity: int = 1,
-        **kwargs: Dict[str, Any],
+        *,
+        loss_functions: Optional[Dict[str, Dict[str, Any]]] = None,
+        input_col_labels: Optional[Dict[str, str]] = None,
+        loss_task_strategy: Optional[str] = None,
+        **kwargs: Any,
     ) -> Dict[Task, List[Union[NumericFeedback, TextualFeedback]]]:
         """Compute feedback for predictions.
 
@@ -80,7 +84,11 @@ class LossComputer(Typed, Registry, ABC):
             llm_pool: Optional LLM pool for computing textual feedback
             loss_batch_size: Batch size for grouping predictions/samples
             verbosity: 0=silent, 1=default, 2=detailed, 3=debug (with LLM I/O)
-            **kwargs: Algorithm-specific context (e.g., loss_functions config)
+            loss_functions: Dict mapping task_name to loss function config
+            input_col_labels: Dict mapping column names to display labels
+            loss_task_strategy: Multi-task loss strategy (e.g., "separate_tasks",
+                "combine_all_tasks")
+            **kwargs: Algorithm-specific context
 
         Returns:
             Dict with:
@@ -104,7 +112,11 @@ class TaskLevelLossComputer(LossComputer):
         llm_pool: Optional[Any],
         loss_batch_size: int,
         verbosity: int = 1,
-        **kwargs,
+        *,
+        loss_functions: Optional[Dict[str, Dict[str, Any]]] = None,
+        input_col_labels: Optional[Dict[str, str]] = None,
+        loss_task_strategy: Optional[str] = None,
+        **kwargs: Any,
     ) -> Dict[Task, List[Union[NumericFeedback, TextualFeedback]]]:
         """Compute losses independently for each task.
 
@@ -116,15 +128,17 @@ class TaskLevelLossComputer(LossComputer):
             llm_pool: Optional LLM for textual feedback
             loss_batch_size: Loss batch size
             verbosity: 0=silent, 1=default, 2=detailed, 3=debug (with LLM I/O)
-            **kwargs: Must contain 'loss_functions' dict mapping task_name to config
+            loss_functions: Dict mapping task_name to loss function config
+            input_col_labels: Dict mapping column names to display labels (unused)
+            loss_task_strategy: Multi-task loss strategy (unused)
+            **kwargs: Additional algorithm-specific context
 
         Returns:
             Dict mapping task_name to list of feedback objects
         """
-        loss_functions = kwargs.get("loss_functions")
         if loss_functions is None:
             raise ValueError(
-                f"{self.__class__.__name__}.compute() requires 'loss_functions' in kwargs"
+                f"{self.__class__.__name__}.compute() requires 'loss_functions'"
             )
         result = {}
 
@@ -395,7 +409,11 @@ class OPROLossComputer(LossComputer):
         llm_pool: Optional[Any],
         loss_batch_size: int,
         verbosity: int = 1,
-        **kwargs,
+        *,
+        loss_functions: Optional[Dict[str, Dict[str, Any]]] = None,
+        input_col_labels: Optional[Dict[str, str]] = None,
+        loss_task_strategy: Optional[str] = None,
+        **kwargs: Any,
     ) -> Dict[Task, List[Union[NumericFeedback, TextualFeedback]]]:
         """Compute only numeric losses for OPRO.
 
@@ -407,7 +425,10 @@ class OPROLossComputer(LossComputer):
             llm_pool: Unused (OPRO doesn't use textual feedback)
             loss_batch_size: Batch size for processing predictions
             verbosity: 0=silent, 1=default, 2=detailed, 3=debug (with LLM I/O)
-            **kwargs: Must contain 'loss_functions' dict
+            loss_functions: Dict mapping task_name to loss function config
+            input_col_labels: Dict mapping column names to display labels (unused)
+            loss_task_strategy: Multi-task loss strategy (unused)
+            **kwargs: Additional algorithm-specific context
 
         Returns:
             Dict mapping task_name to list of NumericFeedback objects
@@ -416,10 +437,9 @@ class OPROLossComputer(LossComputer):
         if llm_pool is not None:
             pass  # Ignore, don't assert to allow flexibility
 
-        loss_functions = kwargs.get("loss_functions")
         if loss_functions is None:
             raise ValueError(
-                f"{self.__class__.__name__}.compute() requires 'loss_functions' in kwargs"
+                f"{self.__class__.__name__}.compute() requires 'loss_functions'"
             )
         result = {}
 
@@ -476,7 +496,11 @@ class GPOLossComputer(LossComputer):
         llm_pool: Optional[Any],
         loss_batch_size: int,
         verbosity: int = 1,
-        **kwargs,
+        *,
+        loss_functions: Optional[Dict[str, Dict[str, Any]]] = None,
+        input_col_labels: Optional[Dict[str, str]] = None,
+        loss_task_strategy: Optional[str] = None,
+        **kwargs: Any,
     ) -> Dict[Task, List[Union[NumericFeedback, TextualFeedback]]]:
         """
         Compute feedback for GPO
@@ -484,10 +508,9 @@ class GPOLossComputer(LossComputer):
         - Textual feedback if llm_pool is provided and enabled for that task
         """
 
-        loss_functions = kwargs.get("loss_functions")
         if loss_functions is None:
             raise ValueError(
-                f"{self.__class__.__name__}.compute() requires 'loss_functions' in kwargs"
+                f"{self.__class__.__name__}.compute() requires 'loss_functions'"
             )
         if verbosity >= 2:
             print(loss_functions)
@@ -584,15 +607,19 @@ class PE2LossComputer(LossComputer):
         predictions: List[PredictionResult],
         ground_truths: List[DatasetSample],
         tasks: List[Task],
+        prompt_template: PromptTemplate,
         llm_pool: Optional[Any],
         loss_batch_size: int,
         verbosity: int = 1,
-        **kwargs,
+        *,
+        loss_functions: Optional[Dict[str, Dict[str, Any]]] = None,
+        input_col_labels: Optional[Dict[str, str]] = None,
+        loss_task_strategy: Optional[str] = None,
+        **kwargs: Any,
     ) -> Dict[Task, List[Union[NumericFeedback, TextualFeedback]]]:
-        loss_functions = kwargs.get("loss_functions")
         if loss_functions is None:
             raise ValueError(
-                f"{self.__class__.__name__}.compute() requires 'loss_functions' in kwargs"
+                f"{self.__class__.__name__}.compute() requires 'loss_functions'"
             )
         result = {}
         task_computer = TaskLevelLossComputer()
@@ -655,21 +682,24 @@ class TextGradLossComputer(LossComputer):
         llm_pool: Optional[Any],
         loss_batch_size: int,
         verbosity: int = 1,
-        **kwargs,
+        *,
+        loss_functions: Optional[Dict[str, Dict[str, Any]]] = None,
+        input_col_labels: Optional[Dict[str, str]] = None,
+        loss_task_strategy: Optional[str] = None,
+        **kwargs: Any,
     ) -> Dict[Task, List[Union[NumericFeedback, TextualFeedback]]]:
         if llm_pool is None:
             raise ValueError(
                 "TextGrad requires an LLM pool for textual feedback generation"
             )
 
-        loss_functions = kwargs.get("loss_functions")
         if loss_functions is None:
             raise ValueError(
-                f"{self.__class__.__name__}.compute() requires 'loss_functions' in kwargs"
+                f"{self.__class__.__name__}.compute() requires 'loss_functions'"
             )
 
-        input_col_labels: Dict[str, str] = kwargs.get("input_col_labels", {})
-        strategy: str = kwargs.get("loss_task_strategy", SEPARATE_TASKS)
+        resolved_input_col_labels: Dict[str, str] = input_col_labels if input_col_labels is not None else {}
+        strategy: str = loss_task_strategy if loss_task_strategy is not None else SEPARATE_TASKS
         if strategy not in (SEPARATE_TASKS, COMBINE_ALL_TASKS):
             raise ValueError(
                 f"TextGradLossComputer: unknown loss_task_strategy={strategy!r}. "
@@ -685,7 +715,7 @@ class TextGradLossComputer(LossComputer):
                 llm_pool=llm_pool,
                 loss_batch_size=loss_batch_size,
                 loss_functions=loss_functions,
-                input_col_labels=input_col_labels,
+                input_col_labels=resolved_input_col_labels,
                 verbosity=verbosity,
             )
         return self._compute_separate(
@@ -696,7 +726,7 @@ class TextGradLossComputer(LossComputer):
             llm_pool=llm_pool,
             loss_batch_size=loss_batch_size,
             loss_functions=loss_functions,
-            input_col_labels=input_col_labels,
+            input_col_labels=resolved_input_col_labels,
             verbosity=verbosity,
         )
 

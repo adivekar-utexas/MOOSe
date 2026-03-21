@@ -1,6 +1,8 @@
 """
 Unit tests for ObservabilityManager step tracking.
 
+Migrated from test/test_observability.py (the old test directory).
+
 Verifies that:
 - Each step produces its own parquet file under run_logs/
 - steps_summary.jsonl is append-only
@@ -10,9 +12,6 @@ Verifies that:
 
 import json
 import os
-import sys
-
-sys.path.append(r"D:\\promptMOOC\\src\\")
 
 import pytest
 
@@ -25,7 +24,7 @@ def _read_jsonl(path: str):
     with open(path, "r") as f:
         for line in f:
             line = line.strip()
-            if line:
+            if len(line) > 0:
                 entries.append(json.loads(line))
     return entries
 
@@ -243,3 +242,36 @@ class TestRunSummaryStepTracking:
             summary = json.load(f)
         assert summary["error_step"] == 3
         assert "TimeoutError" in summary["error"]
+
+
+class TestObservabilityErrorRecovery:
+    """Verify that log_error() does not raise even when the filesystem fails.
+
+    The log_error() contract is "must not raise" because it is called from
+    the training loop's exception handler. If log_error() raised, it would
+    mask the original training error.
+    """
+
+    def test_log_error_does_not_raise_on_missing_summary(self, tmp_path):
+        """If run_summary.json was never created, log_error still succeeds."""
+        output_dir = str(tmp_path / "broken_run")
+        os.makedirs(output_dir, exist_ok=True)
+
+        mgr = ObservabilityManager(output_dir=output_dir)
+
+        os.remove(mgr.summary_path) if os.path.exists(mgr.summary_path) else None
+        mgr.log_error(0, "Something went wrong")
+
+    def test_log_error_does_not_raise_on_readonly_directory(self, tmp_path):
+        """If the output directory becomes read-only, log_error still succeeds."""
+        output_dir = str(tmp_path / "readonly_run")
+        os.makedirs(output_dir, exist_ok=True)
+
+        mgr = ObservabilityManager(output_dir=output_dir)
+        mgr.log_config({"algorithm": "TEST", "steps": 1})
+
+        os.chmod(output_dir, 0o444)
+        try:
+            mgr.log_error(0, "Cannot write")
+        finally:
+            os.chmod(output_dir, 0o755)

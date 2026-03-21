@@ -1536,6 +1536,7 @@ class PE2(PromptAlgorithm):
                     predictions=predictions,
                     ground_truths=batch.samples,
                     tasks=self.tasks,
+                    prompt_template=current_prompt,
                     llm_pool=None,
                     loss_batch_size=self.loss_batch_size,
                     verbosity=self.verbosity,

@@ -57,9 +57,9 @@ class TestTask:
         assert "desc" in s
         assert "instr" in s
 
-    def test_task_to_dict(self):
+    def test_task_model_dump(self):
         task = Task(task_name="flu", task_description="desc", task_instruction="instr", gt_col="c")
-        d = task.to_dict()
+        d = task.model_dump()
         assert d["task_name"] == "flu"
         assert d["task_description"] == "desc"
         assert d["task_instruction"] == "instr"
