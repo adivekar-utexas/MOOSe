@@ -29,6 +29,21 @@ if _env_path.exists():
 # ---------------------------------------------------------------------------
 # Pytest configuration
 # ---------------------------------------------------------------------------
+def pytest_addoption(parser):
+    """Register custom CLI options."""
+    parser.addoption(
+        "--algorithms",
+        action="store",
+        default=None,
+        help=(
+            "Comma-separated list of algorithms to run in E2E tests. "
+            "Example: --algorithms=opro,gpo  "
+            "Valid values: opro, gpo, textgrad, pe2. "
+            "Default (when omitted): run all algorithms."
+        ),
+    )
+
+
 def pytest_configure(config):
     """Register custom markers and set default timeout."""
     config.addinivalue_line("markers", "integration: marks tests requiring real API calls (may cost money)")
