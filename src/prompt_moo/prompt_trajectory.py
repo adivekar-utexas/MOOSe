@@ -301,6 +301,34 @@ class PromptTrajectory(Typed):
     def __len__(self) -> int:
         return len(self._heap)
 
+    def to_serializable_list(self, *, limit: Optional[int] = None) -> List[Dict[str, Any]]:
+        """Serialize trajectory elements for observability logging.
+
+        Each element is converted to a plain dict with ``instructions``,
+        ``numeric_scores`` (model_dumped), ``text_gradients``, and
+        ``ranking_key``.  The algorithm calls this and passes the result
+        to ``observer.record()`` — the observer never touches trajectory
+        internals.
+
+        Args:
+            limit: Maximum number of elements.  ``None`` returns all.
+
+        Returns:
+            List of JSON-serializable dicts, one per trajectory element.
+        """
+        return [
+            {
+                "instructions": elem.instructions,
+                "numeric_scores": {
+                    task_name: [fb.model_dump() for fb in feedbacks]
+                    for task_name, feedbacks in elem.numeric_scores.items()
+                },
+                "text_gradients": elem.text_gradients,
+                "ranking_key": list(self._ranking_key(elem)),
+            }
+            for elem in self.get_topk(limit=limit)
+        ]
+
     def get_top_k_str(self, *, limit: Optional[int] = None) -> str:
         """Newline-joined ``str()`` of elements in ``get_topk()`` order."""
         return "\n".join([str(e) for e in self.get_topk(limit=limit)])
