@@ -269,7 +269,13 @@ Use these exact task names: {", ".join(task_names)}
 
 
 class OPROOptimizer(PromptOptimizer):
-    """OPRO-specific: Use top-k trajectory."""
+    """OPRO-specific optimizer (Yang et al., ICLR 2024).
+
+    The meta-prompt follows the paper's three-component structure:
+    1. Meta-instructions telling the optimizer what to do
+    2. Optimization trajectory: past (instruction, score) pairs, ascending
+    3. Task exemplars: (input, ground_truth) pairs showing how the prompt is used
+    """
 
     aliases: ClassVar[List[str]] = ["opro"]
 
@@ -281,31 +287,24 @@ class OPROOptimizer(PromptOptimizer):
         tasks: List[Task],
         **kwargs: Dict[str, Any],
     ) -> str:
-        """Create meta-prompt using OPRO's top-k trajectory approach.
-
-        Args:
-            gradients: Gradients (used for scores in OPRO)
-            current_prompt: Current prompt template
-            tasks: List of tasks
-            **kwargs: Must contain 'trajectory' for top-k tracking
-
-        Returns:
-            Meta-prompt string
-        """
-        # Get trajectory from kwargs
         trajectory: Optional[PromptTrajectory] = kwargs.get("trajectory")
         if trajectory is None:
             raise ValueError("[OPROOptimizer] Missing required 'trajectory' in kwargs")
 
-        # Build meta-prompt with top-k
         top_k_str: str = ""
         if len(trajectory) > 0:
             top_k_str = trajectory.get_top_k_str()
 
         task_names: List[str] = [t.task_name for t in tasks]
 
-        meta_prompt = f"""
-Generate improved instructions in JSON format, based on the previous performances:
+        task_demos: List[DatasetSample] = kwargs.get("task_demonstrations", [])
+        input_col_labels: Dict[str, str] = kwargs.get("input_col_labels", {})
+        demos_section = self._format_task_exemplars(
+            demonstrations=task_demos, tasks=tasks,
+            current_prompt=current_prompt, input_col_labels=input_col_labels,
+        )
+
+        meta_prompt = f"""Your task is to generate improved instructions for a multi-task evaluation prompt. Below are some previous instructions with their scores. The scores range from 0 to 100, where higher scores indicate better quality. The instructions are arranged in ascending order based on their scores.
 
 {top_k_str}
 
@@ -313,6 +312,8 @@ The task LLM receives the following prompt template (the instruction section is 
 ---
 {current_prompt.to_template_str() if hasattr(current_prompt, "to_template_str") else current_prompt.to_str()}
 ---
+{demos_section}
+Generate an instruction set that is different from all the instructions above, and has a higher score than all the instructions above. The instructions should be concise, effective, and generally applicable to all inputs.
 
 Task names: {", ".join(task_names)}
 
@@ -329,15 +330,49 @@ DO NOT include any explanations or text outside the JSON.
         return meta_prompt
 
     def parse_meta_prompt_response(
-        self,
-        *,
-        response: str,
-        tasks: List[Task],
-        **kwargs: Dict[str, Any],
+        self, *, response: str, tasks: List[Task], **kwargs: Dict[str, Any],
     ) -> Dict[str, str]:
-        """Parse JSON response from LLM."""
         task_names = [t.task_name for t in tasks]
         return extract_instructions_json(response, task_names=task_names)
+
+    @staticmethod
+    def _format_task_exemplars(
+        *, demonstrations: List[DatasetSample], tasks: List[Task],
+        current_prompt: PromptTemplate, input_col_labels: Dict[str, str],
+    ) -> str:
+        """Format task exemplars for the OPRO meta-prompt.
+
+        Shows (input, expected output) pairs so the optimizer LLM understands
+        how the instruction is used and what correct answers look like.
+        """
+        if len(demonstrations) == 0:
+            return ""
+
+        lines = [
+            "",
+            "The following exemplars show how your instructions are applied. "
+            "You replace <INS> in the prompt with your instructions, then the "
+            "task LLM reads the input and produces an output. The output is "
+            "correct if it matches the expected output.",
+            "",
+        ]
+        for i, demo in enumerate(demonstrations, 1):
+            lines.append(f"Exemplar {i}:")
+            lines.append("  Input:")
+            for col, val in demo.inputs.items():
+                label = input_col_labels.get(col, col)
+                text = str(val)
+                if len(text) > 200:
+                    text = text[:200] + "..."
+                lines.append(f"    {label}: {text}")
+            gt_parts = []
+            for task in tasks:
+                gt_val = demo.ground_truths.get(task.task_name)
+                if gt_val is not None:
+                    gt_parts.append(f"{task.task_name}: {gt_val}")
+            lines.append(f"  Expected output: {', '.join(gt_parts)}")
+            lines.append("")
+        return "\n".join(lines)
 
 
 class GPOOptimizer(PromptOptimizer):

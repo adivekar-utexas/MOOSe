@@ -1,130 +1,203 @@
 """
 Prompt Trajectory: Tracks optimization history for algorithms like OPRO and GPO.
+
+Each trajectory element stores the prompt instructions, the ``NumericFeedback``
+objects that scored them (carrying their own ``optimization_direction``), and
+optional LLM-generated textual gradients.  The ``PromptTrajectory`` container
+maintains a top-k heap ranked by a direction-aware, optionally task-weighted
+metric derived from the stored feedbacks.
 """
 
 import heapq
 import json
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Literal, Optional, Tuple, Union
 
 from morphic import Typed
 from pydantic import PrivateAttr, conint
 
+from .data_structures import NumericFeedback
+
 
 class TrajectoryElement(Typed):
-    """Represents a single point in the optimization trajectory.
+    """A single point in the optimization trajectory.
 
-    For OPRO, this tracks:
-    - The prompt instructions used
-    - The scores achieved
-    - The gradients computed
-    - Loss function metadata
+    Attributes:
+        instructions: The prompt instructions used at this trajectory step.
+            Either a single string or a dict mapping task_name -> instruction.
+        numeric_scores: Per-task numeric feedback objects.  Each
+            ``NumericFeedback`` carries its own ``optimization_direction``,
+            so the trajectory never needs to guess which way is "better".
+        text_gradients: LLM-generated textual improvement suggestions.
+            Empty for algorithms that don't produce them (OPRO, paper-
+            faithful GPO).  Populated in GPO hybrid mode.
     """
 
-    loss_fns: Dict[str, Any]  # Map of task_name -> loss function config
-    scores: Dict[str, Dict[str, float]]  # Map of task_name -> {metric: score}
-    grads: Dict[str, str]  # Map of task_name -> gradient text
-    instructions: Union[str, Dict[str, str]]  # Prompt instructions
+    instructions: Union[str, Dict[str, str]]
+    numeric_scores: Dict[str, List[NumericFeedback]]
+    text_gradients: List[str]
 
-    def ranking_metric(self) -> float:
-        """Compute the combined ranking metric across all tasks.
+    def ranking_key(
+        self,
+        *,
+        metric_priority: List[str],
+        task_weights: Optional[Dict[str, float]] = None,
+    ) -> Tuple[float, ...]:
+        """Compute a lexicographic ranking key for this element.
 
-        For simplicity, we sum all scores. In OPRO, higher scores are better
-        (we use negative loss values, so higher = better).
+        For each metric name in ``metric_priority`` (in order), computes
+        the weighted average of direction-normalized scores across tasks.
+        The result is a tuple suitable for Python's built-in tuple
+        comparison (first element is most significant).
+
+        Args:
+            metric_priority: Ordered list of metric names.  The first
+                metric is the primary sort key, the second is the
+                tiebreaker, etc.
+            task_weights: Optional mapping of task_name -> weight.
+                Weights must sum to 1.  When ``None``, all tasks
+                receive equal weight.
 
         Returns:
-            Combined metric for ranking (higher is better)
+            Tuple of floats (one per metric in priority order), where
+            higher is always better regardless of the original metric
+            direction.
         """
-        if len(self.scores) == 0:
-            return 0.0
+        if len(self.numeric_scores) == 0:
+            return tuple(0.0 for _ in metric_priority)
 
-        metric: float = 0.0
-        for _task_name, task_scores in self.scores.items():
-            # Sum all metrics for this task
-            # In the new architecture, numeric feedback is typically negative loss
-            # so higher values are better
-            metric += sum(task_scores.values())
+        task_names = list(self.numeric_scores.keys())
+        if task_weights is None:
+            n = len(task_names)
+            weights = {tn: 1.0 / n for tn in task_names}
+        else:
+            weights = task_weights
 
-        return metric
+        key_parts: List[float] = []
+        for metric_name in metric_priority:
+            weighted_sum = 0.0
+            for task_name, feedbacks in self.numeric_scores.items():
+                w = weights.get(task_name, 0.0)
+                matching = [fb for fb in feedbacks if fb.metric_name == metric_name]
+                if len(matching) > 0:
+                    avg = sum(fb.normalized_score for fb in matching) / len(matching)
+                    weighted_sum += w * avg
+            key_parts.append(weighted_sum)
+
+        return tuple(key_parts)
 
     def __lt__(self, other: "TrajectoryElement") -> bool:
-        return self.ranking_metric() < other.ranking_metric()
-
-    def __le__(self, other: "TrajectoryElement") -> bool:
-        return self.ranking_metric() <= other.ranking_metric()
-
-    def __gt__(self, other: "TrajectoryElement") -> bool:
-        return self.ranking_metric() > other.ranking_metric()
-
-    def __ge__(self, other: "TrajectoryElement") -> bool:
-        return self.ranking_metric() >= other.ranking_metric()
+        raise NotImplementedError(
+            "TrajectoryElement comparison requires metric_priority context. "
+            "Use PromptTrajectory to manage ordering."
+        )
 
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, TrajectoryElement):
             return NotImplemented
-        return self.ranking_metric() == other.ranking_metric()
+        return id(self) == id(other)
 
-    def __ne__(self, other: object) -> bool:
-        if not isinstance(other, TrajectoryElement):
-            return NotImplemented
-        return self.ranking_metric() != other.ranking_metric()
+    def __hash__(self) -> int:
+        return id(self)
 
 
 class PromptTrajectory(Typed):
-    """Maintains a top-k heap of trajectory elements for optimization history."""
+    """Maintains a top-k heap of trajectory elements for optimization history.
+
+    The heap retains the k elements with the *highest* ranking keys
+    (direction-aware, optionally weighted).  ``get_topk()`` returns them
+    sorted according to ``order``.
+
+    Args:
+        k: Maximum number of elements to retain.
+        order: Sort order for ``get_topk()`` — must be passed explicitly.
+            ``"worst_to_best"``: ascending (OPRO recency-bias pattern).
+            ``"best_to_worst"``: descending (GPO).
+        metric_priority: Ordered list of metric names for lexicographic
+            ranking.  The first metric is the primary sort key.  Accepts
+            a single string (converted to a one-element list internally).
+        task_weights: Optional mapping of task_name -> weight (must sum
+            to 1.0).  ``None`` means equal weight across all tasks.
+    """
 
     k: conint(ge=1)
-    _heap: List[Tuple[float, TrajectoryElement]] = PrivateAttr(default_factory=list)
+    order: Literal["worst_to_best", "best_to_worst"]
+    metric_priority: Union[str, List[str]]
+    task_weights: Optional[Dict[str, float]] = None
 
-    def _compute_metric(self, element: TrajectoryElement) -> float:
-        """Compute the value to push in the heap.
+    _heap: List[Tuple[Tuple[float, ...], int, TrajectoryElement]] = PrivateAttr(
+        default_factory=list
+    )
+    _push_counter: int = PrivateAttr(default=0)
 
-        Uses negative to simulate max-heap (higher rank_metric = better).
+    def model_post_init(self, __context: Any) -> None:
+        if isinstance(self.metric_priority, str):
+            object.__setattr__(self, "metric_priority", [self.metric_priority])
+        if self.task_weights is not None:
+            total = sum(self.task_weights.values())
+            if abs(total - 1.0) > 1e-6:
+                raise ValueError(
+                    f"task_weights must sum to 1.0, got {total:.6f}: {self.task_weights}"
+                )
 
-        Args:
-            element: The trajectory element to compute metric for
-
-        Returns:
-            Negative ranking metric for min-heap ordering
-        """
-        return -element.ranking_metric()
+    def _ranking_key(self, element: TrajectoryElement) -> Tuple[float, ...]:
+        """Compute the ranking key used for heap ordering."""
+        return element.ranking_key(
+            metric_priority=self.metric_priority,
+            task_weights=self.task_weights,
+        )
 
     def push(self, element: TrajectoryElement) -> None:
-        """Push a new element into the heap and maintain top-k.
+        """Push a new element and maintain top-k by ranking key.
 
-        Args:
-            element: The trajectory element to add
+        Validates that all metrics referenced by ``metric_priority``
+        appear in the element's ``numeric_scores``.
         """
-        metric = self._compute_metric(element)
-        heapq.heappush(self._heap, (metric, element))
+        found_metrics = {
+            fb.metric_name
+            for fbs in element.numeric_scores.values()
+            for fb in fbs
+        }
+        missing = set(self.metric_priority) - found_metrics
+        if len(missing) > 0 and len(found_metrics) > 0:
+            raise ValueError(
+                f"metric_priority references metrics {sorted(missing)} "
+                f"not found in element. Available metrics: {sorted(found_metrics)}. "
+                f"Set metric_priority to match the metrics your loss computer produces."
+            )
+
+        key = self._ranking_key(element)
+        self._push_counter += 1
+        heapq.heappush(self._heap, (key, self._push_counter, element))
         if len(self._heap) > self.k:
             heapq.heappop(self._heap)
 
     def get_topk(self) -> List[TrajectoryElement]:
-        """Return elements sorted by descending ranking metric.
+        """Return elements sorted according to ``self.order``.
 
-        Returns:
-            List of top-k elements, best first
+        ``"worst_to_best"``: ascending ranking key (worst first, best last).
+        ``"best_to_worst"``: descending ranking key (best first, worst last).
         """
-        return [e for _, e in sorted(self._heap, key=lambda x: x[0])]
+        ascending = self.order == "worst_to_best"
+        sorted_items = sorted(self._heap, key=lambda x: x[0], reverse=not ascending)
+        return [elem for _key, _cnt, elem in sorted_items]
 
     def __len__(self) -> int:
-        """Return the number of elements in the trajectory."""
         return len(self._heap)
 
     def get_top_k_str(self) -> str:
-        """Return a string representation of the top-k elements.
-
-        Returns:
-            Newline-separated string of trajectory elements
-        """
+        """Newline-joined ``str()`` of elements in ``get_topk()`` order."""
         return "\n".join([str(e) for e in self.get_topk()])
 
 
+# ---------------------------------------------------------------------------
+# Algorithm-specific subclasses (display logic only)
+# ---------------------------------------------------------------------------
+
+
 class OPROTrajectoryElement(TrajectoryElement):
-    """OPRO-specific trajectory element - uses score as the only gradient signal."""
+    """OPRO trajectory element — scores shown as integer percentages."""
 
     def __str__(self) -> str:
-        ## Only show scores and instructions
         lines = []
         lines.append(
             "Instructions: "
@@ -135,21 +208,14 @@ class OPROTrajectoryElement(TrajectoryElement):
             )
         )
         lines.append("Scores:")
-        for task_name, task_scores in self.scores.items():
-            for metric_name, value in task_scores.items():
-                lines.append(f"  {task_name} ({metric_name}): {value:.4f}")
+        for task_name, feedbacks in self.numeric_scores.items():
+            for fb in feedbacks:
+                lines.append(f"  {task_name} ({fb.metric_name}): {fb.to_score_str()}")
         return "\n".join(lines)
 
 
 class GPOTrajectoryElement(TrajectoryElement):
-    """GPO-specific trajectory element - includes textual and numerical gradients."""
-
-    text_grads: Optional[List[str]] = None
-    numerical_grads: Optional[str] = None
-
-    def model_post_init(self, __context: Any) -> None:
-        if self.text_grads is None:
-            object.__setattr__(self, "text_grads", [])
+    """GPO trajectory element — scores as 4-decimal floats, optional gradients."""
 
     def __str__(self) -> str:
         lines = []
@@ -162,13 +228,11 @@ class GPOTrajectoryElement(TrajectoryElement):
             )
         )
         lines.append("Scores:")
-        for task_name, task_scores in self.scores.items():
-            for metric, value in task_scores.items():
-                lines.append(f"  {task_name} - {metric}: {value:.4f}")
-        if len(self.text_grads) > 0:
-            lines.append(f"Textual Gradients ({len(self.text_grads)}):")
-            for idx, grad in enumerate(self.text_grads, 1):
+        for task_name, feedbacks in self.numeric_scores.items():
+            for fb in feedbacks:
+                lines.append(f"  {task_name} - {fb.metric_name}: {fb.value:.4f}")
+        if len(self.text_gradients) > 0:
+            lines.append(f"Textual Gradients ({len(self.text_gradients)}):")
+            for idx, grad in enumerate(self.text_gradients, 1):
                 lines.append(f"  {idx}. {grad}")
-        if self.numerical_grads is not None:
-            lines.append(f"Numerical Gradient: {self.numerical_grads}")
         return "\n".join(lines)

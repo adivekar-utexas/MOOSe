@@ -483,141 +483,73 @@ class PromptAlgorithm(Typed, Registry, ABC):
 
 
 class OPRO(PromptAlgorithm):
-    """OPRO algorithm implementation.
+    """OPRO algorithm implementation (Yang et al., ICLR 2024).
 
     OPRO uses a top-k trajectory of (prompt, score) pairs to guide optimization.
     """
 
-    # Component configuration (will be dicts with "name" key)
     loss_computer: Dict[str, Any] = Field(default_factory=lambda: {"name": "opro"})
     gradient_computer: Dict[str, Any] = Field(default_factory=lambda: {"name": "opro"})
     prompt_optimizer: Dict[str, Any] = Field(default_factory=lambda: {"name": "opro"})
 
-    # OPRO-specific parameters
-    k: int = 3  # Top-k tracking
-    task_losses: Dict[str, str] = Field(default_factory=dict)  # Map of task_name -> metric_name
+    k: int = 20  # Paper default: top 20 instructions in trajectory
+    task_losses: Dict[str, str] = Field(default_factory=dict)
+    num_task_demonstrations: int = 3
 
-    # Trajectory tracking (initialized lazily)
     _trajectory: Optional[PromptTrajectory] = None
 
     @property
     def trajectory(self) -> PromptTrajectory:
-        """Get or create trajectory."""
         if self._trajectory is None:
-            self._trajectory = PromptTrajectory(k=self.k)
+            metrics = list(dict.fromkeys(self.task_losses.values()))
+            self._trajectory = PromptTrajectory(
+                k=self.k,
+                order="worst_to_best",
+                metric_priority=metrics,
+            )
         return self._trajectory
 
     def _get_algorithm_context(
         self, step: int, batch: Optional[Batch] = None
     ) -> Dict[str, Any]:
-        """Get OPRO-specific context.
-
-        Args:
-            step: Current step number
-
-        Returns:
-            Dict with trajectory and loss_functions config
-        """
-        # Build loss functions config
         loss_functions = {}
         for task in self.tasks:
             if task.task_name in self.task_losses:
                 loss_functions[task.task_name] = {
                     "metric": self.task_losses[task.task_name],
-                    "use_textual": False,  # OPRO doesn't use textual feedback
+                    "use_textual": False,
                 }
             else:
                 raise ValueError(f"Unsupported task: {task.task_name}")
-        return {"trajectory": self.trajectory, "loss_functions": loss_functions}
+        return {
+            "trajectory": self.trajectory,
+            "loss_functions": loss_functions,
+            "task_demonstrations": getattr(self, "_task_demonstrations", []),
+        }
 
     def _update_state(
         self, step: int, feedbacks: Dict, gradients: Dict, new_prompt: PromptTemplate
     ):
-        """Update OPRO trajectory.
-
-        Args:
-            step: Current step number
-            feedbacks: Feedbacks from loss computer
-            gradients: Gradients from gradient computer
-            new_prompt: New prompt template
-        """
-        # Extract scores from feedbacks - AVERAGE scores per metric across batches
-        scores = {}
-        score_counts = {}  # Track count for averaging
+        """Update OPRO trajectory with new (instructions, scores) pair."""
+        numeric_scores: Dict[str, List[NumericFeedback]] = {}
         for task, feedback_list in feedbacks.items():
-            if task.task_name not in scores:
-                scores[task.task_name] = {}
-                score_counts[task.task_name] = {}
-            for fb in feedback_list:
-                if isinstance(fb, NumericFeedback):
-                    metric = fb.metric_name
-                    if metric not in scores[task.task_name]:
-                        scores[task.task_name][metric] = 0.0
-                        score_counts[task.task_name][metric] = 0
-                    scores[task.task_name][metric] += fb.value
-                    score_counts[task.task_name][metric] += 1
+            task_fbs = [fb for fb in feedback_list if isinstance(fb, NumericFeedback)]
+            if len(task_fbs) > 0:
+                numeric_scores[task.task_name] = task_fbs
 
-        # Compute averages
-        for task_name in scores:
-            for metric in scores[task_name]:
-                count = score_counts[task_name][metric]
-                if count > 0:
-                    scores[task_name][metric] /= count
-
-        # Extract grads text
-        grads = {}
-        # for task, grad_list in gradients.items():
-        #     grads[task.task_name] = " ".join(g.gradient_text for g in grad_list)
-        for task_name, task_scores in scores.items():
-            metric_strs = [
-                f"{metric}: {value:.4f}" for metric, value in task_scores.items()
-            ]
-            grads[task_name] = ", ".join(metric_strs)
-
-        # Extract instructions
-        instructions = new_prompt.instruction
-
-        # Build loss_fns dict for TrajectoryElement (simplified - just metadata)
-        loss_fns = {}
-        for task in self.tasks:
-            if task.task_name in self.task_losses:
-                metric = self.task_losses[task.task_name]
-                loss_type = "max" if metric.lower() in ["accuracy", "f1"] else "min"
-                loss_fns[task.task_name] = {
-                    "metric": metric,
-                    "type": loss_type,
-                }
-            else:
-                raise ValueError(f"Unsupported task: {task.task_name}")
-
-        # Create trajectory element
         element = OPROTrajectoryElement(
-            loss_fns=loss_fns, scores=scores, grads=grads, instructions=instructions
+            instructions=new_prompt.instruction,
+            numeric_scores=numeric_scores,
+            text_gradients=[],
         )
         self.trajectory.push(element)
 
-        # Debug output when verbosity >= 2
         if self.verbosity >= 2:
-            top_k_str = self.trajectory.get_top_k_str()
-            print(
-                f"\\n[OPRO Debug] Trajectory top-k string length: {len(top_k_str)} chars"
-            )
-            print(
-                f"[OPRO Debug] Trajectory element count: {len(self.trajectory)}/{self.k}"
-            )
-            print("[OPRO Debug] Top-k string:")
-            print(top_k_str)
+            print(f"\n[OPRO Debug] Trajectory ({len(self.trajectory)}/{self.k}):")
+            print(self.trajectory.get_top_k_str())
 
     def _get_algorithm_state(self) -> Dict[str, Any]:
-        """Get OPRO algorithm state.
-
-        Returns:
-            Dict with trajectory state
-        """
-        return {
-            "trajectory": self.trajectory,
-            "k": self.k,
-        }
+        return {"trajectory": self.trajectory, "k": self.k}
 
 
 class GPO(PromptAlgorithm):
@@ -660,9 +592,13 @@ class GPO(PromptAlgorithm):
 
     @property
     def trajectory(self) -> PromptTrajectory:
-        """Get or create trajectory."""
         if self._trajectory is None:
-            self._trajectory = PromptTrajectory(k=self.k)
+            metrics = list(dict.fromkeys(self.task_losses.values()))
+            self._trajectory = PromptTrajectory(
+                k=self.k,
+                order="best_to_worst",
+                metric_priority=metrics,
+            )
         return self._trajectory
 
     def _get_algorithm_context(
@@ -709,86 +645,28 @@ class GPO(PromptAlgorithm):
     def _update_state(
         self, step: int, feedbacks: Dict, gradients: Dict, new_prompt: PromptTemplate
     ):
-        """Update GPO trajectory after each step.
-
-        Paper-faithful mode (use_textual_feedback=False): stores only
-        (instructions, scores) in the trajectory, matching the GPO paper's
-        meta-prompt which shows only (Prompt, Score) pairs.
-
-        Hybrid mode (use_textual_feedback=True): additionally stores
-        textual gradients in the trajectory for gradient conflict analysis.
-        """
-        scores = {}
-        score_counts = {}
+        """Update GPO trajectory with new (instructions, scores) pair."""
+        numeric_scores: Dict[str, List[NumericFeedback]] = {}
         for task, feedback_list in feedbacks.items():
-            if task.task_name not in scores:
-                scores[task.task_name] = {}
-                score_counts[task.task_name] = {}
-            for fb in feedback_list:
-                if isinstance(fb, NumericFeedback):
-                    metric = fb.metric_name
-                    if metric not in scores[task.task_name]:
-                        scores[task.task_name][metric] = 0.0
-                        score_counts[task.task_name][metric] = 0
-                    scores[task.task_name][metric] += fb.value
-                    score_counts[task.task_name][metric] += 1
+            task_fbs = [fb for fb in feedback_list if isinstance(fb, NumericFeedback)]
+            if len(task_fbs) > 0:
+                numeric_scores[task.task_name] = task_fbs
 
-        for task_name in scores:
-            for metric in scores[task_name]:
-                count = score_counts[task_name][metric]
-                if count > 0:
-                    scores[task_name][metric] /= count
-
-        # Deterministic score summary (like OPRO) — no LLM-generated text
-        grads = {}
-        for task_name, task_scores in scores.items():
-            metric_strs = [
-                f"{metric}: {value:.4f}" for metric, value in task_scores.items()
-            ]
-            grads[task_name] = ", ".join(metric_strs)
-
-        instructions = new_prompt.instruction
-
-        loss_fns = {}
-        for task in self.tasks:
-            if task.task_name in self.task_losses:
-                metric = self.task_losses[task.task_name]
-                loss_type = "max" if metric.lower() in ["accuracy", "f1"] else "min"
-                loss_fns[task.task_name] = {"metric": metric, "type": loss_type}
-            else:
-                raise ValueError(f"Unsupported task: {task.task_name}")
-
-        # Only store textual gradients in the trajectory when hybrid mode is on
         text_grads_list: List[str] = []
-        numerical_summary: Optional[str] = None
         if self.use_textual_feedback:
             for task, grad_list in gradients.items():
                 text_grads_list.extend([g.gradient_text for g in grad_list])
-                task_scores = scores.get(task.task_name, {})
-                numerical_summary = ", ".join(
-                    f"{m}: {v:.4f}" for m, v in task_scores.items()
-                )
 
         element = GPOTrajectoryElement(
-            loss_fns=loss_fns,
-            scores=scores,
-            grads=grads,
-            instructions=instructions,
-            text_grads=text_grads_list if len(text_grads_list) > 0 else None,
-            numerical_grads=numerical_summary,
+            instructions=new_prompt.instruction,
+            numeric_scores=numeric_scores,
+            text_gradients=text_grads_list,
         )
         self.trajectory.push(element)
 
         if self.verbosity >= 2:
-            top_k_str = self.trajectory.get_top_k_str()
-            print(
-                f"\\n[GPO Debug] Trajectory top-k string length: {len(top_k_str)} chars"
-            )
-            print(
-                f"[GPO Debug] Trajectory element count: {len(self.trajectory)}/{self.k}"
-            )
-            print("[GPO Debug] Top-k string:")
-            print(top_k_str)
+            print(f"\n[GPO Debug] Trajectory ({len(self.trajectory)}/{self.k}):")
+            print(self.trajectory.get_top_k_str())
 
     def _get_algorithm_state(self) -> Dict[str, Any]:
         """Get GPO algorithm state.
