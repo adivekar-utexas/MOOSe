@@ -394,7 +394,16 @@ class GPOGradientComputer(GradientComputer):
         *,
         feedbacks: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]],
     ) -> Dict[Task, List[TextGradient]]:
-        """Deterministic score summary — no LLM call.  Matches the GPO paper."""
+        """Deterministic score summary — no LLM call.  Matches the GPO paper.
+
+        The GPO paper has no gradient step at all; the optimizer LLM infers
+        improvement direction entirely from the (prompt, score) trajectory.
+        This method exists to satisfy the 4-step pipeline interface: it
+        produces a lightweight, non-LLM TextGradient that is logged for
+        observability but never included in the optimizer meta-prompt (the
+        GPOOptimizer checks ``has_llm_gradients`` and omits the gradient
+        section when all gradients have ``gradient_prompt is None``).
+        """
         result = {}
         for task, feedback_list in feedbacks.items():
             scores = []

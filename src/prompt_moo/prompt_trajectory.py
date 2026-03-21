@@ -332,7 +332,15 @@ class OPROTrajectoryElement(TrajectoryElement):
 
 
 class GPOTrajectoryElement(TrajectoryElement):
-    """GPO trajectory element — scores as 4-decimal floats, optional gradients."""
+    """GPO trajectory element — aggregate score as integer percentage (paper-faithful).
+
+    The GPO paper (Appendix F) presents trajectory entries as:
+        Prompt: ...
+        Score: 75
+    We match this by computing a mean of per-task ``to_score_str()`` values
+    as the primary ``Score:`` line, with a per-task breakdown underneath for
+    observability.
+    """
 
     def __str__(self) -> str:
         lines = []
@@ -344,10 +352,23 @@ class GPOTrajectoryElement(TrajectoryElement):
                 else json.dumps(self.instructions)
             )
         )
-        lines.append("Scores:")
+
+        all_int_scores = []
+        per_task_parts = []
         for task_name, feedbacks in self.numeric_scores.items():
             for fb in feedbacks:
-                lines.append(f"  {task_name} - {fb.metric_name}: {fb.value:.4f}")
+                score_str = fb.to_score_str()
+                all_int_scores.append(int(score_str))
+                per_task_parts.append(f"{task_name}({fb.metric_name})={score_str}")
+
+        if len(all_int_scores) > 0:
+            aggregate = round(sum(all_int_scores) / len(all_int_scores))
+            lines.append(f"Score: {aggregate}")
+            if len(per_task_parts) > 1:
+                lines.append(f"  Per-task: {', '.join(per_task_parts)}")
+        else:
+            lines.append("Score: N/A")
+
         if len(self.text_gradients) > 0:
             lines.append(f"Textual Gradients ({len(self.text_gradients)}):")
             for idx, grad in enumerate(self.text_gradients, 1):
