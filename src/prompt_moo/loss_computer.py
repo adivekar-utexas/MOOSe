@@ -729,18 +729,18 @@ class TextGradLossComputer(LossComputer):
         """Build a per-instance loss prompt following the TextGrad paper.
 
         The paper's evaluator sees the question, the prediction, and the ground
-        truth.  We include the input data so the loss LLM can produce
-        contextualized criticism (e.g., "the summary omits the key finding in
-        paragraph 2") rather than a bare numeric comparison.
-        """
-        current_instruction = TaskLevelLossComputer._get_current_instruction(
-            task=task, prompt_template=prompt_template
-        )
+        truth -- but NOT the prompt template or instruction text.  This is a
+        deliberate design: the loss should judge output quality, not instruction
+        wording.  Showing the instruction to the evaluator would leak the
+        optimization variable into the loss signal.
 
+        We include the task name and description so the loss LLM knows which
+        dimension of quality it is judging (necessary for multi-task), but we
+        omit the mutable instruction text.
+        """
         prompt = (
             f"You are evaluating a language model's output for the task: {task.task_name}\n\n"
-            f"Task Description: {task.task_description}\n"
-            f"Task Instruction (given to the model): {current_instruction}\n\n"
+            f"Task Description: {task.task_description}\n\n"
         )
 
         for pred, gt in zip(predictions, ground_truths):

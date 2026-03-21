@@ -84,6 +84,12 @@ class PromptAlgorithm(Typed, Registry, ABC):
     # GPO sets this to 3 following the paper.
     num_task_demonstrations: int = 0
 
+    # --- Set once at the start of train(), read by _get_algorithm_context ---
+    # Human-readable labels for input columns, from the Dataset.
+    _input_col_labels: Optional[Dict[str, str]] = None
+    # (input, ground_truth) demonstrations for the optimizer meta-prompt.
+    _task_demonstrations: Optional[List[DatasetSample]] = None
+
     def train(
         self,
         dataset: Dataset,
@@ -143,6 +149,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
 
         current_prompt = initial_prompt
         train_data = dataset.train()
+        self._input_col_labels = dataset.input_col_labels
 
         # Control progress bar based on verbosity
         disable_progress_bar = self.verbosity == 0
@@ -180,7 +187,6 @@ class PromptAlgorithm(Typed, Registry, ABC):
                     current_prompt,
                     self.task_llm,
                     verbosity=self.verbosity,
-                    input_col_labels=dataset.input_col_labels,
                     **self._get_algorithm_context(step),
                 )
                 observer.log_predictions(predictions)
@@ -259,7 +265,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
                     print("  Generated new prompt")
 
                 # Update algorithm state
-                self._update_state(step, feedbacks, gradients, new_prompt)
+                self._update_state(step, feedbacks, gradients, current_prompt, new_prompt)
                 current_prompt = new_prompt
 
                 # Log updated algorithm state
@@ -324,7 +330,12 @@ class PromptAlgorithm(Typed, Registry, ABC):
 
     @abstractmethod
     def _update_state(
-        self, step: int, feedbacks: Dict, gradients: Dict, new_prompt: PromptTemplate
+        self,
+        step: int,
+        feedbacks: Dict,
+        gradients: Dict,
+        current_prompt: PromptTemplate,
+        new_prompt: PromptTemplate,
     ):
         """Update algorithm-specific state.
 
@@ -332,7 +343,8 @@ class PromptAlgorithm(Typed, Registry, ABC):
             step: Current step number
             feedbacks: Feedbacks from loss computer
             gradients: Gradients from gradient computer
-            new_prompt: New prompt template
+            current_prompt: The prompt that was evaluated this step (scores belong to this)
+            new_prompt: The newly generated prompt (not yet evaluated)
         """
         pass
 
@@ -344,6 +356,28 @@ class PromptAlgorithm(Typed, Registry, ABC):
             Dict with algorithm-specific state (trajectory, previous_instructions, etc.)
         """
         pass
+
+    def _require_input_col_labels(self) -> Dict[str, str]:
+        """Return input_col_labels, raising if train() has not been called."""
+        if self._input_col_labels is None:
+            raise RuntimeError(
+                f"{self.__class__.__name__}._input_col_labels is None. "
+                f"This field is set at the start of train(). "
+                f"If calling _get_algorithm_context outside of train(), "
+                f"set _input_col_labels = dataset.input_col_labels first."
+            )
+        return self._input_col_labels
+
+    def _require_task_demonstrations(self) -> List[DatasetSample]:
+        """Return task_demonstrations, raising if train() has not been called."""
+        if self._task_demonstrations is None:
+            raise RuntimeError(
+                f"{self.__class__.__name__}._task_demonstrations is None. "
+                f"This field is set each step in train(). "
+                f"If calling _get_algorithm_context outside of train(), "
+                f"set _task_demonstrations = [] first."
+            )
+        return self._task_demonstrations
 
     def _sample_batch(
         self, *, data: pd.DataFrame, dataset: Dataset, step: int, full: bool = False
@@ -468,7 +502,6 @@ class PromptAlgorithm(Typed, Registry, ABC):
             prompt,
             self.task_llm,
             verbosity=self.verbosity,
-            input_col_labels=dataset.input_col_labels,
             **context_kwargs,
         )
 
@@ -524,13 +557,24 @@ class OPRO(PromptAlgorithm):
         return {
             "trajectory": self.trajectory,
             "loss_functions": loss_functions,
-            "task_demonstrations": getattr(self, "_task_demonstrations", []),
+            "task_demonstrations": self._require_task_demonstrations(),
+            "input_col_labels": self._require_input_col_labels(),
         }
 
     def _update_state(
-        self, step: int, feedbacks: Dict, gradients: Dict, new_prompt: PromptTemplate
+        self,
+        step: int,
+        feedbacks: Dict,
+        gradients: Dict,
+        current_prompt: PromptTemplate,
+        new_prompt: PromptTemplate,
     ):
-        """Update OPRO trajectory with new (instructions, scores) pair."""
+        """Update OPRO trajectory with (evaluated_instructions, scores) pair.
+
+        The trajectory must pair the instructions that were *evaluated* this step
+        (current_prompt) with the scores computed from that evaluation.  The
+        new_prompt has not been evaluated yet and must NOT be stored with these scores.
+        """
         numeric_scores: Dict[str, List[NumericFeedback]] = {}
         for task, feedback_list in feedbacks.items():
             task_fbs = [fb for fb in feedback_list if isinstance(fb, NumericFeedback)]
@@ -538,7 +582,7 @@ class OPRO(PromptAlgorithm):
                 numeric_scores[task.task_name] = task_fbs
 
         element = OPROTrajectoryElement(
-            instructions=new_prompt.instruction,
+            instructions=current_prompt.instruction,
             numeric_scores=numeric_scores,
             text_gradients=[],
         )
@@ -633,9 +677,11 @@ class GPO(PromptAlgorithm):
             "use_textual_feedback": self.use_textual_feedback,
         }
 
-        task_demonstrations = getattr(self, "_task_demonstrations", None)
-        if task_demonstrations is not None and len(task_demonstrations) > 0:
+        task_demonstrations = self._require_task_demonstrations()
+        if len(task_demonstrations) > 0:
             context["task_demonstrations"] = task_demonstrations
+
+        context["input_col_labels"] = self._require_input_col_labels()
 
         if batch is not None:
             context["batch"] = batch
@@ -643,9 +689,18 @@ class GPO(PromptAlgorithm):
         return context
 
     def _update_state(
-        self, step: int, feedbacks: Dict, gradients: Dict, new_prompt: PromptTemplate
+        self,
+        step: int,
+        feedbacks: Dict,
+        gradients: Dict,
+        current_prompt: PromptTemplate,
+        new_prompt: PromptTemplate,
     ):
-        """Update GPO trajectory with new (instructions, scores) pair."""
+        """Update GPO trajectory with (evaluated_instructions, scores) pair.
+
+        The trajectory must pair the instructions that were *evaluated* this step
+        (current_prompt) with the scores computed from that evaluation.
+        """
         numeric_scores: Dict[str, List[NumericFeedback]] = {}
         for task, feedback_list in feedbacks.items():
             task_fbs = [fb for fb in feedback_list if isinstance(fb, NumericFeedback)]
@@ -658,7 +713,7 @@ class GPO(PromptAlgorithm):
                 text_grads_list.extend([g.gradient_text for g in grad_list])
 
         element = GPOTrajectoryElement(
-            instructions=new_prompt.instruction,
+            instructions=current_prompt.instruction,
             numeric_scores=numeric_scores,
             text_gradients=text_grads_list,
         )
@@ -708,6 +763,27 @@ class TextGrad(PromptAlgorithm):
     _last_predictions: Optional[list] = None
     _last_ground_truths: Optional[list] = None
 
+    def post_initialize(self) -> None:
+        """Enforce per-instance loss and gradient computation.
+
+        The original TextGrad paper (Yuksekgonul et al., 2024) computes
+        per-instance losses and per-instance backward-pass gradients that are
+        then concatenated via ``tg.sum``.  Aggregating multiple samples into a
+        single loss or gradient prompt violates this design.
+        """
+        if self.loss_batch_size != 1:
+            raise ValueError(
+                f"TextGrad requires loss_batch_size=1 (got {self.loss_batch_size}). "
+                f"Each instance must receive its own loss evaluation, matching "
+                f"the paper's per-instance evaluator calls concatenated via tg.sum."
+            )
+        if self.gradient_batch_size != 1:
+            raise ValueError(
+                f"TextGrad requires gradient_batch_size=1 (got {self.gradient_batch_size}). "
+                f"Each instance must receive its own backward-pass gradient via "
+                f"the ∇_LLM(variable, successor, ∂L/∂successor) operator."
+            )
+
     def train(
         self,
         dataset: Dataset,
@@ -715,28 +791,12 @@ class TextGrad(PromptAlgorithm):
         output_dir: Optional[str] = None,
         start_step: int = 0,
     ) -> Dict[str, Any]:
-        """Override train to validate batch sizes and inject per-instance data.
+        """Override train to inject per-instance data into the algorithm context.
 
         TextGrad needs predictions and ground_truths in the algorithm context
         so the gradient computer can include per-instance <LM_INPUT>/<LM_OUTPUT>
         in the backward prompt. We store them after Step 1 and clear after Step 4.
         """
-        if self.loss_batch_size != 1:
-            raise ValueError(
-                f"TextGrad requires loss_batch_size=1 (got {self.loss_batch_size}). "
-                f"The original TextGrad paper (Yuksekgonul et al., 2024) computes "
-                f"per-instance losses that are concatenated via tg.sum; aggregating "
-                f"multiple samples into a single loss prompt violates this design."
-            )
-        if self.gradient_batch_size != 1:
-            raise ValueError(
-                f"TextGrad requires gradient_batch_size=1 (got {self.gradient_batch_size}). "
-                f"The original TextGrad paper computes per-instance gradients using "
-                f"the backward operator ∇_LLM(variable, successor, ∂L/∂successor); "
-                f"aggregating feedbacks before gradient computation loses the "
-                f"per-instance context required by this operator."
-            )
-
         run_id = datetime.now().strftime("%Y%m%d_%H%M%S")
         _substep_delay = self.substep_delay
         if _substep_delay is None:
@@ -878,7 +938,7 @@ class TextGrad(PromptAlgorithm):
                     optimizer_response=optimizer_result.raw_response,
                 )
 
-                self._update_state(step, feedbacks, gradients, new_prompt)
+                self._update_state(step, feedbacks, gradients, current_prompt, new_prompt)
                 current_prompt = new_prompt
 
                 observer.log_algorithm_state(self._get_algorithm_state())
@@ -929,6 +989,7 @@ class TextGrad(PromptAlgorithm):
             "algorithm": "textgrad",
             "step": step,
             "loss_functions": loss_functions,
+            "input_col_labels": self._require_input_col_labels(),
         }
 
         if self._previous_instructions is not None:
@@ -940,7 +1001,12 @@ class TextGrad(PromptAlgorithm):
         return context
 
     def _update_state(
-        self, step: int, feedbacks: Dict, gradients: Dict, new_prompt: PromptTemplate
+        self,
+        step: int,
+        feedbacks: Dict,
+        gradients: Dict,
+        current_prompt: PromptTemplate,
+        new_prompt: PromptTemplate,
     ):
         instructions = new_prompt.instruction
         self._previous_instructions = instructions
@@ -1178,7 +1244,7 @@ class PE2(PromptAlgorithm):
                     optimizer_response=optimizer_result.raw_response,
                 )
 
-                self._update_state(step, feedbacks, gradients, new_prompt)
+                self._update_state(step, feedbacks, gradients, current_prompt, new_prompt)
                 current_prompt = new_prompt
 
                 observer.log_algorithm_state(self._get_algorithm_state())
@@ -1217,7 +1283,12 @@ class PE2(PromptAlgorithm):
             raise e
 
     def _update_state(
-        self, step: int, feedbacks: Dict, gradients: Dict, new_prompt: PromptTemplate
+        self,
+        step: int,
+        feedbacks: Dict,
+        gradients: Dict,
+        current_prompt: PromptTemplate,
+        new_prompt: PromptTemplate,
     ):
         instructions = new_prompt.instruction
         self._previous_instructions = instructions

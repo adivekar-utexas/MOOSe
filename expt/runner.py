@@ -798,7 +798,6 @@ class AlgorithmRunner(Worker):
                     task_llm=task_llm,
                     optimizer_llm=optimizer_llm,
                     task_losses=task_losses,
-                    k=5,
                     **common_params,
                 )
             elif algo_name == "pe2":
