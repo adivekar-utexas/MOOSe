@@ -1181,6 +1181,7 @@ class GPO(PromptAlgorithm):
                 f"(got gradient_batch_size={self.gradient_batch_size}, batch_size={self.batch_size}). "
                 f"The GPO paper evaluates the full training batch as one unit."
             )
+
     warmup_steps: int = 0
     initial_step_size: int = 25
     final_step_size: int = (

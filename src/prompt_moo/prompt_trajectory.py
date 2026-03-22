@@ -204,9 +204,7 @@ class PromptTrajectory(Typed):
                 this element.
         """
         found_metrics = {
-            fb.metric_name
-            for fbs in element.numeric_scores.values()
-            for fb in fbs
+            fb.metric_name for fbs in element.numeric_scores.values() for fb in fbs
         }
         missing = set(self.metric_priority) - found_metrics
         if len(missing) > 0 and len(found_metrics) > 0:
@@ -282,7 +280,7 @@ class PromptTrajectory(Typed):
             return []
 
         scored: List[Tuple[float, int, TrajectoryElement]] = []
-        for (rank_key, push_idx, element) in self._heap:
+        for rank_key, push_idx, element in self._heap:
             emb = self._embedding_by_id.get(push_idx)
             if emb is None:
                 continue
@@ -301,7 +299,9 @@ class PromptTrajectory(Typed):
     def __len__(self) -> int:
         return len(self._heap)
 
-    def to_serializable_list(self, *, limit: Optional[int] = None) -> List[Dict[str, Any]]:
+    def to_serializable_list(
+        self, *, limit: Optional[int] = None
+    ) -> List[Dict[str, Any]]:
         """Serialize trajectory elements for observability logging.
 
         Each element is converted to a plain dict with ``instructions``,
@@ -395,7 +395,9 @@ class GPOTrajectoryElement(TrajectoryElement):
                 lines.append(f"- {task_name}: {instruction_text}")
                 if task_name in self.numeric_scores:
                     for fb in self.numeric_scores[task_name]:
-                        lines.append(f"- {task_name} {fb.metric_name}: {fb.to_score_str()}")
+                        lines.append(
+                            f"- {task_name} {fb.metric_name}: {fb.to_score_str()}"
+                        )
 
         if len(self.text_gradients) > 0:
             lines.append(f"Textual Gradients ({len(self.text_gradients)}):")

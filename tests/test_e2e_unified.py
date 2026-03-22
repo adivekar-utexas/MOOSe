@@ -225,7 +225,7 @@ def _append_step_section(
         lines.append(f"- Num samples: {batch_data.get('num_samples', 'N/A')}")
         sample_ids = [s.get("sample_id", "?") for s in batch_data.get("samples", [])]
         lines.append(
-            f"- Sample IDs: {', '.join(sample_ids[:5])}{'...' if len(sample_ids) > 5 else ''}"
+            f"- Sample IDs: {', '.join(sample_ids)}"
         )
         lines.append("")
 
@@ -318,7 +318,7 @@ def _append_step_section(
                         lines.append("  ```")
                         lines.append("")
                     lines.append(
-                        f"  **Loss LLM response:** {feedback_text[:500]}{'...' if len(feedback_text) > 500 else ''}"
+                        f"  **Loss LLM response:** {feedback_text}"
                     )
                     lines.append("")
             lines.append("")
@@ -353,7 +353,7 @@ def _append_step_section(
                     lines.append("")
 
                 lines.append(
-                    f"  **Gradient text:** {gradient_text[:500]}{'...' if len(gradient_text) > 500 else ''}"
+                    f"  **Gradient text:** {gradient_text}"
                 )
                 lines.append("")
 
@@ -375,7 +375,7 @@ def _append_step_section(
         optimizer_response = pu_data.get("optimizer_response")
         if optimizer_response is not None:
             lines.append(
-                f"**Optimizer LLM raw response:** `{optimizer_response[:500]}{'...' if len(optimizer_response) > 500 else ''}`"
+                f"**Optimizer LLM raw response:** `{optimizer_response}`"
             )
             lines.append("")
 

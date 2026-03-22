@@ -206,7 +206,9 @@ class OptimizerResult(Typed):
         raw_response: The raw response from the optimizer LLM
     """
 
-    new_prompt: Any  # PromptTemplate (Any required: Morphic Typed can't resolve forward refs)
+    new_prompt: (
+        Any  # PromptTemplate (Any required: Morphic Typed can't resolve forward refs)
+    )
     meta_prompt: str
     raw_response: str
 
@@ -244,7 +246,9 @@ class AlgoMetricSeries(Typed):
     """
 
     algo_name: str
-    run_ctx: Any  # SingleRunContext (Any required: Morphic Typed can't resolve forward refs)
+    run_ctx: (
+        Any  # SingleRunContext (Any required: Morphic Typed can't resolve forward refs)
+    )
     split: str
     metric_name: str
     steps: List[StepMetricResult]
@@ -260,7 +264,9 @@ class ExptMetricReport(Typed):
         algo_reports: Mapping of algo_name -> AlgoMetricSeries.
     """
 
-    expt_ctx: Any  # ExptRunContext (Any required: Morphic Typed can't resolve forward refs)
+    expt_ctx: (
+        Any  # ExptRunContext (Any required: Morphic Typed can't resolve forward refs)
+    )
     split: str
     metric_name: str
     algo_reports: Dict[str, AlgoMetricSeries]
@@ -287,4 +293,6 @@ class StepMultiMetricResult(Typed):
     algo_name: str
     step: int
     split: str
-    task_metrics: List[Any]  # List[TaskMetricResult] (Any required: Morphic Typed can't resolve forward refs)
+    task_metrics: List[
+        Any
+    ]  # List[TaskMetricResult] (Any required: Morphic Typed can't resolve forward refs)

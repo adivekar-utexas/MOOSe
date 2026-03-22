@@ -372,9 +372,7 @@ class GPOGradientComputer(GradientComputer):
         **kwargs: Any,
     ) -> Dict[Task, List[TextGradient]]:
         has_textual_feedbacks = any(
-            isinstance(fb, TextualFeedback)
-            for fbs in feedbacks.values()
-            for fb in fbs
+            isinstance(fb, TextualFeedback) for fbs in feedbacks.values() for fb in fbs
         )
 
         if not use_textual_feedback or not has_textual_feedbacks:
@@ -591,14 +589,19 @@ class GPOGradientComputer(GradientComputer):
         """
         feedback_sections = []
         for i, combined_fb in enumerate(feedbacks, 1):
-            section_lines = [f"Batch {i} (samples: {', '.join(combined_fb.aggregated_from_samples)}):"]
+            section_lines = [
+                f"Batch {i} (samples: {', '.join(combined_fb.aggregated_from_samples)}):"
+            ]
             for nf in combined_fb.numeric_feedbacks:
                 section_lines.append(
                     f"  - {nf.metric_name}: {nf.value:.4f} ({nf.optimization_direction})"
                 )
             for tf in combined_fb.textual_feedbacks:
                 section_lines.append(f"  - Textual: {tf.feedback_text}")
-            if len(combined_fb.numeric_feedbacks) == 0 and len(combined_fb.textual_feedbacks) == 0:
+            if (
+                len(combined_fb.numeric_feedbacks) == 0
+                and len(combined_fb.textual_feedbacks) == 0
+            ):
                 section_lines.append("  (no feedback)")
             feedback_sections.append("\n".join(section_lines))
 
@@ -671,8 +674,14 @@ class TextGradGradientComputer(GradientComputer):
             for g in ground_truths:
                 gt_by_sample[g.sample_id] = g
 
-        resolved_input_col_labels: Dict[str, str] = input_col_labels if input_col_labels is not None else {}
-        strategy: str = gradient_task_strategy if gradient_task_strategy is not None else SEPARATE_TASKS
+        resolved_input_col_labels: Dict[str, str] = (
+            input_col_labels if input_col_labels is not None else {}
+        )
+        strategy: str = (
+            gradient_task_strategy
+            if gradient_task_strategy is not None
+            else SEPARATE_TASKS
+        )
         if strategy not in (SEPARATE_TASKS, COMBINE_ALL_TASKS):
             raise ValueError(
                 f"TextGradGradientComputer: unknown gradient_task_strategy={strategy!r}. "
@@ -844,8 +853,7 @@ class TextGradGradientComputer(GradientComputer):
                     combined_gradients.append(gradient)
             except (RuntimeError, TimeoutError, ValueError) as e:
                 raise RuntimeError(
-                    f"Failed to compute combined gradient:\n"
-                    f"{format_exception_msg(e)}"
+                    f"Failed to compute combined gradient:\n{format_exception_msg(e)}"
                 ) from e
 
         result: Dict[Task, List[TextGradient]] = {}
@@ -919,7 +927,9 @@ class TextGradGradientComputer(GradientComputer):
 
                 if pred_obj is not None:
                     pred_val = pred_obj.task_outputs.get(task.task_name, "N/A")
-                    prompt += f"<LM_OUTPUT>\n{task.task_name}: {pred_val}\n</LM_OUTPUT>\n\n"
+                    prompt += (
+                        f"<LM_OUTPUT>\n{task.task_name}: {pred_val}\n</LM_OUTPUT>\n\n"
+                    )
 
             prompt += (
                 f"<OBJECTIVE_FUNCTION>\n{fb.feedback_text}\n</OBJECTIVE_FUNCTION>\n\n"
@@ -1010,7 +1020,7 @@ class TextGradGradientComputer(GradientComputer):
             if isinstance(fb, TextualFeedback):
                 task_label = fb.task_name
                 prompt += (
-                    f"<OBJECTIVE_FUNCTION task=\"{task_label}\">\n"
+                    f'<OBJECTIVE_FUNCTION task="{task_label}">\n'
                     f"{fb.feedback_text}\n"
                     f"</OBJECTIVE_FUNCTION>\n\n"
                 )

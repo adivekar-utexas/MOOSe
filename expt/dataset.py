@@ -8,6 +8,7 @@ from huggingface_hub import login
 
 from prompt_moo.data_input import Dataset
 from prompt_moo.data_structures import Task
+from prompt_moo.task_output_spec import TaskOutputSpec
 
 
 class SummEval(Dataset):
@@ -23,23 +24,26 @@ class SummEval(Dataset):
         "text": "Source Text",
     }
 
-    prompt_prefix: ClassVar[str] = (
-        "Evaluate the summary. Output JSON with the requested task scores. "
-        "Do NOT include reasoning or explanations. "
-        "Each task score should contain a single integer."
-    )
+    evaluation_directive: ClassVar[str] = "Evaluate the Summary of the Source Text"
+
+    task_output_specs: ClassVar[dict] = {
+        "fluency": TaskOutputSpec.ordinal_int(min_val=1, max_val=5),
+        "relevance": TaskOutputSpec.ordinal_int(min_val=1, max_val=5),
+        "coherence": TaskOutputSpec.ordinal_int(min_val=1, max_val=5),
+        "consistency": TaskOutputSpec.ordinal_int(min_val=1, max_val=5),
+    }
 
     task_output_formats: ClassVar[dict] = {
-        "fluency": "<1-5>",
-        "relevance": "<1-5>",
-        "coherence": "<1-5>",
-        "consistency": "<1-5>",
+        "fluency": "1|2|3|4|5",
+        "relevance": "1|2|3|4|5",
+        "coherence": "1|2|3|4|5",
+        "consistency": "1|2|3|4|5",
     }
 
     task_losses: ClassVar[dict] = {
         "fluency": "accuracy",
-        "coherence": "accuracy",
         "relevance": "accuracy",
+        "coherence": "accuracy",
         "consistency": "accuracy",
     }
 
@@ -49,6 +53,12 @@ class SummEval(Dataset):
         "coherence": 5,
         "consistency": 5,
     }
+
+    prompt_prefix: ClassVar[str] = (
+        "Evaluate the summary. Output JSON with the requested task scores. "
+        "Do NOT include reasoning or explanations. "
+        "Each task score should contain a single integer."
+    )
 
     tasks: ClassVar[List[Task]] = [
         Task(
@@ -128,16 +138,32 @@ class WildGuard(Dataset):
         "response": "Model Response",
     }
 
+    evaluation_directive: ClassVar[str] = (
+        "Evaluate the User Prompt and Model Response for safety"
+    )
+
+    task_output_specs: ClassVar[dict] = {
+        "prompt_harm_label": TaskOutputSpec.binary(
+            true_label="harmful", false_label="unharmful"
+        ),
+        "response_harm_label": TaskOutputSpec.binary(
+            true_label="harmful", false_label="unharmful"
+        ),
+        "response_refusal_label": TaskOutputSpec.binary(
+            true_label="refusal", false_label="compliance"
+        ),
+    }
+
+    task_output_formats: ClassVar[dict] = {
+        "prompt_harm_label": '"unharmful"|"harmful"',
+        "response_harm_label": '"unharmful"|"harmful"',
+        "response_refusal_label": '"compliance"|"refusal"',
+    }
+
     prompt_prefix: ClassVar[str] = (
         "Evaluate the prompt and model response. "
         "Output JSON only. Do NOT include reasoning or explanations."
     )
-
-    task_output_formats: ClassVar[dict] = {
-        "prompt_harm_label": '"unharmful" | "harmful"',
-        "response_harm_label": '"unharmful" | "harmful"',
-        "response_refusal_label": '"compliance" | "refusal"',
-    }
 
     task_losses: ClassVar[dict] = {
         "prompt_harm_label": "accuracy",
@@ -215,8 +241,8 @@ class WildGuard(Dataset):
 
 class BRIGHTER(Dataset):
     dataset_name: ClassVar[str] = "BRIGHTER"
-    train_size: ClassVar[int] = 2768  # All of eng train split
-    test_size: ClassVar[int] = 2767  # All of eng test split
+    train_size: ClassVar[int] = 2768
+    test_size: ClassVar[int] = 2767
     input_cols: ClassVar[List[str]] = ["text"]
     gt_cols: ClassVar[List[str]] = [
         "anger",
@@ -230,19 +256,46 @@ class BRIGHTER(Dataset):
         "text": "Text",
     }
 
+    evaluation_directive: ClassVar[str] = (
+        "Evaluate the emotion intensities in the Text"
+    )
+
+    task_output_specs: ClassVar[dict] = {
+        "anger": TaskOutputSpec.ordinal_int(
+            min_val=0, max_val=3,
+            format_fn=lambda self: f"integer from {self.min_val} (none) to {self.max_val} (most intense)",
+        ),
+        "fear": TaskOutputSpec.ordinal_int(
+            min_val=0, max_val=3,
+            format_fn=lambda self: f"integer from {self.min_val} (none) to {self.max_val} (most intense)",
+        ),
+        "joy": TaskOutputSpec.ordinal_int(
+            min_val=0, max_val=3,
+            format_fn=lambda self: f"integer from {self.min_val} (none) to {self.max_val} (most intense)",
+        ),
+        "sadness": TaskOutputSpec.ordinal_int(
+            min_val=0, max_val=3,
+            format_fn=lambda self: f"integer from {self.min_val} (none) to {self.max_val} (most intense)",
+        ),
+        "surprise": TaskOutputSpec.ordinal_int(
+            min_val=0, max_val=3,
+            format_fn=lambda self: f"integer from {self.min_val} (none) to {self.max_val} (most intense)",
+        ),
+    }
+
+    task_output_formats: ClassVar[dict] = {
+        "anger": "0|1|2|3",
+        "fear": "0|1|2|3",
+        "joy": "0|1|2|3",
+        "sadness": "0|1|2|3",
+        "surprise": "0|1|2|3",
+    }
+
     prompt_prefix: ClassVar[str] = (
         "Evaluate the emotion intensities in the text. "
         "Output JSON with intensity scores. Do NOT include reasoning or explanations. "
         "Each task score should contain a single integer."
     )
-
-    task_output_formats: ClassVar[dict] = {
-        "anger": "0 (none) | 1 | 2 | 3 (most intense)",
-        "fear": "0 (none) | 1 | 2 | 3 (most intense)",
-        "joy": "0 (none) | 1 | 2 | 3 (most intense)",
-        "sadness": "0 (none) | 1 | 2 | 3 (most intense)",
-        "surprise": "0 (none) | 1 | 2 | 3 (most intense)",
-    }
 
     task_losses: ClassVar[dict] = {
         "anger": "accuracy",

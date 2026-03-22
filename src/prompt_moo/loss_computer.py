@@ -273,7 +273,8 @@ class TaskLevelLossComputer(LossComputer):
             ) from e
 
         metric_kwargs = {
-            k: v for k, v in loss_fn_config.items()
+            k: v
+            for k, v in loss_fn_config.items()
             if k not in ("metric", "use_textual")
         }
 
@@ -288,8 +289,7 @@ class TaskLevelLossComputer(LossComputer):
         try:
             value = metric_cls.compute(y_true=y_true, y_pred=y_pred, **metric_kwargs)
             constructor_kwargs = {
-                k: v for k, v in metric_kwargs.items()
-                if k in metric_cls.model_fields
+                k: v for k, v in metric_kwargs.items() if k in metric_cls.model_fields
             }
             metric_instance = metric_cls(value=value, **constructor_kwargs)
             sample_ids = [p.sample_id for p in predictions]
@@ -691,8 +691,12 @@ class TextGradLossComputer(LossComputer):
                 f"{self.__class__.__name__}.compute() requires 'loss_functions'"
             )
 
-        resolved_input_col_labels: Dict[str, str] = input_col_labels if input_col_labels is not None else {}
-        strategy: str = loss_task_strategy if loss_task_strategy is not None else SEPARATE_TASKS
+        resolved_input_col_labels: Dict[str, str] = (
+            input_col_labels if input_col_labels is not None else {}
+        )
+        strategy: str = (
+            loss_task_strategy if loss_task_strategy is not None else SEPARATE_TASKS
+        )
         if strategy not in (SEPARATE_TASKS, COMBINE_ALL_TASKS):
             raise ValueError(
                 f"TextGradLossComputer: unknown loss_task_strategy={strategy!r}. "

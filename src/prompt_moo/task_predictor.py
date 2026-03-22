@@ -51,6 +51,7 @@ def parse_task_response(response: str, **context) -> dict:
 
     # Strip markdown code fences if present
     import re
+
     fence_match = re.search(r"```(?:json)?\s*\n?(.*?)\n?\s*```", text, re.DOTALL)
     if fence_match is not None:
         inner = fence_match.group(1).strip()
@@ -201,10 +202,11 @@ class StandardTaskPredictor(TaskPredictor):
         prompts = []
         for sample in batch.samples:
             prompt = prompt_template.to_str() + "\n\n"
-            prompt += "## Sample\n"
+            prompt += "## Sample:\n"
             for col, val in sample.inputs.items():
                 label = input_col_labels.get(col, col)
                 prompt += f"{label}: {val}\n"
+            prompt += "\n## Response:\n"
             prompts.append(prompt)
 
         prompts = apply_prompt_suffix(prompts, llm_pool)

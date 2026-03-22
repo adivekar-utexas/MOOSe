@@ -67,6 +67,7 @@ from .prompt_optimizer import (
 from .data_input import Dataset
 from .metrics import Accuracy, F1, LCE, Metric, Precision, Recall
 from .prompt_template_utils import PromptTemplate
+from .task_output_spec import TaskOutputSpec
 from .observability import ObservabilityManager
 from .prompt_trajectory import PromptTrajectory, TrajectoryElement
 
