@@ -510,12 +510,13 @@ def _run_algorithm_e2e(
             "tasks": tasks,
             "steps": STEPS,
             "batch_size": BATCH_SIZE,
-            "loss_batch_size": 1 if is_textgrad else LOSS_BATCH_SIZE,
-            "gradient_batch_size": 1 if is_textgrad else GRADIENT_BATCH_SIZE,
             "eval_every": EVAL_EVERY,
             "name": f"unified_e2e_{algo_name}_{task_mode}",
             "verbosity": 2,
         }
+        if algo_name not in ("gpo", "textgrad"):
+            common_params["loss_batch_size"] = LOSS_BATCH_SIZE
+            common_params["gradient_batch_size"] = GRADIENT_BATCH_SIZE
 
         try:
             if algo_name == "opro":
