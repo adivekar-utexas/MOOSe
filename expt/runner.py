@@ -480,7 +480,7 @@ def build_prompt_skeleton(
     3. The JSON output format example (derived from task_output_specs)
 
     The mutable per-task instructions are NOT part of the skeleton; they
-    are appended by ``MultiObjectivePromptTemplate.to_str()``.
+    are appended by ``PromptTemplate.render_instructions()``.
 
     Args:
         dataset: Dataset instance.
@@ -576,11 +576,11 @@ def get_initial_prompt(
         dataset=dataset,
         tasks=tasks,
     )
-    return PromptTemplate.of(
-        "multi",
+    return PromptTemplate(
         skeleton=skeleton,
         instruction={t.task_name: t.task_instruction for t in tasks},
         tasks=tasks,
+        input_col_labels=dataset.input_col_labels,
     )
 
 
@@ -628,11 +628,11 @@ def get_single_task_prompt(
         dataset=dataset,
         tasks=[task],
     )
-    return PromptTemplate.of(
-        "multi",
+    return PromptTemplate(
         skeleton=skeleton,
         instruction={task.task_name: task.task_instruction},
         tasks=[task],
+        input_col_labels=dataset.input_col_labels,
     )
 
 

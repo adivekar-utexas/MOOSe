@@ -277,7 +277,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
                 self._record_algorithm_state(observer=observer)
                 if self.verbosity >= 2:
                     print("=" * 80)
-                    print(current_prompt.to_str())
+                    print(current_prompt.render_instructions())
                     print("=" * 80)
 
                 if step % self.eval_every == 0 or step == self.steps - 1:
@@ -427,7 +427,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
             "gradient_batch_size": self.gradient_batch_size,
             "eval_every": self.eval_every,
             "tasks": [t.model_dump() for t in self.tasks],
-            "initial_prompt": initial_prompt.to_str(),
+            "initial_prompt": initial_prompt.render_instructions(),
             "start_step": start_step,
         }
 
@@ -506,11 +506,11 @@ class PromptAlgorithm(Typed, Registry, ABC):
     ) -> None:
         observer.write_file(
             relative_path=f"prompts/step_{step}_old.txt",
-            content=old_prompt.to_str(),
+            content=old_prompt.render_instructions(),
         )
         observer.write_file(
             relative_path=f"prompts/step_{step}_new.txt",
-            content=new_prompt.to_str(),
+            content=new_prompt.render_instructions(),
         )
         if meta_prompt is not None:
             observer.write_file(
@@ -965,7 +965,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
             print(f"Generated {len(predictions)} predictions.")
 
         return {
-            "task_prompt": prompt.to_str(),
+            "task_prompt": prompt.render_instructions(),
             "prompt_predictions": predictions,
             "dataset_inputs": test_batch.samples,
         }

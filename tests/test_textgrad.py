@@ -57,8 +57,7 @@ INPUT_COL_LABELS = {
 
 
 def _make_prompt_template() -> PromptTemplate:
-    return PromptTemplate.of(
-        "multi",
+    return PromptTemplate(
         skeleton=SKELETON,
         instruction={t.task_name: t.task_instruction for t in TASKS},
         tasks=TASKS,
@@ -159,7 +158,6 @@ class TestTextGradLossPrompt:
             predictions=preds,
             ground_truths=gts,
             task=TASKS[0],
-            prompt_template=prompt_template,
             input_col_labels=INPUT_COL_LABELS,
         )
 
@@ -178,7 +176,6 @@ class TestTextGradLossPrompt:
             predictions=preds,
             ground_truths=gts,
             task=TASKS[0],
-            prompt_template=prompt_template,
             input_col_labels=INPUT_COL_LABELS,
         )
 
@@ -203,7 +200,6 @@ class TestTextGradLossPrompt:
             predictions=preds,
             ground_truths=gts,
             task=TASKS[0],
-            prompt_template=prompt_template,
             input_col_labels=INPUT_COL_LABELS,
         )
 
@@ -417,7 +413,6 @@ class TestTextGradE2EPromptFlow:
                 predictions=[pred],
                 ground_truths=[gt],
                 task=TASKS[0],
-                prompt_template=prompt_template,
                 input_col_labels=INPUT_COL_LABELS,
             )
             loss_prompts.append(lp)
@@ -617,7 +612,6 @@ class TestTextGradCombinedLossPrompt:
             predictions=preds,
             ground_truths=gts,
             tasks=TASKS,
-            prompt_template=prompt_template,
             input_col_labels=INPUT_COL_LABELS,
         )
 
@@ -640,7 +634,6 @@ class TestTextGradCombinedLossPrompt:
             predictions=preds,
             ground_truths=gts,
             tasks=TASKS,
-            prompt_template=prompt_template,
             input_col_labels=INPUT_COL_LABELS,
         )
 

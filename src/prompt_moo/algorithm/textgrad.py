@@ -121,7 +121,6 @@ class TextGrad(PromptAlgorithm):
             "algorithm": "textgrad",
             "step": step,
             "loss_functions": loss_functions,
-            "input_col_labels": self._require_input_col_labels(),
             "loss_task_strategy": self.loss_task_strategy,
             "gradient_task_strategy": self.gradient_task_strategy,
             "optimizer_task_strategy": self.optimizer_task_strategy,
@@ -301,10 +300,6 @@ class TextGradOptimizer(PromptOptimizer):
                 "TextGradOptimizer separate_tasks mode requires 'ground_truths' "
                 "to build per-task <CONTEXT> blocks."
             )
-        col_labels: Dict[str, str] = (
-            input_col_labels if input_col_labels is not None else {}
-        )
-
         all_meta_prompts: List[str] = []
         all_new_instructions: Dict[str, str] = {}
 
@@ -316,7 +311,7 @@ class TextGradOptimizer(PromptOptimizer):
                 current_prompt=current_prompt,
                 predictions=predictions,
                 ground_truths=ground_truths,
-                input_col_labels=col_labels,
+                input_col_labels=current_prompt.input_col_labels,
             )
             all_meta_prompts.append(meta_prompt)
 
@@ -351,11 +346,11 @@ class TextGradOptimizer(PromptOptimizer):
                 )
             )
 
-        new_prompt = PromptTemplate.of(
-            "multi",
+        new_prompt = PromptTemplate(
             skeleton=current_prompt.skeleton,
             instruction=all_new_instructions,
             tasks=updated_tasks,
+            input_col_labels=current_prompt.input_col_labels,
         )
 
         combined_meta = "\n\n---\n\n".join(all_meta_prompts)
@@ -389,7 +384,7 @@ class TextGradOptimizer(PromptOptimizer):
             predictions=predictions,
             ground_truths=ground_truths,
             prompt_template=current_prompt,
-            input_col_labels=input_col_labels,
+            input_col_labels=current_prompt.input_col_labels,
         )
 
         return f"""You are part of an optimization system that improves text. You will receive feedback and use it to improve the variable. Pay attention to the role description and context.
@@ -398,7 +393,7 @@ class TextGradOptimizer(PromptOptimizer):
 
 The task LLM receives the following prompt template (the instruction section is what you are optimizing):
 ---
-{current_prompt.to_template_str() if hasattr(current_prompt, "to_template_str") else current_prompt.to_str()}
+{current_prompt.render_for_optimizer()}
 ---
 
 **Current Instruction (the <VARIABLE> to improve):**
@@ -433,9 +428,7 @@ Output ONLY the improved instruction text for '{task.task_name}'. Do not include
         """Build the combine_all_tasks meta-prompt (default mode)."""
         preds: List[Any] = predictions if predictions is not None else []
         gts: List[Any] = ground_truths if ground_truths is not None else []
-        col_labels: Dict[str, str] = (
-            input_col_labels if input_col_labels is not None else {}
-        )
+        col_labels: Dict[str, str] = current_prompt.input_col_labels
 
         gradient_text = self._format_gradients_for_meta_prompt(gradients)
 
@@ -467,7 +460,7 @@ Output ONLY the improved instruction text for '{task.task_name}'. Do not include
 
 The task LLM receives the following prompt template (the instruction section is what you are optimizing):
 ---
-{current_prompt.to_template_str() if hasattr(current_prompt, "to_template_str") else current_prompt.to_str()}
+{current_prompt.render_for_optimizer()}
 ---
 
 **Current Instructions (the <VARIABLE> to improve):**
@@ -545,7 +538,7 @@ The JSON structure should be:
         lines = ["<CONTEXT>", ""]
 
         lines.append(
-            f"<LM_SYSTEM_PROMPT>\n{prompt_template.to_str()}\n</LM_SYSTEM_PROMPT>"
+            f"<LM_SYSTEM_PROMPT>\n{prompt_template.render_instructions()}\n</LM_SYSTEM_PROMPT>"
         )
         lines.append("")
 
@@ -639,9 +632,7 @@ class TextGradGradientComputer(GradientComputer):
         for g in ground_truths:
             gt_by_sample[g.sample_id] = g
 
-        resolved_input_col_labels: Dict[str, str] = (
-            input_col_labels if input_col_labels is not None else {}
-        )
+        resolved_input_col_labels: Dict[str, str] = prompt_template.input_col_labels
         strategy: str = (
             gradient_task_strategy
             if gradient_task_strategy is not None
@@ -880,7 +871,7 @@ class TextGradGradientComputer(GradientComputer):
                 gt_obj = gt_by_sample.get(sid)
 
                 prompt += "Here is a conversation with the task LLM:\n\n"
-                prompt += f"<LM_SYSTEM_PROMPT>\n{prompt_template.to_str()}\n</LM_SYSTEM_PROMPT>\n\n"
+                prompt += f"<LM_SYSTEM_PROMPT>\n{prompt_template.render_instructions()}\n</LM_SYSTEM_PROMPT>\n\n"
 
                 if gt_obj is not None:
                     prompt += "<LM_INPUT>\n"
@@ -965,7 +956,7 @@ class TextGradGradientComputer(GradientComputer):
                 gt_obj = gt_by_sample.get(sid)
 
                 prompt += "Here is a conversation with the task LLM:\n\n"
-                prompt += f"<LM_SYSTEM_PROMPT>\n{prompt_template.to_str()}\n</LM_SYSTEM_PROMPT>\n\n"
+                prompt += f"<LM_SYSTEM_PROMPT>\n{prompt_template.render_instructions()}\n</LM_SYSTEM_PROMPT>\n\n"
 
                 if gt_obj is not None:
                     prompt += "<LM_INPUT>\n"
@@ -1053,9 +1044,7 @@ class TextGradLossComputer(LossComputer):
                 f"{self.__class__.__name__}.compute() requires 'loss_functions'"
             )
 
-        resolved_input_col_labels: Dict[str, str] = (
-            input_col_labels if input_col_labels is not None else {}
-        )
+        resolved_input_col_labels: Dict[str, str] = prompt_template.input_col_labels
         strategy: str = (
             loss_task_strategy if loss_task_strategy is not None else SEPARATE_TASKS
         )

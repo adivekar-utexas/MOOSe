@@ -111,8 +111,7 @@ class OPRO(PromptAlgorithm):
         """Build the algorithm context dict passed to all pipeline components.
 
         Returns:
-            Dict with keys: trajectory, loss_functions, task_demonstrations,
-            input_col_labels.
+            Dict with keys: trajectory, loss_functions, task_demonstrations.
         """
         loss_functions = {}
         for task in self.tasks:
@@ -127,7 +126,6 @@ class OPRO(PromptAlgorithm):
             "trajectory": self.trajectory,
             "loss_functions": loss_functions,
             "task_demonstrations": self._require_task_demonstrations(),
-            "input_col_labels": self._require_input_col_labels(),
         }
 
     def _build_loss_fn_config(
@@ -303,9 +301,7 @@ class OPROOptimizer(PromptOptimizer):
         task_demos: List[Any] = (
             task_demonstrations if task_demonstrations is not None else []
         )
-        col_labels: Dict[str, str] = (
-            input_col_labels if input_col_labels is not None else {}
-        )
+        col_labels: Dict[str, str] = current_prompt.input_col_labels
 
         evaluation_directive = current_prompt.skeleton.split("\n")[0].rstrip(".")
         demos_section = self._format_task_exemplars(
