@@ -57,8 +57,8 @@ INPUT_COL_LABELS = {"machine_summary": "Summary", "text": "Source Text"}
 
 
 def _make_prompt() -> PromptTemplate:
-    return PromptTemplate.of(
-        "multi", skeleton=SKELETON,
+    return PromptTemplate(
+        skeleton=SKELETON,
         instruction={t.task_name: t.task_instruction for t in TASKS}, tasks=TASKS,
     )
 

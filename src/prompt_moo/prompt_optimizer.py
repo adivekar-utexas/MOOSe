@@ -235,11 +235,11 @@ class PromptOptimizer(Typed, Registry, ABC):
             )
 
         # Create new prompt template
-        new_prompt = PromptTemplate.of(
-            "multi",
+        new_prompt = PromptTemplate(
             skeleton=current_prompt.skeleton,
             instruction=new_instructions,
             tasks=updated_tasks,
+            input_col_labels=current_prompt.input_col_labels,
         )
 
         return OptimizerResult(
@@ -285,7 +285,7 @@ class LLMBasedOptimizer(PromptOptimizer):
 
 Current prompt template:
 """
-        prompt += current_prompt.to_str()
+        prompt += current_prompt.render_instructions()
         prompt += "\n\nImprovement suggestions:\n"
 
         for task, grad_list in gradients.items():

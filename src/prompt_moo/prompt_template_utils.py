@@ -1,138 +1,130 @@
 """
-Prompt Template Utilities: Template classes for single and multi-objective prompts.
+Prompt Template: the single data structure representing a multi-task prompt.
+
+A ``PromptTemplate`` knows how to render itself for every audience in the
+pipeline (task LLM, optimizer LLM, gradient/loss LLM, observability logs)
+so that callers never need to manually assemble prompt sections.
 """
 
-from abc import ABC, abstractmethod
-from typing import Any, ClassVar, Dict, List, Union
+from typing import Dict, List
 
-from morphic import Registry, Typed
-from morphic.autoenum import AutoEnum
+from morphic import Typed
+from pydantic import Field
 
-from .tasks_utils import Task
+from .data_structures import DatasetSample, Task
 
 
-class PromptTemplate(Typed, Registry, ABC):
-    """Base class for prompt templates.
+class PromptTemplate(Typed):
+    """Multi-task prompt template.
 
-    Supports both single-objective and multi-objective prompt formats.
+    Stores the frozen skeleton (evaluation directive + output format) alongside
+    mutable per-task instructions and the column-label mapping needed to render
+    sample data.
+
+    Rendering methods:
+
+    - ``render_instructions()`` — skeleton + per-task instructions (no sample
+      data).  Used by gradient/loss prompts, observability logging, debug
+      printing, and anywhere the instruction text is needed without sample data.
+    - ``render_task_prompt(sample=...)`` — full prompt sent to the task LLM:
+      instructions + formatted sample data + response marker.
+    - ``render_for_optimizer()`` — instructions + placeholder sample section.
+      Shown to the optimizer LLM so it sees the full structure without real data.
+    - ``render_sample(sample=...)`` — just the formatted input fields for one
+      sample, reusable by any component that needs to display sample data.
+
+    Attributes:
+        skeleton: Frozen evaluation directive + output constraints + JSON format.
+        tasks: Ordered list of Task objects in this template.
+        instruction: Mutable per-task instructions, updated by the optimizer.
+        input_col_labels: Maps raw column names to human-readable display labels
+            for the ``## Sample:`` section.
     """
 
-    _allow_subclass_override: ClassVar[bool] = True
-
     skeleton: str
-
-    @abstractmethod
-    def build(self) -> Dict[str, Any]:
-        """Build the template as a dictionary.
-
-        Returns:
-            Dictionary representation of the template
-        """
-        pass
-
-    @abstractmethod
-    def to_str(self) -> str:
-        """Convert the template to a string.
-
-        Returns:
-            String representation of the complete prompt
-        """
-        pass
-
-
-class UniObjectivePromptTemplate(PromptTemplate):
-    """Single-objective prompt template for one task."""
-
-    aliases: ClassVar[List[str]] = ["uni", "single"]
-
-    instruction: str
-    task: str
-
-    def build(self) -> Dict[str, str]:
-        """Build the template as a dictionary.
-
-        Returns:
-            Dictionary with skeleton and instruction
-        """
-        return {"skeleton": self.skeleton, "instruction": self.instruction}
-
-    def to_str(self) -> str:
-        """Convert the template to a string.
-
-        Returns:
-            Formatted prompt string
-        """
-        return (
-            f"{self.skeleton}\n\n"
-            f"## Task:\n {self.task}\n\n"
-            f"## Instruction:\n {self.instruction}\n"
-        )
-
-
-class MultiObjectivePromptTemplate(PromptTemplate):
-    """Multi-objective prompt template for multiple tasks."""
-
-    aliases: ClassVar[List[str]] = ["multi", "multiple"]
-
     tasks: List[Task]
     instruction: Dict[str, str]
+    input_col_labels: Dict[str, str] = Field(default_factory=dict)
 
-    def build(self) -> Dict[str, Union[str, List[Dict[str, str]], Dict[str, str]]]:
-        """Build the template as a dictionary.
+    def render_instructions(self) -> str:
+        """Render skeleton + per-task instructions (no sample data).
 
-        Returns:
-            Dictionary with skeleton, tasks, and instruction
-        """
-        return {
-            "skeleton": self.skeleton,
-            "tasks": [t.model_dump() for t in self.tasks],
-            "instruction": self.instruction,
-        }
-
-    def to_str(self) -> str:
-        """Convert the template to a complete prompt string for the task LLM.
-
-        The rendered prompt follows this structure:
-
-        1. Skeleton (frozen): evaluation directive + output constraints
-        2. Instructions header with task list
-        3. Per-task instruction lines (mutable, updated by optimizer)
-        4. Output format JSON example (frozen)
-
-        The ``## Sample:`` section and ``## Response:`` marker are NOT
-        included here — they are appended by the ``TaskPredictor`` which
-        inserts the actual input data between Instructions and Response.
+        Used for: observability logging, prompt-to-prompt diffs, gradient/loss
+        prompts where the caller adds its own context, debug printing.
 
         Returns:
-            Formatted prompt string with skeleton and per-task instructions.
+            Formatted string: skeleton + ``## Instructions:`` + per-task lines.
         """
         instr_lines = []
         for task in self.tasks:
-            task_name = task.task_name
-            instr_text = self.instruction.get(task_name, task.task_instruction)
-            instr_lines.append(f"- {task_name}: {instr_text}")
+            instr_text = self.instruction.get(task.task_name, task.task_instruction)
+            instr_lines.append(f"- {task.task_name}: {instr_text}")
         instr_str = "\n".join(instr_lines)
-
-        task_names = [t.task_name for t in self.tasks]
-        task_list = ", ".join(task_names)
-
         return f"{self.skeleton.strip()}\n\n## Instructions:\n{instr_str}\n"
 
-    def to_template_str(self) -> str:
-        """Render the prompt template with placeholders instead of real data.
+    def render_sample(self, *, sample: DatasetSample) -> str:
+        """Format a single sample's input fields using ``input_col_labels``.
 
-        Used by optimizer meta-prompts so the optimizer LLM can see the full
-        structure of the prompt the task LLM receives, without exposing actual
+        Produces lines of ``{label}: {value}`` for each input column, with
+        raw column names mapped to display labels when available.
+
+        Args:
+            sample: The dataset sample whose inputs to render.
+
+        Returns:
+            Multi-line string with one ``{label}: {value}`` per input column.
+        """
+        lines = []
+        for col, val in sample.inputs.items():
+            label = self.input_col_labels.get(col, col)
+            lines.append(f"{label}: {val}")
+        return "\n".join(lines)
+
+    def render_task_prompt(self, *, sample: DatasetSample) -> str:
+        """Full prompt sent to the task LLM for one sample.
+
+        Concatenates: instructions + ``## Sample:`` with real data +
+        ``## Response:`` marker.  This is the complete, final string; no
+        caller assembly is needed.
+
+        Args:
+            sample: The dataset sample to include in the prompt.
+
+        Returns:
+            Complete prompt string ready for the task LLM.
+        """
+        sample_text = self.render_sample(sample=sample)
+        return (
+            f"{self.render_instructions()}\n\n"
+            f"## Sample:\n"
+            f"{sample_text}\n"
+            f"\n## Response:\n"
+        )
+
+    def render_for_optimizer(self) -> str:
+        """Prompt structure shown to the optimizer LLM in the meta-prompt.
+
+        Identical to ``render_task_prompt`` but with a placeholder instead of
+        real sample data.  Shows the optimizer the full structure so it
+        understands how its instructions will be used, without exposing actual
         data points (which would cause overfitting).
 
         Returns:
             Template string with a ``## Sample:`` placeholder.
         """
-        prompt_body = self.to_str()
-        prompt_body += "\n## Sample:\n"
-        prompt_body += "(input data will be inserted here)\n"
-        prompt_body += "\n## Response:\n"
-        return prompt_body
+        return (
+            f"{self.render_instructions()}\n"
+            f"## Sample:\n"
+            f"(input data will be inserted here)\n"
+            f"\n## Response:\n"
+        )
 
+    def to_str(self) -> str:
+        """Alias for ``render_instructions()``.
 
-TemplateTypes = AutoEnum.create("TemplateTypes", ["UNI", "MULTI"])
+        .. deprecated::
+            Use ``render_instructions()`` directly.  This alias exists only
+            to avoid breaking call sites during the transition period and
+            will be removed.
+        """
+        return self.render_instructions()

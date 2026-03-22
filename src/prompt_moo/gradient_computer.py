@@ -256,7 +256,7 @@ class StandardGradientComputer(GradientComputer):
         prompt = f"""You are given feedback on the performance of a task: {task.task_name}
 
 Current prompt template:
-{prompt_template.to_str()}
+{prompt_template.render_instructions()}
 
 Feedback on performance (grouped by sample batch):
 {chr(10).join(feedback_sections) if len(feedback_sections) > 0 else "None"}

@@ -239,8 +239,6 @@ class GPO(PromptAlgorithm):
         if len(task_demonstrations) > 0:
             context["task_demonstrations"] = task_demonstrations
 
-        context["input_col_labels"] = self._require_input_col_labels()
-
         if batch is not None:
             context["batch"] = batch
 
@@ -489,9 +487,7 @@ Preserve aspects that are working well, but remove or rewrite aspects that are c
         task_demos: List[Any] = (
             task_demonstrations if task_demonstrations is not None else []
         )
-        col_labels: Dict[str, str] = (
-            input_col_labels if input_col_labels is not None else {}
-        )
+        col_labels: Dict[str, str] = current_prompt.input_col_labels
         demos_section = self._format_task_demonstrations(
             demonstrations=task_demos,
             tasks=tasks,
@@ -509,7 +505,7 @@ Preserve aspects that are working well, but remove or rewrite aspects that are c
 
 The task LLM receives the following prompt template (the Instructions section is what you are optimizing):
 ---
-{current_prompt.to_template_str() if hasattr(current_prompt, "to_template_str") else current_prompt.to_str()}
+{current_prompt.render_for_optimizer()}
 ---
 
 Below are the previous instructions with their scores. The score ranges from 0 to 100, and higher scores indicate better quality.
@@ -932,7 +928,7 @@ class GPOGradientComputer(GradientComputer):
         prompt = f"""You are optimizing the task: {task.task_name}
 
 Current prompt template:
-{prompt_template.to_str()}
+{prompt_template.render_instructions()}
 
 Feedback on performance (grouped by sample batch):
 {chr(10).join(feedback_sections) if len(feedback_sections) > 0 else "None"}

@@ -6,7 +6,7 @@ This is Step 1 of the optimization pipeline.
 
 import json
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List
+from typing import Any, List
 
 from morphic import Registry, Typed
 from morphic.typed import format_exception_msg
@@ -183,31 +183,17 @@ class StandardTaskPredictor(TaskPredictor):
 
         Args:
             batch: Batch of dataset samples
-            prompt_template: Current prompt template
+            prompt_template: Current prompt template (carries ``input_col_labels``
+                for sample rendering)
             llm_pool: LLM worker pool
             verbosity: 0=silent, 1=default, 2=detailed, 3=debug (with LLM I/O)
-            **kwargs: May contain 'input_col_labels' dict mapping raw col names
-                to human-readable labels for the sample section.
 
         Returns:
             List of PredictionResult objects
         """
-        input_col_labels: Dict[str, str] = kwargs.get("input_col_labels")
-        if input_col_labels is None:
-            raise ValueError(
-                "StandardTaskPredictor.predict() requires 'input_col_labels' in kwargs. "
-                "Pass the dataset's input_col_labels dict."
-            )
-
         prompts = []
         for sample in batch.samples:
-            prompt = prompt_template.to_str() + "\n\n"
-            prompt += "## Sample:\n"
-            for col, val in sample.inputs.items():
-                label = input_col_labels.get(col, col)
-                prompt += f"{label}: {val}\n"
-            prompt += "\n## Response:\n"
-            prompts.append(prompt)
+            prompts.append(prompt_template.render_task_prompt(sample=sample))
 
         prompts = apply_prompt_suffix(prompts, llm_pool)
         cfg = promptmoo_config.defaults

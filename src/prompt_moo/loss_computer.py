@@ -380,13 +380,7 @@ Analyze the following predictions and ground truths, and provide feedback on wha
     ) -> str:
         """Return the current optimized instruction for *task*.
 
-        Reads from the prompt template's ``instruction`` dict when available
-        (multi-objective templates), falling back to ``task.task_instruction``
-        for uni-objective templates or when the task key is missing.
+        Reads from the prompt template's ``instruction`` dict, falling back
+        to ``task.task_instruction`` when the task key is missing.
         """
-        instruction_dict = getattr(prompt_template, "instruction", None)
-        if isinstance(instruction_dict, dict):
-            return instruction_dict.get(task.task_name, task.task_instruction)
-        if isinstance(instruction_dict, str):
-            return instruction_dict
-        return task.task_instruction
+        return prompt_template.instruction.get(task.task_name, task.task_instruction)

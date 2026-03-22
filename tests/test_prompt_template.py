@@ -4,17 +4,14 @@ Unit tests for prompt template rendering after structural cleanup.
 Validates:
 - Instruction is rendered exactly ONCE in the task LLM prompt
 - task_description does NOT appear in the task LLM prompt
-- to_template_str() produces a version with placeholders (no real data)
+- render_for_optimizer() produces a version with placeholders (no real data)
 - Singular/plural task header is correct
 - Skeleton output format uses explicit valid values (no invalid-format priming)
 """
 import pytest
 
 from prompt_moo.data_structures import Task
-from prompt_moo.prompt_template_utils import (
-    MultiObjectivePromptTemplate,
-    PromptTemplate,
-)
+from prompt_moo.prompt_template_utils import PromptTemplate
 
 
 COHERENCE_TASK = Task(
@@ -44,18 +41,16 @@ SKELETON_MULTI = (
 )
 
 
-def _make_single_template() -> MultiObjectivePromptTemplate:
-    return PromptTemplate.of(
-        "multi",
+def _make_single_template() -> PromptTemplate:
+    return PromptTemplate(
         skeleton=SKELETON_SINGLE,
         instruction={"coherence": COHERENCE_TASK.task_instruction},
         tasks=[COHERENCE_TASK],
     )
 
 
-def _make_multi_template() -> MultiObjectivePromptTemplate:
-    return PromptTemplate.of(
-        "multi",
+def _make_multi_template() -> PromptTemplate:
+    return PromptTemplate(
         skeleton=SKELETON_MULTI,
         instruction={
             "coherence": COHERENCE_TASK.task_instruction,
@@ -67,12 +62,12 @@ def _make_multi_template() -> MultiObjectivePromptTemplate:
 
 @pytest.mark.unit
 class TestMultiObjectivePromptTemplateToStr:
-    """Validate the task LLM prompt rendered by to_str()."""
+    """Validate the task LLM prompt rendered by render_instructions()."""
 
     def test_instruction_appears_exactly_once(self):
         """The mutable instruction text must appear exactly once."""
         tmpl = _make_single_template()
-        prompt = tmpl.to_str()
+        prompt = tmpl.render_instructions()
         count = prompt.count(COHERENCE_TASK.task_instruction)
         assert count == 1, (
             f"Instruction should appear exactly once, found {count} times.\n"
@@ -82,7 +77,7 @@ class TestMultiObjectivePromptTemplateToStr:
     def test_task_description_not_in_prompt(self):
         """task_description must NOT appear in the task LLM prompt."""
         tmpl = _make_single_template()
-        prompt = tmpl.to_str()
+        prompt = tmpl.render_instructions()
         assert COHERENCE_TASK.task_description not in prompt, (
             f"task_description should not be in the task LLM prompt.\n"
             f"Found: {COHERENCE_TASK.task_description!r}\n"
@@ -92,7 +87,7 @@ class TestMultiObjectivePromptTemplateToStr:
     def test_multi_task_instructions_each_appear_once(self):
         """In multi-task mode, each instruction appears exactly once."""
         tmpl = _make_multi_template()
-        prompt = tmpl.to_str()
+        prompt = tmpl.render_instructions()
         for task in [COHERENCE_TASK, FLUENCY_TASK]:
             count = prompt.count(task.task_instruction)
             assert count == 1, (
@@ -102,21 +97,21 @@ class TestMultiObjectivePromptTemplateToStr:
     def test_multi_task_descriptions_not_in_prompt(self):
         """No task_description from any task in multi-task prompt."""
         tmpl = _make_multi_template()
-        prompt = tmpl.to_str()
+        prompt = tmpl.render_instructions()
         for task in [COHERENCE_TASK, FLUENCY_TASK]:
             assert task.task_description not in prompt
 
     def test_single_task_header_singular(self):
         """Single-task template uses '## Instructions:' header."""
         tmpl = _make_single_template()
-        prompt = tmpl.to_str()
+        prompt = tmpl.render_instructions()
         assert "## Instructions:" in prompt
         assert "coherence" in prompt
 
     def test_multi_task_header_plural(self):
         """Multi-task template uses '## Instructions:' header with all tasks."""
         tmpl = _make_multi_template()
-        prompt = tmpl.to_str()
+        prompt = tmpl.render_instructions()
         assert "## Instructions:" in prompt
         assert "coherence" in prompt
         assert "fluency" in prompt
@@ -124,37 +119,37 @@ class TestMultiObjectivePromptTemplateToStr:
     def test_skeleton_preserved(self):
         """The frozen skeleton appears in the output."""
         tmpl = _make_single_template()
-        prompt = tmpl.to_str()
+        prompt = tmpl.render_instructions()
         assert "Evaluate the summary" in prompt
 
     def test_instructions_section_present(self):
         """The ## Instructions: heading is present."""
         tmpl = _make_single_template()
-        prompt = tmpl.to_str()
+        prompt = tmpl.render_instructions()
         assert "## Instructions:" in prompt
 
 
 @pytest.mark.unit
 class TestMultiObjectivePromptTemplateToTemplateStr:
-    """Validate to_template_str() for optimizer context."""
+    """Validate render_for_optimizer() for optimizer context."""
 
     def test_template_str_contains_placeholder(self):
-        """to_template_str() must include a sample placeholder."""
+        """render_for_optimizer() must include a sample placeholder."""
         tmpl = _make_single_template()
-        template = tmpl.to_template_str()
+        template = tmpl.render_for_optimizer()
         assert "## Sample" in template
         assert "input data will be inserted here" in template
 
     def test_template_str_contains_instruction(self):
-        """to_template_str() includes the current instruction."""
+        """render_for_optimizer() includes the current instruction."""
         tmpl = _make_single_template()
-        template = tmpl.to_template_str()
+        template = tmpl.render_for_optimizer()
         assert COHERENCE_TASK.task_instruction in template
 
     def test_template_str_no_real_data(self):
-        """to_template_str() must not contain any actual data values."""
+        """render_for_optimizer() must not contain any actual data values."""
         tmpl = _make_single_template()
-        template = tmpl.to_template_str()
+        template = tmpl.render_for_optimizer()
         assert "chelsea" not in template.lower()
         assert "cat sat" not in template.lower()
 

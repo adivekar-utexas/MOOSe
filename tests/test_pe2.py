@@ -48,8 +48,7 @@ SKELETON = (
 
 
 def _make_template() -> PromptTemplate:
-    return PromptTemplate.of(
-        "multi",
+    return PromptTemplate(
         skeleton=SKELETON,
         instruction={
             "fluency": FLUENCY.task_instruction,
@@ -775,8 +774,7 @@ SINGLE_SKELETON = (
 
 
 def _make_single_template():
-    return PromptTemplate.of(
-        "multi",
+    return PromptTemplate(
         skeleton=SINGLE_SKELETON,
         instruction={"fluency": FLUENCY.task_instruction},
         tasks=SINGLE_TASK,

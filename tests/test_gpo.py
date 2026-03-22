@@ -72,8 +72,7 @@ INPUT_COL_LABELS = {
 
 
 def _make_prompt_template() -> PromptTemplate:
-    return PromptTemplate.of(
-        "multi",
+    return PromptTemplate(
         skeleton=SKELETON,
         instruction={t.task_name: t.task_instruction for t in TASKS},
         tasks=TASKS,

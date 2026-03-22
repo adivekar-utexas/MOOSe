@@ -18,7 +18,7 @@ from ..data_structures import (
 )
 from ..gradient_computer import GradientComputer
 from ..llm_utils import apply_prompt_suffix
-from ..loss_computer import LossComputer
+from ..loss_computer import LossComputer, TaskLevelLossComputer
 from ..prompt_algorithm import PromptAlgorithm
 from ..prompt_optimizer import PromptOptimizer
 from ..prompt_template_utils import PromptTemplate
@@ -80,7 +80,6 @@ class PE2(PromptAlgorithm):
             "algorithm": "pe2",
             "step": step,
             "loss_functions": loss_functions,
-            "input_col_labels": self._require_input_col_labels(),
             "_pe2_conversation": self._pe2_conversation,
             "pe2_batch_size": self.pe2_batch_size,
             "max_prompt_tokens": self.max_prompt_tokens,
@@ -199,7 +198,7 @@ class PE2Optimizer(PromptOptimizer):
         max_prompt_tokens: int = kwargs.get("max_prompt_tokens", 50)
         step_size: Optional[int] = kwargs.get("step_size")
 
-        current_prompt_text = current_prompt.to_str()
+        current_prompt_text = current_prompt.render_instructions()
 
         step_size_line = ""
         if step_size is not None:
@@ -375,7 +374,7 @@ class PE2GradientComputer(GradientComputer):
         serialized as a single string (system + task description +
         acknowledgment + data with five-question template).
         """
-        current_prompt_text = prompt_template.to_str()
+        current_prompt_text = prompt_template.render_instructions()
 
         examples_text = self._format_examples(
             predictions=predictions,
@@ -536,7 +535,7 @@ class PE2LossComputer(LossComputer):
             )
             feedbacks = []
             for pred_batch, gt_batch in task_batches:
-                numeric = task_computer._compute_numeric_loss(
+                numeric = TaskLevelLossComputer()._compute_numeric_loss(
                     predictions=pred_batch,
                     ground_truths=gt_batch,
                     task=task,
