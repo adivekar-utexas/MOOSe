@@ -329,9 +329,16 @@ class PromptTrajectory(Typed):
             for elem in self.get_topk(limit=limit)
         ]
 
-    def get_top_k_str(self, *, limit: Optional[int] = None) -> str:
-        """Newline-joined ``str()`` of elements in ``get_topk()`` order."""
-        return "\n".join([str(e) for e in self.get_topk(limit=limit)])
+    def get_top_k_str(
+        self, *, limit: Optional[int] = None, separator: str = "\n"
+    ) -> str:
+        """Joined ``str()`` of elements in ``get_topk()`` order.
+
+        Args:
+            limit: Maximum number of elements.  ``None`` returns all.
+            separator: String placed between consecutive elements.
+        """
+        return separator.join([str(e) for e in self.get_topk(limit=limit)])
 
 
 # ---------------------------------------------------------------------------
@@ -340,41 +347,65 @@ class PromptTrajectory(Typed):
 
 
 class OPROTrajectoryElement(TrajectoryElement):
-    """OPRO trajectory element — scores shown as integer percentages."""
+    """OPRO trajectory element — interleaved (instruction, score) per task.
+
+    Display format matches GPO's interleaved pattern so the optimizer sees
+    each task's instruction immediately followed by its score.
+
+    Single-task::
+
+        coherence:
+        - Instruction: Rate coherence from 1 (worst) to 5 (best).
+        - Score: 33
+
+    Multi-task::
+
+        coherence:
+        - Instruction: Rate coherence from 1 (worst) to 5 (best).
+        - Score: 33
+        fluency:
+        - Instruction: Rate fluency from 1 (worst) to 5 (best).
+        - Score: 67
+    """
 
     def __str__(self) -> str:
         lines = []
-        lines.append(
-            "Instructions: "
-            + (
-                self.instructions
-                if isinstance(self.instructions, str)
-                else json.dumps(self.instructions)
-            )
-        )
-        lines.append("Scores:")
-        for task_name, feedbacks in self.numeric_scores.items():
-            for fb in feedbacks:
-                lines.append(f"  {task_name} ({fb.metric_name}): {fb.to_score_str()}")
+
+        if isinstance(self.instructions, str):
+            lines.append(f"Instruction: {self.instructions}")
+            for task_name, feedbacks in self.numeric_scores.items():
+                for fb in feedbacks:
+                    lines.append(f"Score: {fb.to_score_str()}")
+        else:
+            for task_name, instruction_text in self.instructions.items():
+                lines.append(f"{task_name}:")
+                lines.append(f"- Instruction: {instruction_text}")
+                if task_name in self.numeric_scores:
+                    for fb in self.numeric_scores[task_name]:
+                        lines.append(f"- Score: {fb.to_score_str()}")
         return "\n".join(lines)
 
 
 class GPOTrajectoryElement(TrajectoryElement):
-    """GPO trajectory element — per-task instruction + aggregate accuracy.
+    """GPO trajectory element — per-task instruction + aggregate score.
 
-    Display format (single-task)::
+    Display format follows the GPO paper's meta-prompt (Appendix F):
+    each task shows "Prompt: <instruction>" and "Score: <value>".
 
-        Instructions:
-        - coherence: Rate coherence from 1 (worst) to 5 (best).
-        - coherence accuracy: 33.3
+    Single-task::
 
-    Display format (multi-task)::
+        coherence:
+        - Prompt: Rate coherence from 1 (worst) to 5 (best).
+        - Score: 33
 
-        Instructions:
-        - coherence: Rate coherence from 1 (worst) to 5 (best).
-        - coherence accuracy: 33.3
-        - fluency: Rate fluency from 1 (worst) to 5 (best).
-        - fluency accuracy: 66.7
+    Multi-task::
+
+        coherence:
+        - Prompt: Rate coherence from 1 (worst) to 5 (best).
+        - Score: 33
+        fluency:
+        - Prompt: Rate fluency from 1 (worst) to 5 (best).
+        - Score: 67
 
     Each task shows exactly one aggregate score (computed over the full
     training batch, guaranteed by GPO's ``pre_initialize`` which sets
@@ -383,21 +414,19 @@ class GPOTrajectoryElement(TrajectoryElement):
 
     def __str__(self) -> str:
         lines = []
-        lines.append("Instructions:")
 
         if isinstance(self.instructions, str):
-            lines.append(f"- {self.instructions}")
+            lines.append(f"Prompt: {self.instructions}")
             for task_name, feedbacks in self.numeric_scores.items():
                 for fb in feedbacks:
-                    lines.append(f"- {task_name} {fb.metric_name}: {fb.to_score_str()}")
+                    lines.append(f"Score: {fb.to_score_str()}")
         else:
             for task_name, instruction_text in self.instructions.items():
-                lines.append(f"- {task_name}: {instruction_text}")
+                lines.append(f"{task_name}:")
+                lines.append(f"- Prompt: {instruction_text}")
                 if task_name in self.numeric_scores:
                     for fb in self.numeric_scores[task_name]:
-                        lines.append(
-                            f"- {task_name} {fb.metric_name}: {fb.to_score_str()}"
-                        )
+                        lines.append(f"- Score: {fb.to_score_str()}")
 
         if len(self.text_gradients) > 0:
             lines.append(f"Textual Gradients ({len(self.text_gradients)}):")

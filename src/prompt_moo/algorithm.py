@@ -893,6 +893,12 @@ class PromptAlgorithm(Typed, Registry, ABC):
         dataset and fill them into the meta-prompt of the prompt optimizer").
 
         Returns an empty list when ``num_task_demonstrations == 0``.
+
+        .. todo:: Hard-negative sampling (OPRO paper, application.tex L95):
+            "choose the ones the previous instructions fall short of."
+            Accept predictions from the current step and preferentially
+            select exemplars where the scorer LLM got the wrong answer,
+            giving the optimizer indirect signal about failure modes.
         """
         if self.num_task_demonstrations <= 0:
             return []
@@ -1003,6 +1009,30 @@ class OPRO(PromptAlgorithm):
             if data.get("gradient_batch_size") is None:
                 data["gradient_batch_size"] = batch_size
 
+    def post_initialize(self) -> None:
+        """Validate that loss and gradient batch sizes equal the training batch size.
+
+        OPRO computes one aggregate accuracy score per instruction across the
+        entire training batch.  If loss_batch_size != batch_size, the loss
+        computer would produce multiple NumericFeedback objects per task,
+        resulting in multiple score lines per trajectory element instead of
+        one.  The paper's trajectory format is strictly one score per
+        instruction (exp.tex L36, application.tex Fig 2).
+        """
+        if self.loss_batch_size != self.batch_size:
+            raise ValueError(
+                f"OPRO requires loss_batch_size == batch_size "
+                f"(got loss_batch_size={self.loss_batch_size}, batch_size={self.batch_size}). "
+                f"The OPRO paper computes one aggregate accuracy per instruction "
+                f"over the full training batch."
+            )
+        if self.gradient_batch_size != self.batch_size:
+            raise ValueError(
+                f"OPRO requires gradient_batch_size == batch_size "
+                f"(got gradient_batch_size={self.gradient_batch_size}, batch_size={self.batch_size}). "
+                f"The OPRO paper evaluates the full training batch as one unit."
+            )
+
     _trajectory: Optional[PromptTrajectory] = PrivateAttr(default=None)
 
     @property
@@ -1034,6 +1064,24 @@ class OPRO(PromptAlgorithm):
             "task_demonstrations": self._require_task_demonstrations(),
             "input_col_labels": self._require_input_col_labels(),
         }
+
+    def _build_loss_fn_config(
+        self,
+        *,
+        task_name: str,
+        use_textual: bool,
+    ) -> Dict[str, Any]:
+        """OPRO override: inject ``decimals=0`` for integer-rounded scores.
+
+        The OPRO paper (exp.tex L286) rounds accuracy to integers (100
+        buckets), which the ablation showed outperforms coarser bucketing.
+        """
+        config = super()._build_loss_fn_config(
+            task_name=task_name,
+            use_textual=use_textual,
+        )
+        config["decimals"] = 0
+        return config
 
     def _update_state(
         self,

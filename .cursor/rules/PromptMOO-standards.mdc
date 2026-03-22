@@ -595,7 +595,7 @@ Algorithm hyperparameters that **affect optimization behavior and experimental r
 **Belongs on algorithm classes (NOT in `promptmoo_config`):**
 - `k` (trajectory size)
 - `warmup_steps`, `initial_step_size`, `final_step_size`
-- `use_warmup`, `use_textual_feedback`
+- `use_textual_feedback`
 - `num_task_demonstrations`
 - `num_candidates`
 - `trajectory_strategy`, `embedding_model_name`
