@@ -107,16 +107,17 @@ class TestMultiObjectivePromptTemplateToStr:
             assert task.task_description not in prompt
 
     def test_single_task_header_singular(self):
-        """Single-task template uses singular '## Task:' header."""
+        """Single-task template uses '## Instructions:' header."""
         tmpl = _make_single_template()
         prompt = tmpl.to_str()
-        assert "## Task: coherence" in prompt
+        assert "## Instructions:" in prompt
+        assert "coherence" in prompt
 
     def test_multi_task_header_plural(self):
-        """Multi-task template uses plural '## Tasks:' header."""
+        """Multi-task template uses '## Instructions:' header with all tasks."""
         tmpl = _make_multi_template()
         prompt = tmpl.to_str()
-        assert "## Tasks:" in prompt
+        assert "## Instructions:" in prompt
         assert "coherence" in prompt
         assert "fluency" in prompt
 
