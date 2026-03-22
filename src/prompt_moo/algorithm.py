@@ -1197,12 +1197,18 @@ class GPO(PromptAlgorithm):
 
     @classmethod
     def pre_initialize(cls, data: dict) -> None:
-        """Auto-default loss_batch_size and gradient_batch_size to batch_size.
+        """Auto-default batch sizes and force unused LLMs to None.
 
         The GPO paper evaluates the entire training batch as one unit,
         producing a single aggregate score per task per step.  When the
         user omits these fields (``None``), they are filled from
         ``batch_size`` so the user only needs to specify one batch size.
+
+        The GPO paper uses only a Task LLM and an Optimizer LLM.  There
+        is no Loss LLM or Gradient LLM (the paper found that LLM-generated
+        reflection hurts performance).  When ``use_textual_feedback`` is
+        False (the default), ``loss_llm`` and ``gradient_llm`` are forced
+        to None regardless of what the caller passed.
         """
         batch_size = data.get("batch_size")
         if batch_size is not None:
@@ -1210,6 +1216,10 @@ class GPO(PromptAlgorithm):
                 data["loss_batch_size"] = batch_size
             if data.get("gradient_batch_size") is None:
                 data["gradient_batch_size"] = batch_size
+
+        if not data.get("use_textual_feedback", False):
+            data["loss_llm"] = None
+            data["gradient_llm"] = None
 
     def post_initialize(self) -> None:
         """Validate that loss and gradient batch sizes equal the training batch size.
@@ -1235,7 +1245,6 @@ class GPO(PromptAlgorithm):
     final_step_size: int = (
         5  # Paper: "reduce to approximately 20% of its maximum value"
     )
-    use_warmup: bool = False  # Paper: "the warmup strategy does not yield improvement"
     task_losses: Dict[str, str] = Field(default_factory=dict)
 
     # Paper: "we randomly sample 3 examples from the dataset and fill them
@@ -1342,7 +1351,6 @@ class GPO(PromptAlgorithm):
         context: Dict[str, Any] = {
             "warmup_steps": self.warmup_steps,
             "total_steps": self.steps,
-            "use_warmup": self.use_warmup,
             "initial_step_size": self.initial_step_size,
             "final_step_size": self.final_step_size,
             "trajectory": self.trajectory,
@@ -1455,7 +1463,6 @@ class GPO(PromptAlgorithm):
             "trajectory_strategy": self.trajectory_strategy,
             "warmup_steps": self.warmup_steps,
             "total_steps": self.steps,
-            "use_warmup": self.use_warmup,
             "initial_step_size": self.initial_step_size,
             "final_step_size": self.final_step_size,
             "top_k_retrieve": self.k,
@@ -1472,7 +1479,6 @@ class GPO(PromptAlgorithm):
             "trajectory_size": len(self.trajectory),
             "k": self.k,
             "warmup_steps": self.warmup_steps,
-            "use_warmup": self.use_warmup,
             "initial_step_size": self.initial_step_size,
             "final_step_size": self.final_step_size,
         }

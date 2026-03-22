@@ -818,12 +818,9 @@ class AlgorithmRunner(Worker):
             if algo_name == "gpo":
                 algo = GPO(
                     task_llm=task_llm,
-                    gradient_llm=gradient_llm,
                     optimizer_llm=optimizer_llm,
-                    loss_llm=loss_llm,
                     task_losses=task_losses,
                     k=5,
-                    warmup_steps=5,
                     **common_params,
                 )
             elif algo_name == "textgrad":

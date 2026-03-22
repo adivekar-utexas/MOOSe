@@ -496,7 +496,6 @@ class TestGPOOptimizerTrajectoryStrategy:
             tasks=TASKS,
             batch=Batch(step=5, samples=[]),
             trajectory=traj,
-            use_warmup=False,
             warmup_steps=0,
             total_steps=100,
             initial_step_size=25,
