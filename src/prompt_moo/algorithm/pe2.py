@@ -18,7 +18,7 @@ from ..data_structures import (
 )
 from ..gradient_computer import GradientComputer
 from ..llm_utils import apply_prompt_suffix
-from ..loss_computer import LossComputer, TaskLevelLossComputer
+from ..loss_computer import LossComputer
 from ..prompt_algorithm import PromptAlgorithm
 from ..prompt_optimizer import PromptOptimizer
 from ..prompt_template_utils import PromptTemplate
@@ -523,13 +523,12 @@ class PE2LossComputer(LossComputer):
                 f"{self.__class__.__name__}.compute() requires 'loss_functions'"
             )
         result = {}
-        task_computer = TaskLevelLossComputer()
 
         for task in tasks:
             if task.task_name not in loss_functions:
                 continue
             loss_fn_config = loss_functions[task.task_name]
-            task_batches = task_computer._batch_predictions(
+            task_batches = LossComputer.batch_predictions(
                 predictions=predictions,
                 ground_truths=ground_truths,
                 task=task,

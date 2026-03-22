@@ -95,6 +95,32 @@ class LossComputer(Typed, Registry, ABC):
         """
         pass
 
+    @staticmethod
+    def batch_predictions(
+        *,
+        predictions: List[PredictionResult],
+        ground_truths: List[DatasetSample],
+        task: Task,
+        batch_size: int,
+    ) -> List[Tuple[List[PredictionResult], List[DatasetSample]]]:
+        """Split predictions and ground truths into batches for a specific task.
+
+        Args:
+            predictions: Full list of prediction results.
+            ground_truths: Full list of ground truth samples.
+            task: Task object (unused currently, reserved for future filtering).
+            batch_size: Number of samples per batch.
+
+        Returns:
+            List of (prediction_batch, ground_truth_batch) tuples.
+        """
+        batches: List[Tuple[List[PredictionResult], List[DatasetSample]]] = []
+        for i in range(0, len(predictions), batch_size):
+            pred_batch = predictions[i : i + batch_size]
+            gt_batch = ground_truths[i : i + batch_size]
+            batches.append((pred_batch, gt_batch))
+        return batches
+
 
 class TaskLevelLossComputer(LossComputer):
     """Compute losses independently per task."""
@@ -146,8 +172,7 @@ class TaskLevelLossComputer(LossComputer):
 
             loss_fn_config = loss_functions[task.task_name]
 
-            # Batch predictions for this task
-            task_batches = self._batch_predictions(
+            task_batches = LossComputer.batch_predictions(
                 predictions=predictions,
                 ground_truths=ground_truths,
                 task=task,
@@ -210,26 +235,6 @@ class TaskLevelLossComputer(LossComputer):
             result[task] = feedbacks
 
         return result
-
-    def _batch_predictions(
-        self,
-        *,
-        predictions: List[PredictionResult],
-        ground_truths: List[DatasetSample],
-        task: Task,
-        batch_size: int,
-    ) -> List[Tuple[List[PredictionResult], List[DatasetSample]]]:
-        """Batch predictions for a specific task.
-
-        Returns:
-            List of (prediction_batch, ground_truth_batch) tuples
-        """
-        batches = []
-        for i in range(0, len(predictions), batch_size):
-            pred_batch = predictions[i : i + batch_size]
-            gt_batch = ground_truths[i : i + batch_size]
-            batches.append((pred_batch, gt_batch))
-        return batches
 
     def _compute_numeric_loss(
         self,

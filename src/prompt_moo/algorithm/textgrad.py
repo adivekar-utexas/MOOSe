@@ -18,7 +18,7 @@ from ..data_structures import (
 )
 from ..gradient_computer import GradientComputer
 from ..llm_utils import apply_prompt_suffix
-from ..loss_computer import LossComputer, TaskLevelLossComputer
+from ..loss_computer import LossComputer
 from ..prompt_algorithm import PromptAlgorithm
 from ..prompt_optimizer import PromptOptimizer
 from ..prompt_template_utils import PromptTemplate
@@ -319,8 +319,6 @@ class TextGradOptimizer(PromptOptimizer):
                 input_col_labels=col_labels,
             )
             all_meta_prompts.append(meta_prompt)
-
-        from ..llm_utils import apply_prompt_suffix
 
         cfg = promptmoo_config.defaults
         prompts_to_send = apply_prompt_suffix(all_meta_prompts, llm_pool)
@@ -623,14 +621,23 @@ class TextGradGradientComputer(GradientComputer):
         gradient_task_strategy: Optional[str] = None,
         **kwargs: Any,
     ) -> Dict[Task, List[TextGradient]]:
-        pred_by_sample = {}
-        if predictions is not None:
-            for p in predictions:
-                pred_by_sample[p.sample_id] = p
-        gt_by_sample = {}
-        if ground_truths is not None:
-            for g in ground_truths:
-                gt_by_sample[g.sample_id] = g
+        if predictions is None:
+            raise ValueError(
+                "TextGradGradientComputer requires 'predictions' to build "
+                "backward-pass prompts with <LM_INPUT> and <LM_OUTPUT> context."
+            )
+        if ground_truths is None:
+            raise ValueError(
+                "TextGradGradientComputer requires 'ground_truths' to build "
+                "backward-pass prompts with <LM_INPUT> context."
+            )
+
+        pred_by_sample: Dict[str, Any] = {}
+        for p in predictions:
+            pred_by_sample[p.sample_id] = p
+        gt_by_sample: Dict[str, Any] = {}
+        for g in ground_truths:
+            gt_by_sample[g.sample_id] = g
 
         resolved_input_col_labels: Dict[str, str] = (
             input_col_labels if input_col_labels is not None else {}
@@ -1097,7 +1104,6 @@ class TextGradLossComputer(LossComputer):
     ) -> Dict[Task, List[Union[NumericFeedback, TextualFeedback]]]:
         """Separate-tasks mode: K independent loss calls per instance."""
         result: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]] = {}
-        task_computer = TaskLevelLossComputer()
 
         for task in tasks:
             task_name = task.task_name
@@ -1106,7 +1112,7 @@ class TextGradLossComputer(LossComputer):
                     print(f"Task {task_name} not found in loss_functions")
                 continue
 
-            task_batches = task_computer._batch_predictions(
+            task_batches = LossComputer.batch_predictions(
                 predictions=predictions,
                 ground_truths=ground_truths,
                 task=task,
@@ -1119,7 +1125,6 @@ class TextGradLossComputer(LossComputer):
                     predictions=pred_batch,
                     ground_truths=gt_batch,
                     task=task,
-                    prompt_template=prompt_template,
                     input_col_labels=input_col_labels,
                 )
                 prompts.append(feedback_prompt)
@@ -1168,12 +1173,11 @@ class TextGradLossComputer(LossComputer):
         verbosity: int,
     ) -> Dict[Task, List[Union[NumericFeedback, TextualFeedback]]]:
         """Combine-all-tasks mode: 1 loss call per instance covering all tasks."""
-        task_computer = TaskLevelLossComputer()
         active_tasks = [t for t in tasks if t.task_name in loss_functions]
         if len(active_tasks) == 0:
             return {}
 
-        task_batches = task_computer._batch_predictions(
+        task_batches = LossComputer.batch_predictions(
             predictions=predictions,
             ground_truths=ground_truths,
             task=active_tasks[0],
@@ -1186,7 +1190,6 @@ class TextGradLossComputer(LossComputer):
                 predictions=pred_batch,
                 ground_truths=gt_batch,
                 tasks=active_tasks,
-                prompt_template=prompt_template,
                 input_col_labels=input_col_labels,
             )
             prompts.append(feedback_prompt)
@@ -1237,13 +1240,12 @@ class TextGradLossComputer(LossComputer):
         predictions: List[PredictionResult],
         ground_truths: List[DatasetSample],
         task: Task,
-        prompt_template: PromptTemplate,
         input_col_labels: Dict[str, str],
     ) -> str:
         """Build a per-instance, per-task loss prompt (separate_tasks mode).
 
         The paper's evaluator sees the question, the prediction, and the ground
-        truth -- but NOT the prompt template or instruction text.  This is a
+        truth but NOT the prompt template or instruction text.  This is a
         deliberate design: the loss should judge output quality, not instruction
         wording.  Showing the instruction to the evaluator would leak the
         optimization variable into the loss signal.
@@ -1287,7 +1289,6 @@ class TextGradLossComputer(LossComputer):
         predictions: List[PredictionResult],
         ground_truths: List[DatasetSample],
         tasks: List[Task],
-        prompt_template: PromptTemplate,
         input_col_labels: Dict[str, str],
     ) -> str:
         """Build a per-instance, all-tasks loss prompt (combine_all_tasks mode).

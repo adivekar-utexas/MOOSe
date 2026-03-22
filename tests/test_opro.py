@@ -685,3 +685,305 @@ class TestMultiCandidateE2E:
                 )
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+
+
+# -----------------------------------------------------------------------
+# 9. Batch size validation (post_initialize)
+# -----------------------------------------------------------------------
+
+class TestOPROBatchSizeValidation:
+    """OPRO requires loss_batch_size == batch_size and gradient_batch_size == batch_size."""
+
+    def test_loss_batch_size_mismatch_raises(self):
+        from prompt_moo.algorithm import OPRO
+        with pytest.raises(ValueError, match="loss_batch_size == batch_size"):
+            OPRO(
+                task_llm=None, optimizer_llm=None, tasks=TASKS, steps=1,
+                batch_size=10, loss_batch_size=5, gradient_batch_size=10,
+                eval_every=1, name="t", task_losses=TASK_LOSSES,
+            )
+
+    def test_gradient_batch_size_mismatch_raises(self):
+        from prompt_moo.algorithm import OPRO
+        with pytest.raises(ValueError, match="gradient_batch_size == batch_size"):
+            OPRO(
+                task_llm=None, optimizer_llm=None, tasks=TASKS, steps=1,
+                batch_size=10, loss_batch_size=10, gradient_batch_size=3,
+                eval_every=1, name="t", task_losses=TASK_LOSSES,
+            )
+
+    def test_pre_initialize_auto_fills_from_batch_size(self):
+        from prompt_moo.algorithm import OPRO
+        opro = OPRO(
+            task_llm=None, optimizer_llm=None, tasks=TASKS, steps=1,
+            batch_size=24, eval_every=1, name="t", task_losses=TASK_LOSSES,
+        )
+        assert opro.loss_batch_size == 24
+        assert opro.gradient_batch_size == 24
+
+
+# -----------------------------------------------------------------------
+# 10. OPROLossComputer inherits from TaskLevelLossComputer
+# -----------------------------------------------------------------------
+
+class TestOPROLossComputerInheritance:
+    """OPROLossComputer should inherit from TaskLevelLossComputer, not
+    instantiate it as a throwaway object."""
+
+    def test_inherits_from_task_level(self):
+        from prompt_moo.algorithm.opro import OPROLossComputer
+        from prompt_moo.loss_computer import TaskLevelLossComputer
+        assert issubclass(OPROLossComputer, TaskLevelLossComputer)
+
+    def test_requires_loss_functions(self):
+        from prompt_moo.algorithm.opro import OPROLossComputer
+        lc = OPROLossComputer()
+        with pytest.raises(ValueError, match="requires 'loss_functions'"):
+            lc.compute(
+                predictions=[], ground_truths=[], tasks=TASKS,
+                prompt_template=_make_prompt(), llm_pool=None,
+                loss_batch_size=10, verbosity=0,
+            )
+
+    def test_empty_predictions_returns_empty_feedbacks(self):
+        from prompt_moo.algorithm.opro import OPROLossComputer
+        lc = OPROLossComputer()
+        feedbacks = lc.compute(
+            predictions=[], ground_truths=[], tasks=TASKS,
+            prompt_template=_make_prompt(), llm_pool=None,
+            loss_batch_size=10, verbosity=0,
+            loss_functions={"fluency": {"metric": "accuracy"}, "consistency": {"metric": "accuracy"}},
+        )
+        for task in TASKS:
+            assert len(feedbacks[task]) == 0
+
+
+# -----------------------------------------------------------------------
+# 11. Integer score formatting (decimals=0)
+# -----------------------------------------------------------------------
+
+class TestOPROIntegerScores:
+    """OPRO scores must be integer percentages per the paper."""
+
+    def test_decimals_zero_in_loss_fn_config(self):
+        from prompt_moo.algorithm import OPRO
+        opro = OPRO(
+            task_llm=None, optimizer_llm=None, tasks=TASKS, steps=1,
+            batch_size=2, eval_every=1, name="t", task_losses=TASK_LOSSES,
+        )
+        config = opro._build_loss_fn_config(task_name="fluency", use_textual=False)
+        assert config["decimals"] == 0
+
+    def test_accuracy_to_score_str_with_decimals_0(self):
+        from prompt_moo.metrics import Accuracy
+        metric = Accuracy(value=0.6667, decimals=0)
+        assert metric.to_score_str() == "67"
+
+    def test_accuracy_to_score_str_with_decimals_1(self):
+        from prompt_moo.metrics import Accuracy
+        metric = Accuracy(value=0.6667, decimals=1)
+        assert metric.to_score_str() == "66.7"
+
+    def test_trajectory_element_shows_integer_scores(self):
+        elem = OPROTrajectoryElement(
+            instructions={"fluency": "Test instruction"},
+            numeric_scores={
+                "fluency": [_fb(task="fluency", metric="accuracy", value=0.6667)],
+            },
+            text_gradients=[],
+        )
+        text = str(elem)
+        assert "66.7" in text
+        assert "0.6667" not in text
+
+    def test_trajectory_element_with_decimals_0_shows_integer(self):
+        from prompt_moo.metrics import Accuracy
+        metric = Accuracy(value=0.6667, decimals=0)
+        fb = NumericFeedback(task_name="fluency", metric=metric, aggregated_from_samples=[])
+        elem = OPROTrajectoryElement(
+            instructions={"fluency": "Test instruction"},
+            numeric_scores={"fluency": [fb]},
+            text_gradients=[],
+        )
+        text = str(elem)
+        assert "Score: 67" in text
+        assert "66.7" not in text
+
+
+# -----------------------------------------------------------------------
+# 12. Meta-prompt structure (paper-faithful checks)
+# -----------------------------------------------------------------------
+
+class TestOPROMetaPromptStructure:
+    """Verify the meta-prompt follows OPRO paper conventions."""
+
+    def _build_meta_prompt(self, *, order: str = "worst_to_best") -> str:
+        from prompt_moo.algorithm.opro import OPROOptimizer
+        traj = PromptTrajectory(k=20, order=order, metric_priority="accuracy")
+        traj.push(OPROTrajectoryElement(
+            instructions={"fluency": "Instruction A", "consistency": "Check A"},
+            numeric_scores={
+                "fluency": [_fb(task="fluency", metric="accuracy", value=0.30)],
+                "consistency": [_fb(task="consistency", metric="accuracy", value=0.50)],
+            },
+            text_gradients=[],
+        ))
+        traj.push(OPROTrajectoryElement(
+            instructions={"fluency": "Instruction B", "consistency": "Check B"},
+            numeric_scores={
+                "fluency": [_fb(task="fluency", metric="accuracy", value=0.70)],
+                "consistency": [_fb(task="consistency", metric="accuracy", value=0.90)],
+            },
+            text_gradients=[],
+        ))
+        demos = [DatasetSample(
+            sample_id="d0",
+            inputs={"machine_summary": "Summary.", "text": "Source."},
+            ground_truths={"fluency": 4, "consistency": 5},
+        )]
+        return OPROOptimizer().create_meta_prompt(
+            gradients={},
+            current_prompt=_make_prompt(),
+            tasks=TASKS,
+            trajectory=traj,
+            task_demonstrations=demos,
+            input_col_labels=INPUT_COL_LABELS,
+        )
+
+    def test_no_prompt_template_section(self):
+        """The paper does NOT show the full prompt template."""
+        meta = self._build_meta_prompt()
+        assert "prompt template" not in meta.lower()
+        assert "## Instructions:" not in meta
+        assert "## Sample:" not in meta
+
+    def test_has_ins_placeholders(self):
+        """Exemplars must show <INS_task> placeholders."""
+        meta = self._build_meta_prompt()
+        assert "<INS_fluency>" in meta
+        assert "<INS_consistency>" in meta
+
+    def test_has_evaluation_directive_in_exemplars(self):
+        """Each exemplar's Instructions line includes the evaluation directive."""
+        meta = self._build_meta_prompt()
+        assert "Instructions: Evaluate the summary" in meta
+
+    def test_has_delimiter_between_trajectory_elements(self):
+        """Trajectory elements are separated by ---."""
+        meta = self._build_meta_prompt()
+        assert "\n---\n" in meta
+
+    def test_ascending_order_description(self):
+        meta = self._build_meta_prompt(order="worst_to_best")
+        assert "ascending" in meta.lower()
+        assert "higher scores appear last" in meta.lower()
+
+    def test_descending_order_description(self):
+        meta = self._build_meta_prompt(order="best_to_worst")
+        assert "descending" in meta.lower()
+        assert "higher scores appear first" in meta.lower()
+
+    def test_no_scores_range_statement(self):
+        """Paper-unfaithful 'scores range from 0 to 100' should not appear."""
+        meta = self._build_meta_prompt()
+        assert "range from 0 to 100" not in meta
+
+    def test_improves_performance_scores(self):
+        """Should say 'improves the performance scores' not 'has a higher score'."""
+        meta = self._build_meta_prompt()
+        assert "improves the performance scores" in meta
+
+    def test_json_output_format(self):
+        meta = self._build_meta_prompt()
+        assert '"instructions"' in meta
+        assert '"fluency"' in meta
+        assert '"consistency"' in meta
+
+    def test_no_task_names_line(self):
+        """Redundant 'Task names:' line should not appear."""
+        meta = self._build_meta_prompt()
+        assert "Task names:" not in meta
+
+
+# -----------------------------------------------------------------------
+# 13. OPROTrajectoryElement display format
+# -----------------------------------------------------------------------
+
+class TestOPROTrajectoryElementDisplay:
+    """Test the string representation of trajectory elements."""
+
+    def test_single_task_format(self):
+        elem = OPROTrajectoryElement(
+            instructions="Rate coherence from 1 to 5.",
+            numeric_scores={"coherence": [_fb(task="coherence", metric="accuracy", value=0.33)]},
+            text_gradients=[],
+        )
+        text = str(elem)
+        assert "Instruction: Rate coherence from 1 to 5." in text
+        assert "Score: 33.0" in text
+
+    def test_multi_task_interleaved_format(self):
+        elem = OPROTrajectoryElement(
+            instructions={"fluency": "Rate fluency.", "coherence": "Rate coherence."},
+            numeric_scores={
+                "fluency": [_fb(task="fluency", metric="accuracy", value=0.50)],
+                "coherence": [_fb(task="coherence", metric="accuracy", value=0.75)],
+            },
+            text_gradients=[],
+        )
+        text = str(elem)
+        fluency_pos = text.find("fluency:")
+        fluency_score_pos = text.find("Score: 50.0")
+        coherence_pos = text.find("coherence:")
+        assert fluency_pos < fluency_score_pos < coherence_pos
+
+    def test_empty_scores(self):
+        elem = OPROTrajectoryElement(
+            instructions={"fluency": "Rate fluency."},
+            numeric_scores={},
+            text_gradients=[],
+        )
+        text = str(elem)
+        assert "fluency:" in text
+        assert "Score" not in text
+
+
+# -----------------------------------------------------------------------
+# 14. OPROGradientComputer edge cases
+# -----------------------------------------------------------------------
+
+class TestOPROGradientEdgeCases:
+    def test_empty_feedbacks(self):
+        from prompt_moo.algorithm.opro import OPROGradientComputer
+        gc = OPROGradientComputer()
+        grads = gc.compute(
+            feedbacks={TASKS[0]: []},
+            prompt_template=_make_prompt(), tasks=TASKS,
+            llm_pool=None, gradient_batch_size=10, verbosity=0,
+        )
+        assert len(grads[TASKS[0]]) == 0
+
+    def test_only_textual_feedbacks_produces_empty(self):
+        from prompt_moo.algorithm.opro import OPROGradientComputer
+        gc = OPROGradientComputer()
+        grads = gc.compute(
+            feedbacks={
+                TASKS[0]: [TextualFeedback(
+                    task_name="fluency", feedback_text="Some feedback",
+                    aggregated_from_samples=[], feedback_prompt=None,
+                )],
+            },
+            prompt_template=_make_prompt(), tasks=TASKS,
+            llm_pool=None, gradient_batch_size=10, verbosity=0,
+        )
+        assert len(grads[TASKS[0]]) == 0
+
+    def test_gradient_prompt_is_none(self):
+        from prompt_moo.algorithm.opro import OPROGradientComputer
+        gc = OPROGradientComputer()
+        grads = gc.compute(
+            feedbacks={TASKS[0]: [_fb(task="fluency", metric="accuracy", value=0.5)]},
+            prompt_template=_make_prompt(), tasks=TASKS,
+            llm_pool=None, gradient_batch_size=10, verbosity=0,
+        )
+        assert grads[TASKS[0]][0].gradient_prompt is None

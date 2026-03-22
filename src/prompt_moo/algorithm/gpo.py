@@ -1,8 +1,9 @@
 """GPO algorithm, optimizer, gradient computer, loss computer, and trajectory element."""
 
-from typing import Any, ClassVar, Dict, List, Literal, Optional, Union
+from typing import Any, Callable, ClassVar, Dict, List, Literal, Optional, Union
 
 import numpy as np
+from morphic.imports import optional_dependency
 from morphic.typed import format_exception_msg
 from pydantic import Field, PrivateAttr
 
@@ -29,6 +30,8 @@ from ..prompt_trajectory import (
     _instructions_to_text,
 )
 from ..types import extract_instructions_json
+
+_TASK_LEVEL_LOSS_COMPUTER = TaskLevelLossComputer()
 
 
 class GPO(PromptAlgorithm):
@@ -171,8 +174,6 @@ class GPO(PromptAlgorithm):
             A SentenceTransformer model instance.
         """
         if self._embedding_model is None:
-            from morphic.imports import optional_dependency
-
             with optional_dependency("sentence_transformers", error="raise"):
                 from sentence_transformers import SentenceTransformer
 
@@ -366,7 +367,15 @@ class GPOOptimizer(PromptOptimizer):
 
     aliases: ClassVar[List[str]] = ["gpo"]
 
-    def _calculate_step_size(self, step: int, **kwargs: Dict[str, Any]) -> int:
+    def _calculate_step_size(
+        self,
+        *,
+        step: int,
+        warmup_steps: int,
+        total_steps: int,
+        initial_step_size: int,
+        final_step_size: int,
+    ) -> int:
         """Calculate the edit distance constraint (number of words) for this step.
 
         Implements the GPO paper's cosine-decay schedule:
@@ -378,21 +387,6 @@ class GPOOptimizer(PromptOptimizer):
 
         Returns an absolute word count (int), not a percentage.
         """
-        for required_key in (
-            "warmup_steps",
-            "total_steps",
-            "initial_step_size",
-            "final_step_size",
-        ):
-            if required_key not in kwargs:
-                raise ValueError(
-                    f"GPOOptimizer._calculate_step_size requires '{required_key}' in kwargs"
-                )
-        warmup_steps: int = kwargs["warmup_steps"]
-        total_steps: int = kwargs["total_steps"]
-        initial_step_size: int = kwargs["initial_step_size"]
-        final_step_size: int = kwargs["final_step_size"]
-
         if warmup_steps > 0 and step < warmup_steps:
             progress = (step + 1) / warmup_steps
             current_step_size = initial_step_size * progress
@@ -434,18 +428,27 @@ class GPOOptimizer(PromptOptimizer):
         """
         if batch is None:
             raise ValueError("[GPOOptimizer] Missing required 'batch'")
-
         if trajectory is None:
             raise ValueError("[GPOOptimizer] Missing required 'trajectory'")
+
         step: int = batch.step
-
-        max_word_changes = self._calculate_step_size(step=step, **kwargs)
-
+        warmup_steps: int = kwargs.get("warmup_steps", 0)
+        total_steps: int = kwargs.get("total_steps", 1)
+        initial_step_size: int = kwargs.get("initial_step_size", 25)
+        final_step_size: int = kwargs.get("final_step_size", 5)
         top_k_retrieve: Optional[int] = kwargs.get("top_k_retrieve")
         trajectory_strategy: str = kwargs.get("trajectory_strategy", "importance")
+        embed_fn: Optional[Callable] = kwargs.get("embed_fn")
+
+        max_word_changes = self._calculate_step_size(
+            step=step,
+            warmup_steps=warmup_steps,
+            total_steps=total_steps,
+            initial_step_size=initial_step_size,
+            final_step_size=final_step_size,
+        )
 
         if trajectory_strategy == "relevance":
-            embed_fn = kwargs.get("embed_fn")
             if embed_fn is None:
                 raise ValueError(
                     "[GPOOptimizer] trajectory_strategy='relevance' requires "
@@ -456,8 +459,13 @@ class GPOOptimizer(PromptOptimizer):
                 query_embedding=query_embedding,
                 limit=top_k_retrieve or 7,
             )
-        else:
+        elif trajectory_strategy == "importance":
             top_k_elements = trajectory.get_topk(limit=top_k_retrieve)
+        else:
+            raise ValueError(
+                f"[GPOOptimizer] Unknown trajectory_strategy={trajectory_strategy!r}. "
+                f"Must be 'relevance' or 'importance'."
+            )
 
         top_k_text = "\n".join([str(e) for e in top_k_elements])
 
@@ -963,20 +971,15 @@ class GPOLossComputer(LossComputer):
         **kwargs: Any,
     ) -> Dict[Task, List[Union[NumericFeedback, TextualFeedback]]]:
         """
-        Compute feedback for GPO
-        - Numeric for Task (always)
+        Compute feedback for GPO:
+        - Numeric for each task (always)
         - Textual feedback if llm_pool is provided and enabled for that task
         """
-
         if loss_functions is None:
             raise ValueError(
                 f"{self.__class__.__name__}.compute() requires 'loss_functions'"
             )
-        if verbosity >= 2:
-            print(loss_functions)
         result: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]] = {}
-
-        task_computer = TaskLevelLossComputer()
 
         for task in tasks:
             if task.task_name not in loss_functions:
@@ -985,7 +988,7 @@ class GPOLossComputer(LossComputer):
             loss_fn_config = loss_functions[task.task_name]
 
             # Batch predictions for this task
-            task_batches = task_computer._batch_predictions(
+            task_batches = LossComputer.batch_predictions(
                 predictions=predictions,
                 ground_truths=ground_truths,
                 task=task,
@@ -996,7 +999,7 @@ class GPOLossComputer(LossComputer):
 
             # First compute all numeric losses
             for pred_batch, gt_batch in task_batches:
-                numeric = task_computer._compute_numeric_loss(
+                numeric = _TASK_LEVEL_LOSS_COMPUTER._compute_numeric_loss(
                     predictions=pred_batch,
                     ground_truths=gt_batch,
                     task=task,
@@ -1010,7 +1013,7 @@ class GPOLossComputer(LossComputer):
                 # Build all prompts first
                 prompts = []
                 for pred_batch, gt_batch in task_batches:
-                    feedback_prompt = task_computer._build_feedback_prompt(
+                    feedback_prompt = _TASK_LEVEL_LOSS_COMPUTER._build_feedback_prompt(
                         predictions=pred_batch,
                         ground_truths=gt_batch,
                         task=task,
