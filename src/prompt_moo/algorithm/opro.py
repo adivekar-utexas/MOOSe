@@ -4,7 +4,6 @@ from typing import Any, ClassVar, Dict, List, Literal, Optional, Union
 
 from pydantic import Field, PrivateAttr
 
-from ..config import promptmoo_config
 from ..data_structures import (
     Batch,
     DatasetSample,
@@ -15,7 +14,6 @@ from ..data_structures import (
     TextualFeedback,
 )
 from ..gradient_computer import GradientComputer
-from ..llm_utils import apply_prompt_suffix
 from ..loss_computer import LossComputer, TaskLevelLossComputer
 from ..prompt_algorithm import PromptAlgorithm
 from ..prompt_optimizer import PromptOptimizer
@@ -30,7 +28,15 @@ from ..types import extract_instructions_json
 class OPRO(PromptAlgorithm):
     """OPRO algorithm implementation (Yang et al., ICLR 2024).
 
-    OPRO uses a top-k trajectory of (prompt, score) pairs to guide optimization.
+    OPRO uses a top-k trajectory of (prompt, score) pairs to guide
+    optimization.  It has exactly two LLM roles: a scorer (task LLM) and
+    an optimizer LLM.  There is no gradient LLM or loss LLM.
+
+    Key paper hyperparameters:
+        k: 20 (top instructions kept in trajectory)
+        num_candidates: 8 (instructions generated per step)
+        num_task_demonstrations: 3 (exemplars in meta-prompt)
+        trajectory_order: worst_to_best (ascending, best last)
     """
 
     loss_computer: Dict[str, Any] = Field(default_factory=lambda: {"name": "opro"})
@@ -48,7 +54,7 @@ class OPRO(PromptAlgorithm):
         """Default loss_batch_size and gradient_batch_size to batch_size.
 
         OPRO evaluates the entire training batch as one unit (one aggregate
-        score enters the trajectory), matching GPO's behavior.
+        score enters the trajectory).
         """
         batch_size = data.get("batch_size")
         if batch_size is not None:
@@ -85,6 +91,11 @@ class OPRO(PromptAlgorithm):
 
     @property
     def trajectory(self) -> PromptTrajectory:
+        """Lazy-initialized trajectory heap.
+
+        Uses ``task_losses`` to determine the metric priority and ``k``
+        to set the bounded capacity.
+        """
         if self._trajectory is None:
             metrics = list(dict.fromkeys(self.task_losses.values()))
             self._trajectory = PromptTrajectory(
@@ -97,6 +108,12 @@ class OPRO(PromptAlgorithm):
     def _get_algorithm_context(
         self, step: int, batch: Optional[Batch] = None
     ) -> Dict[str, Any]:
+        """Build the algorithm context dict passed to all pipeline components.
+
+        Returns:
+            Dict with keys: trajectory, loss_functions, task_demonstrations,
+            input_col_labels.
+        """
         loss_functions = {}
         for task in self.tasks:
             if task.task_name in self.task_losses:
@@ -182,6 +199,12 @@ class OPRO(PromptAlgorithm):
             print(self.trajectory.get_top_k_str())
 
     def _serialize_algorithm_context(self, *, step: int) -> Dict[str, Any]:
+        """Serialize algorithm context for observability logging.
+
+        Returns:
+            Dict with trajectory elements, trajectory capacity, loss function
+            configs, and task demonstrations (when present).
+        """
         ctx: Dict[str, Any] = {
             "trajectory": self.trajectory.to_serializable_list(),
             "trajectory_k": self.trajectory.k,
@@ -200,6 +223,11 @@ class OPRO(PromptAlgorithm):
         return ctx
 
     def _serialize_algorithm_state(self) -> Dict[str, Any]:
+        """Serialize algorithm state for observability logging.
+
+        Returns:
+            Dict with trajectory elements, capacity info, and current size.
+        """
         return {
             "trajectory": self.trajectory.to_serializable_list(),
             "trajectory_k": self.trajectory.k,
@@ -213,8 +241,9 @@ class OPROOptimizer(PromptOptimizer):
 
     The meta-prompt follows the paper's three-component structure:
     1. Meta-instructions telling the optimizer what to do
-    2. Optimization trajectory: past (instruction, score) pairs, ascending
-    3. Task exemplars: (input, ground_truth) pairs showing how the prompt is used
+    2. Optimization trajectory: past (instruction, score) pairs
+    3. Task exemplars: (input, ground_truth) pairs with ``<INS_task>``
+       placeholders showing where each instruction will be inserted
     """
 
     aliases: ClassVar[List[str]] = ["opro"]
@@ -235,6 +264,33 @@ class OPROOptimizer(PromptOptimizer):
         optimizer_task_strategy: Optional[str] = None,
         **kwargs: Any,
     ) -> str:
+        """Build the OPRO meta-prompt.
+
+        The meta-prompt has three sections (no full prompt template shown):
+        1. Meta-instructions + trajectory (with ``---`` delimiters)
+        2. Task exemplars with ``<INS_taskname>`` placeholders
+        3. Generation instruction + JSON output format
+
+        The trajectory order description is dynamically generated from
+        ``trajectory.order``.
+
+        Args:
+            gradients: Unused by OPRO (no gradient section in meta-prompt).
+            current_prompt: Current prompt template (used to extract the
+                evaluation directive for exemplar formatting).
+            tasks: List of tasks to generate instructions for.
+            trajectory: PromptTrajectory containing past (instruction, score)
+                pairs.  Required.
+            task_demonstrations: List of DatasetSample exemplars.
+            input_col_labels: Mapping of column names to display labels.
+            **kwargs: Absorbed for interface compatibility.
+
+        Returns:
+            The complete meta-prompt string.
+
+        Raises:
+            ValueError: If trajectory is None.
+        """
         if trajectory is None:
             raise ValueError("[OPROOptimizer] Missing required 'trajectory'")
 
@@ -270,7 +326,10 @@ class OPROOptimizer(PromptOptimizer):
                 "their scores, where instructions with higher scores appear first."
             )
         else:
-            order_description = ""
+            raise ValueError(
+                f"Unknown trajectory order: {trajectory.order!r}. "
+                f"Must be 'worst_to_best' or 'best_to_worst'."
+            )
 
         example_instruction = ",\n".join(
             [f'    "{tn}": "improved instruction for {tn}"' for tn in task_names]
@@ -301,6 +360,7 @@ DO NOT include any explanations or text outside the JSON.
         tasks: List[Task],
         **kwargs: Dict[str, Any],
     ) -> Dict[str, str]:
+        """Parse the optimizer LLM response into a task -> instruction dict."""
         task_names = [t.task_name for t in tasks]
         return extract_instructions_json(response, task_names=task_names)
 
@@ -321,9 +381,18 @@ DO NOT include any explanations or text outside the JSON.
         expected output.
 
         The ``<INS_taskname>`` placeholders serve the same role as the
-        paper's ``<INS>`` in ``A: <INS>`` — they tell the optimizer LLM
-        exactly where its generated instructions will be placed, without
-        showing the full prompt template.
+        paper's ``<INS>`` in ``A: <INS>``.
+
+        Args:
+            demonstrations: List of DatasetSample exemplars from training set.
+            tasks: List of tasks (order is preserved in placeholder listing).
+            input_col_labels: Mapping of column names to display labels.
+            evaluation_directive: First line of the skeleton (e.g.
+                "Evaluate the Summary of the Source Text").
+
+        Returns:
+            Formatted exemplar section string, or empty string if no
+            demonstrations are provided.
         """
         if len(demonstrations) == 0:
             return ""
@@ -361,8 +430,9 @@ DO NOT include any explanations or text outside the JSON.
 class OPROTrajectoryElement(TrajectoryElement):
     """OPRO trajectory element — interleaved (instruction, score) per task.
 
-    Display format matches GPO's interleaved pattern so the optimizer sees
-    each task's instruction immediately followed by its score.
+    Display format shows each task's instruction immediately followed by
+    its score, matching the paper's ``text: .../score: N`` pattern adapted
+    for multi-task.
 
     Single-task::
 
@@ -381,6 +451,7 @@ class OPROTrajectoryElement(TrajectoryElement):
     """
 
     def __str__(self) -> str:
+        """Render as interleaved (task, instruction, score) lines."""
         lines = []
 
         if isinstance(self.instructions, str):
@@ -399,7 +470,13 @@ class OPROTrajectoryElement(TrajectoryElement):
 
 
 class OPROGradientComputer(GradientComputer):
-    """OPRO: No gradients, just pass through numeric scores as summary."""
+    """OPRO gradient computer: deterministic score summary, no LLM calls.
+
+    OPRO does not use textual gradients.  The optimizer LLM infers
+    improvement direction entirely from the (prompt, score) trajectory.
+    This component produces a lightweight summary for observability
+    logging only; it is never included in the optimizer meta-prompt.
+    """
 
     aliases = ["opro"]
 
@@ -408,7 +485,7 @@ class OPROGradientComputer(GradientComputer):
         feedbacks: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]],
         prompt_template: PromptTemplate,
         tasks: List[Task],
-        llm_pool: Any,
+        llm_pool: Optional[Any],
         gradient_batch_size: int,
         verbosity: int = 1,
         *,
@@ -421,38 +498,32 @@ class OPROGradientComputer(GradientComputer):
     ) -> Dict[Task, List[TextGradient]]:
         """Convert numeric feedbacks to summary gradients (no LLM calls).
 
-        OPRO doesn't use text gradients in the traditional sense - it uses
-        the trajectory of prompt-score pairs. This just creates a summary.
+        Produces one ``TextGradient`` per task containing the average
+        numeric score.  The ``gradient_prompt`` is ``None`` (no LLM was
+        called), which downstream components use to detect non-LLM
+        gradients.
 
         Args:
-            feedbacks: Feedbacks from loss computer
-            prompt_template: Current prompt (unused)
-            tasks: List of tasks (unused)
-            llm_pool: LLM pool (unused)
-            gradient_batch_size: Batch size (unused - OPRO aggregates all feedbacks)
-            verbosity: 0=silent, 1=default, 2=detailed, 3=debug (with LLM I/O)
-            use_textual_feedback: Whether to use textual feedback (unused)
-            predictions: Prediction results (unused)
-            ground_truths: Ground truth samples (unused)
-            input_col_labels: Column label mapping (unused)
-            gradient_task_strategy: Multi-task strategy (unused)
-            **kwargs: Unused
+            feedbacks: Per-task feedback lists from the loss computer.
+            prompt_template: Current prompt (unused by OPRO).
+            tasks: List of tasks (unused by OPRO).
+            llm_pool: LLM pool (unused by OPRO; should be None).
+            gradient_batch_size: Batch size (unused; OPRO aggregates all).
+            verbosity: Logging verbosity level.
 
         Returns:
-            Dict mapping task keys to summary gradients
+            Dict mapping each Task to a single-element list containing the
+            score summary TextGradient.
         """
-        result = {}
+        result: Dict[Task, List[TextGradient]] = {}
 
         for task, feedback_list in feedbacks.items():
-            # Extract numeric scores from all feedbacks
-            scores = []
-            for fb in feedback_list:
-                if isinstance(fb, NumericFeedback):
-                    scores.append(fb.value)
+            scores = [
+                fb.value for fb in feedback_list if isinstance(fb, NumericFeedback)
+            ]
 
             if len(scores) > 0:
                 avg_score = sum(scores) / len(scores)
-
                 gradient = TextGradient(
                     task_name=task.task_name,
                     gradient_text=f"Average score: {avg_score:.4f}",
@@ -466,8 +537,14 @@ class OPROGradientComputer(GradientComputer):
         return result
 
 
-class OPROLossComputer(LossComputer):
-    """OPRO-specific: only numeric losses, no textual feedback."""
+class OPROLossComputer(TaskLevelLossComputer):
+    """OPRO loss computer: numeric losses only, no textual feedback.
+
+    Inherits from ``TaskLevelLossComputer`` to reuse its batching and
+    metric computation infrastructure (``batch_predictions``,
+    ``compute_numeric_loss``).  Overrides ``compute`` to skip all
+    textual feedback logic.
+    """
 
     aliases = ["opro"]
 
@@ -486,36 +563,32 @@ class OPROLossComputer(LossComputer):
         loss_task_strategy: Optional[str] = None,
         **kwargs: Any,
     ) -> Dict[Task, List[Union[NumericFeedback, TextualFeedback]]]:
-        """Compute only numeric losses for OPRO.
+        """Compute only numeric losses for OPRO (no LLM calls).
+
+        OPRO uses programmatic evaluation (exact-match accuracy) as the
+        sole feedback signal.  No loss LLM is used.
 
         Args:
-            predictions: Prediction results
-            ground_truths: Ground truth samples
-            tasks: Tasks to compute losses for
-            prompt_template: Current prompt template (unused by OPRO — numeric only)
-            llm_pool: Unused (OPRO doesn't use textual feedback)
-            loss_batch_size: Batch size for processing predictions
-            verbosity: 0=silent, 1=default, 2=detailed, 3=debug (with LLM I/O)
-            loss_functions: Dict mapping task_name to loss function config
-            input_col_labels: Dict mapping column names to display labels (unused)
-            loss_task_strategy: Multi-task loss strategy (unused)
-            **kwargs: Additional algorithm-specific context
+            predictions: Prediction results from the task LLM.
+            ground_truths: Ground truth samples from the training batch.
+            tasks: Tasks to compute losses for.
+            prompt_template: Current prompt template (unused by OPRO).
+            llm_pool: Should be None (OPRO has no loss LLM).
+            loss_batch_size: Batch size (should equal batch_size).
+            verbosity: Logging verbosity level.
+            loss_functions: Per-task loss config dicts.  Required.
 
         Returns:
-            Dict mapping task_name to list of NumericFeedback objects
-        """
-        # OPRO doesn't use textual feedback
-        if llm_pool is not None:
-            pass  # Ignore, don't assert to allow flexibility
+            Dict mapping each Task to a list of NumericFeedback objects.
 
+        Raises:
+            ValueError: If loss_functions is None.
+        """
         if loss_functions is None:
             raise ValueError(
                 f"{self.__class__.__name__}.compute() requires 'loss_functions'"
             )
-        result = {}
-
-        # Use TaskLevelLossComputer's methods
-        task_computer = TaskLevelLossComputer()
+        result: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]] = {}
 
         for task in tasks:
             if task.task_name not in loss_functions:
@@ -523,18 +596,16 @@ class OPROLossComputer(LossComputer):
 
             loss_fn_config = loss_functions[task.task_name]
 
-            # Batch predictions for this task
-            task_batches = task_computer._batch_predictions(
+            task_batches = LossComputer.batch_predictions(
                 predictions=predictions,
                 ground_truths=ground_truths,
                 task=task,
                 batch_size=loss_batch_size,
             )
 
-            feedbacks = []
+            feedbacks: List[Union[NumericFeedback, TextualFeedback]] = []
             for pred_batch, gt_batch in task_batches:
-                # Compute numeric loss for each batch
-                numeric = task_computer._compute_numeric_loss(
+                numeric = self._compute_numeric_loss(
                     predictions=pred_batch,
                     ground_truths=gt_batch,
                     task=task,

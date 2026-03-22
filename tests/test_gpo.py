@@ -644,3 +644,282 @@ class TestGPOE2E:
 
         assert step0["new_instruction"]["fluency"] == "Improved fluency instruction from optimizer."
         assert step1["old_instruction"]["fluency"] == "Improved fluency instruction from optimizer."
+
+
+# -----------------------------------------------------------------------
+# 7. Cosine decay step-size schedule edge cases
+# -----------------------------------------------------------------------
+
+
+class TestGPOCosineDecay:
+    """Verify the cosine-decay edit distance schedule matches the paper."""
+
+    def _calc(self, *, step: int, total_steps: int, warmup_steps: int = 0) -> int:
+        from prompt_moo.algorithm.gpo import GPOOptimizer
+
+        return GPOOptimizer()._calculate_step_size(
+            step=step,
+            warmup_steps=warmup_steps,
+            total_steps=total_steps,
+            initial_step_size=25,
+            final_step_size=5,
+        )
+
+    def test_step_0_gets_initial_step_size(self):
+        assert self._calc(step=0, total_steps=100) == 25
+
+    def test_last_step_gets_final_step_size(self):
+        result = self._calc(step=99, total_steps=100)
+        assert result == 5
+
+    def test_midpoint_is_between_initial_and_final(self):
+        result = self._calc(step=50, total_steps=100)
+        assert 5 < result < 25
+
+    def test_monotonically_decreasing_without_warmup(self):
+        values = [self._calc(step=s, total_steps=20) for s in range(20)]
+        for i in range(1, len(values)):
+            assert values[i] <= values[i - 1], (
+                f"Step {i}: {values[i]} > step {i-1}: {values[i-1]}"
+            )
+
+    def test_warmup_ramps_up_then_decays(self):
+        values = [self._calc(step=s, total_steps=20, warmup_steps=5) for s in range(20)]
+        assert values[0] < values[4], "Warmup should ramp up"
+        assert values[4] >= values[19], "Post-warmup should decay"
+
+    def test_warmup_0_means_no_warmup(self):
+        step0 = self._calc(step=0, total_steps=10, warmup_steps=0)
+        assert step0 == 25
+
+    def test_minimum_is_1_word(self):
+        from prompt_moo.algorithm.gpo import GPOOptimizer
+
+        result = GPOOptimizer()._calculate_step_size(
+            step=999,
+            warmup_steps=0,
+            total_steps=1000,
+            initial_step_size=2,
+            final_step_size=0,
+        )
+        assert result >= 1
+
+    def test_single_step_total(self):
+        result = self._calc(step=0, total_steps=1)
+        assert result == 25
+
+
+# -----------------------------------------------------------------------
+# 8. GPO forces unused LLMs to None
+# -----------------------------------------------------------------------
+
+
+class TestGPOForcesUnusedLLMsToNone:
+    """When use_textual_feedback=False, loss_llm and gradient_llm must be None."""
+
+    def test_loss_llm_forced_to_none(self):
+        from prompt_moo.algorithm import GPO
+
+        gpo = GPO(
+            task_llm="fake_task_llm",
+            optimizer_llm="fake_opt_llm",
+            loss_llm="should_be_removed",
+            gradient_llm="should_be_removed",
+            tasks=TASKS,
+            steps=1, batch_size=2, eval_every=1, name="t",
+            task_losses=TASK_LOSSES,
+        )
+        assert gpo.loss_llm is None
+        assert gpo.gradient_llm is None
+
+    def test_textual_mode_keeps_llms(self):
+        from prompt_moo.algorithm import GPO
+
+        gpo = GPO(
+            task_llm="fake_task_llm",
+            optimizer_llm="fake_opt_llm",
+            loss_llm="kept",
+            gradient_llm="kept",
+            tasks=TASKS,
+            steps=1, batch_size=2, eval_every=1, name="t",
+            task_losses=TASK_LOSSES,
+            use_textual_feedback=True,
+        )
+        assert gpo.loss_llm == "kept"
+        assert gpo.gradient_llm == "kept"
+
+
+# -----------------------------------------------------------------------
+# 9. GPO post_initialize validation
+# -----------------------------------------------------------------------
+
+
+class TestGPOPostInitializeValidation:
+    """post_initialize rejects mismatched batch sizes."""
+
+    def test_mismatched_loss_batch_size_raises(self):
+        from prompt_moo.algorithm import GPO
+
+        with pytest.raises(ValueError, match="loss_batch_size == batch_size"):
+            GPO(
+                task_llm=None, optimizer_llm=None, tasks=TASKS,
+                steps=1, batch_size=4, loss_batch_size=2, gradient_batch_size=4,
+                eval_every=1, name="t", task_losses=TASK_LOSSES,
+            )
+
+    def test_mismatched_gradient_batch_size_raises(self):
+        from prompt_moo.algorithm import GPO
+
+        with pytest.raises(ValueError, match="gradient_batch_size == batch_size"):
+            GPO(
+                task_llm=None, optimizer_llm=None, tasks=TASKS,
+                steps=1, batch_size=4, loss_batch_size=4, gradient_batch_size=2,
+                eval_every=1, name="t", task_losses=TASK_LOSSES,
+            )
+
+    def test_auto_filled_batch_sizes_pass(self):
+        from prompt_moo.algorithm import GPO
+
+        gpo = GPO(
+            task_llm=None, optimizer_llm=None, tasks=TASKS,
+            steps=1, batch_size=8, eval_every=1, name="t",
+            task_losses=TASK_LOSSES,
+        )
+        assert gpo.loss_batch_size == 8
+        assert gpo.gradient_batch_size == 8
+
+
+# -----------------------------------------------------------------------
+# 10. GPOLossComputer requires loss_functions
+# -----------------------------------------------------------------------
+
+
+class TestGPOLossComputerValidation:
+    """GPOLossComputer raises on missing loss_functions."""
+
+    def test_missing_loss_functions_raises(self):
+        from prompt_moo.algorithm.gpo import GPOLossComputer
+
+        with pytest.raises(ValueError, match="requires 'loss_functions'"):
+            GPOLossComputer().compute(
+                predictions=_make_predictions(),
+                ground_truths=_make_samples(),
+                tasks=TASKS,
+                prompt_template=_make_prompt_template(),
+                llm_pool=None,
+                loss_batch_size=4,
+                loss_functions=None,
+            )
+
+    def test_skips_tasks_not_in_loss_functions(self):
+        from prompt_moo.algorithm.gpo import GPOLossComputer
+
+        feedbacks = GPOLossComputer().compute(
+            predictions=_make_predictions(),
+            ground_truths=_make_samples(),
+            tasks=TASKS,
+            prompt_template=_make_prompt_template(),
+            llm_pool=None,
+            loss_batch_size=4,
+            loss_functions={"fluency": {"metric": "accuracy", "use_textual": False}},
+        )
+        task_names = [t.task_name for t in feedbacks.keys()]
+        assert "fluency" in task_names
+        assert "consistency" not in task_names
+
+
+# -----------------------------------------------------------------------
+# 11. GPOOptimizer meta-prompt: missing required fields
+# -----------------------------------------------------------------------
+
+
+class TestGPOOptimizerValidation:
+    """GPOOptimizer raises on missing required fields."""
+
+    def test_missing_batch_raises(self):
+        from prompt_moo.algorithm.gpo import GPOOptimizer
+
+        with pytest.raises(ValueError, match="Missing required 'batch'"):
+            GPOOptimizer().create_meta_prompt(
+                gradients={},
+                current_prompt=_make_prompt_template(),
+                tasks=TASKS,
+                batch=None,
+                trajectory=PromptTrajectory(k=7, order="worst_to_best", metric_priority="accuracy"),
+            )
+
+    def test_missing_trajectory_raises(self):
+        from prompt_moo.algorithm.gpo import GPOOptimizer
+
+        with pytest.raises(ValueError, match="Missing required 'trajectory'"):
+            GPOOptimizer().create_meta_prompt(
+                gradients={},
+                current_prompt=_make_prompt_template(),
+                tasks=TASKS,
+                batch=Batch(step=0, samples=[]),
+                trajectory=None,
+            )
+
+    def test_invalid_trajectory_strategy_raises(self):
+        from prompt_moo.algorithm.gpo import GPOOptimizer
+
+        with pytest.raises(ValueError, match="Unknown trajectory_strategy"):
+            GPOOptimizer().create_meta_prompt(
+                gradients={},
+                current_prompt=_make_prompt_template(),
+                tasks=TASKS,
+                batch=Batch(step=0, samples=[]),
+                trajectory=PromptTrajectory(k=7, order="worst_to_best", metric_priority="accuracy"),
+                trajectory_strategy="recency",
+                warmup_steps=0,
+                total_steps=10,
+                initial_step_size=25,
+                final_step_size=5,
+            )
+
+
+# -----------------------------------------------------------------------
+# 12. GPOTrajectoryElement: single-task and empty scores
+# -----------------------------------------------------------------------
+
+
+class TestGPOTrajectoryElementEdgeCases:
+    """Edge cases for the trajectory element display format."""
+
+    def test_single_task_str(self):
+        elem = GPOTrajectoryElement(
+            instructions={"coherence": "Rate coherence."},
+            numeric_scores={"coherence": [
+                NumericFeedback(task_name="coherence", metric=Accuracy(value=0.33),
+                                aggregated_from_samples=[]),
+            ]},
+            text_gradients=[],
+        )
+        s = str(elem)
+        assert "coherence:" in s
+        assert "- Prompt: Rate coherence." in s
+        assert "- Score: 33.0" in s
+
+    def test_single_string_instruction(self):
+        elem = GPOTrajectoryElement(
+            instructions="Rate everything from 1 to 5.",
+            numeric_scores={"task": [
+                NumericFeedback(task_name="task", metric=Accuracy(value=0.5),
+                                aggregated_from_samples=[]),
+            ]},
+            text_gradients=[],
+        )
+        s = str(elem)
+        assert "Prompt: Rate everything from 1 to 5." in s
+        assert "Score: 50.0" in s
+
+    def test_no_scores_for_task(self):
+        elem = GPOTrajectoryElement(
+            instructions={"fluency": "Rate fluency."},
+            numeric_scores={},
+            text_gradients=[],
+        )
+        s = str(elem)
+        assert "fluency:" in s
+        assert "- Prompt: Rate fluency." in s
+        assert "Score" not in s
