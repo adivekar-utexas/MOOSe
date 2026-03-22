@@ -4,7 +4,7 @@ Tests for the GPO algorithm implementation (Tang et al., AAAI 2025).
 Verifies that:
 
 1. Default configuration matches the paper:
-   - k=7, use_warmup=False, final_step_size=5 (20% of initial 25)
+   - k=7, warmup_steps=0, final_step_size=5 (20% of initial 25)
    - use_textual_feedback=False (no Loss LLM, no Gradient LLM)
 2. Step 2 (Loss): deterministic numeric scoring only, NO LLM calls
 3. Step 3 (Gradient): deterministic score summary, NO LLM calls
@@ -127,7 +127,7 @@ class TestGPOPaperDefaults:
         )
         assert gpo.k == 7
 
-    def test_use_warmup_is_false(self):
+    def test_warmup_steps_defaults_to_zero(self):
         from prompt_moo.algorithm import GPO
 
         gpo = GPO(
@@ -135,7 +135,7 @@ class TestGPOPaperDefaults:
             steps=1, batch_size=2, loss_batch_size=2, gradient_batch_size=2,
             eval_every=1, name="t", task_losses=TASK_LOSSES,
         )
-        assert gpo.use_warmup is False
+        assert gpo.warmup_steps == 0
 
     def test_final_step_size_is_20_percent_of_initial(self):
         from prompt_moo.algorithm import GPO
@@ -310,7 +310,6 @@ class TestGPOOptimizerMetaPrompt:
             tasks=TASKS,
             batch=Batch(step=5, samples=_make_samples()),
             trajectory=trajectory,
-            use_warmup=False,
             warmup_steps=0,
             total_steps=100,
             initial_step_size=25,
@@ -329,16 +328,17 @@ class TestGPOOptimizerMetaPrompt:
 
     def test_contains_trajectory(self):
         meta = self._build_meta_prompt(use_textual_feedback=False)
-        assert "Trajectory" in meta
+        assert "previous instructions with their scores" in meta
         assert "Score: 50.0" in meta
 
-    def test_contains_edit_distance_percentage(self):
+    def test_contains_edit_distance_word_count(self):
         meta = self._build_meta_prompt(use_textual_feedback=False)
-        assert "%" in meta
+        assert "change up to" in meta
+        assert "words" in meta
 
     def test_contains_analyze_instruction(self):
         meta = self._build_meta_prompt(use_textual_feedback=False)
-        assert "Carefully analyze the previous prompts" in meta
+        assert "Carefully analyze the previous instructions" in meta
 
     def test_hybrid_includes_gradient_section(self):
         meta = self._build_meta_prompt(use_textual_feedback=True)
@@ -375,8 +375,9 @@ class TestGPOTrajectory:
             instructions={"fluency": "Rate fluency from 1 to 5."},
         )
         s = str(elem)
-        assert "Instructions:" in s
+        assert "Prompt:" in s
         assert "Score:" in s
+        assert "fluency:" in s
         assert "Textual Gradients" not in s
 
     def test_hybrid_str_shows_textual_gradients(self):
@@ -569,12 +570,12 @@ class TestGPOE2E:
             pu_data = json.loads(row["prompt_update"]) if isinstance(row["prompt_update"], str) else row["prompt_update"]
             meta_prompt = pu_data["meta_prompt"]
             assert meta_prompt is not None
-            assert "Trajectory" in meta_prompt
+            assert "previous instructions with their scores" in meta_prompt
             assert "Gradients / Improvement suggestions" not in meta_prompt, (
                 f"Step {step_num}: GPO default meta-prompt should NOT contain gradient section"
             )
-            assert "%" in meta_prompt, "Meta-prompt should contain edit distance %"
-            assert "Carefully analyze the previous prompts" in meta_prompt
+            assert "change up to" in meta_prompt, "Meta-prompt should contain edit distance word count"
+            assert "Carefully analyze the previous instructions" in meta_prompt
             assert "exemplar" in meta_prompt.lower() or "example" in meta_prompt.lower(), (
                 f"Step {step_num}: GPO meta-prompt should contain task demonstrations"
             )
@@ -603,7 +604,7 @@ class TestGPOE2E:
                 assert os.path.exists(fpath), f"Missing: {fpath}"
 
             meta_on_disk = Path(os.path.join(prompts_dir, f"step_{step_num}_meta_prompt.txt")).read_text()
-            assert "Trajectory" in meta_on_disk
+            assert "previous instructions with their scores" in meta_on_disk
             assert "Gradients / Improvement suggestions" not in meta_on_disk
 
         # --- Validate run_summary.json ---
