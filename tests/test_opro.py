@@ -38,8 +38,10 @@ from prompt_moo.data_structures import (
 from prompt_moo.metrics import Metric
 from prompt_moo.metrics import Metric
 from prompt_moo.prompt_template_utils import PromptTemplate
-from prompt_moo.prompt_trajectory import (
+from prompt_moo.algorithm.opro import (
     OPROTrajectoryElement,
+)
+from prompt_moo.prompt_trajectory import (
     PromptTrajectory,
 )
 
@@ -138,7 +140,7 @@ class TestOPROPaperDefaults:
 
 class TestOPROLoss:
     def test_produces_only_numeric_feedback(self):
-        from prompt_moo.loss_computer import OPROLossComputer
+        from prompt_moo.algorithm.opro import OPROLossComputer
         lc = OPROLossComputer()
         feedbacks = lc.compute(
             predictions=_make_predictions(), ground_truths=_make_samples(),
@@ -151,7 +153,7 @@ class TestOPROLoss:
                 assert isinstance(fb, NumericFeedback)
 
     def test_accuracy_values(self):
-        from prompt_moo.loss_computer import OPROLossComputer
+        from prompt_moo.algorithm.opro import OPROLossComputer
         lc = OPROLossComputer()
         feedbacks = lc.compute(
             predictions=_make_predictions(), ground_truths=_make_samples(),
@@ -169,7 +171,7 @@ class TestOPROLoss:
 
 class TestOPROGradient:
     def test_deterministic_no_llm(self):
-        from prompt_moo.gradient_computer import OPROGradientComputer
+        from prompt_moo.algorithm.opro import OPROGradientComputer
         gc = OPROGradientComputer()
         feedbacks = {
             TASKS[0]: [_fb(task="fluency", metric="accuracy", value=0.5)],
@@ -227,7 +229,7 @@ class TestOPROMetaPrompt:
         }
 
     def test_contains_trajectory(self):
-        from prompt_moo.prompt_optimizer import OPROOptimizer
+        from prompt_moo.algorithm.opro import OPROOptimizer
         meta = OPROOptimizer().create_meta_prompt(
             gradients={}, current_prompt=_make_prompt(), tasks=TASKS, **self._make_kwargs(),
         )
@@ -235,14 +237,14 @@ class TestOPROMetaPrompt:
         assert "Be precise." in meta
 
     def test_worst_first(self):
-        from prompt_moo.prompt_optimizer import OPROOptimizer
+        from prompt_moo.algorithm.opro import OPROOptimizer
         meta = OPROOptimizer().create_meta_prompt(
             gradients={}, current_prompt=_make_prompt(), tasks=TASKS, **self._make_kwargs(),
         )
         assert meta.find("Rate carefully.") < meta.find("Be precise.")
 
     def test_contains_exemplars(self):
-        from prompt_moo.prompt_optimizer import OPROOptimizer
+        from prompt_moo.algorithm.opro import OPROOptimizer
         meta = OPROOptimizer().create_meta_prompt(
             gradients={}, current_prompt=_make_prompt(), tasks=TASKS, **self._make_kwargs(),
         )
@@ -250,7 +252,7 @@ class TestOPROMetaPrompt:
         assert "fluency: 4" in meta
 
     def test_no_float_scores(self):
-        from prompt_moo.prompt_optimizer import OPROOptimizer
+        from prompt_moo.algorithm.opro import OPROOptimizer
         meta = OPROOptimizer().create_meta_prompt(
             gradients={}, current_prompt=_make_prompt(), tasks=TASKS, **self._make_kwargs(),
         )
@@ -258,7 +260,7 @@ class TestOPROMetaPrompt:
         assert "0.7000" not in meta
 
     def test_meta_instructions_quality(self):
-        from prompt_moo.prompt_optimizer import OPROOptimizer
+        from prompt_moo.algorithm.opro import OPROOptimizer
         meta = OPROOptimizer().create_meta_prompt(
             gradients={}, current_prompt=_make_prompt(), tasks=TASKS, **self._make_kwargs(),
         )

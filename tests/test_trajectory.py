@@ -21,9 +21,9 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
 from prompt_moo.data_structures import NumericFeedback
 from prompt_moo.metrics import Metric
+from prompt_moo.algorithm.gpo import GPOTrajectoryElement
+from prompt_moo.algorithm.opro import OPROTrajectoryElement
 from prompt_moo.prompt_trajectory import (
-    GPOTrajectoryElement,
-    OPROTrajectoryElement,
     PromptTrajectory,
     TrajectoryElement,
 )
@@ -464,9 +464,9 @@ class TestOPROTrajectoryStr:
         )
         s = str(elem)
         assert s == (
-            'Instructions: {"fluency": "Rate fluency carefully."}\n'
-            'Scores:\n'
-            '  fluency (accuracy): 75.0'
+            'fluency:\n'
+            '- Instruction: Rate fluency carefully.\n'
+            '- Score: 75.0'
         )
 
     def test_multi_task(self):
@@ -479,8 +479,10 @@ class TestOPROTrajectoryStr:
             text_gradients=[],
         )
         s = str(elem)
-        assert "fluency (accuracy): 50" in s
-        assert "consistency (accuracy): 80" in s
+        assert "- Score: 50" in s
+        assert "- Score: 80" in s
+        assert "- Instruction: Rate fluency." in s
+        assert "- Instruction: Check facts." in s
 
     def test_multiple_metrics_per_task(self):
         elem = OPROTrajectoryElement(
@@ -492,8 +494,8 @@ class TestOPROTrajectoryStr:
             text_gradients=[],
         )
         s = str(elem)
-        assert "t (accuracy): 70" in s
-        assert "t (f1): 45" in s
+        assert "Score: 70" in s
+        assert "Score: 45" in s
 
     def test_string_instructions(self):
         elem = OPROTrajectoryElement(
@@ -502,7 +504,7 @@ class TestOPROTrajectoryStr:
             text_gradients=[],
         )
         s = str(elem)
-        assert s.startswith("Instructions: Just a plain string.")
+        assert s.startswith("Instruction: Just a plain string.")
 
     def test_no_text_gradients_section(self):
         elem = OPROTrajectoryElement(
@@ -515,27 +517,26 @@ class TestOPROTrajectoryStr:
 
     def test_zero_score(self):
         elem = OPROTrajectoryElement(
-            instructions="x",
+            instructions={"t": "x"},
             numeric_scores={"t": [_fb(value=0.0)]},
             text_gradients=[],
         )
-        assert "t (accuracy): 0" in str(elem)
+        assert "- Score: 0" in str(elem)
 
     def test_perfect_score(self):
         elem = OPROTrajectoryElement(
-            instructions="x",
+            instructions={"t": "x"},
             numeric_scores={"t": [_fb(value=1.0)]},
             text_gradients=[],
         )
-        assert "t (accuracy): 100" in str(elem)
+        assert "- Score: 100" in str(elem)
 
     def test_empty_scores(self):
         elem = OPROTrajectoryElement(
             instructions="x", numeric_scores={}, text_gradients=[],
         )
         s = str(elem)
-        assert "Instructions: x" in s
-        assert "Scores:" in s
+        assert "Instruction: x" in s
 
 
 # =====================================================================
@@ -551,7 +552,8 @@ class TestGPOTrajectoryStr:
             text_gradients=[],
         )
         s = str(elem)
-        assert "Score: 65.4" in s
+        assert "- Score: 65.4" in s
+        assert "- Prompt: Rate fluency." in s
         assert "Textual Gradients" not in s
 
     def test_with_gradients(self):
@@ -575,10 +577,10 @@ class TestGPOTrajectoryStr:
             text_gradients=[],
         )
         s = str(elem)
-        aggregate = round((12.3 + 56.8) / 2, 1)
-        assert f"Score: {aggregate}" in s
-        assert "a(accuracy)=12.3" in s
-        assert "b(accuracy)=56.8" in s
+        assert "- Score: 12.3" in s
+        assert "- Score: 56.8" in s
+        assert "- Prompt: x" in s
+        assert "- Prompt: y" in s
 
     def test_gpo_uses_aggregate_score_format(self):
         elem = GPOTrajectoryElement(

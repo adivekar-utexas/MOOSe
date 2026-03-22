@@ -40,7 +40,8 @@ from prompt_moo.data_structures import (
 )
 from prompt_moo.metrics import Accuracy
 from prompt_moo.prompt_template_utils import PromptTemplate
-from prompt_moo.prompt_trajectory import GPOTrajectoryElement, PromptTrajectory
+from prompt_moo.algorithm.gpo import GPOTrajectoryElement
+from prompt_moo.prompt_trajectory import PromptTrajectory
 
 TASKS = [
     Task(
@@ -194,7 +195,7 @@ class TestGPOLossComputer:
     """GPO Loss Computer produces ONLY numeric feedback by default."""
 
     def test_numeric_only_no_textual(self):
-        from prompt_moo.loss_computer import GPOLossComputer
+        from prompt_moo.algorithm.gpo import GPOLossComputer
 
         loss_comp = GPOLossComputer()
         feedbacks = loss_comp.compute(
@@ -241,7 +242,7 @@ class TestGPOGradientComputer:
         }
 
     def test_no_llm_call_needed(self):
-        from prompt_moo.gradient_computer import GPOGradientComputer
+        from prompt_moo.algorithm.gpo import GPOGradientComputer
 
         gradients = GPOGradientComputer().compute(
             feedbacks=self._make_numeric_feedbacks(),
@@ -256,7 +257,7 @@ class TestGPOGradientComputer:
             assert grad_list[0].gradient_prompt is None
 
     def test_gradient_text_contains_scores(self):
-        from prompt_moo.gradient_computer import GPOGradientComputer
+        from prompt_moo.algorithm.gpo import GPOGradientComputer
 
         gradients = GPOGradientComputer().compute(
             feedbacks=self._make_numeric_feedbacks(),
@@ -281,7 +282,7 @@ class TestGPOOptimizerMetaPrompt:
     def _build_meta_prompt(
         self, *, use_textual_feedback: bool = False, include_demos: bool = False
     ) -> str:
-        from prompt_moo.prompt_optimizer import GPOOptimizer
+        from prompt_moo.algorithm.gpo import GPOOptimizer
 
         optimizer = GPOOptimizer()
         trajectory = PromptTrajectory(k=7, order="best_to_worst", metric_priority="accuracy")

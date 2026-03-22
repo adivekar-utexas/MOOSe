@@ -25,12 +25,13 @@ Usage::
     spec.output_noun       # "label"
 """
 
+from abc import ABC
 from typing import Callable, ClassVar, Dict, List, Optional
 
 from morphic import Registry, Typed
 
 
-class TaskOutputSpec(Typed, Registry):
+class TaskOutputSpec(Typed, Registry, ABC):
     """Base class for task output format specifications.
 
     Subclasses define the valid values and how to present them to the LLM.

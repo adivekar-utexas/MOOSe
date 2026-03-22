@@ -17,9 +17,9 @@ from prompt_moo.data_structures import (
     Task,
     TextGradient,
 )
-from prompt_moo.gradient_computer import PE2GradientComputer
-from prompt_moo.loss_computer import PE2LossComputer
-from prompt_moo.prompt_optimizer import PE2Optimizer
+from prompt_moo.algorithm.pe2 import PE2GradientComputer
+from prompt_moo.algorithm.pe2 import PE2LossComputer
+from prompt_moo.algorithm.pe2 import PE2Optimizer
 from prompt_moo.prompt_template_utils import PromptTemplate
 
 # ---------------------------------------------------------------------------

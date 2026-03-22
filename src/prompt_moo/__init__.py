@@ -15,8 +15,30 @@ Key Components:
 - observability: Structured logging and output management
 """
 
-# Core algorithm classes
-from .algorithm import GPO, OPRO, PE2, PromptAlgorithm, TextGrad
+# Base algorithm class
+from .prompt_algorithm import PromptAlgorithm
+
+# Concrete algorithm classes + their co-located components
+from .algorithm import (
+    GPO,
+    OPRO,
+    PE2,
+    TextGrad,
+    GPOGradientComputer,
+    GPOLossComputer,
+    GPOOptimizer,
+    GPOTrajectoryElement,
+    OPROGradientComputer,
+    OPROLossComputer,
+    OPROOptimizer,
+    OPROTrajectoryElement,
+    PE2GradientComputer,
+    PE2LossComputer,
+    PE2Optimizer,
+    TextGradGradientComputer,
+    TextGradLossComputer,
+    TextGradOptimizer,
+)
 
 # Configuration
 from .config import PromptMOOConfig, PromptMOODefaults, promptmoo_config, temp_config
@@ -36,31 +58,19 @@ from .data_structures import (
     StepMetricResult,
 )
 
-# Pipeline components
+# Pipeline base classes and shared implementations
 from .task_predictor import StandardTaskPredictor, TaskPredictor
 from .loss_computer import (
-    GPOLossComputer,
     LossComputer,
-    OPROLossComputer,
-    PE2LossComputer,
     TaskLevelLossComputer,
-    TextGradLossComputer,
 )
 from .gradient_computer import (
     GradientComputer,
-    GPOGradientComputer,
-    OPROGradientComputer,
-    PE2GradientComputer,
     StandardGradientComputer,
-    TextGradGradientComputer,
 )
 from .prompt_optimizer import (
-    GPOOptimizer,
     LLMBasedOptimizer,
-    OPROOptimizer,
-    PE2Optimizer,
     PromptOptimizer,
-    TextGradOptimizer,
 )
 
 # Supporting modules
@@ -92,27 +102,30 @@ __all__ = [
     "TextualFeedback",
     "CombinedFeedback",
     "TextGradient",
-    # Pipeline components
+    # Pipeline components (base + shared)
     "TaskPredictor",
     "StandardTaskPredictor",
     "LossComputer",
     "TaskLevelLossComputer",
-    "OPROLossComputer",
-    "GPOLossComputer",
-    "PE2LossComputer",
-    "TextGradLossComputer",
     "GradientComputer",
     "StandardGradientComputer",
-    "OPROGradientComputer",
-    "GPOGradientComputer",
-    "PE2GradientComputer",
-    "TextGradGradientComputer",
     "PromptOptimizer",
     "LLMBasedOptimizer",
+    # Algorithm-specific pipeline components
+    "OPROLossComputer",
+    "OPROGradientComputer",
     "OPROOptimizer",
+    "OPROTrajectoryElement",
+    "GPOLossComputer",
+    "GPOGradientComputer",
     "GPOOptimizer",
-    "PE2Optimizer",
+    "GPOTrajectoryElement",
+    "TextGradLossComputer",
+    "TextGradGradientComputer",
     "TextGradOptimizer",
+    "PE2LossComputer",
+    "PE2GradientComputer",
+    "PE2Optimizer",
     # Supporting
     "Dataset",
     "Metric",

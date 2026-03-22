@@ -132,7 +132,7 @@ class TestMetricConstruction:
         dumped = instance.model_dump()
         assert dumped["name"] == "accuracy"
         assert dumped["value"] == 0.75
-        assert set(dumped.keys()) == {"name", "value"}
+        assert set(dumped.keys()) == {"name", "value", "decimals"}
 
     def test_model_dump_lce(self) -> None:
         instance = LCE(value=1.234, num_classes=5)

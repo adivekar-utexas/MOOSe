@@ -39,8 +39,11 @@ from prompt_moo.data_structures import (
 )
 from prompt_moo.metrics import Accuracy
 from prompt_moo.prompt_template_utils import PromptTemplate
-from prompt_moo.prompt_trajectory import (
+from prompt_moo.algorithm.gpo import (
     GPOTrajectoryElement,
+    GPOOptimizer,
+)
+from prompt_moo.prompt_trajectory import (
     PromptTrajectory,
     _instructions_to_text,
 )
@@ -465,7 +468,7 @@ class TestGPOOptimizerTrajectoryStrategy:
         *,
         strategy: str,
     ) -> Dict[str, Any]:
-        from prompt_moo.prompt_optimizer import GPOOptimizer
+        from prompt_moo.algorithm.gpo import GPOOptimizer
 
         traj = PromptTrajectory(k=None, order="worst_to_best", metric_priority="accuracy")
 
@@ -511,7 +514,7 @@ class TestGPOOptimizerTrajectoryStrategy:
         return kwargs
 
     def test_relevance_meta_prompt_contains_similar_element(self):
-        from prompt_moo.prompt_optimizer import GPOOptimizer
+        from prompt_moo.algorithm.gpo import GPOOptimizer
         optimizer = GPOOptimizer()
         kwargs = self._build_trajectory_and_kwargs(strategy="relevance")
         meta = optimizer.create_meta_prompt(**kwargs)
@@ -521,7 +524,7 @@ class TestGPOOptimizerTrajectoryStrategy:
         )
 
     def test_importance_meta_prompt_contains_highest_scored(self):
-        from prompt_moo.prompt_optimizer import GPOOptimizer
+        from prompt_moo.algorithm.gpo import GPOOptimizer
         optimizer = GPOOptimizer()
         kwargs = self._build_trajectory_and_kwargs(strategy="importance")
         meta = optimizer.create_meta_prompt(**kwargs)
@@ -531,7 +534,7 @@ class TestGPOOptimizerTrajectoryStrategy:
         )
 
     def test_relevance_requires_embed_fn(self):
-        from prompt_moo.prompt_optimizer import GPOOptimizer
+        from prompt_moo.algorithm.gpo import GPOOptimizer
         optimizer = GPOOptimizer()
         kwargs = self._build_trajectory_and_kwargs(strategy="relevance")
         del kwargs["embed_fn"]

@@ -13,7 +13,8 @@ import pytest
 
 from typing import Any
 
-from prompt_moo.algorithm import GPO, OPRO, PromptAlgorithm, TextGrad
+from prompt_moo.algorithm import GPO, OPRO, TextGrad
+from prompt_moo.prompt_algorithm import PromptAlgorithm
 from prompt_moo.data_structures import NumericFeedback, Task
 from prompt_moo.metrics import Metric
 
