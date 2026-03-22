@@ -258,6 +258,49 @@ print("Task %s scored %f on step %d" % (task_name, score, step))
 print(f"Task {task_name} scored {score} on step {step}")
 ```
 
+#### Never Truncate String Content in Logs, Prompts, or Outputs
+
+**Never slice or truncate strings when logging, building prompts, or writing output.** Show the full content, always. This is a critical rule, not a style preference.
+
+LLM coding assistants reflexively insert truncation guards like `text[:200] + "..."` because their training data is full of web applications where long strings must be clipped for UI display. In a **prompt optimization** codebase, this is actively dangerous: the text IS the data. A truncated prompt, gradient, or LLM response is a corrupted prompt, gradient, or LLM response. It will produce wrong optimization results silently.
+
+**Why truncation is never appropriate in this codebase:**
+
+1. **Functional corruption in prompts.** When building meta-prompts for the optimizer LLM, every token matters. If a task demonstration is truncated to 200 characters, the optimizer LLM sees an incomplete example and generates prompts calibrated to incomplete data. The resulting optimized prompt may be worse than the initial one, and you will never know why because the truncation happened silently inside a helper function.
+2. **Observability is pointless if incomplete.** The entire purpose of logging artifacts (prompts, gradients, feedbacks, meta-prompts) is post-hoc analysis. If the logged artifact is truncated, you cannot reproduce the optimization step. You cannot debug why fluency collapsed at step 60 if the gradient text that caused it was sliced to 200 characters.
+3. **Disk is free; debugging time is not.** A prompt that is 2000 characters instead of 200 costs an extra 1.8 KB on disk. A debugging session caused by truncated data costs hours.
+
+❌ Bad (truncation in prompt construction):
+```python
+for col, val in demo.inputs.items():
+    label = input_col_labels.get(col, col)
+    text = str(val)
+    if len(text) > 200:
+        text = text[:200] + "..."  # ❌ Silently corrupts the prompt
+    lines.append(f"    {label}: {text}")
+```
+
+✅ Good (full content, always):
+```python
+for col, val in demo.inputs.items():
+    label = input_col_labels.get(col, col)
+    lines.append(f"    {label}: {val}")
+```
+
+❌ Bad (truncation in logging):
+```python
+print(f"Gradient: {gradient_text[:100]}...")
+observer.log(f"Meta-prompt (truncated): {meta_prompt[:500]}")
+```
+
+✅ Good (full content in logs):
+```python
+print(f"Gradient: {gradient_text}")
+observer.log(f"Meta-prompt: {meta_prompt}")
+```
+
+**This rule has zero exceptions in PromptMOO.** If a string is worth logging, printing, or including in a prompt, it is worth showing in full. If a particular output is too verbose for console during normal runs, control it with the `verbosity` level — do not truncate the content itself.
+
 #### Import Ordering
 
 Follow PEP 8 / isort convention. Three groups separated by blank lines:
