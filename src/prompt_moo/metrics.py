@@ -78,9 +78,7 @@ class Metric(Typed, Registry):
         Raises:
             NotImplementedError: If the subclass has not implemented this method.
         """
-        raise NotImplementedError(
-            f"{cls.__name__}.compute() is not implemented"
-        )
+        raise NotImplementedError(f"{cls.__name__}.compute() is not implemented")
 
     def to_score_str(self) -> str:
         """Format ``self.value`` for trajectory display.
@@ -165,7 +163,9 @@ class F1(Metric):
         y_pred_arr = y_pred_arr[mask]
         if len(y_true_arr) == 0:
             return 0.0
-        return float(sklearn_f1_score(y_true=y_true_arr, y_pred=y_pred_arr, average="macro"))
+        return float(
+            sklearn_f1_score(y_true=y_true_arr, y_pred=y_pred_arr, average="macro")
+        )
 
     def to_score_str(self) -> str:
         """Format as percentage with 1 decimal (e.g. ``"70.8"``)."""
@@ -277,7 +277,9 @@ class LCE(Metric):
     num_classes: int
 
     @classmethod
-    def compute(cls, *, y_true: List[Any], y_pred: List[Any], num_classes: int, **kwargs: Any) -> float:
+    def compute(
+        cls, *, y_true: List[Any], y_pred: List[Any], num_classes: int, **kwargs: Any
+    ) -> float:
         """Compute mean log cross-entropy from ordinal predictions.
 
         Args:

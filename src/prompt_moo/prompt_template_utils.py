@@ -92,30 +92,31 @@ class MultiObjectivePromptTemplate(PromptTemplate):
     def to_str(self) -> str:
         """Convert the template to a complete prompt string for the task LLM.
 
-        The instruction dict (which the optimizer updates each step) is the
-        single source of per-task guidance.  Task names are listed once; the
-        frozen ``task_description`` is deliberately omitted to avoid competing
-        with the mutable instruction.
+        The rendered prompt follows this structure:
+
+        1. Skeleton (frozen): evaluation directive + output constraints
+        2. Instructions header with task list
+        3. Per-task instruction lines (mutable, updated by optimizer)
+        4. Output format JSON example (frozen)
+
+        The ``## Sample:`` section and ``## Response:`` marker are NOT
+        included here — they are appended by the ``TaskPredictor`` which
+        inserts the actual input data between Instructions and Response.
 
         Returns:
             Formatted prompt string with skeleton and per-task instructions.
         """
-        task_names = [t.task_name for t in self.tasks]
-        if len(task_names) == 1:
-            tasks_header = f"## Task: {task_names[0]}"
-        else:
-            tasks_header = "## Tasks: " + ", ".join(task_names)
-
         instr_lines = []
-        for task_name, instr_text in self.instruction.items():
+        for task in self.tasks:
+            task_name = task.task_name
+            instr_text = self.instruction.get(task_name, task.task_instruction)
             instr_lines.append(f"- {task_name}: {instr_text}")
         instr_str = "\n".join(instr_lines)
 
-        return (
-            f"{self.skeleton.strip()}\n\n"
-            f"{tasks_header}\n\n"
-            f"## Instructions:\n{instr_str}\n"
-        )
+        task_names = [t.task_name for t in self.tasks]
+        task_list = ", ".join(task_names)
+
+        return f"{self.skeleton.strip()}\n\n## Instructions:\n{instr_str}\n"
 
     def to_template_str(self) -> str:
         """Render the prompt template with placeholders instead of real data.
@@ -125,11 +126,12 @@ class MultiObjectivePromptTemplate(PromptTemplate):
         data points (which would cause overfitting).
 
         Returns:
-            Template string with ``{input_col_name}`` placeholders for data.
+            Template string with a ``## Sample:`` placeholder.
         """
         prompt_body = self.to_str()
-        prompt_body += "\n## Sample Point\n"
+        prompt_body += "\n## Sample:\n"
         prompt_body += "(input data will be inserted here)\n"
+        prompt_body += "\n## Response:\n"
         return prompt_body
 
 

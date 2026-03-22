@@ -62,9 +62,7 @@ def clean_json_response(response: str) -> str:
 
     match = _JSON_BLOCK_RE.search(text)
     if match is None:
-        raise PromptParsingError(
-            f"No JSON object found in LLM response: {response}"
-        )
+        raise PromptParsingError(f"No JSON object found in LLM response: {response}")
     return match.group(0)
 
 

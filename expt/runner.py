@@ -473,53 +473,86 @@ def build_prompt_skeleton(
 ) -> str:
     """Build prompt skeleton dynamically from the Dataset object.
 
-    All dataset-specific content (prompt_prefix, task_output_formats) comes
-    from the Dataset class.  Nothing is hardcoded here.
+    The skeleton is the frozen portion of the task prompt that does NOT
+    change during optimization.  It contains:
+    1. The evaluation directive (what to evaluate)
+    2. General output constraints (no reasoning)
+    3. The JSON output format example (derived from task_output_specs)
+
+    The mutable per-task instructions are NOT part of the skeleton; they
+    are appended by ``MultiObjectivePromptTemplate.to_str()``.
 
     Args:
-        dataset: Dataset instance (carries prompt_prefix, task_output_formats).
-        tasks: List of tasks to include in the prompt.
+        dataset: Dataset instance.
+        tasks: List of tasks to include (order is preserved).
 
     Returns:
-        Complete prompt skeleton with dynamic JSON format section.
+        Prompt skeleton string.
     """
-    prompt_prefix = dataset.prompt_prefix
-    if len(prompt_prefix) == 0:
-        raise ValueError(
-            f"Dataset {dataset.dataset_name!r} has empty prompt_prefix. "
-            f"Define it as a ClassVar on the Dataset subclass."
-        )
-    task_output_formats = dataset.task_output_formats
-    if len(task_output_formats) == 0:
-        raise ValueError(
-            f"Dataset {dataset.dataset_name!r} has empty task_output_formats. "
-            f"Define it as a ClassVar on the Dataset subclass."
-        )
+    from prompt_moo.task_output_spec import collective_output_noun
+
+    task_output_specs = dataset.task_output_specs
+    evaluation_directive = dataset.evaluation_directive
+
+    if len(evaluation_directive) == 0:
+        if len(dataset.prompt_prefix) > 0:
+            evaluation_directive = dataset.prompt_prefix
+        else:
+            raise ValueError(
+                f"Dataset {dataset.dataset_name!r} has empty evaluation_directive. "
+                f"Define it as a ClassVar on the Dataset subclass."
+            )
+
+    if len(task_output_specs) == 0:
+        task_output_formats = dataset.task_output_formats
+        if len(task_output_formats) == 0:
+            raise ValueError(
+                f"Dataset {dataset.dataset_name!r} has empty task_output_specs "
+                f"and task_output_formats. Define task_output_specs."
+            )
+        json_lines = []
+        for task in tasks:
+            if task.task_name not in task_output_formats:
+                raise ValueError(
+                    f"Task '{task.task_name}' not found in task_output_formats "
+                    f"for dataset '{dataset.dataset_name}'"
+                )
+            json_lines.append(
+                f'  "{task.task_name}": {task_output_formats[task.task_name]}'
+            )
+        json_format = "{\n" + ",\n".join(json_lines) + "\n}"
+        output_noun_plural = "values"
+    else:
+        active_specs = {}
+        for task in tasks:
+            if task.task_name not in task_output_specs:
+                raise ValueError(
+                    f"Task '{task.task_name}' not found in task_output_specs "
+                    f"for dataset '{dataset.dataset_name}'"
+                )
+            active_specs[task.task_name] = task_output_specs[task.task_name]
+
+        json_lines = []
+        for task in tasks:
+            spec = active_specs[task.task_name]
+            json_lines.append(f'  "{task.task_name}": {spec.format_str}')
+        json_format = "{\n" + ",\n".join(json_lines) + "\n}"
+        output_noun_plural = collective_output_noun(active_specs)
 
     task_names = [task.task_name for task in tasks]
-    if len(task_names) == 1:
-        task_list_str = f"Output ONLY the '{task_names[0]}' task score."
-    else:
-        task_list_str = f"Output the following task scores: {', '.join(task_names)}."
+    task_list = ", ".join(task_names)
 
-    json_lines = []
-    for task in tasks:
-        task_name = task.task_name
-        if task_name not in task_output_formats:
-            raise ValueError(
-                f"Task '{task_name}' not found in task_output_formats "
-                f"for dataset '{dataset.dataset_name}'"
-            )
-        output_format = task_output_formats[task_name]
-        json_lines.append(f'  "{task_name}": {output_format}')
-
-    json_format = "{\n" + ",\n".join(json_lines) + "\n}"
-
-    skeleton = f"""{prompt_prefix}
-{task_list_str}
-Output format (follow this EXACTLY):
-{json_format}
-"""
+    skeleton = (
+        f"{evaluation_directive}. "
+        f"Use the instructions below to perform your evaluation. "
+        f"Output a JSON with the requested {output_noun_plural}. "
+        f"Do NOT include reasoning or explanations.\n"
+        f"\n"
+        f"Output {output_noun_plural} for the following tasks: {task_list}.\n"
+        f"\n"
+        f"Output format (follow this EXACTLY):\n"
+        f"{json_format}\n"
+    )
 
     return skeleton
 
@@ -767,12 +800,13 @@ class AlgorithmRunner(Worker):
                 "tasks": tasks,
                 "steps": steps,
                 "batch_size": batch_size,
-                "loss_batch_size": loss_batch_size,
-                "gradient_batch_size": gradient_batch_size,
                 "eval_every": eval_every,
                 "name": f"{dataset.dataset_name}_{algo_name}_{run_name}",
                 "verbosity": verbosity,
             }
+            if algo_name not in ("gpo", "textgrad"):
+                common_params["loss_batch_size"] = loss_batch_size
+                common_params["gradient_batch_size"] = gradient_batch_size
 
             if algo_name == "gpo":
                 algo = GPO(

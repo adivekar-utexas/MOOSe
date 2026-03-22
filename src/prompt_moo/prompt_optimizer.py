@@ -16,7 +16,12 @@ from .config import promptmoo_config
 from .data_structures import DatasetSample, OptimizerResult, Task, TextGradient
 from .llm_utils import apply_prompt_suffix
 from .prompt_template_utils import PromptTemplate
-from .types import COMBINE_ALL_TASKS, SEPARATE_TASKS, strip_smart_quotes, extract_instructions_json
+from .types import (
+    COMBINE_ALL_TASKS,
+    SEPARATE_TASKS,
+    extract_instructions_json,
+    strip_smart_quotes,
+)
 
 # Export validator for use when creating LLM pools
 __all__ = [
@@ -352,11 +357,17 @@ class OPROOptimizer(PromptOptimizer):
 
         task_names: List[str] = [t.task_name for t in tasks]
 
-        task_demos: List[Any] = task_demonstrations if task_demonstrations is not None else []
-        col_labels: Dict[str, str] = input_col_labels if input_col_labels is not None else {}
+        task_demos: List[Any] = (
+            task_demonstrations if task_demonstrations is not None else []
+        )
+        col_labels: Dict[str, str] = (
+            input_col_labels if input_col_labels is not None else {}
+        )
         demos_section = self._format_task_exemplars(
-            demonstrations=task_demos, tasks=tasks,
-            current_prompt=current_prompt, input_col_labels=col_labels,
+            demonstrations=task_demos,
+            tasks=tasks,
+            current_prompt=current_prompt,
+            input_col_labels=col_labels,
         )
 
         meta_prompt = f"""Your task is to generate improved instructions for a multi-task evaluation prompt. Below are some previous instructions with their scores. The scores range from 0 to 100, where higher scores indicate better quality. The instructions are arranged in ascending order based on their scores.
@@ -385,15 +396,22 @@ DO NOT include any explanations or text outside the JSON.
         return meta_prompt
 
     def parse_meta_prompt_response(
-        self, *, response: str, tasks: List[Task], **kwargs: Dict[str, Any],
+        self,
+        *,
+        response: str,
+        tasks: List[Task],
+        **kwargs: Dict[str, Any],
     ) -> Dict[str, str]:
         task_names = [t.task_name for t in tasks]
         return extract_instructions_json(response, task_names=task_names)
 
     @staticmethod
     def _format_task_exemplars(
-        *, demonstrations: List[DatasetSample], tasks: List[Task],
-        current_prompt: PromptTemplate, input_col_labels: Dict[str, str],
+        *,
+        demonstrations: List[DatasetSample],
+        tasks: List[Task],
+        current_prompt: PromptTemplate,
+        input_col_labels: Dict[str, str],
     ) -> str:
         """Format task exemplars for the OPRO meta-prompt.
 
@@ -416,10 +434,7 @@ DO NOT include any explanations or text outside the JSON.
             lines.append("  Input:")
             for col, val in demo.inputs.items():
                 label = input_col_labels.get(col, col)
-                text = str(val)
-                if len(text) > 200:
-                    text = text[:200] + "..."
-                lines.append(f"    {label}: {text}")
+                lines.append(f"    {label}: {val}")
             gt_parts = []
             for task in tasks:
                 gt_val = demo.ground_truths.get(task.task_name)
@@ -545,8 +560,12 @@ Your primary goal is to incorporate the improvement suggestions above. You may m
 Preserve aspects that are working well, but remove or rewrite aspects that are causing errors.
 """
 
-        task_demos: List[Any] = task_demonstrations if task_demonstrations is not None else []
-        col_labels: Dict[str, str] = input_col_labels if input_col_labels is not None else {}
+        task_demos: List[Any] = (
+            task_demonstrations if task_demonstrations is not None else []
+        )
+        col_labels: Dict[str, str] = (
+            input_col_labels if input_col_labels is not None else {}
+        )
         demos_section = self._format_task_demonstrations(
             demonstrations=task_demos,
             tasks=tasks,
@@ -658,10 +677,7 @@ The JSON structure should be:
             lines.append("  Input:")
             for col, val in demo.inputs.items():
                 label = input_col_labels.get(col, col)
-                text = str(val)
-                if len(text) > 200:
-                    text = text[:200] + "..."
-                lines.append(f"    {label}: {text}")
+                lines.append(f"    {label}: {val}")
             lines.append("  Expected output:")
             gt_parts = []
             for task in tasks:
@@ -720,7 +736,11 @@ class TextGradOptimizer(PromptOptimizer):
         **kwargs: Any,
     ) -> OptimizerResult:
         """Override to support separate_tasks mode with K independent calls."""
-        strategy: str = optimizer_task_strategy if optimizer_task_strategy is not None else COMBINE_ALL_TASKS
+        strategy: str = (
+            optimizer_task_strategy
+            if optimizer_task_strategy is not None
+            else COMBINE_ALL_TASKS
+        )
         if strategy not in (SEPARATE_TASKS, COMBINE_ALL_TASKS):
             raise ValueError(
                 f"TextGradOptimizer: unknown optimizer_task_strategy={strategy!r}. "
@@ -785,7 +805,9 @@ class TextGradOptimizer(PromptOptimizer):
                 "TextGradOptimizer separate_tasks mode requires 'ground_truths' "
                 "to build per-task <CONTEXT> blocks."
             )
-        col_labels: Dict[str, str] = input_col_labels if input_col_labels is not None else {}
+        col_labels: Dict[str, str] = (
+            input_col_labels if input_col_labels is not None else {}
+        )
 
         all_meta_prompts: List[str] = []
         all_new_instructions: Dict[str, str] = {}
@@ -917,7 +939,9 @@ Output ONLY the improved instruction text for '{task.task_name}'. Do not include
         """Build the combine_all_tasks meta-prompt (default mode)."""
         preds: List[Any] = predictions if predictions is not None else []
         gts: List[Any] = ground_truths if ground_truths is not None else []
-        col_labels: Dict[str, str] = input_col_labels if input_col_labels is not None else {}
+        col_labels: Dict[str, str] = (
+            input_col_labels if input_col_labels is not None else {}
+        )
 
         gradient_text = self._format_gradients_for_meta_prompt(gradients)
 
@@ -1026,7 +1050,9 @@ The JSON structure should be:
 
         lines = ["<CONTEXT>", ""]
 
-        lines.append(f"<LM_SYSTEM_PROMPT>\n{prompt_template.to_str()}\n</LM_SYSTEM_PROMPT>")
+        lines.append(
+            f"<LM_SYSTEM_PROMPT>\n{prompt_template.to_str()}\n</LM_SYSTEM_PROMPT>"
+        )
         lines.append("")
 
         num_examples = min(len(predictions), len(ground_truths))
@@ -1099,9 +1125,7 @@ class PE2Optimizer(PromptOptimizer):
 
         step_size_line = ""
         if step_size is not None:
-            step_size_line = (
-                f"* You are allowed to change up to {step_size} words in the original prompt.\n"
-            )
+            step_size_line = f"* You are allowed to change up to {step_size} words in the original prompt.\n"
 
         example_instruction = ",\n".join(
             [

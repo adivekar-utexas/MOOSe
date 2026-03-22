@@ -12,7 +12,7 @@ from morphic.typed import format_exception_msg
 
 from .context_manager import ExptRunContext, SingleRunContext
 from .data_structures import StepMultiMetricResult, TaskMetricResult
-from .metrics import Accuracy, F1, Metric, Precision, Recall  # noqa: F401 (re-exported)
+from .metrics import F1, Accuracy, Metric, Precision, Recall  # noqa: F401 (re-exported)
 
 
 class Analysis(Typed, Registry):
@@ -285,7 +285,9 @@ class ExptEvaluator(Typed, Registry):
 
             for m in metrics:
                 metric_cls = Metric.get_subclass(m)
-                metric_values[m] = metric_cls.compute(y_true=list(y_true), y_pred=list(y_pred))
+                metric_values[m] = metric_cls.compute(
+                    y_true=list(y_true), y_pred=list(y_pred)
+                )
 
             task_results.append(
                 TaskMetricResult.of(

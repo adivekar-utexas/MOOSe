@@ -6,6 +6,8 @@ import pandas as pd
 from morphic import Registry, Typed
 from morphic.typed import format_exception_msg
 
+from .task_output_spec import TaskOutputSpec
+
 
 class Dataset(Typed, Registry, ABC):
     _allow_subclass_override = True
@@ -17,31 +19,38 @@ class Dataset(Typed, Registry, ABC):
     gt_cols: ClassVar[List[str]]
     seed: ClassVar[int] = 42
 
-    # Task output format specifications for dynamic prompt generation
-    # Maps task_name -> output format string (e.g., "1|2|3|4|5" or '"option1" | "option2"')
-    task_output_formats: ClassVar[dict] = {}
+    # Per-task output specifications.  Maps task_name -> TaskOutputSpec.
+    # Drives the JSON format example, natural-language description, and
+    # num_classes for metrics.  Task iteration order follows this dict's
+    # insertion order (which must match Dataset.tasks ordering).
+    task_output_specs: ClassVar[Dict[str, TaskOutputSpec]] = {}
 
     # Human-readable labels for input columns used in the task LLM prompt.
     # Maps raw column name -> display label shown to the task LLM.
-    # Subclasses MUST override this so the task prompt uses meaningful labels
-    # instead of raw DataFrame column names.
     input_col_labels: ClassVar[Dict[str, str]] = {}
 
-    # Dataset-specific prefix for the task LLM prompt skeleton.
-    # Describes the high-level task (e.g., "Evaluate the summary.") and
-    # output constraints (e.g., "Do NOT include reasoning.").
-    prompt_prefix: ClassVar[str] = ""
+    # One-sentence description of what the LLM should evaluate and what
+    # input data to focus on.  Referenced in the prompt as:
+    #   "{evaluation_directive}. Use the instructions below ..."
+    # Example: "Evaluate the Summary of the Source Text"
+    evaluation_directive: ClassVar[str] = ""
+
+    # ---- Legacy fields (derived from task_output_specs) ------------------
+    # These exist for backward compatibility with code that reads them.
+    # New datasets should set task_output_specs only; these are computed
+    # automatically from it.
+
+    # Maps task_name -> output format string (e.g., "1|2|3|4|5").
+    task_output_formats: ClassVar[dict] = {}
 
     # Maps task_name -> loss metric name (e.g., "accuracy", "f1").
-    # Used by the training loop to configure per-task loss computation.
     task_losses: ClassVar[Dict[str, str]] = {}
 
     # Maps task_name -> number of ordinal classes for that task.
-    # Required by metrics that need to normalize predictions to probabilities
-    # (e.g., LCE divides by num_classes to get a probability).
-    # Subclasses MUST set this if they use ordinal-scale metrics.
-    # Example: {"fluency": 5, "coherence": 5} for a 1-5 scale.
     num_classes: ClassVar[Dict[str, int]] = {}
+
+    # Legacy alias for evaluation_directive.
+    prompt_prefix: ClassVar[str] = ""
 
     data_dir: str
 
