@@ -353,7 +353,7 @@ class OPROOptimizer(PromptOptimizer):
 
         top_k_str: str = ""
         if len(trajectory) > 0:
-            top_k_str = trajectory.get_top_k_str()
+            top_k_str = trajectory.get_top_k_str(separator="\n---\n")
 
         task_names: List[str] = [t.task_name for t in tasks]
 
@@ -363,31 +363,46 @@ class OPROOptimizer(PromptOptimizer):
         col_labels: Dict[str, str] = (
             input_col_labels if input_col_labels is not None else {}
         )
+
+        evaluation_directive = current_prompt.skeleton.split("\n")[0].rstrip(".")
         demos_section = self._format_task_exemplars(
             demonstrations=task_demos,
             tasks=tasks,
-            current_prompt=current_prompt,
             input_col_labels=col_labels,
+            evaluation_directive=evaluation_directive,
         )
 
-        meta_prompt = f"""Your task is to generate improved instructions for a multi-task evaluation prompt. Below are some previous instructions with their scores. The scores range from 0 to 100, where higher scores indicate better quality. The instructions are arranged in ascending order based on their scores.
+        if trajectory.order == "worst_to_best":
+            order_description = (
+                "The instructions are arranged in ascending order based on "
+                "their scores, where instructions with higher scores appear last."
+            )
+        elif trajectory.order == "best_to_worst":
+            order_description = (
+                "The instructions are arranged in descending order based on "
+                "their scores, where instructions with higher scores appear first."
+            )
+        else:
+            order_description = ""
+
+        example_instruction = ",\n".join(
+            [
+                f'    "{tn}": "improved instruction for {tn}"'
+                for tn in task_names
+            ]
+        )
+
+        meta_prompt = f"""Your task is to generate improved instructions for each task listed below. Below are some previous instruction sets with their scores. {order_description}
 
 {top_k_str}
-
-The task LLM receives the following prompt template (the instruction section is what you are optimizing):
----
-{current_prompt.to_template_str() if hasattr(current_prompt, "to_template_str") else current_prompt.to_str()}
 ---
 {demos_section}
-Generate an instruction set that is different from all the instructions above, and has a higher score than all the instructions above. The instructions should be concise, effective, and generally applicable to all inputs.
-
-Task names: {", ".join(task_names)}
+Generate an instruction for each task that is different from all the instruction sets above and improves the performance scores. The instructions should be concise, effective, and generally applicable to all inputs.
 
 Return ONLY a valid JSON object in this format:
 {{
   "instructions": {{
-    "{task_names[0]}": "improved instruction",
-    ...
+{example_instruction}
   }}
 }}
 
@@ -410,23 +425,34 @@ DO NOT include any explanations or text outside the JSON.
         *,
         demonstrations: List[DatasetSample],
         tasks: List[Task],
-        current_prompt: PromptTemplate,
         input_col_labels: Dict[str, str],
+        evaluation_directive: str,
     ) -> str:
         """Format task exemplars for the OPRO meta-prompt.
 
-        Shows (input, expected output) pairs so the optimizer LLM understands
-        how the instruction is used and what correct answers look like.
+        Follows the OPRO paper's exemplar structure (application.tex Fig 2)
+        adapted for multi-task: each exemplar shows the input data, the
+        evaluation directive with per-task ``<INS_taskname>`` placeholders
+        indicating where each instruction will be inserted, and the
+        expected output.
+
+        The ``<INS_taskname>`` placeholders serve the same role as the
+        paper's ``<INS>`` in ``A: <INS>`` — they tell the optimizer LLM
+        exactly where its generated instructions will be placed, without
+        showing the full prompt template.
         """
         if len(demonstrations) == 0:
             return ""
 
+        task_names = [t.task_name for t in tasks]
+        ins_placeholders = ", ".join(f"<INS_{tn}>" for tn in task_names)
+
         lines = [
             "",
-            "The following exemplars show how your instructions are applied. "
-            "You replace <INS> in the prompt with your instructions, then the "
-            "task LLM reads the input and produces an output. The output is "
-            "correct if it matches the expected output.",
+            f"The following exemplars show how your instructions are applied. "
+            f"You replace {ins_placeholders} in the prompt with your "
+            f"instructions, then the task LLM reads the input and produces "
+            f"an output. The output is correct if it matches the expected output.",
             "",
         ]
         for i, demo in enumerate(demonstrations, 1):
@@ -435,6 +461,9 @@ DO NOT include any explanations or text outside the JSON.
             for col, val in demo.inputs.items():
                 label = input_col_labels.get(col, col)
                 lines.append(f"    {label}: {val}")
+            lines.append(f"  Instructions: {evaluation_directive}")
+            for tn in task_names:
+                lines.append(f"    {tn}: <INS_{tn}>")
             gt_parts = []
             for task in tasks:
                 gt_val = demo.ground_truths.get(task.task_name)
@@ -456,9 +485,19 @@ class GPOOptimizer(PromptOptimizer):
 
     aliases: ClassVar[List[str]] = ["gpo"]
 
-    def _calculate_step_size(self, step: int, **kwargs: Dict[str, Any]) -> float:
+    def _calculate_step_size(self, step: int, **kwargs: Dict[str, Any]) -> int:
+        """Calculate the edit distance constraint (number of words) for this step.
+
+        Implements the GPO paper's cosine-decay schedule:
+        - During warmup (step < warmup_steps): linear ramp from 0 to
+          initial_step_size.  warmup_steps=0 means no warmup.
+        - After warmup: cosine decay from initial_step_size down to
+          final_step_size (paper: "reduce to approximately 20% of its
+          maximum value").
+
+        Returns an absolute word count (int), not a percentage.
+        """
         for required_key in (
-            "use_warmup",
             "warmup_steps",
             "total_steps",
             "initial_step_size",
@@ -468,26 +507,24 @@ class GPOOptimizer(PromptOptimizer):
                 raise ValueError(
                     f"GPOOptimizer._calculate_step_size requires '{required_key}' in kwargs"
                 )
-        use_warmup: bool = kwargs["use_warmup"]
         warmup_steps: int = kwargs["warmup_steps"]
         total_steps: int = kwargs["total_steps"]
         initial_step_size: int = kwargs["initial_step_size"]
         final_step_size: int = kwargs["final_step_size"]
 
-        if use_warmup and step < warmup_steps:
-            progress = (step + 1) / max(1, warmup_steps)
+        if warmup_steps > 0 and step < warmup_steps:
+            progress = (step + 1) / warmup_steps
             current_step_size = initial_step_size * progress
-
         else:
-            progress = min(
-                1.0, (step - warmup_steps) / max(1, total_steps - warmup_steps)
-            )
+            decay_start = warmup_steps
+            decay_length = max(1, total_steps - warmup_steps)
+            progress = min(1.0, (step - decay_start) / decay_length)
             cosine_decay = 0.5 * (1 + np.cos(np.pi * progress))
             current_step_size = (
                 final_step_size + (initial_step_size - final_step_size) * cosine_decay
             )
 
-        return round(current_step_size, 2)
+        return max(1, round(current_step_size))
 
     def create_meta_prompt(
         self,
@@ -521,7 +558,7 @@ class GPOOptimizer(PromptOptimizer):
             raise ValueError("[GPOOptimizer] Missing required 'trajectory'")
         step: int = batch.step
 
-        update_percentage = self._calculate_step_size(step=step, **kwargs)
+        max_word_changes = self._calculate_step_size(step=step, **kwargs)
 
         top_k_retrieve: Optional[int] = kwargs.get("top_k_retrieve")
         trajectory_strategy: str = kwargs.get("trajectory_strategy", "importance")
@@ -579,21 +616,20 @@ Preserve aspects that are working well, but remove or rewrite aspects that are c
             ]
         )
 
-        meta_prompt = f"""
-You are an expert prompt engineer. You are optimizing a task prompt for multiple tasks.
+        meta_prompt = f"""Your task is to write improved instructions to replace the current Instructions in the prompt template below.
 
-The task LLM receives the following prompt template (the instruction section is what you are optimizing):
+The task LLM receives the following prompt template (the Instructions section is what you are optimizing):
 ---
 {current_prompt.to_template_str() if hasattr(current_prompt, "to_template_str") else current_prompt.to_str()}
 ---
 
-Below is the **Top-{len(top_k_elements)} Trajectory** (past best prompts and their scores):
+Below are the previous instructions with their scores. The score ranges from 0 to 100, and higher scores indicate better quality.
 {top_k_text}
 {demos_section}{gradient_section}
-Carefully analyze the previous prompts and their scores, and write a new improved prompt.
-Update only about **{update_percentage}%** of the words from the current instruction for each task.
+Carefully analyze the previous instructions and their scores, and write new improved instructions.
+You are allowed to change up to {max_word_changes} words in the current instructions for each task.
 
-Generate exactly ONE improved candidate prompt **as a single JSON dictionary only**. 
+Generate exactly ONE improved instruction set **as a single JSON dictionary only**. 
 Do not include any text outside the JSON.
 
 The JSON structure should be:
@@ -601,8 +637,7 @@ The JSON structure should be:
   "instructions": {{
 {example_instruction}
   }}
-}}
-            """.strip()
+}}""".strip()
 
         return meta_prompt
 

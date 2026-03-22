@@ -804,7 +804,14 @@ class AlgorithmRunner(Worker):
                 "name": f"{dataset.dataset_name}_{algo_name}_{run_name}",
                 "verbosity": verbosity,
             }
-            if algo_name not in ("gpo", "textgrad"):
+            # Algo-specific batch size handling:
+            #   OPRO/GPO: loss_batch_size and gradient_batch_size MUST equal
+            #     batch_size (enforced by post_initialize). Let pre_initialize
+            #     auto-fill them from batch_size by omitting them here.
+            #   TextGrad: loss_batch_size=1 and gradient_batch_size=1 (enforced
+            #     by post_initialize). Let pre_initialize auto-fill.
+            #   PE2 and others: use the caller-provided values.
+            if algo_name not in ("gpo", "textgrad", "opro"):
                 common_params["loss_batch_size"] = loss_batch_size
                 common_params["gradient_batch_size"] = gradient_batch_size
 

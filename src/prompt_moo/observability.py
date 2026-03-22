@@ -44,7 +44,7 @@ from typing import Any, Dict, List, Tuple
 import pandas as pd
 from morphic import Typed
 from morphic.typed import format_exception_msg
-from pydantic import PrivateAttr
+from pydantic import BaseModel, PrivateAttr
 
 
 def _serialize_value(value: Any) -> Any:
@@ -54,10 +54,12 @@ def _serialize_value(value: Any) -> Any:
     - List of BaseModels → ``[item.model_dump() for item in value]``
     - Everything else → as-is
     """
-    if hasattr(value, "model_dump"):
+    if isinstance(value, (Typed, BaseModel)):
         return value.model_dump()
-    if isinstance(value, list) and len(value) > 0 and hasattr(value[0], "model_dump"):
-        return [item.model_dump() for item in value]
+    elif isinstance(value, (list, tuple, set)):
+        return [_serialize_value(item) for item in value]
+    elif isinstance(value, dict):
+        return {_serialize_value(k): _serialize_value(v) for k, v in value.items()}
     return value
 
 

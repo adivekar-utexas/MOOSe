@@ -514,7 +514,14 @@ def _run_algorithm_e2e(
             "name": f"unified_e2e_{algo_name}_{task_mode}",
             "verbosity": 2,
         }
-        if algo_name not in ("gpo", "textgrad"):
+        # Algo-specific batch size defaults:
+        #   OPRO/GPO: loss_batch_size and gradient_batch_size MUST equal
+        #     batch_size (enforced by post_initialize). Let pre_initialize
+        #     auto-fill them from batch_size by omitting them here.
+        #   TextGrad: loss_batch_size=1 and gradient_batch_size=1 (enforced
+        #     by post_initialize). Let pre_initialize auto-fill.
+        #   PE2: uses the global E2E defaults.
+        if algo_name == "pe2":
             common_params["loss_batch_size"] = LOSS_BATCH_SIZE
             common_params["gradient_batch_size"] = GRADIENT_BATCH_SIZE
 
@@ -531,12 +538,9 @@ def _run_algorithm_e2e(
             elif algo_name == "gpo":
                 algo = GPO(
                     task_llm=task_llm,
-                    gradient_llm=gradient_llm,
                     optimizer_llm=optimizer_llm,
-                    loss_llm=loss_llm,
                     task_losses=task_losses,
                     k=3,
-                    warmup_steps=1,
                     num_candidates=2,
                     trajectory_strategy="relevance",
                     **common_params,
