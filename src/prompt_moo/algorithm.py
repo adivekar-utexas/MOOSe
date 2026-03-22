@@ -69,8 +69,8 @@ class PromptAlgorithm(Typed, Registry, ABC):
     # Training hyperparameters
     steps: int
     batch_size: int
-    loss_batch_size: int
-    gradient_batch_size: int
+    loss_batch_size: Optional[int] = None
+    gradient_batch_size: Optional[int] = None
     eval_every: int
     name: str
     verbosity: int = (
@@ -118,6 +118,19 @@ class PromptAlgorithm(Typed, Registry, ABC):
             Dict with final_prompt, output_dir, and run_id
         """
         run_id = datetime.now().strftime("%Y%m%d_%H%M%S")
+
+        if self.loss_batch_size is None:
+            raise ValueError(
+                f"{self.__class__.__name__}: loss_batch_size is None. "
+                f"Either pass it explicitly or use an algorithm subclass "
+                f"(GPO, TextGrad) that sets it automatically via pre_initialize."
+            )
+        if self.gradient_batch_size is None:
+            raise ValueError(
+                f"{self.__class__.__name__}: gradient_batch_size is None. "
+                f"Either pass it explicitly or use an algorithm subclass "
+                f"(GPO, TextGrad) that sets it automatically via pre_initialize."
+            )
 
         _substep_delay = self.substep_delay
         if _substep_delay is None:
@@ -976,6 +989,20 @@ class OPRO(PromptAlgorithm):
     num_candidates: int = 8  # Paper: 8 candidates per step
     trajectory_order: Literal["worst_to_best", "best_to_worst"] = "worst_to_best"
 
+    @classmethod
+    def pre_initialize(cls, data: dict) -> None:
+        """Default loss_batch_size and gradient_batch_size to batch_size.
+
+        OPRO evaluates the entire training batch as one unit (one aggregate
+        score enters the trajectory), matching GPO's behavior.
+        """
+        batch_size = data.get("batch_size")
+        if batch_size is not None:
+            if data.get("loss_batch_size") is None:
+                data["loss_batch_size"] = batch_size
+            if data.get("gradient_batch_size") is None:
+                data["gradient_batch_size"] = batch_size
+
     _trajectory: Optional[PromptTrajectory] = PrivateAttr(default=None)
 
     @property
@@ -1119,6 +1146,41 @@ class GPO(PromptAlgorithm):
     k: int = (
         7  # Paper: "best performance when setting the length of the trajectory to 7"
     )
+
+    @classmethod
+    def pre_initialize(cls, data: dict) -> None:
+        """Auto-default loss_batch_size and gradient_batch_size to batch_size.
+
+        The GPO paper evaluates the entire training batch as one unit,
+        producing a single aggregate score per task per step.  When the
+        user omits these fields (``None``), they are filled from
+        ``batch_size`` so the user only needs to specify one batch size.
+        """
+        batch_size = data.get("batch_size")
+        if batch_size is not None:
+            if data.get("loss_batch_size") is None:
+                data["loss_batch_size"] = batch_size
+            if data.get("gradient_batch_size") is None:
+                data["gradient_batch_size"] = batch_size
+
+    def post_initialize(self) -> None:
+        """Validate that loss and gradient batch sizes equal the training batch size.
+
+        If the user explicitly passed different values, this catches the mistake.
+        """
+        if self.loss_batch_size != self.batch_size:
+            raise ValueError(
+                f"GPO requires loss_batch_size == batch_size "
+                f"(got loss_batch_size={self.loss_batch_size}, batch_size={self.batch_size}). "
+                f"The GPO paper evaluates the full training batch as one unit, "
+                f"producing exactly one aggregate score per task per step."
+            )
+        if self.gradient_batch_size != self.batch_size:
+            raise ValueError(
+                f"GPO requires gradient_batch_size == batch_size "
+                f"(got gradient_batch_size={self.gradient_batch_size}, batch_size={self.batch_size}). "
+                f"The GPO paper evaluates the full training batch as one unit."
+            )
     warmup_steps: int = 0
     initial_step_size: int = 25
     final_step_size: int = (
@@ -1407,6 +1469,19 @@ class TextGrad(PromptAlgorithm):
     _last_predictions: Optional[list] = PrivateAttr(default=None)
     _last_ground_truths: Optional[list] = PrivateAttr(default=None)
 
+    @classmethod
+    def pre_initialize(cls, data: dict) -> None:
+        """Auto-default loss_batch_size and gradient_batch_size to 1.
+
+        TextGrad computes per-instance losses and per-instance backward-pass
+        gradients that are concatenated via ``tg.sum``.  When the user omits
+        these fields (``None``), they are filled with ``1``.
+        """
+        if data.get("loss_batch_size") is None:
+            data["loss_batch_size"] = 1
+        if data.get("gradient_batch_size") is None:
+            data["gradient_batch_size"] = 1
+
     def post_initialize(self) -> None:
         if self.loss_batch_size != 1:
             raise ValueError(
@@ -1525,6 +1600,16 @@ class PE2(PromptAlgorithm):
     prompt_optimizer: Dict[str, Any] = Field(default_factory=lambda: {"name": "pe2"})
 
     task_losses: Dict[str, str] = Field(default_factory=dict)
+
+    @classmethod
+    def pre_initialize(cls, data: dict) -> None:
+        """Default loss_batch_size and gradient_batch_size to batch_size."""
+        batch_size = data.get("batch_size")
+        if batch_size is not None:
+            if data.get("loss_batch_size") is None:
+                data["loss_batch_size"] = batch_size
+            if data.get("gradient_batch_size") is None:
+                data["gradient_batch_size"] = batch_size
 
     pe2_batch_size: int = 2
     max_prompt_tokens: int = 50
