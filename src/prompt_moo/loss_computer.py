@@ -27,7 +27,6 @@ __all__ = [
     "LossComputer",
     "TaskLevelLossComputer",
     "OPROLossComputer",
-    "GPOLossComputer",
     "TextGradLossComputer",
     "validate_loss_feedback_response",
 ]
@@ -168,7 +167,10 @@ class TaskLevelLossComputer(LossComputer):
 
         for task in tasks:
             if task.task_name not in loss_functions:
-                continue
+                raise ValueError(
+                    f"{self.__class__.__name__}: task {task.task_name!r} not found "
+                    f"in loss_functions. Available: {list(loss_functions.keys())}"
+                )
 
             loss_fn_config = loss_functions[task.task_name]
 

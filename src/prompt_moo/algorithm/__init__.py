@@ -8,7 +8,6 @@ algorithm class for cohesion.
 from .gpo import (
     GPO,
     GPOGradientComputer,
-    GPOLossComputer,
     GPOOptimizer,
     GPOTrajectoryElement,
 )
@@ -46,7 +45,6 @@ __all__ = [
     # GPO components
     "GPOOptimizer",
     "GPOGradientComputer",
-    "GPOLossComputer",
     "GPOTrajectoryElement",
     # TextGrad components
     "TextGradOptimizer",

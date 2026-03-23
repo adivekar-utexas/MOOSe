@@ -13,14 +13,12 @@ from ..data_structures import (
     CombinedFeedback,
     DatasetSample,
     NumericFeedback,
-    PredictionResult,
     Task,
     TextGradient,
     TextualFeedback,
 )
 from ..gradient_computer import GradientComputer
 from ..llm_utils import apply_prompt_suffix
-from ..loss_computer import LossComputer, TaskLevelLossComputer
 from ..prompt_algorithm import PromptAlgorithm
 from ..prompt_optimizer import PromptOptimizer
 from ..prompt_template_utils import PromptTemplate
@@ -30,9 +28,6 @@ from ..prompt_trajectory import (
     _instructions_to_text,
 )
 from ..types import extract_instructions_json
-
-_TASK_LEVEL_LOSS_COMPUTER = TaskLevelLossComputer()
-
 
 class GPO(PromptAlgorithm):
     """GPO algorithm implementation (Tang et al., AAAI 2025).
@@ -61,7 +56,7 @@ class GPO(PromptAlgorithm):
 
     aliases = ["gpo"]
 
-    loss_computer: Dict[str, Any] = Field(default_factory=lambda: {"name": "gpo"})
+    loss_computer: Dict[str, Any] = Field(default_factory=lambda: {"name": "task-level"})
     gradient_computer: Dict[str, Any] = Field(default_factory=lambda: {"name": "gpo"})
     prompt_optimizer: Dict[str, Any] = Field(default_factory=lambda: {"name": "gpo"})
 
@@ -91,7 +86,7 @@ class GPO(PromptAlgorithm):
             if data.get("gradient_batch_size") is None:
                 data["gradient_batch_size"] = batch_size
 
-        if not data.get("use_textual_feedback", False):
+        if data.get("use_textual_feedback", False) is not True:
             data["loss_llm"] = None
             data["gradient_llm"] = None
 
@@ -113,6 +108,24 @@ class GPO(PromptAlgorithm):
                 f"(got gradient_batch_size={self.gradient_batch_size}, batch_size={self.batch_size}). "
                 f"The GPO paper evaluates the full training batch as one unit."
             )
+
+    def _build_loss_fn_config(
+        self,
+        *,
+        task_name: str,
+        use_textual: bool,
+    ) -> Dict[str, Any]:
+        """GPO override: inject ``decimals=0`` for integer-rounded scores.
+
+        The GPO paper's meta-prompt (Appendix F) states "The score ranges
+        from 0 to 100" — integer scores, matching OPRO's 100-bucket format.
+        """
+        config = super()._build_loss_fn_config(
+            task_name=task_name,
+            use_textual=use_textual,
+        )
+        config["decimals"] = 0
+        return config
 
     warmup_steps: int = 0
     initial_step_size: int = 25
@@ -430,6 +443,13 @@ class GPOOptimizer(PromptOptimizer):
         ground_truths: Optional[List[Any]] = None,
         use_textual_feedback: bool = False,
         optimizer_task_strategy: Optional[str] = None,
+        warmup_steps: int = 0,
+        total_steps: int,
+        initial_step_size: int = 25,
+        final_step_size: int = 5,
+        top_k_retrieve: int = 7,
+        trajectory_strategy: str = "relevance",
+        embed_fn: Optional[Callable] = None,
         **kwargs: Any,
     ) -> str:
         """Build GPO meta-prompt with trajectory and step-size scheduling.
@@ -447,13 +467,6 @@ class GPOOptimizer(PromptOptimizer):
             raise ValueError("[GPOOptimizer] Missing required 'trajectory'")
 
         step: int = batch.step
-        warmup_steps: int = kwargs.get("warmup_steps", 0)
-        total_steps: int = kwargs.get("total_steps", 1)
-        initial_step_size: int = kwargs.get("initial_step_size", 25)
-        final_step_size: int = kwargs.get("final_step_size", 5)
-        top_k_retrieve: Optional[int] = kwargs.get("top_k_retrieve")
-        trajectory_strategy: str = kwargs.get("trajectory_strategy", "importance")
-        embed_fn: Optional[Callable] = kwargs.get("embed_fn")
 
         max_word_changes = self._calculate_step_size(
             step=step,
@@ -472,7 +485,7 @@ class GPOOptimizer(PromptOptimizer):
             query_embedding = embed_fn(instructions=current_prompt.instruction)
             top_k_elements = trajectory.get_most_similar(
                 query_embedding=query_embedding,
-                limit=top_k_retrieve or 7,
+                limit=top_k_retrieve,
             )
         elif trajectory_strategy == "importance":
             top_k_elements = trajectory.get_topk(limit=top_k_retrieve)
@@ -956,111 +969,3 @@ Instead, write the specific sentences or phrases that should be added to, remove
 Return concrete, ready-to-use instruction text in plain text.
 """
         return prompt
-
-
-class GPOLossComputer(LossComputer):
-    """
-    GPO-specific Loss Computer:
-    - Computes numeric feedback
-    - Optionally uses LLM to generate textual feedback (like TaskLevel)
-    - Designed to be light-weight and multi-task aware
-    """
-
-    aliases = ["gpo"]
-
-    def compute(
-        self,
-        predictions: List[PredictionResult],
-        ground_truths: List[DatasetSample],
-        tasks: List[Task],
-        prompt_template: PromptTemplate,
-        llm_pool: Optional[Any],
-        loss_batch_size: int,
-        verbosity: int = 1,
-        *,
-        loss_functions: Optional[Dict[str, Dict[str, Any]]] = None,
-        input_col_labels: Optional[Dict[str, str]] = None,
-        loss_task_strategy: Optional[str] = None,
-        **kwargs: Any,
-    ) -> Dict[Task, List[Union[NumericFeedback, TextualFeedback]]]:
-        """
-        Compute feedback for GPO:
-        - Numeric for each task (always)
-        - Textual feedback if llm_pool is provided and enabled for that task
-        """
-        if loss_functions is None:
-            raise ValueError(
-                f"{self.__class__.__name__}.compute() requires 'loss_functions'"
-            )
-        result: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]] = {}
-
-        for task in tasks:
-            if task.task_name not in loss_functions:
-                continue
-
-            loss_fn_config = loss_functions[task.task_name]
-
-            # Batch predictions for this task
-            task_batches = LossComputer.batch_predictions(
-                predictions=predictions,
-                ground_truths=ground_truths,
-                task=task,
-                batch_size=loss_batch_size,
-            )
-
-            feedbacks = []
-
-            # First compute all numeric losses
-            for pred_batch, gt_batch in task_batches:
-                numeric = _TASK_LEVEL_LOSS_COMPUTER._compute_numeric_loss(
-                    predictions=pred_batch,
-                    ground_truths=gt_batch,
-                    task=task,
-                    loss_fn_config=loss_fn_config,
-                )
-                if numeric is not None:
-                    feedbacks.append(numeric)
-
-            # Optionally compute textual feedback via LLM (batched)
-            if llm_pool is not None and loss_fn_config.get("use_textual", False):
-                # Build all prompts first
-                prompts = []
-                for pred_batch, gt_batch in task_batches:
-                    feedback_prompt = _TASK_LEVEL_LOSS_COMPUTER._build_feedback_prompt(
-                        predictions=pred_batch,
-                        ground_truths=gt_batch,
-                        task=task,
-                        prompt_template=prompt_template,
-                        loss_fn_config=loss_fn_config,
-                    )
-                    prompts.append(feedback_prompt)
-
-                # Call LLM with all prompts in a single batch
-                if len(prompts) > 0:
-                    try:
-                        prompts = apply_prompt_suffix(prompts, llm_pool)
-                        cfg = promptmoo_config.defaults
-                        responses = llm_pool.call_llm_batch(
-                            prompts=prompts, verbosity=verbosity
-                        ).result(timeout=cfg.batch_invocation_timeout)
-
-                        for (pred_batch, _gt_batch), prompt, response in zip(
-                            task_batches, prompts, responses
-                        ):
-                            sample_ids = [p.sample_id for p in pred_batch]
-                            textual = TextualFeedback(
-                                task_name=task.task_name,
-                                feedback_text=response,
-                                aggregated_from_samples=sample_ids,
-                                feedback_prompt=prompt,
-                            )
-                            feedbacks.append(textual)
-                    except (RuntimeError, TimeoutError, ValueError) as e:
-                        raise RuntimeError(
-                            f"{self.__class__.__name__}: textual feedback LLM call "
-                            f"failed for task {task.task_name}:\n{format_exception_msg(e)}"
-                        ) from e
-
-            result[task] = feedbacks
-
-        return result
