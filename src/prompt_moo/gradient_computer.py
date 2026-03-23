@@ -83,9 +83,9 @@ class GradientComputer(Typed, Registry, ABC):
             use_textual_feedback: Whether to use textual feedback for gradient generation
             predictions: List of prediction results (used by TextGrad, PE2)
             ground_truths: List of ground truth samples (used by TextGrad, PE2)
-            input_col_labels: Mapping of column names to display labels (used by TextGrad)
+            input_col_labels: Mapping of column names to display labels (used by TextGrad, PE2)
             gradient_task_strategy: Multi-task gradient strategy (used by TextGrad)
-            **kwargs: Algorithm-specific context
+            **kwargs: Algorithm-specific context (e.g. PE2 conversation state)
 
         Returns:
             Dict with:
@@ -153,7 +153,7 @@ class StandardGradientComputer(GradientComputer):
             ground_truths: Ground truth samples (unused)
             input_col_labels: Column label mapping (unused)
             gradient_task_strategy: Multi-task strategy (unused)
-            **kwargs: Unused
+            **kwargs: Absorbed for interface compatibility
 
         Returns:
             Dict mapping task keys to text gradients

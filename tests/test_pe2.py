@@ -223,6 +223,7 @@ class TestPE2GradientComputerPromptConstruction:
             prompt_template=_make_template(),
             full_template="{{prompt}}\n{{input}}",
             batch_size_shown=2,
+            input_col_labels={},
         )
         assert "[System] You are a helpful assistant." in prompt
 
@@ -236,6 +237,7 @@ class TestPE2GradientComputerPromptConstruction:
             prompt_template=_make_template(),
             full_template="{{prompt}}\n{{input}}",
             batch_size_shown=2,
+            input_col_labels={},
         )
         assert "## Step 1" in prompt
         assert "## Step 2" in prompt
@@ -251,6 +253,7 @@ class TestPE2GradientComputerPromptConstruction:
             prompt_template=_make_template(),
             full_template="{{prompt}}\n{{input}}",
             batch_size_shown=2,
+            input_col_labels={},
         )
         assert "Sure, I'd be happy to help" in prompt
 
@@ -265,6 +268,7 @@ class TestPE2GradientComputerPromptConstruction:
             prompt_template=tmpl,
             full_template="{{prompt}}\n{{input}}",
             batch_size_shown=2,
+            input_col_labels={},
         )
         assert "## Prompt" in prompt
         assert "Evaluate the summary" in prompt
@@ -279,6 +283,7 @@ class TestPE2GradientComputerPromptConstruction:
             prompt_template=_make_template(),
             full_template="{{prompt}}\n{{input}}",
             batch_size_shown=2,
+            input_col_labels={},
         )
         assert "## Full Template" in prompt
         assert "{{prompt}}" in prompt
@@ -294,6 +299,7 @@ class TestPE2GradientComputerPromptConstruction:
             prompt_template=_make_template(),
             full_template="{{prompt}}\n{{input}}",
             batch_size_shown=2,
+            input_col_labels={},
         )
         assert "Is the output correct compared to the label" in prompt
         assert "Is the output correctly following the given prompt" in prompt
@@ -311,6 +317,7 @@ class TestPE2GradientComputerPromptConstruction:
             prompt_template=_make_template(),
             full_template="{{prompt}}\n{{input}}",
             batch_size_shown=2,
+            input_col_labels={},
         )
         assert "ground-truth labels are __absolutely correct__" in prompt
 
@@ -324,6 +331,7 @@ class TestPE2GradientComputerPromptConstruction:
             prompt_template=_make_template(),
             full_template="{{prompt}}\n{{input}}",
             batch_size_shown=3,
+            input_col_labels={},
         )
         assert "3 example(s)" in prompt
 
@@ -337,6 +345,7 @@ class TestPE2GradientComputerPromptConstruction:
             prompt_template=_make_template(),
             full_template="{{prompt}}\n{{input}}",
             batch_size_shown=2,
+            input_col_labels={},
         )
         assert "## Examples" in prompt
         assert "### Example 1" in prompt
@@ -359,6 +368,7 @@ class TestPE2HardNegativeSampling:
             ground_truths=gts,
             tasks=TASKS,
             max_examples=2,
+            input_col_labels={},
         )
         assert "### Example 1" in text
         assert "### Example 2" in text
@@ -373,6 +383,7 @@ class TestPE2HardNegativeSampling:
             ground_truths=gts,
             tasks=TASKS,
             max_examples=4,
+            input_col_labels={},
         )
         assert "### Example 1" in text
         assert "### Example 4" in text
@@ -399,6 +410,7 @@ class TestPE2HardNegativeSampling:
             ground_truths=gts,
             tasks=[FLUENCY],
             max_examples=2,
+            input_col_labels={},
         )
         assert "### Example 1" in text
 
@@ -411,6 +423,7 @@ class TestPE2HardNegativeSampling:
             ground_truths=gts,
             tasks=TASKS,
             max_examples=1,
+            input_col_labels={},
         )
         assert "Input:" in text
         assert "Output:" in text
@@ -425,6 +438,7 @@ class TestPE2HardNegativeSampling:
             ground_truths=gts,
             tasks=TASKS,
             max_examples=1,
+            input_col_labels={},
         )
         assert "fluency=" in text
         assert "coherence=" in text
@@ -438,6 +452,7 @@ class TestPE2HardNegativeSampling:
             ground_truths=gts,
             tasks=TASKS,
             max_examples=1,
+            input_col_labels={},
         )
         lines = text.strip().split("\n")
         label_lines = [l for l in lines if l.startswith("Label:")]
@@ -469,6 +484,7 @@ class TestPE2HardNegativeSampling:
             ground_truths=gts,
             tasks=[FLUENCY],
             max_examples=1,
+            input_col_labels={},
         )
         assert long_text in text
 
@@ -508,7 +524,7 @@ class TestPE2OptimizerMetaPrompt:
             "step1_reasoning": "### Example 1\nThe output is wrong because...",
         }
         kwargs = {
-            "_pe2_conversation": conversation,
+            "pe2_conversation": conversation,
             "max_prompt_tokens": max_prompt_tokens,
         }
         if step_size is not None:
@@ -660,6 +676,7 @@ class TestPE2ConversationContinuity:
             prompt_template=tmpl,
             full_template="{{prompt}}\n{{input}}",
             batch_size_shown=2,
+            input_col_labels={},
         )
 
         fake_reasoning = "### Example 1\nOutput is wrong because fluency=3 but label=4."
@@ -669,7 +686,7 @@ class TestPE2ConversationContinuity:
             gradients={t: [] for t in TASKS},
             current_prompt=tmpl,
             tasks=TASKS,
-            _pe2_conversation={
+            pe2_conversation={
                 "step1_prompt": step1_prompt,
                 "step1_reasoning": fake_reasoning,
             },
@@ -690,6 +707,7 @@ class TestPE2ConversationContinuity:
             prompt_template=tmpl,
             full_template="{{prompt}}\n{{input}}",
             batch_size_shown=2,
+            input_col_labels={},
         )
 
         fake_reasoning = "UNIQUE_REASONING_MARKER_XYZ"
@@ -699,7 +717,7 @@ class TestPE2ConversationContinuity:
             gradients={t: [] for t in TASKS},
             current_prompt=tmpl,
             tasks=TASKS,
-            _pe2_conversation={
+            pe2_conversation={
                 "step1_prompt": step1_prompt,
                 "step1_reasoning": fake_reasoning,
             },
@@ -724,6 +742,7 @@ class TestPE2ConversationContinuity:
             prompt_template=tmpl,
             full_template="{{prompt}}\n{{input}}",
             batch_size_shown=2,
+            input_col_labels={},
         )
 
         opt = PE2Optimizer()
@@ -731,7 +750,7 @@ class TestPE2ConversationContinuity:
             gradients={t: [] for t in TASKS},
             current_prompt=tmpl,
             tasks=TASKS,
-            _pe2_conversation={
+            pe2_conversation={
                 "step1_prompt": step1_prompt,
                 "step1_reasoning": "some reasoning",
             },
@@ -793,6 +812,7 @@ class TestPE2GoldenExampleFormatting:
             ground_truths=gts,
             tasks=SINGLE_TASK,
             max_examples=1,
+            input_col_labels={},
         )
         expected = (
             "### Example 1\n"
@@ -828,6 +848,7 @@ class TestPE2GoldenExampleFormatting:
         text = comp._format_examples(
             predictions=preds, ground_truths=gts,
             tasks=SINGLE_TASK, max_examples=2,
+            input_col_labels={},
         )
         expected = (
             "### Example 1\n"
@@ -861,6 +882,7 @@ class TestPE2GoldenExampleFormatting:
         text = comp._format_examples(
             predictions=preds, ground_truths=gts,
             tasks=TASKS, max_examples=1,
+            input_col_labels={},
         )
         expected = (
             "### Example 1\n"
@@ -979,6 +1001,7 @@ class TestPE2GoldenStep1PromptStructure:
             predictions=preds, ground_truths=gts,
             tasks=SINGLE_TASK, prompt_template=_make_single_template(),
             full_template="{{prompt}}\n{{input}}", batch_size_shown=1,
+            input_col_labels={},
         )
         sections = [
             "[System] You are a helpful assistant.",
@@ -1018,6 +1041,7 @@ class TestPE2GoldenStep1PromptStructure:
             predictions=preds, ground_truths=gts,
             tasks=SINGLE_TASK, prompt_template=_make_single_template(),
             full_template="{{prompt}}\n{{input}}", batch_size_shown=1,
+            input_col_labels={},
         )
         assert "Hello world." in prompt
         assert "fluency=3" in prompt
@@ -1037,6 +1061,7 @@ class TestPE2GoldenMetaPromptStructure:
             predictions=preds, ground_truths=gts,
             tasks=SINGLE_TASK, prompt_template=tmpl,
             full_template="{{prompt}}\n{{input}}", batch_size_shown=1,
+            input_col_labels={},
         )
         reasoning = "The output fluency=3 does not match label fluency=4."
 
@@ -1044,7 +1069,7 @@ class TestPE2GoldenMetaPromptStructure:
         meta = opt.create_meta_prompt(
             gradients={FLUENCY: []}, current_prompt=tmpl,
             tasks=SINGLE_TASK,
-            _pe2_conversation={
+            pe2_conversation={
                 "step1_prompt": step1_prompt,
                 "step1_reasoning": reasoning,
             },
@@ -1150,7 +1175,7 @@ class TestPE2EndToEnd:
             verbosity=0,
             predictions=preds,
             ground_truths=gts,
-            _pe2_conversation=pe2_conversation,
+            pe2_conversation=pe2_conversation,
             pe2_batch_size=1,
         )
 
@@ -1185,7 +1210,7 @@ class TestPE2EndToEnd:
             tasks=SINGLE_TASK,
             llm_pool=optimizer_llm,
             verbosity=0,
-            _pe2_conversation=pe2_conversation,
+            pe2_conversation=pe2_conversation,
             max_prompt_tokens=50,
         )
 
@@ -1226,7 +1251,7 @@ class TestPE2EndToEnd:
             tasks=SINGLE_TASK, llm_pool=gradient_llm,
             gradient_batch_size=1, verbosity=0,
             predictions=preds, ground_truths=gts,
-            _pe2_conversation=pe2_conversation, pe2_batch_size=1,
+            pe2_conversation=pe2_conversation, pe2_batch_size=1,
         )
 
         step1_prompt_sent_to_llm = gradient_llm.recorded_prompts[0][0]
@@ -1238,7 +1263,7 @@ class TestPE2EndToEnd:
         opt.optimize(
             gradients={FLUENCY: []}, current_prompt=tmpl,
             tasks=SINGLE_TASK, llm_pool=optimizer_llm, verbosity=0,
-            _pe2_conversation=pe2_conversation, max_prompt_tokens=50,
+            pe2_conversation=pe2_conversation, max_prompt_tokens=50,
         )
 
         optimizer_prompt = optimizer_llm.recorded_prompts[0][0]
