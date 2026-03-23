@@ -6,6 +6,7 @@ This module implements the base algorithm class and specific algorithm implement
 
 import os
 import time
+import warnings
 from abc import ABC, abstractmethod
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
@@ -151,6 +152,8 @@ class PromptAlgorithm(Typed, Registry, ABC):
         self._input_col_labels = dataset.input_col_labels
         self._num_classes = getattr(dataset, "num_classes", None)
 
+        self._before_train(dataset=dataset, initial_prompt=initial_prompt)
+
         current_step = start_step
         try:
             for step in ProgressBar(
@@ -235,7 +238,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
                 if self.verbosity >= 2:
                     print(f"  Computed gradients for {len(gradients)} tasks")
 
-                self._after_feedbacks(
+                self._before_optimize(
                     step=step,
                     feedbacks=feedbacks,
                     gradients=gradients,
@@ -269,6 +272,15 @@ class PromptAlgorithm(Typed, Registry, ABC):
                     meta_prompt=best_meta_prompt,
                     optimizer_response=best_raw_response,
                 )
+
+                accepted = self._should_accept_prompt_update(
+                    current_prompt=current_prompt,
+                    new_prompt=new_prompt,
+                    step=step,
+                    observer=observer,
+                )
+                if not accepted:
+                    new_prompt = current_prompt
 
                 self._update_state(
                     step,
@@ -323,7 +335,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
                 "run_logs": run_logs,
             }
         except Exception as e:
-            observer.log_error(current_step, str(e))
+            observer.log_error(current_step, format_exception_msg(e))
             raise
 
     # ------------------------------------------------------------------
@@ -373,6 +385,49 @@ class PromptAlgorithm(Typed, Registry, ABC):
     # ------------------------------------------------------------------
     # Hooks: subclasses MAY override for algorithm-specific behavior
     # ------------------------------------------------------------------
+    def _before_train(
+        self,
+        *,
+        dataset: Any,
+        initial_prompt: PromptTemplate,
+    ) -> None:
+        """Hook called once at the start of ``train()``, before the step loop.
+
+        Override to perform one-time setup that requires the dataset
+        (e.g. TextGrad samples a fixed validation batch here).
+
+        Args:
+            dataset: The Dataset instance passed to ``train()``.
+            initial_prompt: The initial prompt template.
+        """
+        pass
+
+    def _should_accept_prompt_update(
+        self,
+        *,
+        current_prompt: PromptTemplate,
+        new_prompt: PromptTemplate,
+        step: int,
+        observer: Any,
+    ) -> bool:
+        """Hook called after Step 4 to decide whether to accept the new prompt.
+
+        The default implementation always accepts (returns ``True``).
+        TextGrad overrides this to implement validation gating: the new
+        prompt is evaluated on a held-out validation batch and accepted
+        only if it does not regress.
+
+        Args:
+            current_prompt: The prompt before this step's optimization.
+            new_prompt: The candidate prompt produced by Step 4.
+            step: Current optimization step number.
+            observer: ObservabilityManager for recording the decision.
+
+        Returns:
+            True to accept ``new_prompt``, False to keep ``current_prompt``.
+        """
+        return True
+
     def _after_predict(
         self,
         *,
@@ -387,7 +442,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
         """
         pass
 
-    def _after_feedbacks(
+    def _before_optimize(
         self,
         *,
         step: int,
@@ -395,7 +450,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
         gradients: Dict,
         current_prompt: PromptTemplate,
     ) -> None:
-        """Hook called after Steps 2-3 (feedbacks+gradients), before Step 4 (optimize).
+        """Hook called after Steps 2-3 (loss + gradient), before Step 4 (optimize).
 
         Trajectory-based algorithms (OPRO, GPO) override this to push the
         current prompt's (instruction, score) pair into the trajectory so
@@ -670,8 +725,13 @@ class PromptAlgorithm(Typed, Registry, ABC):
                 candidate_meta_prompts.append(result_i.meta_prompt)
                 candidate_raw_responses.append(result_i.raw_response)
             except (ValueError, RuntimeError) as exc:
-                if self.verbosity >= 2:
-                    print(f"  Candidate {ci + 1}/{n_candidates} failed: {exc}")
+                if self.verbosity >= 1:
+                    warnings.warn(
+                        f"Candidate {ci + 1}/{n_candidates} "
+                        f"failed to generate a valid instruction: "
+                        f"{format_exception_msg(exc)}",
+                        stacklevel=2,
+                    )
                 continue
 
         if len(candidate_prompts) == 0:

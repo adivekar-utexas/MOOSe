@@ -63,6 +63,7 @@ def _base_params() -> Dict[str, Any]:
         "gradient_llm": fake,
         "optimizer_llm": fake,
         "loss_llm": fake,
+        "validation_metric": "accuracy",
     }
 
 

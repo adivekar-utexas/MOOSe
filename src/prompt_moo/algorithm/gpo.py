@@ -260,7 +260,7 @@ class GPO(PromptAlgorithm):
 
         return context
 
-    def _after_feedbacks(
+    def _before_optimize(
         self,
         *,
         step: int,
@@ -316,7 +316,7 @@ class GPO(PromptAlgorithm):
         """Push evaluated candidates to the trajectory.
 
         The current prompt's (instruction, score) pair was already pushed
-        by ``_after_feedbacks`` before the optimizer ran.  Here we only
+        by ``_before_optimize`` before the optimizer ran.  Here we only
         add the candidate prompts generated and scored during Step 4.
 
         When ``trajectory_strategy="relevance"``, each element is embedded

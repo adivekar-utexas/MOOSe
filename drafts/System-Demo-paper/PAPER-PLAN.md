@@ -247,7 +247,7 @@ Show how the 3 algorithms differ within the shared framework:
 | History | `PromptTrajectory` (top-k heap) | `PromptTrajectory` (retrieval-based) | Previous instructions only |
 
 **Codebase files:**
-- `PromptMOO/src/prompt_moo/prompt_trajectory.py` — `PromptTrajectory`, `OPROTrajectoryElement`, `GPOTrajectoryElement`
+- `PromptMOO/src/prompt_moo/prompt_trajectory.py` — `PromptTrajectory`, `TrajectoryElement`
 - `PromptMOO/src/prompt_moo/algorithm.py` — `OPRO`, `GPO`, `TextGrad` classes
 
 #### 2.5 Infrastructure Layer (~0.25 pages)

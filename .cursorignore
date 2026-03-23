@@ -1,0 +1,108 @@
+# ===== Version Control =====
+.git/
+.hg/
+.svn/
+
+# ===== IDE / Editor =====
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# ===== OS Files =====
+.DS_Store
+Thumbs.db
+
+# ===== Secrets (should never be indexed) =====
+.env
+*.pem
+*.key
+secrets/
+
+# ===== Python =====
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+*.egg
+dist/
+build/
+eggs/
+sdist/
+develop-eggs/
+.installed.cfg
+lib/
+lib64/
+
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+.nox/
+coverage.xml
+*.cover
+
+# ===== Type Checking & Linting =====
+.mypy_cache/
+.pytype/
+.ruff_cache/
+.dmypy.json
+
+# ===== Jupyter / IPython =====
+.ipynb_checkpoints/
+**/.ipynb_checkpoints/
+
+# ===== Node (if any JS tooling present) =====
+node_modules/
+
+# ===== Virtual Environments =====
+venv/
+.venv/
+env/
+.env/
+ENV/
+.conda/
+conda-env/
+
+# ===== Package Management =====
+*.lock
+# Uncomment if you don't need Cursor to index your lockfile:
+# poetry.lock
+# Pipfile.lock
+# uv.lock
+
+# ===== Logs & Outputs =====
+logs/
+*.log
+wandb/
+mlruns/
+lightning_logs/
+tensorboard/
+runs/
+outputs/
+
+# ===== Data & Models (large files Cursor shouldn't index) =====
+*.csv
+*.parquet
+*.feather
+*.arrow
+*.h5
+*.hdf5
+*.pkl
+*.pickle
+*.joblib
+*.npy
+*.npz
+*.pt
+*.pth
+*.onnx
+*.safetensors
+*.bin
+*.ckpt
+*.tar.gz
+*.zip
+datasets/
+models/
+checkpoints/
+weights/

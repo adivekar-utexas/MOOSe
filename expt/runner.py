@@ -891,6 +891,6 @@ class AlgorithmRunner(Worker):
                 "loss_batch_size": loss_batch_size,
                 "gradient_batch_size": gradient_batch_size,
                 "eval_every": eval_every,
-                "error": str(e),
+                "error": format_exception_msg(e),
                 **kwargs,
             }
