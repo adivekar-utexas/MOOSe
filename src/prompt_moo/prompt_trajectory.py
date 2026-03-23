@@ -39,6 +39,12 @@ def _instructions_to_text(instructions: Union[str, Dict[str, str]]) -> str:
 class TrajectoryElement(Typed):
     """A single point in the optimization trajectory.
 
+    Stores the prompt instructions, their numeric scores, and optional
+    textual gradients.  The ``instruction_label`` and
+    ``include_text_gradients`` fields control how ``__str__`` renders
+    the element for inclusion in optimizer meta-prompts, so algorithm-
+    specific subclasses are not needed.
+
     Attributes:
         instructions: The prompt instructions used at this trajectory step.
             Either a single string or a dict mapping task_name -> instruction.
@@ -48,11 +54,20 @@ class TrajectoryElement(Typed):
         text_gradients: LLM-generated textual improvement suggestions.
             Empty for algorithms that don't produce them (OPRO, paper-
             faithful GPO).  Populated in GPO hybrid mode.
+        instruction_label: The word used before each instruction in the
+            ``__str__`` output.  OPRO uses ``"Instruction"`` (matching its
+            paper's ``text: .../score: N`` format); GPO uses ``"Prompt"``
+            (matching Appendix F).
+        include_text_gradients: Whether ``__str__`` renders the
+            ``text_gradients`` block.  ``False`` by default; set ``True``
+            for GPO hybrid mode.
     """
 
     instructions: Union[str, Dict[str, str]]
     numeric_scores: Dict[str, List[NumericFeedback]]
     text_gradients: List[str]
+    instruction_label: str = "Instruction"
+    include_text_gradients: bool = False
 
     def ranking_key(
         self,
@@ -103,6 +118,47 @@ class TrajectoryElement(Typed):
 
         return tuple(key_parts)
 
+    def __str__(self) -> str:
+        """Render for inclusion in optimizer meta-prompts.
+
+        The format is controlled by ``instruction_label`` and
+        ``include_text_gradients``.  Single-task elements render as::
+
+            {label}: {instruction}
+            Score: {score}
+
+        Multi-task elements render as::
+
+            task1:
+            - {label}: {instruction}
+            - Score: {score}
+            task2:
+            - {label}: {instruction}
+            - Score: {score}
+        """
+        label = self.instruction_label
+        lines = []
+
+        if isinstance(self.instructions, str):
+            lines.append(f"{label}: {self.instructions}")
+            for task_name, feedbacks in self.numeric_scores.items():
+                for fb in feedbacks:
+                    lines.append(f"Score: {fb.to_score_str()}")
+        else:
+            for task_name, instruction_text in self.instructions.items():
+                lines.append(f"{task_name}:")
+                lines.append(f"- {label}: {instruction_text}")
+                if task_name in self.numeric_scores:
+                    for fb in self.numeric_scores[task_name]:
+                        lines.append(f"- Score: {fb.to_score_str()}")
+
+        if self.include_text_gradients and len(self.text_gradients) > 0:
+            lines.append(f"Textual Gradients ({len(self.text_gradients)}):")
+            for idx, grad in enumerate(self.text_gradients, 1):
+                lines.append(f"  {idx}. {grad}")
+
+        return "\n".join(lines)
+
     def __lt__(self, other: "TrajectoryElement") -> bool:
         raise NotImplementedError(
             "TrajectoryElement comparison requires metric_priority context. "
@@ -144,12 +200,16 @@ class PromptTrajectory(Typed):
             a single string (converted to a one-element list internally).
         task_weights: Optional mapping of task_name -> weight (must sum
             to 1.0).  ``None`` means equal weight across all tasks.
+        element_separator: String placed between consecutive elements in
+            ``get_top_k_str()`` output.  Default ``"\\n---\\n"`` matches
+            the GPO/OPRO papers' delimiter convention.
     """
 
     k: Optional[conint(ge=1)]
     order: Literal["worst_to_best", "best_to_worst"]
     metric_priority: Union[str, List[str]]
     task_weights: Optional[Dict[str, float]] = None
+    element_separator: str = "\n---\n"
 
     _heap: List[Tuple[Tuple[float, ...], int, TrajectoryElement]] = PrivateAttr(
         default_factory=list
@@ -332,12 +392,14 @@ class PromptTrajectory(Typed):
         self,
         *,
         limit: Optional[int] = None,
-        separator: str = "\n",
+        separator: Optional[str] = None,
     ) -> str:
         """Joined ``str()`` of elements in ``get_topk()`` order.
 
         Args:
             limit: Maximum number of elements.  ``None`` returns all.
             separator: String placed between consecutive elements.
+                When ``None``, uses ``self.element_separator``.
         """
-        return separator.join([str(e) for e in self.get_topk(limit=limit)])
+        sep = separator if separator is not None else self.element_separator
+        return sep.join([str(e) for e in self.get_topk(limit=limit)])

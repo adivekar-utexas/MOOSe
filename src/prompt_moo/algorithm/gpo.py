@@ -1,4 +1,4 @@
-"""GPO algorithm, optimizer, gradient computer, loss computer, and trajectory element."""
+"""GPO algorithm, optimizer, gradient computer, and loss computer."""
 
 from typing import Any, Callable, ClassVar, Dict, List, Literal, Optional, Union
 
@@ -289,10 +289,12 @@ class GPO(PromptAlgorithm):
             for task, grad_list in gradients.items():
                 text_grads_list.extend([g.gradient_text for g in grad_list])
 
-        element = GPOTrajectoryElement(
+        element = TrajectoryElement(
             instructions=current_prompt.instruction,
             numeric_scores=numeric_scores,
             text_gradients=text_grads_list,
+            instruction_label="Prompt",
+            include_text_gradients=self.use_textual_feedback,
         )
         embedding = (
             self._embed_instructions(instructions=current_prompt.instruction)
@@ -332,10 +334,11 @@ class GPO(PromptAlgorithm):
                 cand_ns: Dict[str, List[NumericFeedback]] = {
                     task.task_name: fbs for task, fbs in cand_scores.items()
                 }
-                cand_element = GPOTrajectoryElement(
+                cand_element = TrajectoryElement(
                     instructions=cand.instruction,
                     numeric_scores=cand_ns,
                     text_gradients=[],
+                    instruction_label="Prompt",
                 )
                 cand_embedding = (
                     self._embed_instructions(instructions=cand.instruction)
@@ -641,55 +644,6 @@ The JSON structure should be:
             lines.append("")
 
         return "\n".join(lines) + "\n"
-
-
-class GPOTrajectoryElement(TrajectoryElement):
-    """GPO trajectory element — per-task instruction + aggregate score.
-
-    Display format follows the GPO paper's meta-prompt (Appendix F):
-    each task shows "Prompt: <instruction>" and "Score: <value>".
-
-    Single-task::
-
-        coherence:
-        - Prompt: Rate coherence from 1 (worst) to 5 (best).
-        - Score: 33
-
-    Multi-task::
-
-        coherence:
-        - Prompt: Rate coherence from 1 (worst) to 5 (best).
-        - Score: 33
-        fluency:
-        - Prompt: Rate fluency from 1 (worst) to 5 (best).
-        - Score: 67
-
-    Each task shows exactly one aggregate score (computed over the full
-    training batch, guaranteed by GPO's ``pre_initialize`` which sets
-    ``loss_batch_size = batch_size``).
-    """
-
-    def __str__(self) -> str:
-        lines = []
-
-        if isinstance(self.instructions, str):
-            lines.append(f"Prompt: {self.instructions}")
-            for task_name, feedbacks in self.numeric_scores.items():
-                for fb in feedbacks:
-                    lines.append(f"Score: {fb.to_score_str()}")
-        else:
-            for task_name, instruction_text in self.instructions.items():
-                lines.append(f"{task_name}:")
-                lines.append(f"- Prompt: {instruction_text}")
-                if task_name in self.numeric_scores:
-                    for fb in self.numeric_scores[task_name]:
-                        lines.append(f"- Score: {fb.to_score_str()}")
-
-        if len(self.text_gradients) > 0:
-            lines.append(f"Textual Gradients ({len(self.text_gradients)}):")
-            for idx, grad in enumerate(self.text_gradients, 1):
-                lines.append(f"  {idx}. {grad}")
-        return "\n".join(lines)
 
 
 class GPOGradientComputer(GradientComputer):

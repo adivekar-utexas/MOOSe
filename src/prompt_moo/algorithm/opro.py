@@ -1,4 +1,4 @@
-"""OPRO algorithm, optimizer, gradient computer, and trajectory element."""
+"""OPRO algorithm, optimizer, gradient computer, and loss computer."""
 
 import warnings
 from typing import Any, ClassVar, Dict, List, Literal, Optional, Union
@@ -204,10 +204,11 @@ class OPRO(PromptAlgorithm):
             if len(task_fbs) > 0:
                 numeric_scores[task.task_name] = task_fbs
 
-        element = OPROTrajectoryElement(
+        element = TrajectoryElement(
             instructions=current_prompt.instruction,
             numeric_scores=numeric_scores,
             text_gradients=[],
+            instruction_label="Instruction",
         )
         self.trajectory.push(element)
 
@@ -236,10 +237,11 @@ class OPRO(PromptAlgorithm):
                 cand_ns: Dict[str, List[NumericFeedback]] = {
                     task.task_name: fbs for task, fbs in cand_scores.items()
                 }
-                cand_element = OPROTrajectoryElement(
+                cand_element = TrajectoryElement(
                     instructions=cand.instruction,
                     numeric_scores=cand_ns,
                     text_gradients=[],
+                    instruction_label="Instruction",
                 )
                 self.trajectory.push(cand_element)
 
@@ -345,7 +347,7 @@ class OPROOptimizer(PromptOptimizer):
 
         top_k_str: str = ""
         if len(trajectory) > 0:
-            top_k_str = trajectory.get_top_k_str(separator="\n---\n")
+            top_k_str = trajectory.get_top_k_str()
 
         task_names: List[str] = [t.task_name for t in tasks]
 
@@ -471,48 +473,6 @@ DO NOT include any explanations or text outside the JSON.
                     gt_parts.append(f"{task.task_name}: {gt_val}")
             lines.append(f"  Expected output: {', '.join(gt_parts)}")
             lines.append("")
-        return "\n".join(lines)
-
-
-class OPROTrajectoryElement(TrajectoryElement):
-    """OPRO trajectory element — interleaved (instruction, score) per task.
-
-    Display format shows each task's instruction immediately followed by
-    its score, matching the paper's ``text: .../score: N`` pattern adapted
-    for multi-task.
-
-    Single-task::
-
-        coherence:
-        - Instruction: Rate coherence from 1 (worst) to 5 (best).
-        - Score: 33
-
-    Multi-task::
-
-        coherence:
-        - Instruction: Rate coherence from 1 (worst) to 5 (best).
-        - Score: 33
-        fluency:
-        - Instruction: Rate fluency from 1 (worst) to 5 (best).
-        - Score: 67
-    """
-
-    def __str__(self) -> str:
-        """Render as interleaved (task, instruction, score) lines."""
-        lines = []
-
-        if isinstance(self.instructions, str):
-            lines.append(f"Instruction: {self.instructions}")
-            for task_name, feedbacks in self.numeric_scores.items():
-                for fb in feedbacks:
-                    lines.append(f"Score: {fb.to_score_str()}")
-        else:
-            for task_name, instruction_text in self.instructions.items():
-                lines.append(f"{task_name}:")
-                lines.append(f"- Instruction: {instruction_text}")
-                if task_name in self.numeric_scores:
-                    for fb in self.numeric_scores[task_name]:
-                        lines.append(f"- Score: {fb.to_score_str()}")
         return "\n".join(lines)
 
 
