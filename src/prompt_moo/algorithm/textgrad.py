@@ -41,9 +41,28 @@ class TextGrad(PromptAlgorithm):
     ``gradient_batch_size`` MUST both be 1.
 
     Multi-task strategy:
-        ``"separate_tasks"``: K independent LLM calls, one per task.
-        ``"combine_all_tasks"``: 1 LLM call covering all K tasks.
-        Constraint: once a stage combines, all downstream must also combine.
+        Each of the three downstream stages (loss, gradient, optimizer) can
+        independently operate in ``"separate_tasks"`` or ``"combine_all_tasks"``
+        mode.  The constraint is: once a stage combines, all downstream stages
+        must also combine (because combined output cannot be split back into
+        per-task pieces).
+
+        Valid configurations (enforced in ``post_initialize``)::
+
+            Loss          Gradient      Optimizer
+            -----------   -----------   -----------
+            separate      separate      separate      (S/S/S)
+            separate      separate      combine       (S/S/C) [default]
+            separate      combine       combine       (S/C/C)
+            combine       combine       combine       (C/C/C)
+
+        Any other combination raises ``ValueError`` at construction time.
+
+    Testing:
+        - Unit tests for strategy validation (no LLM calls):
+          ``tests/test_textgrad_strategies.py``
+        - E2E tests for all 4 valid modes with real LLM calls and artifact
+          inspection: ``tests/test_e2e_textgrad_modes.py``
     """
 
     aliases = ["text-g", "textgrad"]
@@ -770,30 +789,42 @@ class TextGradGradientComputer(GradientComputer):
         input_col_labels: Dict[str, str],
         verbosity: int,
     ) -> Dict[Task, List[TextGradient]]:
-        """Combine-all-tasks mode: 1 gradient prompt per instance for all tasks.
+        """Combine-all-tasks mode: 1 gradient prompt per sample for all tasks.
 
-        Collects all TextualFeedback objects across tasks, groups by sample_id,
-        and builds a single gradient prompt per sample that shows the full
-        ``<LM_OUTPUT>`` (all tasks) and all task instructions in ``<VARIABLE>``.
+        Groups TextualFeedback objects by sample_id so that each combined
+        gradient prompt receives every task's loss feedback for one instance.
+        This ensures the ``<OBJECTIVE_FUNCTION>`` section contains all tasks'
+        criticisms (not just one task's), matching the paper's design where
+        the backward operator sees the full downstream loss signal.
+
+        With ``loss_batch_size=1`` (enforced by TextGrad), each TextualFeedback
+        has exactly one sample_id.  When loss is ``separate_tasks``, there are
+        K feedbacks per sample (one per task).  When loss is ``combine_all_tasks``,
+        there is 1 feedback per sample (already combined).  Both cases are
+        handled: we group by sample_id and pass all feedbacks for that sample
+        to the combined gradient prompt builder.
         """
-        all_textual: List[TextualFeedback] = []
+        sample_to_feedbacks: Dict[str, List[TextualFeedback]] = {}
         for task, feedback_list in feedbacks.items():
             for fb in feedback_list:
-                if isinstance(fb, TextualFeedback):
-                    all_textual.append(fb)
+                if not isinstance(fb, TextualFeedback):
+                    continue
+                for sid in fb.aggregated_from_samples:
+                    if sid not in sample_to_feedbacks:
+                        sample_to_feedbacks[sid] = []
+                    sample_to_feedbacks[sid].append(fb)
 
-        if len(all_textual) == 0:
+        if len(sample_to_feedbacks) == 0:
             return {task: [] for task in tasks}
 
-        feedback_batches = self._batch_feedbacks(
-            feedbacks=all_textual,
-            batch_size=gradient_batch_size,
+        sample_groups: List[List[TextualFeedback]] = list(
+            sample_to_feedbacks.values()
         )
 
         prompts = []
-        for fb_batch in feedback_batches:
+        for fb_group in sample_groups:
             grad_prompt = self._build_textgrad_combined_gradient_prompt(
-                feedbacks=fb_batch,
+                feedbacks=fb_group,
                 tasks=tasks,
                 prompt_template=prompt_template,
                 pred_by_sample=pred_by_sample,
@@ -810,13 +841,12 @@ class TextGradGradientComputer(GradientComputer):
                     prompts=prompts, verbosity=verbosity
                 ).result(timeout=promptmoo_config.defaults.batch_invocation_timeout)
 
-                for fb_batch, prompt, response in zip(
-                    feedback_batches, prompts, responses
+                for fb_group, prompt, response in zip(
+                    sample_groups, prompts, responses
                 ):
                     feedback_ids = []
-                    for fb in fb_batch:
-                        if len(fb.aggregated_from_samples) > 0:
-                            feedback_ids.extend(fb.aggregated_from_samples)
+                    for fb in fb_group:
+                        feedback_ids.extend(fb.aggregated_from_samples)
 
                     gradient = TextGradient(
                         task_name="_combined",

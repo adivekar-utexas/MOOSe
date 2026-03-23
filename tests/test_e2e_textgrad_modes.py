@@ -1,15 +1,64 @@
 """
-Focused test: run all 4 valid TextGrad multi-task strategy configs and
-dump the LLM prompts at each stage for manual inspection.
+End-to-end test for TextGrad multi-task strategy configurations.
 
-Runs 3 steps, batch_size=2, multi-task (all 4 SummEval tasks), for each of:
-  1. S/S/S  (loss=separate, gradient=separate, optimizer=separate)
-  2. S/S/C  (loss=separate, gradient=separate, optimizer=combine)  [default]
-  3. S/C/C  (loss=separate, gradient=combine,  optimizer=combine)
-  4. C/C/C  (loss=combine,  gradient=combine,  optimizer=combine)
+TextGrad supports 4 valid strategy combinations that control how tasks are
+grouped at each LLM stage (Loss -> Gradient -> Optimizer).  The constraint
+is: once a stage combines tasks, all downstream stages must also combine
+(because combined output cannot be split back into per-task pieces).
 
-Usage:
-    pytest tests/test_textgrad_modes.py -s -v --timeout=900
+Valid configurations::
+
+    Config   Loss          Gradient      Optimizer     LLM calls (4 tasks, batch=N)
+    ------   -----------   -----------   -----------   ----------------------------
+    S/S/S    separate      separate      separate      Loss: 4N, Grad: 4N, Opt: 4
+    S/S/C    separate      separate      combine       Loss: 4N, Grad: 4N, Opt: 1  [default]
+    S/C/C    separate      combine       combine       Loss: 4N, Grad:  N, Opt: 1
+    C/C/C    combine       combine       combine       Loss:  N, Grad:  N, Opt: 1
+
+Invalid (enforced by TextGrad.post_initialize): C/S/*, C/C/S, S/C/S.
+
+This test runs all 4 valid configs with real LLM calls (3 steps, batch=2,
+4 SummEval tasks) and dumps a markdown report showing the exact prompt sent
+to each LLM at every step.  The reports are written to:
+
+    tests/e2e_outputs/textgrad_modes/{SSS,SSC,SCC,CCC}/textgrad_{config}_prompts.md
+
+What to verify in each report:
+
+    - **Loss (Step 2):** In separate mode, each loss prompt mentions ONLY one
+      task's prediction + ground truth.  In combine mode, all tasks appear.
+    - **Gradient (Step 3):** In separate mode, <LM_OUTPUT> and <VARIABLE>
+      show one task; <OBJECTIVE_FUNCTION> carries one task's loss feedback.
+      In combine mode, all tasks appear in all three tags.  Critical: in SCC
+      mode, <OBJECTIVE_FUNCTION> must show all 4 tasks' feedback per sample
+      (not just the first task from dict iteration order).
+    - **Optimizer (Step 4):** In separate mode, <LM_OUTPUT> inside <CONTEXT>
+      shows only the target task's prediction value (task_name_filter).
+      In combine mode, all tasks appear.
+
+Configuration via environment variables::
+
+    E2E_LLM_FAMILY=qwen3    LLM family key (default: qwen3)
+
+Usage::
+
+    # Run all 4 configs (~25 min total):
+    pytest tests/test_e2e_textgrad_modes.py -s -v --timeout=900
+
+    # Run one specific config:
+    pytest tests/test_e2e_textgrad_modes.py -s -v --timeout=900 -k "SSS"
+    pytest tests/test_e2e_textgrad_modes.py -s -v --timeout=900 -k "SCC"
+
+    # Use a different LLM family:
+    E2E_LLM_FAMILY=llama3.1 pytest tests/test_e2e_textgrad_modes.py -s -v --timeout=900
+
+Requires OPENROUTER_API_KEY in .env.
+
+See also:
+    - ``tests/test_textgrad_strategies.py`` for unit tests of valid/invalid
+      strategy validation (no LLM calls, runs in <30s).
+    - ``src/prompt_moo/algorithm/textgrad.py`` TextGrad class docstring for
+      the strategy constraint rules.
 """
 
 import json
@@ -88,7 +137,7 @@ def _extract_prompts_from_run(*, output_dir: str, num_steps: int) -> str:
                         lines.append("```")
                         lines.append(fb["feedback_prompt"])
                         lines.append("```")
-                        lines.append(f"**Response:** {fb.get('feedback_text', 'N/A')[:200]}...")
+                        lines.append(f"**Response:** {fb['feedback_text']}")
                         lines.append("")
 
         # Gradient LLM prompts (first gradient per task)
@@ -105,7 +154,7 @@ def _extract_prompts_from_run(*, output_dir: str, num_steps: int) -> str:
                         lines.append("```")
                         lines.append(g["gradient_prompt"])
                         lines.append("```")
-                        lines.append(f"**Response:** {g.get('gradient_text', 'N/A')[:200]}...")
+                        lines.append(f"**Response:** {g['gradient_text']}")
                         lines.append("")
 
         # Optimizer LLM prompt
@@ -119,7 +168,7 @@ def _extract_prompts_from_run(*, output_dir: str, num_steps: int) -> str:
                 lines.append("```")
                 lines.append(meta_prompt)
                 lines.append("```")
-                lines.append(f"**Response:** `{pu_data.get('optimizer_response', 'N/A')[:300]}...`")
+                lines.append(f"**Response:** `{pu_data['optimizer_response']}`")
                 lines.append("")
                 lines.append("**New instructions:**")
                 lines.append("```json")
