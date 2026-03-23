@@ -1,5 +1,6 @@
 """Shared types and utilities for PromptMOO."""
 
+import json
 import re
 from typing import Any, List, Literal, Optional, Protocol, runtime_checkable
 
@@ -133,20 +134,18 @@ def _extract_json_substring(response: str) -> str:
 
 def _parse_json_robust(json_str: str, *, raw_response: str) -> dict:
     """Parse a JSON string with fallback for escaped braces."""
-    import json as _json
-
     cleaned = json_str.replace("\n", " ").strip()
     cleaned = strip_smart_quotes(cleaned)
 
     try:
-        return _json.loads(cleaned)
-    except _json.JSONDecodeError:
+        return json.loads(cleaned)
+    except json.JSONDecodeError:
         pass
 
     fallback = cleaned.replace("{{", "{").replace("}}", "}")
     try:
-        return _json.loads(fallback)
-    except _json.JSONDecodeError as e:
+        return json.loads(fallback)
+    except json.JSONDecodeError as e:
         raise ValueError(
             f"Failed to parse JSON: {e}\n"
             f"Extracted: {json_str}\n"
