@@ -40,11 +40,11 @@ from prompt_moo.data_structures import (
 from prompt_moo.metrics import Accuracy
 from prompt_moo.prompt_template_utils import PromptTemplate
 from prompt_moo.algorithm.gpo import (
-    GPOTrajectoryElement,
     GPOOptimizer,
 )
 from prompt_moo.prompt_trajectory import (
     PromptTrajectory,
+    TrajectoryElement,
     _instructions_to_text,
 )
 
@@ -97,8 +97,9 @@ def _make_element(
     instructions: Dict[str, str],
     fluency_score: float = 0.5,
     consistency_score: float = 0.5,
-) -> GPOTrajectoryElement:
-    return GPOTrajectoryElement(
+) -> TrajectoryElement:
+    return TrajectoryElement(
+        instruction_label="Prompt",
         instructions=instructions,
         numeric_scores={
             "fluency": [_make_feedback(task_name="fluency", value=fluency_score)],

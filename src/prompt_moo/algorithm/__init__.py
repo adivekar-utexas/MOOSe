@@ -1,21 +1,18 @@
 """Algorithm implementations: OPRO, GPO, TextGrad, PE2.
 
-Each module also contains the algorithm-specific Optimizer, GradientComputer,
-and TrajectoryElement subclasses that were co-located with the algorithm class
-for cohesion.
+Each module contains the algorithm-specific Optimizer, GradientComputer,
+and LossComputer subclasses co-located with the algorithm class for cohesion.
 """
 
 from .gpo import (
     GPO,
     GPOGradientComputer,
     GPOOptimizer,
-    GPOTrajectoryElement,
 )
 from .opro import (
     OPRO,
     OPROGradientComputer,
     OPROOptimizer,
-    OPROTrajectoryElement,
 )
 from .pe2 import (
     PE2,
@@ -39,11 +36,9 @@ __all__ = [
     # OPRO components
     "OPROOptimizer",
     "OPROGradientComputer",
-    "OPROTrajectoryElement",
     # GPO components
     "GPOOptimizer",
     "GPOGradientComputer",
-    "GPOTrajectoryElement",
     # TextGrad components
     "TextGradOptimizer",
     "TextGradGradientComputer",

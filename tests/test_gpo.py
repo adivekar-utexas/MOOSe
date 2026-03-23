@@ -40,8 +40,7 @@ from prompt_moo.data_structures import (
 )
 from prompt_moo.metrics import Accuracy
 from prompt_moo.prompt_template_utils import PromptTemplate
-from prompt_moo.algorithm.gpo import GPOTrajectoryElement
-from prompt_moo.prompt_trajectory import PromptTrajectory
+from prompt_moo.prompt_trajectory import PromptTrajectory, TrajectoryElement
 
 TASKS = [
     Task(
@@ -190,13 +189,13 @@ class TestGPOPaperDefaults:
 # -----------------------------------------------------------------------
 
 
-class TestGPOLossComputer:
-    """GPO Loss Computer produces ONLY numeric feedback by default."""
+class TestGPOLossComputation:
+    """TaskLevelLossComputer produces ONLY numeric feedback by default (GPO context)."""
 
     def test_numeric_only_no_textual(self):
-        from prompt_moo.algorithm.gpo import GPOLossComputer
+        from prompt_moo.loss_computer import TaskLevelLossComputer
 
-        loss_comp = GPOLossComputer()
+        loss_comp = TaskLevelLossComputer()
         feedbacks = loss_comp.compute(
             predictions=_make_predictions(),
             ground_truths=_make_samples(),
@@ -285,7 +284,7 @@ class TestGPOOptimizerMetaPrompt:
 
         optimizer = GPOOptimizer()
         trajectory = PromptTrajectory(k=7, order="best_to_worst", metric_priority="accuracy")
-        trajectory.push(GPOTrajectoryElement(
+        trajectory.push(TrajectoryElement(instruction_label="Prompt", include_text_gradients=True,
             numeric_scores={"fluency": [
                 NumericFeedback(task_name="fluency", metric=Accuracy(value=0.50),
                                 aggregated_from_samples=[]),
@@ -310,6 +309,7 @@ class TestGPOOptimizerMetaPrompt:
             tasks=TASKS,
             batch=Batch(step=5, samples=_make_samples()),
             trajectory=trajectory,
+            trajectory_strategy="importance",
             warmup_steps=0,
             total_steps=100,
             initial_step_size=25,
@@ -359,6 +359,7 @@ class TestGPOOptimizerMetaPrompt:
 
 # -----------------------------------------------------------------------
 # 5. Trajectory: only (instructions, scores) by default
+#    Uses TrajectoryElement (instruction_label="Prompt")
 # -----------------------------------------------------------------------
 
 
@@ -366,7 +367,7 @@ class TestGPOTrajectory:
     """Trajectory element display matches the paper's (Prompt, Score) format."""
 
     def test_default_str_shows_only_instructions_and_scores(self):
-        elem = GPOTrajectoryElement(
+        elem = TrajectoryElement(instruction_label="Prompt", include_text_gradients=True,
             numeric_scores={"fluency": [
                 NumericFeedback(task_name="fluency", metric=Accuracy(value=0.65),
                                 aggregated_from_samples=[]),
@@ -381,7 +382,7 @@ class TestGPOTrajectory:
         assert "Textual Gradients" not in s
 
     def test_hybrid_str_shows_textual_gradients(self):
-        elem = GPOTrajectoryElement(
+        elem = TrajectoryElement(instruction_label="Prompt", include_text_gradients=True,
             numeric_scores={"fluency": [
                 NumericFeedback(task_name="fluency", metric=Accuracy(value=0.65),
                                 aggregated_from_samples=[]),
@@ -789,18 +790,18 @@ class TestGPOPostInitializeValidation:
 
 
 # -----------------------------------------------------------------------
-# 10. GPOLossComputer requires loss_functions
+# 10. TaskLevelLossComputer requires loss_functions (GPO context)
 # -----------------------------------------------------------------------
 
 
-class TestGPOLossComputerValidation:
-    """GPOLossComputer raises on missing loss_functions."""
+class TestTaskLevelLossComputerValidation:
+    """TaskLevelLossComputer raises on missing loss_functions."""
 
     def test_missing_loss_functions_raises(self):
-        from prompt_moo.algorithm.gpo import GPOLossComputer
+        from prompt_moo.loss_computer import TaskLevelLossComputer
 
         with pytest.raises(ValueError, match="requires 'loss_functions'"):
-            GPOLossComputer().compute(
+            TaskLevelLossComputer().compute(
                 predictions=_make_predictions(),
                 ground_truths=_make_samples(),
                 tasks=TASKS,
@@ -810,21 +811,19 @@ class TestGPOLossComputerValidation:
                 loss_functions=None,
             )
 
-    def test_skips_tasks_not_in_loss_functions(self):
-        from prompt_moo.algorithm.gpo import GPOLossComputer
+    def test_raises_for_tasks_not_in_loss_functions(self):
+        from prompt_moo.loss_computer import TaskLevelLossComputer
 
-        feedbacks = GPOLossComputer().compute(
-            predictions=_make_predictions(),
-            ground_truths=_make_samples(),
-            tasks=TASKS,
-            prompt_template=_make_prompt_template(),
-            llm_pool=None,
-            loss_batch_size=4,
-            loss_functions={"fluency": {"metric": "accuracy", "use_textual": False}},
-        )
-        task_names = [t.task_name for t in feedbacks.keys()]
-        assert "fluency" in task_names
-        assert "consistency" not in task_names
+        with pytest.raises(ValueError, match="not found in loss_functions"):
+            TaskLevelLossComputer().compute(
+                predictions=_make_predictions(),
+                ground_truths=_make_samples(),
+                tasks=TASKS,
+                prompt_template=_make_prompt_template(),
+                llm_pool=None,
+                loss_batch_size=4,
+                loss_functions={"fluency": {"metric": "accuracy", "use_textual": False}},
+            )
 
 
 # -----------------------------------------------------------------------
@@ -845,6 +844,8 @@ class TestGPOOptimizerValidation:
                 tasks=TASKS,
                 batch=None,
                 trajectory=PromptTrajectory(k=7, order="worst_to_best", metric_priority="accuracy"),
+                total_steps=100,
+                trajectory_strategy="importance",
             )
 
     def test_missing_trajectory_raises(self):
@@ -857,6 +858,8 @@ class TestGPOOptimizerValidation:
                 tasks=TASKS,
                 batch=Batch(step=0, samples=[]),
                 trajectory=None,
+                total_steps=100,
+                trajectory_strategy="importance",
             )
 
     def test_invalid_trajectory_strategy_raises(self):
@@ -878,15 +881,15 @@ class TestGPOOptimizerValidation:
 
 
 # -----------------------------------------------------------------------
-# 12. GPOTrajectoryElement: single-task and empty scores
+# 12. TrajectoryElement (instruction_label="Prompt"): single-task and empty scores
 # -----------------------------------------------------------------------
 
 
-class TestGPOTrajectoryElementEdgeCases:
-    """Edge cases for the trajectory element display format."""
+class TestTrajectoryElementPromptLabelEdgeCases:
+    """Edge cases for the trajectory element display format with instruction_label='Prompt'."""
 
     def test_single_task_str(self):
-        elem = GPOTrajectoryElement(
+        elem = TrajectoryElement(instruction_label="Prompt", include_text_gradients=True,
             instructions={"coherence": "Rate coherence."},
             numeric_scores={"coherence": [
                 NumericFeedback(task_name="coherence", metric=Accuracy(value=0.33),
@@ -900,7 +903,7 @@ class TestGPOTrajectoryElementEdgeCases:
         assert "- Score: 33.0" in s
 
     def test_single_string_instruction(self):
-        elem = GPOTrajectoryElement(
+        elem = TrajectoryElement(instruction_label="Prompt", include_text_gradients=True,
             instructions="Rate everything from 1 to 5.",
             numeric_scores={"task": [
                 NumericFeedback(task_name="task", metric=Accuracy(value=0.5),
@@ -913,7 +916,7 @@ class TestGPOTrajectoryElementEdgeCases:
         assert "Score: 50.0" in s
 
     def test_no_scores_for_task(self):
-        elem = GPOTrajectoryElement(
+        elem = TrajectoryElement(instruction_label="Prompt", include_text_gradients=True,
             instructions={"fluency": "Rate fluency."},
             numeric_scores={},
             text_gradients=[],
