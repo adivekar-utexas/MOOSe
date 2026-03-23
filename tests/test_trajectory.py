@@ -449,7 +449,7 @@ class TestTrajectoryPushAndEviction:
 
 
 # =====================================================================
-# OPROTrajectoryElement.__str__ exact output
+# TrajectoryElement.__str__ (instruction_label="Instruction") exact output
 # (now: TrajectoryElement with instruction_label="Instruction")
 # =====================================================================
 
@@ -539,7 +539,7 @@ class TestOPROTrajectoryStr:
 
 
 # =====================================================================
-# GPOTrajectoryElement.__str__ exact output
+# TrajectoryElement.__str__ (instruction_label="Prompt") exact output
 # (now: TrajectoryElement with instruction_label="Prompt", include_text_gradients=True)
 # =====================================================================
 

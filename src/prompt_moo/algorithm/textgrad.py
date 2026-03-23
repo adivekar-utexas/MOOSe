@@ -1,9 +1,9 @@
 """TextGrad algorithm, optimizer, gradient computer, and loss computer."""
 
-from typing import Any, ClassVar, Dict, List, Literal, Optional, Union
+from typing import Any, ClassVar, Dict, List, Literal, Optional, Type, Union
 
 from morphic.typed import format_exception_msg
-from pydantic import Field, PrivateAttr
+from pydantic import Field, PrivateAttr, conint
 
 from ..config import promptmoo_config
 from ..data_structures import (
@@ -19,6 +19,7 @@ from ..data_structures import (
 from ..gradient_computer import GradientComputer
 from ..llm_utils import apply_prompt_suffix
 from ..loss_computer import LossComputer
+from ..metrics import Metric
 from ..prompt_algorithm import PromptAlgorithm
 from ..prompt_optimizer import PromptOptimizer
 from ..prompt_template_utils import PromptTemplate
@@ -85,6 +86,18 @@ class TextGrad(PromptAlgorithm):
         "combine_all_tasks"
     )
 
+    # --- Validation gate (TextGrad paper Section 3.3) ---
+    # After each optimization step, evaluate the new prompt on a held-out
+    # validation batch.  Accept the update only if the validation score does
+    # not regress.  This prevents the cascading-failure mode where a bad
+    # update compounds across steps (TextGrad has no trajectory safety net).
+    validation_gate_samples: conint(ge=1) = 100
+    validation_metric: str  # Metric registry name, e.g. "accuracy", "f1", "lce"
+
+    _validation_metric_cls: Optional[Type[Metric]] = PrivateAttr(default=None)
+    _current_validation_score: Optional[float] = PrivateAttr(default=None)
+    _validation_batch: Optional[Batch] = PrivateAttr(default=None)
+
     _previous_instructions: Optional[Dict[str, str]] = PrivateAttr(default=None)
     _last_predictions: Optional[list] = PrivateAttr(default=None)
     _last_ground_truths: Optional[list] = PrivateAttr(default=None)
@@ -129,6 +142,15 @@ class TextGrad(PromptAlgorithm):
                     f"(got '{self.optimizer_task_strategy}')."
                 )
 
+        try:
+            self._validation_metric_cls = Metric.get_subclass(self.validation_metric)
+        except (KeyError, ValueError) as e:
+            raise ValueError(
+                f"TextGrad: unknown validation_metric={self.validation_metric!r}. "
+                f"Register it as a Metric subclass in metrics.py, or use one of "
+                f"the built-in metrics (e.g. 'accuracy', 'f1', 'precision', 'recall', 'lce')."
+            ) from e
+
     def _get_algorithm_context(
         self, step: int, batch: Optional[Batch] = None
     ) -> Dict[str, Any]:
@@ -154,6 +176,15 @@ class TextGrad(PromptAlgorithm):
         return context
 
     # -- Hooks: inject predictions/ground_truths for backward pass --
+
+    def _before_train(
+        self,
+        *,
+        dataset: Any,
+        initial_prompt: PromptTemplate,
+    ) -> None:
+        """Set up the fixed validation batch from the test set."""
+        self._setup_validation_batch(dataset=dataset)
 
     def _after_predict(
         self,
@@ -201,7 +232,161 @@ class TextGrad(PromptAlgorithm):
         }
 
     def _serialize_algorithm_state(self) -> Dict[str, Any]:
-        return {"previous_instructions": self._previous_instructions}
+        return {
+            "previous_instructions": self._previous_instructions,
+            "validation_gate": {
+                "validation_metric": self.validation_metric,
+                "validation_gate_samples": self.validation_gate_samples,
+                "current_validation_score": self._current_validation_score,
+            },
+        }
+
+    # ------------------------------------------------------------------
+    # Validation gate: accept prompt updates only if validation improves
+    # ------------------------------------------------------------------
+    def _setup_validation_batch(
+        self,
+        *,
+        dataset: Any,
+    ) -> None:
+        """Sample a fixed validation batch from the test set once before training.
+
+        Called at the start of ``train()`` via ``_before_train``.  The batch is
+        held constant across all steps so the gate signal is stable.
+
+        Args:
+            dataset: Dataset instance providing ``test()`` and column info.
+        """
+        test_data = dataset.test()
+        full_batch = self._sample_batch(
+            data=test_data,
+            dataset=dataset,
+            step=-1,
+        )
+        capped_samples = full_batch.samples[: self.validation_gate_samples]
+        self._validation_batch = Batch(step=-1, samples=capped_samples)
+        self._current_validation_score = None
+
+    def _compute_validation_score(
+        self,
+        *,
+        prompt: PromptTemplate,
+        step: int,
+    ) -> float:
+        """Evaluate a prompt on the validation batch and return a scalar score.
+
+        Uses the task LLM to predict, then computes the validation metric
+        programmatically (no LLM-based loss).  The score is direction-normalized
+        via ``Metric.normalized_score`` so higher is always better.
+
+        Args:
+            prompt: The prompt template to evaluate.
+            step: Current optimization step (for algorithm context).
+
+        Returns:
+            Direction-normalized scalar score (higher is always better).
+        """
+        if self._validation_batch is None:
+            raise RuntimeError(
+                "TextGrad._compute_validation_score called before "
+                "_setup_validation_batch.  This should not happen."
+            )
+
+        from ..task_predictor import TaskPredictor
+
+        predictor = TaskPredictor.of(self.task_predictor["name"])
+        context_kwargs = self._get_algorithm_context(step=step)
+        context_kwargs.pop("batch", None)
+
+        predictions = predictor.predict(
+            self._validation_batch,
+            prompt,
+            self.task_llm,
+            verbosity=0,
+            **context_kwargs,
+        )
+
+        metric_cls = self._validation_metric_cls
+        task_scores: List[float] = []
+        for task in self.tasks:
+            y_true = []
+            y_pred = []
+            for pred, gt_sample in zip(predictions, self._validation_batch.samples):
+                if (
+                    task.task_name in pred.task_outputs
+                    and task.task_name in gt_sample.ground_truths
+                ):
+                    y_true.append(gt_sample.ground_truths[task.task_name])
+                    y_pred.append(pred.task_outputs[task.task_name])
+            if len(y_true) == 0:
+                continue
+            value = metric_cls.compute(y_true=y_true, y_pred=y_pred)
+            metric_instance = metric_cls(value=value)
+            task_scores.append(metric_instance.normalized_score)
+
+        if len(task_scores) == 0:
+            return float("-inf")
+        return sum(task_scores) / len(task_scores)
+
+    def _should_accept_prompt_update(
+        self,
+        *,
+        current_prompt: PromptTemplate,
+        new_prompt: PromptTemplate,
+        step: int,
+        observer: Any,
+    ) -> bool:
+        """Validation gate: accept only if the new prompt does not regress.
+
+        Compares the new prompt's validation score against the cached current
+        score (or computes the current score on first call).  Records the
+        gate decision to the observer for post-hoc analysis.
+
+        Args:
+            current_prompt: The prompt before this step's optimization.
+            new_prompt: The candidate prompt produced by Step 4.
+            step: Current optimization step number.
+            observer: ObservabilityManager for recording the gate decision.
+
+        Returns:
+            True if the new prompt should be accepted, False to roll back.
+        """
+        if self._current_validation_score is None:
+            self._current_validation_score = self._compute_validation_score(
+                prompt=current_prompt,
+                step=step,
+            )
+
+        new_score = self._compute_validation_score(
+            prompt=new_prompt,
+            step=step,
+        )
+
+        accepted = new_score >= self._current_validation_score
+        if self.verbosity >= 2:
+            verdict = "ACCEPTED" if accepted else "REJECTED (rollback)"
+            direction = self._validation_metric_cls.optimization_direction
+            print(
+                f"  Validation gate ({self.validation_metric}, {direction}): "
+                f"current={self._current_validation_score:.4f}, "
+                f"new={new_score:.4f} -> {verdict}"
+            )
+
+        observer.record(
+            key="validation_gate",
+            value={
+                "validation_metric": self.validation_metric,
+                "validation_gate_samples": self.validation_gate_samples,
+                "current_score": self._current_validation_score,
+                "new_score": new_score,
+                "accepted": accepted,
+            },
+        )
+
+        if accepted:
+            self._current_validation_score = new_score
+
+        return accepted
 
 
 class TextGradOptimizer(PromptOptimizer):

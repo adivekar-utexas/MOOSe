@@ -119,6 +119,7 @@ class TestTextGradBatchSizeValidation:
                 gradient_batch_size=1,
                 eval_every=1,
                 name="test",
+                validation_metric="accuracy",
             ).train(
                 dataset=None,
                 initial_prompt=_make_prompt_template(),
@@ -138,6 +139,7 @@ class TestTextGradBatchSizeValidation:
                 gradient_batch_size=4,
                 eval_every=1,
                 name="test",
+                validation_metric="accuracy",
             ).train(
                 dataset=None,
                 initial_prompt=_make_prompt_template(),
@@ -516,6 +518,7 @@ class TestTextGradMultiTaskStrategyValidation:
             gradient_batch_size=1,
             eval_every=1,
             name="test",
+            validation_metric="accuracy",
         )
         assert tg.loss_task_strategy == "separate_tasks"
         assert tg.gradient_task_strategy == "separate_tasks"
@@ -534,6 +537,7 @@ class TestTextGradMultiTaskStrategyValidation:
             gradient_batch_size=1,
             eval_every=1,
             name="test",
+            validation_metric="accuracy",
             loss_task_strategy="combine_all_tasks",
             gradient_task_strategy="combine_all_tasks",
             optimizer_task_strategy="combine_all_tasks",
@@ -553,6 +557,7 @@ class TestTextGradMultiTaskStrategyValidation:
             gradient_batch_size=1,
             eval_every=1,
             name="test",
+            validation_metric="accuracy",
             loss_task_strategy="separate_tasks",
             gradient_task_strategy="separate_tasks",
             optimizer_task_strategy="separate_tasks",
@@ -573,6 +578,7 @@ class TestTextGradMultiTaskStrategyValidation:
                 gradient_batch_size=1,
                 eval_every=1,
                 name="test",
+                validation_metric="accuracy",
                 loss_task_strategy="combine_all_tasks",
                 gradient_task_strategy="separate_tasks",
                 optimizer_task_strategy="combine_all_tasks",
@@ -592,6 +598,7 @@ class TestTextGradMultiTaskStrategyValidation:
                 gradient_batch_size=1,
                 eval_every=1,
                 name="test",
+                validation_metric="accuracy",
                 loss_task_strategy="separate_tasks",
                 gradient_task_strategy="combine_all_tasks",
                 optimizer_task_strategy="separate_tasks",

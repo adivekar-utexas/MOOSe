@@ -4,6 +4,8 @@ import json
 import re
 from typing import Any, List, Literal, Optional, Protocol, runtime_checkable
 
+from morphic.typed import format_exception_msg
+
 from prompt_moo.exceptions import PromptParsingError
 
 TaskStrategy = Literal["separate_tasks", "combine_all_tasks"]
@@ -147,7 +149,7 @@ def _parse_json_robust(json_str: str, *, raw_response: str) -> dict:
         return json.loads(fallback)
     except json.JSONDecodeError as e:
         raise ValueError(
-            f"Failed to parse JSON: {e}\n"
+            f"Failed to parse JSON: {format_exception_msg(e)}\n"
             f"Extracted: {json_str}\n"
             f"Response: {raw_response}"
         )

@@ -171,7 +171,7 @@ class OPRO(PromptAlgorithm):
         config["decimals"] = 0
         return config
 
-    def _after_feedbacks(
+    def _before_optimize(
         self,
         *,
         step: int,
@@ -225,7 +225,7 @@ class OPRO(PromptAlgorithm):
         """Push evaluated candidates to the trajectory.
 
         The current prompt's (instruction, score) pair was already pushed
-        by ``_after_feedbacks`` before the optimizer ran.  Here we only
+        by ``_before_optimize`` before the optimizer ran.  Here we only
         add the candidate prompts generated and scored during Step 4.
 
         When multi-candidate generation is active (num_candidates > 1),
