@@ -235,6 +235,13 @@ class PromptAlgorithm(Typed, Registry, ABC):
                 if self.verbosity >= 2:
                     print(f"  Computed gradients for {len(gradients)} tasks")
 
+                self._after_feedbacks(
+                    step=step,
+                    feedbacks=feedbacks,
+                    gradients=gradients,
+                    current_prompt=current_prompt,
+                )
+
                 if _substep_delay > 0:
                     time.sleep(_substep_delay)
 
@@ -377,6 +384,25 @@ class PromptAlgorithm(Typed, Registry, ABC):
 
         Override to store per-instance data needed by later steps
         (e.g. TextGrad/PE2 store predictions+ground_truths).
+        """
+        pass
+
+    def _after_feedbacks(
+        self,
+        *,
+        step: int,
+        feedbacks: Dict,
+        gradients: Dict,
+        current_prompt: PromptTemplate,
+    ) -> None:
+        """Hook called after Steps 2-3 (feedbacks+gradients), before Step 4 (optimize).
+
+        Trajectory-based algorithms (OPRO, GPO) override this to push the
+        current prompt's (instruction, score) pair into the trajectory so
+        the optimizer meta-prompt always contains the current prompt's
+        evaluation.  Without this, the trajectory is empty on the first
+        step --- the OPRO paper seeds the trajectory with the initial
+        instruction before optimization begins.
         """
         pass
 

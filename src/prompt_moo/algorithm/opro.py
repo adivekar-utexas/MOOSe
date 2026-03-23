@@ -146,26 +146,21 @@ class OPRO(PromptAlgorithm):
         config["decimals"] = 0
         return config
 
-    def _update_state(
+    def _after_feedbacks(
         self,
+        *,
         step: int,
         feedbacks: Dict,
         gradients: Dict,
         current_prompt: PromptTemplate,
-        new_prompt: PromptTemplate,
-        all_candidates: Optional[List[PromptTemplate]] = None,
-        all_candidate_scores: Optional[List[Dict[Task, List[NumericFeedback]]]] = None,
     ) -> None:
-        """Update OPRO trajectory with (evaluated_instructions, scores) pairs.
+        """Push the current prompt's (instruction, score) to the trajectory.
 
-        The trajectory must pair instructions with the scores computed from
-        evaluating those instructions.
-
-        When multi-candidate generation is active (num_candidates > 1), ALL
-        candidates and their evaluation scores are pushed to the trajectory,
-        matching the OPRO paper where all 8 candidates per step enter the
-        history.  The current_prompt (which was scored via Steps 1-2) is also
-        added using the feedbacks from this step.
+        The OPRO paper seeds the trajectory with the initial instruction
+        before optimization begins.  By pushing here (after the current
+        prompt is scored but before the optimizer runs), the meta-prompt
+        always contains at least one (instruction, score) pair, even on
+        the very first step.
         """
         numeric_scores: Dict[str, List[NumericFeedback]] = {}
         for task, feedback_list in feedbacks.items():
@@ -180,6 +175,26 @@ class OPRO(PromptAlgorithm):
         )
         self.trajectory.push(element)
 
+    def _update_state(
+        self,
+        step: int,
+        feedbacks: Dict,
+        gradients: Dict,
+        current_prompt: PromptTemplate,
+        new_prompt: PromptTemplate,
+        all_candidates: Optional[List[PromptTemplate]] = None,
+        all_candidate_scores: Optional[List[Dict[Task, List[NumericFeedback]]]] = None,
+    ) -> None:
+        """Push evaluated candidates to the trajectory.
+
+        The current prompt's (instruction, score) pair was already pushed
+        by ``_after_feedbacks`` before the optimizer ran.  Here we only
+        add the candidate prompts generated and scored during Step 4.
+
+        When multi-candidate generation is active (num_candidates > 1),
+        ALL candidates and their evaluation scores are pushed, matching
+        the OPRO paper where all 8 candidates per step enter the history.
+        """
         if all_candidates is not None and all_candidate_scores is not None:
             for cand, cand_scores in zip(all_candidates, all_candidate_scores):
                 cand_ns: Dict[str, List[NumericFeedback]] = {
