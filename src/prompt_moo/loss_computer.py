@@ -26,7 +26,6 @@ from .prompt_template_utils import PromptTemplate
 __all__ = [
     "LossComputer",
     "TaskLevelLossComputer",
-    "OPROLossComputer",
     "validate_loss_feedback_response",
 ]
 

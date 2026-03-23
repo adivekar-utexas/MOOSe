@@ -817,9 +817,7 @@ class TextGradGradientComputer(GradientComputer):
         if len(sample_to_feedbacks) == 0:
             return {task: [] for task in tasks}
 
-        sample_groups: List[List[TextualFeedback]] = list(
-            sample_to_feedbacks.values()
-        )
+        sample_groups: List[List[TextualFeedback]] = list(sample_to_feedbacks.values())
 
         prompts = []
         for fb_group in sample_groups:

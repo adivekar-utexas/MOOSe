@@ -29,6 +29,7 @@ from ..prompt_trajectory import (
 )
 from ..types import extract_instructions_json
 
+
 class GPO(PromptAlgorithm):
     """GPO algorithm implementation (Tang et al., AAAI 2025).
 
@@ -56,7 +57,9 @@ class GPO(PromptAlgorithm):
 
     aliases = ["gpo"]
 
-    loss_computer: Dict[str, Any] = Field(default_factory=lambda: {"name": "task-level"})
+    loss_computer: Dict[str, Any] = Field(
+        default_factory=lambda: {"name": "task-level"}
+    )
     gradient_computer: Dict[str, Any] = Field(default_factory=lambda: {"name": "gpo"})
     prompt_optimizer: Dict[str, Any] = Field(default_factory=lambda: {"name": "gpo"})
 
