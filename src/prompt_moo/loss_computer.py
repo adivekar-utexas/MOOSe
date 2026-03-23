@@ -27,7 +27,6 @@ __all__ = [
     "LossComputer",
     "TaskLevelLossComputer",
     "OPROLossComputer",
-    "TextGradLossComputer",
     "validate_loss_feedback_response",
 ]
 
