@@ -8,19 +8,14 @@ import json
 from abc import ABC, abstractmethod
 from typing import Any, ClassVar, Dict, List, Optional
 
-import numpy as np
 from morphic import Registry, Typed
-from morphic.typed import format_exception_msg
 
 from .config import promptmoo_config
-from .data_structures import DatasetSample, OptimizerResult, Task, TextGradient
+from .data_structures import OptimizerResult, Task, TextGradient
 from .llm_utils import apply_prompt_suffix
 from .prompt_template_utils import PromptTemplate
 from .types import (
-    COMBINE_ALL_TASKS,
-    SEPARATE_TASKS,
     extract_instructions_json,
-    strip_smart_quotes,
 )
 
 # Export validator for use when creating LLM pools
@@ -106,7 +101,8 @@ class PromptOptimizer(Typed, Registry, ABC):
             ground_truths: Ground truth samples for TextGrad context blocks
             use_textual_feedback: Whether to include LLM-generated textual gradients (GPO)
             optimizer_task_strategy: "combine_all_tasks" or "separate_tasks" (TextGrad)
-            **kwargs: Algorithm-specific context (e.g. GPO cosine-decay params)
+            **kwargs: Algorithm-specific context (e.g. GPO cosine-decay params,
+                PE2 conversation state)
 
         Returns:
             Meta-prompt string for the LLM

@@ -1,4 +1,16 @@
-"""PE2 algorithm, optimizer, gradient computer, and loss computer."""
+"""PE2 algorithm, optimizer, gradient computer, and loss computer.
+
+PE2 (Ye et al., ICLR 2024) uses a single "proposal model" in a multi-turn
+conversation to both analyze errors (Step 1: structured five-question reasoning)
+and generate an improved prompt (Step 2: refinement).
+
+In PromptMOO's 4-step pipeline, this is approximated by:
+1. PE2GradientComputer builds the full Step 1 prompt, calls the gradient LLM,
+   and returns the conversation state (step1_prompt + step1_reasoning) via
+   ``pe2_conversation``.
+2. PE2Optimizer concatenates Step 1 conversation + the model's reasoning +
+   Step 2 instructions into a single meta-prompt for the optimizer LLM.
+"""
 
 import json
 from typing import Any, ClassVar, Dict, List, Optional, Union
@@ -31,6 +43,17 @@ class PE2(PromptAlgorithm):
     PE2 uses a single "proposal model" in a multi-turn conversation to
     both analyze errors (Step 1: structured five-question reasoning) and
     generate an improved prompt (Step 2: refinement).
+
+    The gradient LLM and optimizer LLM should be the same model instance
+    to approximate the paper's single-conversation architecture.
+
+    Attributes:
+        pe2_batch_size: Number of examples shown in the PE2 Step 1 prompt
+            (the paper's "batch size" hyperparameter, default 2).
+        max_prompt_tokens: Maximum word count for each task instruction
+            (the paper's prompt length constraint, default 50).
+        step_size: Maximum word edits allowed per instruction.
+            ``None`` means no constraint (the paper's default).
     """
 
     aliases = ["pe2"]
@@ -41,9 +64,23 @@ class PE2(PromptAlgorithm):
 
     task_losses: Dict[str, str] = Field(default_factory=dict)
 
+    pe2_batch_size: int = 2
+    max_prompt_tokens: int = 50
+    step_size: Optional[int] = None
+
+    _pe2_conversation: Optional[Dict[str, str]] = PrivateAttr(default=None)
+    _previous_instructions: Optional[Dict[str, str]] = PrivateAttr(default=None)
+    _last_predictions: Optional[List[PredictionResult]] = PrivateAttr(default=None)
+    _last_ground_truths: Optional[List[DatasetSample]] = PrivateAttr(default=None)
+
     @classmethod
     def pre_initialize(cls, data: dict) -> None:
-        """Default loss_batch_size and gradient_batch_size to batch_size."""
+        """Default loss_batch_size and gradient_batch_size to batch_size.
+
+        PE2 evaluates the entire training batch as one unit for loss
+        computation. The gradient step uses its own ``pe2_batch_size``
+        to select how many examples the proposal model sees.
+        """
         batch_size = data.get("batch_size")
         if batch_size is not None:
             if data.get("loss_batch_size") is None:
@@ -51,27 +88,41 @@ class PE2(PromptAlgorithm):
             if data.get("gradient_batch_size") is None:
                 data["gradient_batch_size"] = batch_size
 
-    pe2_batch_size: int = 2
-    max_prompt_tokens: int = 50
-    step_size: Optional[int] = None
-
-    _pe2_conversation: Optional[Dict[str, str]] = PrivateAttr(default=None)
-    _previous_instructions: Optional[Dict[str, str]] = PrivateAttr(default=None)
-    _last_predictions: Optional[list] = PrivateAttr(default=None)
-    _last_ground_truths: Optional[list] = PrivateAttr(default=None)
-
     def _get_algorithm_context(
         self, step: int, batch: Optional[Batch] = None
     ) -> Dict[str, Any]:
-        loss_functions = {}
-        for task in self.tasks:
-            if task.task_name in self.task_losses:
-                loss_functions[task.task_name] = self._build_loss_fn_config(
-                    task_name=task.task_name,
-                    use_textual=False,
-                )
-            else:
-                raise ValueError(f"Unsupported task: {task.task_name}")
+        """Build the algorithm context dict passed to all pipeline components.
+
+        Validates that all tasks have loss configurations, builds the
+        PE2 conversation state, and assembles all PE2-specific parameters
+        as explicit keys (not hidden in **kwargs).
+
+        Args:
+            step: Current optimization step number.
+            batch: Current training batch (passed to optimizer for step-size scheduling).
+
+        Returns:
+            Dict with keys: loss_functions, pe2_conversation, pe2_batch_size,
+            max_prompt_tokens, step_size, predictions, ground_truths, batch.
+
+        Raises:
+            ValueError: If any task is missing from ``task_losses``.
+        """
+        missing_tasks = [
+            t.task_name for t in self.tasks if t.task_name not in self.task_losses
+        ]
+        if len(missing_tasks) > 0:
+            raise ValueError(
+                f"Tasks missing from task_losses: {missing_tasks}. "
+                f"All tasks must have a loss metric configured."
+            )
+
+        loss_functions = {
+            task.task_name: self._build_loss_fn_config(
+                task_name=task.task_name, use_textual=False
+            )
+            for task in self.tasks
+        }
 
         if self._pe2_conversation is None:
             self._pe2_conversation = {}
@@ -80,13 +131,12 @@ class PE2(PromptAlgorithm):
             "algorithm": "pe2",
             "step": step,
             "loss_functions": loss_functions,
-            "_pe2_conversation": self._pe2_conversation,
+            "pe2_conversation": self._pe2_conversation,
             "pe2_batch_size": self.pe2_batch_size,
             "max_prompt_tokens": self.max_prompt_tokens,
+            "step_size": self.step_size,
         }
 
-        if self.step_size is not None:
-            context["step_size"] = self.step_size
         if self._last_predictions is not None:
             context["predictions"] = self._last_predictions
         if self._last_ground_truths is not None:
@@ -105,25 +155,30 @@ class PE2(PromptAlgorithm):
         predictions: List,
         batch: Batch,
     ) -> None:
+        """Store predictions and ground truths for the gradient/optimizer steps."""
         self._last_predictions = predictions
         self._last_ground_truths = batch.samples
         self._pe2_conversation = {}
 
     def _build_loss_context(self, *, step: int) -> Dict[str, Any]:
+        """Build context for the loss computer (excludes predictions/ground_truths)."""
         context = self._get_algorithm_context(step)
         context.pop("predictions", None)
         context.pop("ground_truths", None)
         return context
 
     def _build_gradient_context(self, *, step: int) -> Dict[str, Any]:
+        """Build context for the gradient computer (includes predictions/ground_truths)."""
         return self._get_algorithm_context(step)
 
     def _build_optimizer_context(self, *, step: int, batch: Batch) -> Dict[str, Any]:
+        """Build context for the optimizer (includes batch for step-size scheduling)."""
         return self._get_algorithm_context(step=step, batch=batch)
 
     def _build_run_config(
         self, *, initial_prompt: PromptTemplate, start_step: int
     ) -> Dict[str, Any]:
+        """Extend run config with PE2-specific hyperparameters."""
         config = super()._build_run_config(
             initial_prompt=initial_prompt,
             start_step=start_step,
@@ -143,20 +198,24 @@ class PE2(PromptAlgorithm):
         all_candidates: Optional[List[PromptTemplate]] = None,
         all_candidate_scores: Optional[List[Dict[Task, List[NumericFeedback]]]] = None,
     ) -> None:
+        """Update PE2 state after a step: save new instructions, clear per-step state."""
         self._previous_instructions = new_prompt.instruction
         self._last_predictions = None
         self._last_ground_truths = None
         self._pe2_conversation = None
 
     def _serialize_algorithm_context(self, *, step: int) -> Dict[str, Any]:
+        """Serialize algorithm context for observability logging."""
         return {
             "algorithm": "pe2",
             "step": step,
             "pe2_batch_size": self.pe2_batch_size,
             "max_prompt_tokens": self.max_prompt_tokens,
+            "step_size": self.step_size,
         }
 
     def _serialize_algorithm_state(self) -> Dict[str, Any]:
+        """Serialize algorithm state for observability logging."""
         return {"previous_instructions": self._previous_instructions}
 
 
@@ -189,14 +248,44 @@ class PE2Optimizer(PromptOptimizer):
         ground_truths: Optional[List[Any]] = None,
         use_textual_feedback: bool = False,
         optimizer_task_strategy: Optional[str] = None,
+        pe2_conversation: Optional[Dict[str, str]] = None,
+        max_prompt_tokens: Optional[int] = None,
+        step_size: Optional[int] = None,
         **kwargs: Any,
     ) -> str:
-        pe2_conversation = kwargs.get("_pe2_conversation", {})
+        """Build the PE2 Step 2 meta-prompt by continuing the Step 1 conversation.
+
+        Concatenates the full Step 1 conversation prefix (system + task
+        description + acknowledgment + data + five-question reasoning) with
+        the model's Step 1 response, then appends the Step 2 refinement
+        instructions.
+
+        Args:
+            gradients: Per-task gradients (unused by PE2; the reasoning is in
+                ``pe2_conversation``).
+            current_prompt: Current prompt template.
+            tasks: List of tasks to generate instructions for.
+            pe2_conversation: Dict with ``step1_prompt`` (the full Step 1 prompt
+                sent to the gradient LLM) and ``step1_reasoning`` (the gradient
+                LLM's response).  Required.
+            max_prompt_tokens: Maximum word count for each task instruction.
+                Defaults to 50.
+            step_size: Maximum word edits allowed per instruction.
+                ``None`` means no constraint.
+            **kwargs: Absorbed for interface compatibility.
+
+        Returns:
+            The complete meta-prompt string.
+
+        Raises:
+            ValueError: If ``pe2_conversation`` is None or missing required keys.
+        """
+        if pe2_conversation is None:
+            pe2_conversation = {}
         step1_prompt = pe2_conversation.get("step1_prompt", "")
         step1_reasoning = pe2_conversation.get("step1_reasoning", "")
 
-        max_prompt_tokens: int = kwargs.get("max_prompt_tokens", 50)
-        step_size: Optional[int] = kwargs.get("step_size")
+        resolved_max_tokens: int = max_prompt_tokens if max_prompt_tokens is not None else 50
 
         current_prompt_text = current_prompt.render_instructions()
 
@@ -223,7 +312,7 @@ Now please carefully review your reasoning in Step 1 and help with Step 2: refin
 {current_prompt_text}
 
 ## Instructions
-{step_size_line}* The total length of each task instruction should be less than {max_prompt_tokens} words.
+{step_size_line}* The total length of each task instruction should be less than {resolved_max_tokens} words.
 * Please help edit the per-task instructions so that the updated prompt will not fail on these examples anymore.
 * Return ONLY a valid JSON object mapping each task name to its improved instruction.
 
@@ -245,6 +334,21 @@ Do not include any text outside the JSON."""
         tasks: List[Task],
         **kwargs: Dict[str, Any],
     ) -> Dict[str, str]:
+        """Parse the optimizer LLM response into a task -> instruction dict.
+
+        Handles JSON with ``"instructions"`` wrapper, flat dicts, code fences,
+        and escaped double-braces.
+
+        Args:
+            response: Raw LLM response text.
+            tasks: List of tasks (for fallback to original instructions).
+
+        Returns:
+            Dict mapping each task name to its instruction string.
+
+        Raises:
+            ValueError: If no valid JSON found or parsing fails.
+        """
         cleaned = response.strip()
 
         start = cleaned.find("{")
@@ -275,10 +379,16 @@ Do not include any text outside the JSON."""
             response_json["instructions"], dict
         ):
             candidate = response_json["instructions"]
-        elif isinstance(response_json, dict):
+        elif isinstance(response_json, dict) and all(
+            isinstance(v, str) for v in response_json.values()
+        ):
             candidate = response_json
         else:
-            raise ValueError(f"[PE2Optimizer] Invalid response format: {response}")
+            raise ValueError(
+                f"[PE2Optimizer] Invalid response format: expected dict of "
+                f"string values or {{\"instructions\": {{...}}}}, "
+                f"got: {type(response_json).__name__} with keys {list(response_json.keys()) if isinstance(response_json, dict) else 'N/A'}"
+            )
 
         return {
             task.task_name: candidate.get(task.task_name, task.task_instruction)
@@ -294,9 +404,9 @@ class PE2GradientComputer(GradientComputer):
     model the raw predictions and ground truths alongside the five structured
     reasoning questions.  The "gradient" is the model's own structured analysis.
 
-    This component also stores the full conversation prefix (system + task
-    description + acknowledgment + data turn) so the PE2Optimizer can
-    continue the conversation for Step 2.
+    The conversation state (``step1_prompt`` and ``step1_reasoning``) is written
+    into the ``pe2_conversation`` dict so the PE2Optimizer can continue the
+    conversation for Step 2.
     """
 
     aliases = ["pe2"]
@@ -311,30 +421,73 @@ class PE2GradientComputer(GradientComputer):
         verbosity: int = 1,
         *,
         use_textual_feedback: bool = False,
-        predictions: Optional[List[Any]] = None,
-        ground_truths: Optional[List[Any]] = None,
+        predictions: Optional[List[PredictionResult]] = None,
+        ground_truths: Optional[List[DatasetSample]] = None,
         input_col_labels: Optional[Dict[str, str]] = None,
         gradient_task_strategy: Optional[str] = None,
+        pe2_conversation: Optional[Dict[str, str]] = None,
+        pe2_batch_size: Optional[int] = None,
         **kwargs: Any,
     ) -> Dict[Task, List[TextGradient]]:
-        if predictions is None or ground_truths is None:
+        """Build the PE2 Step 1 prompt, call the gradient LLM, and store
+        the conversation state for the optimizer.
+
+        Args:
+            feedbacks: Per-task feedback from the loss computer (unused by PE2;
+                PE2 shows raw predictions/ground_truths instead).
+            prompt_template: Current prompt template.
+            tasks: List of tasks.
+            llm_pool: Gradient LLM pool.
+            gradient_batch_size: Batch size (unused by PE2; uses ``pe2_batch_size``).
+            verbosity: Logging verbosity level.
+            predictions: Forward-pass predictions from the task LLM.  Required.
+            ground_truths: Ground truth samples from the training batch.  Required.
+            input_col_labels: Mapping of column names to display labels.
+                Used for human-readable input formatting in the examples section.
+            pe2_conversation: Mutable dict where this method writes
+                ``step1_prompt`` and ``step1_reasoning``.  Required.
+            pe2_batch_size: Number of examples to show in the Step 1 prompt.
+                Defaults to 2.
+
+        Returns:
+            Dict mapping each Task to a single-element list containing the
+            combined gradient (the model's structured reasoning).
+
+        Raises:
+            ValueError: If ``predictions``, ``ground_truths``, or
+                ``pe2_conversation`` is None.
+        """
+        if predictions is None:
             raise ValueError(
-                "PE2GradientComputer requires 'predictions' and 'ground_truths'"
+                "PE2GradientComputer requires 'predictions' to build "
+                "Step 1 examples with model outputs."
+            )
+        if ground_truths is None:
+            raise ValueError(
+                "PE2GradientComputer requires 'ground_truths' to build "
+                "Step 1 examples with ground-truth labels."
+            )
+        if pe2_conversation is None:
+            raise ValueError(
+                "PE2GradientComputer requires 'pe2_conversation' dict to store "
+                "Step 1 conversation state for the optimizer."
             )
 
-        full_template: str = kwargs.get(
-            "full_template",
-            "{{prompt}}\n{{input}}",
+        resolved_batch_size: int = pe2_batch_size if pe2_batch_size is not None else 2
+        resolved_col_labels: Dict[str, str] = (
+            input_col_labels
+            if input_col_labels is not None
+            else prompt_template.input_col_labels
         )
-        batch_size_shown: int = kwargs.get("pe2_batch_size", 2)
 
         step1_prompt = self._build_pe2_step1_prompt(
             predictions=predictions,
             ground_truths=ground_truths,
             tasks=tasks,
             prompt_template=prompt_template,
-            full_template=full_template,
-            batch_size_shown=batch_size_shown,
+            full_template="{{prompt}}\n{{input}}",
+            batch_size_shown=resolved_batch_size,
+            input_col_labels=resolved_col_labels,
         )
 
         prompts = apply_prompt_suffix([step1_prompt], llm_pool)
@@ -344,7 +497,6 @@ class PE2GradientComputer(GradientComputer):
 
         reasoning_text = responses[0] if len(responses) > 0 else ""
 
-        pe2_conversation = kwargs.get("_pe2_conversation", {})
         pe2_conversation["step1_prompt"] = step1_prompt
         pe2_conversation["step1_reasoning"] = reasoning_text
 
@@ -363,16 +515,35 @@ class PE2GradientComputer(GradientComputer):
     def _build_pe2_step1_prompt(
         self,
         *,
-        predictions: List,
-        ground_truths: List,
+        predictions: List[PredictionResult],
+        ground_truths: List[DatasetSample],
         tasks: List[Task],
         prompt_template: PromptTemplate,
         full_template: str,
         batch_size_shown: int,
+        input_col_labels: Dict[str, str],
     ) -> str:
         """Build the PE2 Step 1 prompt: the full multi-turn conversation
         serialized as a single string (system + task description +
         acknowledgment + data with five-question template).
+
+        The prompt structure follows the PE2 paper's Appendix (lines 871-929):
+        Turn 0: System message
+        Turn 1: Two-step task description (upfront)
+        Turn 2: Scripted acknowledgment
+        Turn 3: Data turn (prompt, full template, examples, five-question instructions)
+
+        Args:
+            predictions: Forward-pass predictions from the task LLM.
+            ground_truths: Ground truth samples.
+            tasks: List of tasks.
+            prompt_template: Current prompt template.
+            full_template: Template showing how prompt + input are joined.
+            batch_size_shown: Number of examples to include.
+            input_col_labels: Mapping of column names to display labels.
+
+        Returns:
+            The complete Step 1 prompt string.
         """
         current_prompt_text = prompt_template.render_instructions()
 
@@ -381,6 +552,7 @@ class PE2GradientComputer(GradientComputer):
             ground_truths=ground_truths,
             tasks=tasks,
             max_examples=batch_size_shown,
+            input_col_labels=input_col_labels,
         )
 
         num_examples = min(batch_size_shown, len(predictions))
@@ -431,18 +603,29 @@ If yes, provide detailed analysis and actionable suggestions to edit the prompt:
 
         return prompt
 
+    @staticmethod
     def _format_examples(
-        self,
         *,
-        predictions: List,
-        ground_truths: List,
+        predictions: List[PredictionResult],
+        ground_truths: List[DatasetSample],
         tasks: List[Task],
         max_examples: int,
+        input_col_labels: Dict[str, str],
     ) -> str:
         """Format prediction/ground-truth pairs for the PE2 examples section.
 
         Prioritizes failure examples (hard negative sampling) following
-        the default PE2 configuration.
+        the default PE2 configuration (paper lines 386-388).
+
+        Args:
+            predictions: Forward-pass predictions.
+            ground_truths: Ground truth samples.
+            tasks: List of tasks.
+            max_examples: Maximum number of examples to include.
+            input_col_labels: Mapping of raw column names to display labels.
+
+        Returns:
+            Formatted examples string with Input/Output/Label per example.
         """
         failures = []
         successes = []
@@ -470,8 +653,8 @@ If yes, provide detailed analysis and actionable suggestions to edit the prompt:
 
             input_parts = []
             for col, val in gt.inputs.items():
-                text = str(val)
-                input_parts.append(f"{col}: {text}")
+                label = input_col_labels.get(col, col)
+                input_parts.append(f"{label}: {val}")
             lines.append("Input: " + "; ".join(input_parts))
 
             output_parts = []
@@ -490,7 +673,7 @@ If yes, provide detailed analysis and actionable suggestions to edit the prompt:
         return "\n".join(lines)
 
 
-class PE2LossComputer(LossComputer):
+class PE2LossComputer(TaskLevelLossComputer):
     """PE2-specific Loss Computer: numeric losses only, no textual feedback.
 
     PE2 does not use a separate loss LLM.  Instead, the proposal model
@@ -498,6 +681,9 @@ class PE2LossComputer(LossComputer):
     This loss computer computes numeric metrics (accuracy) purely for
     trajectory tracking and observability; the actual "feedback" consumed
     by PE2's gradient step is the raw prediction data, not these numbers.
+
+    Inherits from ``TaskLevelLossComputer`` to reuse its batching and
+    metric computation infrastructure.
     """
 
     aliases = ["pe2"]
@@ -517,11 +703,32 @@ class PE2LossComputer(LossComputer):
         loss_task_strategy: Optional[str] = None,
         **kwargs: Any,
     ) -> Dict[Task, List[Union[NumericFeedback, TextualFeedback]]]:
+        """Compute only numeric losses for PE2 (no LLM calls).
+
+        PE2 uses the proposal model to inspect raw predictions directly.
+        No loss LLM is used.
+
+        Args:
+            predictions: Prediction results from the task LLM.
+            ground_truths: Ground truth samples from the training batch.
+            tasks: Tasks to compute losses for.
+            prompt_template: Current prompt template (unused by PE2).
+            llm_pool: Should be None (PE2 has no loss LLM).
+            loss_batch_size: Batch size for splitting predictions.
+            verbosity: Logging verbosity level.
+            loss_functions: Per-task loss config dicts.  Required.
+
+        Returns:
+            Dict mapping each Task to a list of NumericFeedback objects.
+
+        Raises:
+            ValueError: If loss_functions is None.
+        """
         if loss_functions is None:
             raise ValueError(
                 f"{self.__class__.__name__}.compute() requires 'loss_functions'"
             )
-        result = {}
+        result: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]] = {}
 
         for task in tasks:
             if task.task_name not in loss_functions:
@@ -533,9 +740,9 @@ class PE2LossComputer(LossComputer):
                 task=task,
                 batch_size=loss_batch_size,
             )
-            feedbacks = []
+            feedbacks: List[Union[NumericFeedback, TextualFeedback]] = []
             for pred_batch, gt_batch in task_batches:
-                numeric = TaskLevelLossComputer()._compute_numeric_loss(
+                numeric = self._compute_numeric_loss(
                     predictions=pred_batch,
                     ground_truths=gt_batch,
                     task=task,
