@@ -106,7 +106,7 @@ class PromptOptimizer(Typed, Registry, ABC):
             ground_truths: Ground truth samples for TextGrad context blocks
             use_textual_feedback: Whether to include LLM-generated textual gradients (GPO)
             optimizer_task_strategy: "combine_all_tasks" or "separate_tasks" (TextGrad)
-            **kwargs: Algorithm-specific context
+            **kwargs: Algorithm-specific context (e.g. GPO cosine-decay params)
 
         Returns:
             Meta-prompt string for the LLM
@@ -193,11 +193,35 @@ class PromptOptimizer(Typed, Registry, ABC):
             **kwargs,
         )
 
-        # Call optimizer LLM with validator for parsing
+        # Call optimizer LLM with structural validator for retry
+        task_names = [t.task_name for t in tasks]
+
         def _optimizer_validator(response_text: str) -> Dict[str, str]:
-            return self.parse_meta_prompt_response(
+            """Parse and validate the response, returning the instructions dict.
+
+            SlowBurnLLM's ``validator`` uses the return value as the result
+            when it is not ``False``.  Returning the parsed dict directly
+            avoids a redundant second parse and ensures the result type is
+            ``Dict[str, str]`` rather than a raw string or bool.
+
+            Returns:
+                Parsed instructions dict (triggers success / stops retry).
+
+            Raises:
+                ValueError: If parsing fails or required tasks are missing
+                    (triggers retry via SlowBurnLLM's retry_on=[ValueError]).
+            """
+            parsed = self.parse_meta_prompt_response(
                 response=response_text, tasks=tasks, **kwargs
             )
+            if not isinstance(parsed, dict) or len(parsed) == 0:
+                raise ValueError("Parsed instructions dict is empty")
+            if len(set(task_names) & set(parsed.keys())) == 0:
+                raise ValueError(
+                    f"No expected task names found in parsed instructions. "
+                    f"Expected: {task_names}, got: {list(parsed.keys())}"
+                )
+            return parsed
 
         cfg = promptmoo_config.defaults
         prompts_to_send = apply_prompt_suffix([meta_prompt], llm_pool)
@@ -208,7 +232,7 @@ class PromptOptimizer(Typed, Registry, ABC):
         ).result(timeout=cfg.batch_invocation_timeout)
         if len(responses) == 0:
             raise ValueError(f"{self.__class__.__name__}: No responses from LLM")
-        new_instructions = responses[0]
+        new_instructions: Dict[str, str] = responses[0]
 
         if len(new_instructions) == 0:
             raise ValueError(

@@ -5,6 +5,7 @@ This is Step 1 of the optimization pipeline.
 """
 
 import json
+import re
 from abc import ABC, abstractmethod
 from typing import Any, List
 
@@ -48,9 +49,6 @@ def parse_task_response(response: str, **context) -> dict:
         response = str(response)
 
     text = response.strip()
-
-    # Strip markdown code fences if present
-    import re
 
     fence_match = re.search(r"```(?:json)?\s*\n?(.*?)\n?\s*```", text, re.DOTALL)
     if fence_match is not None:

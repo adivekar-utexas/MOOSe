@@ -385,6 +385,7 @@ class TextGradOptimizer(PromptOptimizer):
             ground_truths=ground_truths,
             prompt_template=current_prompt,
             input_col_labels=current_prompt.input_col_labels,
+            task_name_filter=task.task_name,
         )
 
         return f"""You are part of an optimization system that improves text. You will receive feedback and use it to improve the variable. Pay attention to the role description and context.
@@ -523,14 +524,27 @@ The JSON structure should be:
         ground_truths: List[Any],
         prompt_template: PromptTemplate,
         input_col_labels: Dict[str, str],
+        task_name_filter: Optional[str] = None,
     ) -> str:
-        """Build a <CONTEXT> block showing all forward-pass conversations.
+        """Build a <CONTEXT> block showing forward-pass conversations.
 
         The paper's TGD optimizer prompt includes the full conversation
         (<LM_SYSTEM_PROMPT>, <LM_INPUT>, <LM_OUTPUT>) so the optimizer can
         see how the prompt was actually used.  We show the system prompt
         once, then every (input, output) pair so the optimizer can ground
         each piece of per-instance feedback in the corresponding data.
+
+        Args:
+            predictions: PredictionResult objects to include.
+            ground_truths: DatasetSample objects to include.
+            prompt_template: Current prompt template (for <LM_SYSTEM_PROMPT>).
+            input_col_labels: Column name -> display label mapping.
+            task_name_filter: When provided, <LM_OUTPUT> renders only this
+                task's prediction value instead of all tasks.  Used in
+                ``separate_tasks`` optimizer mode to avoid leaking other
+                tasks' outputs into a per-task optimizer call.
+                When ``None``, all task outputs are rendered (used in
+                ``combine_all_tasks`` mode).
         """
         if len(predictions) == 0 or len(ground_truths) == 0:
             return ""
@@ -560,8 +574,12 @@ The JSON structure should be:
             lines.append("")
 
             lines.append("<LM_OUTPUT>")
-            for task_name, val in pred.task_outputs.items():
-                lines.append(f"{task_name}: {val}")
+            if task_name_filter is not None:
+                val = pred.task_outputs.get(task_name_filter, "N/A")
+                lines.append(f"{task_name_filter}: {val}")
+            else:
+                for task_name, val in pred.task_outputs.items():
+                    lines.append(f"{task_name}: {val}")
             lines.append("</LM_OUTPUT>")
             lines.append("")
 
