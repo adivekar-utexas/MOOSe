@@ -244,30 +244,21 @@ class GPO(PromptAlgorithm):
 
         return context
 
-    def _update_state(
+    def _after_feedbacks(
         self,
+        *,
         step: int,
         feedbacks: Dict,
         gradients: Dict,
         current_prompt: PromptTemplate,
-        new_prompt: PromptTemplate,
-        all_candidates: Optional[List[PromptTemplate]] = None,
-        all_candidate_scores: Optional[List[Dict[Task, List[NumericFeedback]]]] = None,
     ) -> None:
-        """Update GPO trajectory with (evaluated_instructions, scores) pairs.
+        """Push the current prompt's (instruction, score) to the trajectory.
 
-        The trajectory must pair instructions with the scores computed from
-        evaluating those instructions.
+        Same rationale as OPRO: the trajectory must contain the current
+        prompt's evaluation before the optimizer builds its meta-prompt.
 
-        When ``trajectory_strategy="relevance"``, each element is embedded
-        at push time so ``get_most_similar()`` can retrieve by cosine
-        similarity later.
-
-        When multi-candidate generation is active (num_candidates > 1), ALL
-        candidates and their evaluation scores are pushed to the trajectory,
-        matching the GPO paper where all candidates per step enter the history.
-        The current_prompt (which was scored via Steps 1-2) is also added using
-        the feedbacks from this step.
+        When ``trajectory_strategy="relevance"``, the element is embedded
+        at push time so ``get_most_similar()`` can retrieve it later.
         """
         use_embeddings = self.trajectory_strategy == "relevance"
 
@@ -293,6 +284,32 @@ class GPO(PromptAlgorithm):
             else None
         )
         self.trajectory.push(element, embedding=embedding)
+
+    def _update_state(
+        self,
+        step: int,
+        feedbacks: Dict,
+        gradients: Dict,
+        current_prompt: PromptTemplate,
+        new_prompt: PromptTemplate,
+        all_candidates: Optional[List[PromptTemplate]] = None,
+        all_candidate_scores: Optional[List[Dict[Task, List[NumericFeedback]]]] = None,
+    ) -> None:
+        """Push evaluated candidates to the trajectory.
+
+        The current prompt's (instruction, score) pair was already pushed
+        by ``_after_feedbacks`` before the optimizer ran.  Here we only
+        add the candidate prompts generated and scored during Step 4.
+
+        When ``trajectory_strategy="relevance"``, each element is embedded
+        at push time so ``get_most_similar()`` can retrieve by cosine
+        similarity later.
+
+        When multi-candidate generation is active (num_candidates > 1),
+        ALL candidates and their evaluation scores are pushed, matching
+        the GPO paper where all candidates per step enter the history.
+        """
+        use_embeddings = self.trajectory_strategy == "relevance"
 
         if all_candidates is not None and all_candidate_scores is not None:
             for cand, cand_scores in zip(all_candidates, all_candidate_scores):
