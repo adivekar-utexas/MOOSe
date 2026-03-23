@@ -139,9 +139,12 @@ class TestOPROPaperDefaults:
 # -----------------------------------------------------------------------
 
 class TestOPROLoss:
+    """OPRO uses the base TaskLevelLossComputer with llm_pool=None and
+    use_textual=False, producing only numeric feedback."""
+
     def test_produces_only_numeric_feedback(self):
-        from prompt_moo.algorithm.opro import OPROLossComputer
-        lc = OPROLossComputer()
+        from prompt_moo.loss_computer import TaskLevelLossComputer
+        lc = TaskLevelLossComputer()
         feedbacks = lc.compute(
             predictions=_make_predictions(), ground_truths=_make_samples(),
             tasks=TASKS, prompt_template=_make_prompt(), llm_pool=None,
@@ -153,8 +156,8 @@ class TestOPROLoss:
                 assert isinstance(fb, NumericFeedback)
 
     def test_accuracy_values(self):
-        from prompt_moo.algorithm.opro import OPROLossComputer
-        lc = OPROLossComputer()
+        from prompt_moo.loss_computer import TaskLevelLossComputer
+        lc = TaskLevelLossComputer()
         feedbacks = lc.compute(
             predictions=_make_predictions(), ground_truths=_make_samples(),
             tasks=TASKS, prompt_template=_make_prompt(), llm_pool=None,
@@ -723,21 +726,23 @@ class TestOPROBatchSizeValidation:
 
 
 # -----------------------------------------------------------------------
-# 10. OPROLossComputer inherits from TaskLevelLossComputer
+# 10. OPRO uses TaskLevelLossComputer directly (no OPRO-specific subclass)
 # -----------------------------------------------------------------------
 
-class TestOPROLossComputerInheritance:
-    """OPROLossComputer should inherit from TaskLevelLossComputer, not
-    instantiate it as a throwaway object."""
+class TestOPROUsesTaskLevelLossComputer:
+    """OPRO uses the base TaskLevelLossComputer with llm_pool=None.
+    No OPRO-specific LossComputer subclass is needed because the base class
+    already handles llm_pool=None by skipping textual feedback."""
 
-    def test_inherits_from_task_level(self):
-        from prompt_moo.algorithm.opro import OPROLossComputer
-        from prompt_moo.loss_computer import TaskLevelLossComputer
-        assert issubclass(OPROLossComputer, TaskLevelLossComputer)
+    def test_opro_loss_computer_is_task_level(self):
+        """OPRO's loss_computer config resolves to TaskLevelLossComputer."""
+        from prompt_moo.loss_computer import LossComputer, TaskLevelLossComputer
+        resolved = LossComputer.of("task-level")
+        assert isinstance(resolved, TaskLevelLossComputer)
 
     def test_requires_loss_functions(self):
-        from prompt_moo.algorithm.opro import OPROLossComputer
-        lc = OPROLossComputer()
+        from prompt_moo.loss_computer import TaskLevelLossComputer
+        lc = TaskLevelLossComputer()
         with pytest.raises(ValueError, match="requires 'loss_functions'"):
             lc.compute(
                 predictions=[], ground_truths=[], tasks=TASKS,
@@ -746,8 +751,8 @@ class TestOPROLossComputerInheritance:
             )
 
     def test_empty_predictions_returns_empty_feedbacks(self):
-        from prompt_moo.algorithm.opro import OPROLossComputer
-        lc = OPROLossComputer()
+        from prompt_moo.loss_computer import TaskLevelLossComputer
+        lc = TaskLevelLossComputer()
         feedbacks = lc.compute(
             predictions=[], ground_truths=[], tasks=TASKS,
             prompt_template=_make_prompt(), llm_pool=None,

@@ -28,7 +28,6 @@ from .algorithm import (
     GPOOptimizer,
     GPOTrajectoryElement,
     OPROGradientComputer,
-    OPROLossComputer,
     OPROOptimizer,
     OPROTrajectoryElement,
     PE2GradientComputer,
@@ -111,7 +110,6 @@ __all__ = [
     "PromptOptimizer",
     "LLMBasedOptimizer",
     # Algorithm-specific pipeline components
-    "OPROLossComputer",
     "OPROGradientComputer",
     "OPROOptimizer",
     "OPROTrajectoryElement",

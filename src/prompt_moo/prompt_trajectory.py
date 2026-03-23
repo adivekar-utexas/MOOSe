@@ -13,7 +13,6 @@ and retrieves the ``k`` most semantically similar entries at query time via
 """
 
 import heapq
-import json
 from typing import Any, Dict, List, Literal, Optional, Tuple, Union
 
 import numpy as np
@@ -330,7 +329,10 @@ class PromptTrajectory(Typed):
         ]
 
     def get_top_k_str(
-        self, *, limit: Optional[int] = None, separator: str = "\n"
+        self,
+        *,
+        limit: Optional[int] = None,
+        separator: str = "\n",
     ) -> str:
         """Joined ``str()`` of elements in ``get_topk()`` order.
 

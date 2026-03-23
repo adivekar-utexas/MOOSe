@@ -1,5 +1,6 @@
-"""OPRO algorithm, optimizer, gradient computer, loss computer, and trajectory element."""
+"""OPRO algorithm, optimizer, gradient computer, and trajectory element."""
 
+import warnings
 from typing import Any, ClassVar, Dict, List, Literal, Optional, Union
 
 from pydantic import Field, PrivateAttr
@@ -8,13 +9,11 @@ from ..data_structures import (
     Batch,
     DatasetSample,
     NumericFeedback,
-    PredictionResult,
     Task,
     TextGradient,
     TextualFeedback,
 )
 from ..gradient_computer import GradientComputer
-from ..loss_computer import LossComputer, TaskLevelLossComputer
 from ..prompt_algorithm import PromptAlgorithm
 from ..prompt_optimizer import PromptOptimizer
 from ..prompt_template_utils import PromptTemplate
@@ -39,7 +38,9 @@ class OPRO(PromptAlgorithm):
         trajectory_order: worst_to_best (ascending, best last)
     """
 
-    loss_computer: Dict[str, Any] = Field(default_factory=lambda: {"name": "opro"})
+    loss_computer: Dict[str, Any] = Field(
+        default_factory=lambda: {"name": "task-level"}
+    )
     gradient_computer: Dict[str, Any] = Field(default_factory=lambda: {"name": "opro"})
     prompt_optimizer: Dict[str, Any] = Field(default_factory=lambda: {"name": "opro"})
 
@@ -51,10 +52,18 @@ class OPRO(PromptAlgorithm):
 
     @classmethod
     def pre_initialize(cls, data: dict) -> None:
-        """Default loss_batch_size and gradient_batch_size to batch_size.
+        """Default loss_batch_size and gradient_batch_size to batch_size,
+        and force unused LLM roles to None.
 
         OPRO evaluates the entire training batch as one unit (one aggregate
         score enters the trajectory).
+
+        The OPRO paper has exactly two LLM roles: a scorer (task LLM) and
+        an optimizer LLM.  There is no loss LLM (scoring is programmatic
+        exact-match accuracy) and no gradient LLM (the optimizer infers
+        improvement direction from the (prompt, score) trajectory, not from
+        natural-language critiques).  Force both to None so the runner does
+        not waste resources creating workers that will never be called.
         """
         batch_size = data.get("batch_size")
         if batch_size is not None:
@@ -62,6 +71,22 @@ class OPRO(PromptAlgorithm):
                 data["loss_batch_size"] = batch_size
             if data.get("gradient_batch_size") is None:
                 data["gradient_batch_size"] = batch_size
+
+        if data.get("loss_llm") is not None:
+            warnings.warn(
+                "OPRO does not use a loss LLM (scoring is programmatic). "
+                "The provided loss_llm will be ignored and set to None.",
+                stacklevel=2,
+            )
+        data["loss_llm"] = None
+
+        if data.get("gradient_llm") is not None:
+            warnings.warn(
+                "OPRO does not use a gradient LLM (no textual gradients). "
+                "The provided gradient_llm will be ignored and set to None.",
+                stacklevel=2,
+            )
+        data["gradient_llm"] = None
 
     def post_initialize(self) -> None:
         """Validate that loss and gradient batch sizes equal the training batch size.
@@ -156,11 +181,22 @@ class OPRO(PromptAlgorithm):
     ) -> None:
         """Push the current prompt's (instruction, score) to the trajectory.
 
+        Why this hook exists (paper reference: application.tex L98-101):
+
         The OPRO paper seeds the trajectory with the initial instruction
-        before optimization begins.  By pushing here (after the current
-        prompt is scored but before the optimizer runs), the meta-prompt
-        always contains at least one (instruction, score) pair, even on
-        the very first step.
+        and its score before optimization begins.  In the PromptMOO loop,
+        the initial prompt is scored in Step 2 (loss computation) of step 0,
+        but the optimizer runs in Step 4 of that same step.  By pushing the
+        (instruction, score) pair here — after feedbacks are computed
+        (Step 2-3) but before the optimizer runs (Step 4) — the meta-prompt
+        always contains at least one (instruction, score) pair, even on the
+        very first step.  This matches the paper's invariant that the
+        optimizer always has trajectory context to work with.
+
+        On subsequent steps, this pushes the *current* prompt's score
+        (computed on that step's batch) before the optimizer proposes a
+        replacement.  Candidate prompts generated in Step 4 are pushed
+        separately in ``_update_state``.
         """
         numeric_scores: Dict[str, List[NumericFeedback]] = {}
         for task, feedback_list in feedbacks.items():
@@ -544,87 +580,5 @@ class OPROGradientComputer(GradientComputer):
                 result[task] = [gradient]
             else:
                 result[task] = []
-
-        return result
-
-
-class OPROLossComputer(TaskLevelLossComputer):
-    """OPRO loss computer: numeric losses only, no textual feedback.
-
-    Inherits from ``TaskLevelLossComputer`` to reuse its batching and
-    metric computation infrastructure (``batch_predictions``,
-    ``compute_numeric_loss``).  Overrides ``compute`` to skip all
-    textual feedback logic.
-    """
-
-    aliases = ["opro"]
-
-    def compute(
-        self,
-        predictions: List[PredictionResult],
-        ground_truths: List[DatasetSample],
-        tasks: List[Task],
-        prompt_template: PromptTemplate,
-        llm_pool: Optional[Any],
-        loss_batch_size: int,
-        verbosity: int = 1,
-        *,
-        loss_functions: Optional[Dict[str, Dict[str, Any]]] = None,
-        input_col_labels: Optional[Dict[str, str]] = None,
-        loss_task_strategy: Optional[str] = None,
-        **kwargs: Any,
-    ) -> Dict[Task, List[Union[NumericFeedback, TextualFeedback]]]:
-        """Compute only numeric losses for OPRO (no LLM calls).
-
-        OPRO uses programmatic evaluation (exact-match accuracy) as the
-        sole feedback signal.  No loss LLM is used.
-
-        Args:
-            predictions: Prediction results from the task LLM.
-            ground_truths: Ground truth samples from the training batch.
-            tasks: Tasks to compute losses for.
-            prompt_template: Current prompt template (unused by OPRO).
-            llm_pool: Should be None (OPRO has no loss LLM).
-            loss_batch_size: Batch size (should equal batch_size).
-            verbosity: Logging verbosity level.
-            loss_functions: Per-task loss config dicts.  Required.
-
-        Returns:
-            Dict mapping each Task to a list of NumericFeedback objects.
-
-        Raises:
-            ValueError: If loss_functions is None.
-        """
-        if loss_functions is None:
-            raise ValueError(
-                f"{self.__class__.__name__}.compute() requires 'loss_functions'"
-            )
-        result: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]] = {}
-
-        for task in tasks:
-            if task.task_name not in loss_functions:
-                continue
-
-            loss_fn_config = loss_functions[task.task_name]
-
-            task_batches = LossComputer.batch_predictions(
-                predictions=predictions,
-                ground_truths=ground_truths,
-                task=task,
-                batch_size=loss_batch_size,
-            )
-
-            feedbacks: List[Union[NumericFeedback, TextualFeedback]] = []
-            for pred_batch, gt_batch in task_batches:
-                numeric = self._compute_numeric_loss(
-                    predictions=pred_batch,
-                    ground_truths=gt_batch,
-                    task=task,
-                    loss_fn_config=loss_fn_config,
-                )
-                if numeric is not None:
-                    feedbacks.append(numeric)
-
-            result[task] = feedbacks
 
         return result
