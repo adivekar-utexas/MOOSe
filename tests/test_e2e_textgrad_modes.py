@@ -237,6 +237,7 @@ def _run_one_config(
                 eval_every=EVAL_EVERY,
                 name=f"textgrad_modes_{config_name}",
                 verbosity=2,
+                validation_metric="accuracy",
                 loss_task_strategy=loss_strategy,
                 gradient_task_strategy=gradient_strategy,
                 optimizer_task_strategy=optimizer_strategy,

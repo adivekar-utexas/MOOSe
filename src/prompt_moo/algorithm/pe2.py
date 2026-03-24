@@ -285,7 +285,9 @@ class PE2Optimizer(PromptOptimizer):
         step1_prompt = pe2_conversation.get("step1_prompt", "")
         step1_reasoning = pe2_conversation.get("step1_reasoning", "")
 
-        resolved_max_tokens: int = max_prompt_tokens if max_prompt_tokens is not None else 50
+        resolved_max_tokens: int = (
+            max_prompt_tokens if max_prompt_tokens is not None else 50
+        )
 
         current_prompt_text = current_prompt.render_instructions()
 
@@ -386,7 +388,7 @@ Do not include any text outside the JSON."""
         else:
             raise ValueError(
                 f"[PE2Optimizer] Invalid response format: expected dict of "
-                f"string values or {{\"instructions\": {{...}}}}, "
+                f'string values or {{"instructions": {{...}}}}, '
                 f"got: {type(response_json).__name__} with keys {list(response_json.keys()) if isinstance(response_json, dict) else 'N/A'}"
             )
 

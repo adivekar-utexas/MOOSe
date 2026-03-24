@@ -914,7 +914,12 @@ class PromptAlgorithm(Typed, Registry, ABC):
         return sum(task_means) / len(task_means)
 
     def _sample_batch(
-        self, *, data: pd.DataFrame, dataset: Dataset, step: int, full: bool = False
+        self,
+        *,
+        data: pd.DataFrame,
+        dataset: Dataset,
+        step: int,
+        full: bool = False,
     ) -> Batch:
         """Sample batch from dataset.
 
@@ -927,7 +932,9 @@ class PromptAlgorithm(Typed, Registry, ABC):
             Batch object with samples
         """
         # Shuffle with step as seed for reproducibility
-        shuffled = data.sample(frac=1, random_state=step).reset_index(drop=True)
+        shuffled = data.sample(frac=1, random_state=abs(int(step))).reset_index(
+            drop=True
+        )
         batch_data = shuffled if full else shuffled.head(self.batch_size)
 
         samples = []
