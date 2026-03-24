@@ -551,6 +551,7 @@ def _run_algorithm_e2e(
                     gradient_llm=gradient_llm,
                     optimizer_llm=optimizer_llm,
                     loss_llm=loss_llm,
+                    validation_metric="accuracy",
                     **common_params,
                 )
             elif algo_name == "pe2":

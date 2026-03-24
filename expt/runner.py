@@ -714,8 +714,6 @@ def resume_failed_runs(
                 steps=exp["steps"],
                 api_key=exp["api_key"],
                 batch_size=exp["batch_size"],
-                loss_batch_size=exp["loss_batch_size"],
-                gradient_batch_size=exp["gradient_batch_size"],
                 eval_every=exp["eval_every"],
                 verbosity=1,
                 start_step=resume_step,
@@ -731,6 +729,11 @@ class AlgorithmRunner(Worker):
 
     Each AlgorithmRunner instance creates a shared LimitSet that is used by all
     LLM workers it instantiates, ensuring proper rate limiting across all LLM calls.
+
+    Algorithm-specific parameters (e.g. ``k``, ``validation_metric``,
+    ``trajectory_strategy``, ``pe2_batch_size``) are passed through via
+    ``**algo_params`` and forwarded directly to the algorithm constructor.
+    The runner does not hard-code any algorithm hyperparameters.
     """
 
     def run(
@@ -741,8 +744,6 @@ class AlgorithmRunner(Worker):
         api_key: str,
         steps: int,
         batch_size: int,
-        loss_batch_size: int,
-        gradient_batch_size: int,
         eval_every: int,
         run_name: str = "run1",
         llm: str = "llama3.1",
@@ -750,24 +751,33 @@ class AlgorithmRunner(Worker):
         start_step: int = 0,
         resume_prompt: Optional[str] = None,
         output_dir: Optional[str] = None,
-        **kwargs,
+        **algo_params,
     ) -> Dict[str, Any]:
         """Run algorithm and return results.
 
         Args:
-            dataset: Dataset to run on
-            algo_name: Algorithm name ("gpo", "opro", "textgrad")
-            api_key: API key for LLM service
-            steps: Number of training steps
-            batch_size: Batch size for training
-            loss_batch_size: Batch size for loss computation
-            gradient_batch_size: Batch size for gradient computation
-            eval_every: Evaluate every N steps
-            run_name: Name for this run
-            llm: LLM family to use
-            verbosity: Logging verbosity (0=silent, 1=default, 2=detailed, 3=debug)
-            start_step: Resume from this step
-            resume_prompt: Resume from this prompt
+            dataset: Dataset to run on.
+            algo_name: Algorithm name ("gpo", "opro", "textgrad", "pe2").
+            api_key: API key for LLM service.
+            steps: Number of training steps.
+            batch_size: Batch size for training.
+            eval_every: Evaluate every N steps.
+            run_name: Name for this run.
+            llm: LLM family to use.
+            verbosity: Logging verbosity (0=silent, 1=default, 2=detailed, 3=debug).
+            start_step: Resume from this step.
+            resume_prompt: Resume from this prompt content.
+            output_dir: Output directory (auto-generated if None).
+            **algo_params: Algorithm-specific hyperparameters passed directly
+                to the algorithm constructor.  Examples:
+                - GPO: ``k=5``, ``trajectory_strategy="relevance"``
+                - OPRO: ``k=20``, ``num_candidates=8``
+                - TextGrad: ``validation_metric="accuracy"``,
+                  ``validation_gate_samples=50``
+                - PE2: ``pe2_batch_size=2``, ``max_prompt_tokens=100``
+                Any parameter accepted by the algorithm's constructor can
+                be passed here.  Unknown keys will be rejected by Pydantic
+                validation at construction time.
         """
         print(
             f"[AlgorithmRunner] Starting {algo_name} on {dataset.dataset_name} "
@@ -781,9 +791,7 @@ class AlgorithmRunner(Worker):
                 dataset=dataset,
                 tasks=tasks,
             )
-            task_losses = get_task_losses(
-                dataset=dataset, tasks=tasks
-            )
+            task_losses = get_task_losses(dataset=dataset, tasks=tasks)
 
             shared_limits = create_shared_limits()
 
@@ -796,7 +804,7 @@ class AlgorithmRunner(Worker):
             )
             loss_llm = create_loss_llm(llm=llm, api_key=api_key, limits=shared_limits)
 
-            common_params = {
+            common_params: Dict[str, Any] = {
                 "tasks": tasks,
                 "steps": steps,
                 "batch_size": batch_size,
@@ -804,24 +812,16 @@ class AlgorithmRunner(Worker):
                 "name": f"{dataset.dataset_name}_{algo_name}_{run_name}",
                 "verbosity": verbosity,
             }
-            # Algo-specific batch size handling:
-            #   OPRO/GPO: loss_batch_size and gradient_batch_size MUST equal
-            #     batch_size (enforced by post_initialize). Let pre_initialize
-            #     auto-fill them from batch_size by omitting them here.
-            #   TextGrad: loss_batch_size=1 and gradient_batch_size=1 (enforced
-            #     by post_initialize). Let pre_initialize auto-fill.
-            #   PE2 and others: use the caller-provided values.
-            if algo_name not in ("gpo", "textgrad", "opro"):
-                common_params["loss_batch_size"] = loss_batch_size
-                common_params["gradient_batch_size"] = gradient_batch_size
 
             if algo_name == "gpo":
                 algo = GPO(
                     task_llm=task_llm,
                     optimizer_llm=optimizer_llm,
                     task_losses=task_losses,
-                    k=5,
-                    **common_params,
+                    **{
+                        **common_params,
+                        **algo_params,
+                    },
                 )
             elif algo_name == "textgrad":
                 algo = TextGrad(
@@ -829,14 +829,20 @@ class AlgorithmRunner(Worker):
                     gradient_llm=gradient_llm,
                     optimizer_llm=optimizer_llm,
                     loss_llm=loss_llm,
-                    **common_params,
+                    **{
+                        **common_params,
+                        **algo_params,
+                    },
                 )
             elif algo_name == "opro":
                 algo = OPRO(
                     task_llm=task_llm,
                     optimizer_llm=optimizer_llm,
                     task_losses=task_losses,
-                    **common_params,
+                    **{
+                        **common_params,
+                        **algo_params,
+                    },
                 )
             elif algo_name == "pe2":
                 algo = PE2(
@@ -844,12 +850,16 @@ class AlgorithmRunner(Worker):
                     gradient_llm=optimizer_llm,
                     optimizer_llm=optimizer_llm,
                     task_losses=task_losses,
-                    pe2_batch_size=kwargs.get("pe2_batch_size", 2),
-                    max_prompt_tokens=kwargs.get("max_prompt_tokens", 50),
-                    **common_params,
+                    **{
+                        **common_params,
+                        **algo_params,
+                    },
                 )
             else:
-                raise ValueError(f"Unknown algorithm: {algo_name}")
+                raise ValueError(
+                    f"Unknown algorithm: {algo_name!r}. "
+                    f"Must be 'gpo', 'textgrad', 'opro', or 'pe2'."
+                )
 
             results = algo.train(
                 dataset=dataset,
@@ -868,11 +878,12 @@ class AlgorithmRunner(Worker):
                 "llm": llm,
                 "steps": steps,
                 "batch_size": batch_size,
-                "loss_batch_size": loss_batch_size,
-                "gradient_batch_size": gradient_batch_size,
                 "eval_every": eval_every,
                 "results": results,
-                **kwargs,
+                **{
+                    **common_params,
+                    **algo_params,
+                },
             }
         except Exception as e:
             print(
@@ -888,9 +899,10 @@ class AlgorithmRunner(Worker):
                 "llm": llm,
                 "steps": steps,
                 "batch_size": batch_size,
-                "loss_batch_size": loss_batch_size,
-                "gradient_batch_size": gradient_batch_size,
                 "eval_every": eval_every,
                 "error": format_exception_msg(e),
-                **kwargs,
+                **{
+                    **common_params,
+                    **algo_params,
+                },
             }
