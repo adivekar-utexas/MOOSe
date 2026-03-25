@@ -85,15 +85,17 @@ class PredictionResult(Typed):
 
     Attributes:
         sample_id: ID of the sample that was predicted
+        prompt: The prompt that was sent to the LLM
         task_outputs: Dictionary mapping task names to predicted values
         raw_response: Raw text response from LLM before parsing
-        prompt: The prompt that was sent to the LLM (for full observability)
+        parser_error: Error message if parsing failed, None if parsing succeeded
     """
 
     sample_id: str
+    prompt: str
     task_outputs: Dict[str, Any]
     raw_response: str
-    prompt: Optional[str] = None  # LLM input prompt
+    parser_error: Optional[str] = None
 
 
 class NumericFeedback(Typed):

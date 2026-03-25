@@ -97,11 +97,13 @@ def _make_predictions() -> List[PredictionResult]:
     return [
         PredictionResult(
             sample_id="s0",
+            prompt="test_prompt",
             task_outputs={"fluency": 3, "consistency": 5},
             raw_response='{"fluency": 3, "consistency": 5}',
         ),
         PredictionResult(
             sample_id="s1",
+            prompt="test_prompt",
             task_outputs={"fluency": 5, "consistency": 4},
             raw_response='{"fluency": 5, "consistency": 4}',
         ),

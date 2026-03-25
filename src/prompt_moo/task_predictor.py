@@ -208,17 +208,29 @@ class StandardTaskPredictor(TaskPredictor):
                 outputs = parse_task_response(response)
             except ValueError as e:
                 num_failed_parsing += 1
+                error_message = format_exception_msg(e)
                 if verbosity >= 1:
                     print(
-                        f"Failed to parse task response for sample {sample.sample_id}:\n{format_exception_msg(e)}"
+                        f"Failed to parse task response for sample {sample.sample_id}:\n{error_message}"
                     )
+                results.append(
+                    PredictionResult(
+                        sample_id=sample.sample_id,
+                        prompt=prompt,
+                        task_outputs={},
+                        raw_response=response
+                        if isinstance(response, str)
+                        else str(response),
+                        parser_error=error_message,
+                    )
+                )
                 continue
             results.append(
                 PredictionResult(
                     sample_id=sample.sample_id,
+                    prompt=prompt,
                     task_outputs=_extract_numeric_outputs(outputs),
                     raw_response=response,
-                    prompt=prompt,
                 )
             )
         if num_failed_parsing >= len(batch.samples) * failure_tolerance:

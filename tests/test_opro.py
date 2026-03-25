@@ -74,9 +74,9 @@ def _make_samples() -> List[DatasetSample]:
 
 def _make_predictions() -> List[PredictionResult]:
     return [
-        PredictionResult(sample_id="s0", task_outputs={"fluency": 4, "consistency": 5},
+        PredictionResult(sample_id="s0", prompt="test_prompt", task_outputs={"fluency": 4, "consistency": 5},
                          raw_response='{"fluency": 4, "consistency": 5}'),
-        PredictionResult(sample_id="s1", task_outputs={"fluency": 5, "consistency": 2},
+        PredictionResult(sample_id="s1", prompt="test_prompt", task_outputs={"fluency": 5, "consistency": 2},
                          raw_response='{"fluency": 5, "consistency": 2}'),
     ]
 

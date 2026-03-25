@@ -108,13 +108,15 @@ class TestPredictionResult:
         assert pred.task_outputs["fluency"] == 4
         assert pred.prompt == "evaluate this"
 
-    def test_prediction_without_prompt(self):
+    def test_prediction_parser_error_defaults_to_none(self):
         pred = PredictionResult(
             sample_id="s1",
+            prompt="test_prompt",
             task_outputs={"fluency": 5},
             raw_response="raw",
         )
-        assert pred.prompt is None
+        assert pred.prompt == "test_prompt"
+        assert pred.parser_error is None
 
 
 @pytest.mark.unit
