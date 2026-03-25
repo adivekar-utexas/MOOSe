@@ -670,6 +670,128 @@ def compute(
 - Define parsing validators for each component that calls LLMs
 - Let retries handle transient parsing failures
 
+### Runtime Type Enforcement with `@validate` (CRITICAL)
+
+#### What `@validate` Does and Why It Matters
+
+`morphic.validate` is a decorator built on Pydantic's `validate_call` that brings full Pydantic validation to regular functions and methods. When you decorate a function with `@validate`, every call to that function validates and coerces its arguments against the declared type hints at runtime — not just at type-check time, not just in tests, but on every single invocation in production.
+
+This is the bridge between "type hints as documentation" and "type hints as enforcement." Without `@validate`, a function annotated `def compute(tasks: List[Task])` will happily accept a string, a number, or `None` at runtime — Python ignores annotations by default. With `@validate`, the same function rejects invalid inputs immediately with a clear `ValidationError`, and automatically coerces compatible types (e.g., a list of dicts into a list of `Task` objects via Pydantic's model coercion).
+
+The interaction with the Strict `Any` Ban is direct: `@validate` can only enforce types that are declared. If a parameter is typed `Any`, `@validate` passes it through without checking — the decorator respects the annotation literally. This means `Any` is not just a readability problem but an enforcement hole. Every `Any` in a `@validate`-decorated function is a parameter that bypasses runtime validation entirely. The two rules reinforce each other: the `Any` ban ensures types are declared precisely, and `@validate` ensures those precise declarations are enforced at runtime.
+
+For LLM coding agents specifically, `@validate` is a critical safety net. When an agent generates a call like `loss_comp.compute(predictions=some_variable, tasks=tasks)`, the agent may have constructed `some_variable` incorrectly — wrong type, wrong structure, missing fields. Without `@validate`, this error propagates silently through the pipeline and surfaces as an inscrutable `AttributeError` or wrong result deep inside a nested function. With `@validate`, the error is caught at the function boundary with a message like `"predictions: Input should be a valid list"` — immediately, at the call site, with the exact parameter name.
+
+`@validate` works with Morphic `Typed` classes, `Typed + Registry` subclasses, standalone functions, and class methods. Dict arguments are automatically coerced into `Typed` instances (e.g., `{"name": "John", "age": "30"}` → `User(name="John", age=30)`). String arguments are coerced into ints, floats, and bools. `AutoEnum` values are resolved by fuzzy matching. This coercion means `@validate` is not just a gate that rejects bad input — it is a normalizer that converts loosely-typed data (from JSON, config files, LLM outputs) into strongly-typed objects at the function boundary.
+
+The latency cost is real but small: a few hundred microseconds per call. For functions called fewer than ~10,000 times per second, this is invisible. For the prompt optimization pipeline — where each function call involves an LLM API round-trip measured in seconds — the overhead is zero relative to the actual work. The only places where `@validate` should be omitted for performance are tight inner loops in concurrency primitives (futures, synchronization, limit acquisition), and even there the omission must be explicitly justified.
+
+#### When to Use `@validate`
+
+**Default: use `@validate` on every public function and method.** The decorator should be present unless a specific exception applies. This is the single most effective way to catch bugs from LLM-generated code, manual typos, and interface drift during refactoring.
+
+| Category | Use `@validate`? | Rationale |
+|---|---|---|
+| **All public module-level functions** | **YES** | These are the entry points. Every caller — human or LLM agent — hits these first. |
+| **All public methods of a class** | **YES** | Same reasoning. `compute()`, `predict()`, `optimize()`, `train()`, etc. |
+| **Factory functions** (`create_task_llm`, `get_initial_prompt`, etc.) | **YES** | These construct objects from user-provided config; coercion and validation are essential. |
+| **`AlgorithmRunner.run()` and similar orchestrators** | **YES** | Already covered in `runner.py`. Keep it. |
+| **Private methods (`_build_gradient_prompt`, `_compute_numeric_loss`)** | **No** (type hints required, `@validate` optional) | Private methods are called from validated public methods. Double-validating the same data wastes cycles without catching new errors. Type hints still required for readability. |
+| **Morphic lifecycle hooks (`pre_initialize`, `post_initialize`, `pre_validate`)** | **No** | The Morphic framework calls these with already-validated data. Adding `@validate` here is redundant and may conflict with the framework's own validation sequence. |
+| **Pydantic `@field_validator` methods** | **No** | These are already part of Pydantic's validation pipeline. `@validate` on a `@field_validator` would create a circular validation loop. |
+| **`AutoEnum` methods and `__getattr__` / `__getitem__` overrides** | **No** | Input types are guaranteed by the Python language machinery or the Morphic framework. |
+| **Hot-path concurrency primitives** (futures, locks, rate limiters) | **No** (with documented justification) | These are called thousands of times per second in tight loops. A few hundred microseconds per call compounds into visible latency. See the Performance Exemption section below. |
+| **Classes that must be serialized across processes or Ray** | **Case-by-case** | `@validate` on `Worker` methods may interfere with Ray's serialization. Evaluate and document. See the Serialization Exemption section below. |
+
+#### Performance Exemption (Requires Explicit Justification)
+
+When `@validate` is omitted from a public function or method for performance reasons, the omission **MUST** be documented with a comment at the function definition explaining:
+
+1. **What calls this function in a hot path** (e.g., "called once per future resolution in wait/gather loops").
+2. **The measured or estimated call frequency** (e.g., "~50,000 calls/sec in batch gather").
+3. **Why the latency matters** (e.g., "200µs × 50,000 = 10s added to a 2s gather operation").
+
+```python
+# @validate omitted: hot path — called once per future in wait()/gather() loops.
+# At 50k futures/sec, 200µs/call validation overhead would add 10s to a 2s operation.
+def result(self, timeout: Optional[float] = None) -> Any:
+    ...
+```
+
+Without this justification, the omission will be treated as a bug and `@validate` will be added back.
+
+#### Serialization Exemption (Requires Explicit Justification)
+
+Concurry `Worker` methods may be serialized and sent to remote Ray processes. The `@validate` decorator wraps the function in a Pydantic `validate_call` closure that may not serialize cleanly. When `@validate` cannot be used on a Worker method for this reason, document it:
+
+```python
+class AlgorithmRunner(Worker):
+    # @validate omitted: Worker methods are serialized for Ray remote execution.
+    # validate_call closure is not picklable across process boundaries.
+    def run(self, *, dataset: Dataset, algo_name: str, ...) -> Dict[str, Any]:
+        ...
+```
+
+Note that `@validate` on `Worker.options()` (a classmethod, not serialized) is fine and already used in Concurry.
+
+#### Examples
+
+✅ Good (public factory function with `@validate`):
+```python
+from morphic import validate
+
+@validate
+def create_task_llm(
+    *, llm: str, api_key: str, limits: BaseLimitSet, reasoning: bool = False
+) -> SlowBurnLLM:
+    if llm not in LLM_CONFIGS:
+        raise ValueError(f"Unknown LLM: {llm}")
+    ...
+```
+
+✅ Good (public class method with `@validate`):
+```python
+class GPOOptimizer(PromptOptimizer):
+    @validate
+    def create_meta_prompt(
+        self,
+        *,
+        gradients: Dict[Task, List[TextGradient]],
+        current_prompt: PromptTemplate,
+        tasks: List[Task],
+        trajectory: Optional[PromptTrajectory] = None,
+        ...
+    ) -> str:
+        ...
+```
+
+✅ Good (private method — type hints required, `@validate` optional):
+```python
+def _build_gradient_prompt(
+    self,
+    *,
+    feedbacks: List[Union[NumericFeedback, TextualFeedback]],
+    task: Task,
+    prompt_template: PromptTemplate,
+    tasks: List[Task],
+) -> str:
+    ...
+```
+
+❌ Bad (public method missing `@validate` without justification):
+```python
+class LossComputer(Typed, Registry, ABC):
+    def compute(
+        self,
+        predictions: List[PredictionResult],
+        ground_truths: List[DatasetSample],
+        tasks: List[Task],
+        ...
+    ) -> Dict[Task, List[Union[NumericFeedback, TextualFeedback]]]:
+        # ❌ No @validate on a public method with complex typed parameters
+        ...
+```
+
 ### Mutable Default Arguments
 
 **Never use mutable objects as default argument values.** This is a classic Python trap: the default is shared across all calls, so mutations persist between invocations.
