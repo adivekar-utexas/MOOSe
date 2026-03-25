@@ -91,6 +91,14 @@ class TextGrad(PromptAlgorithm):
         "combine_all_tasks"
     )
 
+    # Paper: task LLM uses low temperature for deterministic predictions;
+    # loss, gradient, and optimizer LLMs use higher temperature for
+    # critique generation and creative prompt rewriting.
+    task_llm_temperature: Optional[float] = Field(default=0.1, ge=0.0, le=2.0)
+    optimizer_llm_temperature: Optional[float] = Field(default=0.7, ge=0.0, le=2.0)
+    gradient_llm_temperature: Optional[float] = Field(default=0.7, ge=0.0, le=2.0)
+    loss_llm_temperature: Optional[float] = Field(default=0.7, ge=0.0, le=2.0)
+
     # --- Validation gate (TextGrad paper Section 3.3) ---
     # After each optimization step, evaluate the new prompt on a held-out
     # validation batch.  Accept the update only if the validation score does
@@ -1089,16 +1097,9 @@ class TextGradGradientComputer(GradientComputer):
         ``<LM_OUTPUT>`` shows only this task's prediction value.
         ``<VARIABLE>`` shows only this task's instruction.
         """
-        current_instruction: str = ""
-        instruction_dict: Optional[Dict[str, str]] = getattr(
-            prompt_template, "instruction", None
+        current_instruction: str = prompt_template.instruction.get(
+            task.task_name, task.task_instruction
         )
-        if isinstance(instruction_dict, dict):
-            current_instruction = instruction_dict.get(
-                task.task_name, task.task_instruction
-            )
-        else:
-            current_instruction = task.task_instruction
 
         prompt: str = (
             "You are the gradient (feedback) engine in an optimization system. "
@@ -1169,19 +1170,9 @@ class TextGradGradientComputer(GradientComputer):
         ``<VARIABLE>`` shows all task instructions.
         ``<OBJECTIVE_FUNCTION>`` contains feedback from all tasks.
         """
-        instruction_dict: Optional[Dict[str, str]] = getattr(
-            prompt_template, "instruction", None
+        all_instructions: str = "\n".join(
+            f"  {tn}: {instr}" for tn, instr in prompt_template.instruction.items()
         )
-        all_instructions: str = ""
-        if isinstance(instruction_dict, dict):
-            parts: List[str] = [
-                f"  {tn}: {instr}" for tn, instr in instruction_dict.items()
-            ]
-            all_instructions = "\n".join(parts)
-        else:
-            all_instructions = "\n".join(
-                f"  {t.task_name}: {t.task_instruction}" for t in tasks
-            )
 
         task_names_str: str = ", ".join(t.task_name for t in tasks)
 

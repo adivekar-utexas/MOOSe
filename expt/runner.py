@@ -297,6 +297,7 @@ def create_task_llm(
     api_key: str,
     limits: BaseLimitSet,
     reasoning: bool = False,
+    temperature: Optional[float] = None,
 ) -> SlowBurnLLM:
     """Create task LLM using SlowBurnLLM.
 
@@ -305,6 +306,8 @@ def create_task_llm(
         api_key: API key for LLM service.
         limits: Shared LimitSet for rate limiting.
         reasoning: Enable reasoning/thinking mode. Adds REASONING_EXTRA_TOKENS to max_tokens.
+        temperature: Explicit temperature override from the algorithm class.
+            When ``None``, falls back to ``promptmoo_config.defaults.task_llm_temperature``.
     """
     if llm not in LLM_CONFIGS:
         raise ValueError(f"Unknown LLM: {llm}. Options: {list(LLM_CONFIGS.keys())}")
@@ -318,6 +321,7 @@ def create_task_llm(
     if reasoning and _detect_reasoning_family(model_name) is not None:
         max_tokens += REASONING_EXTRA_TOKENS
 
+    resolved_temperature = temperature if temperature is not None else cfg.task_llm_temperature
     llm = SlowBurnLLM.options(
         mode="asyncio",
         limits=limits,
@@ -326,7 +330,7 @@ def create_task_llm(
         name="task_llm",
         model_name=model_name,
         api_key=api_key,
-        temperature=cfg.task_llm_temperature,
+        temperature=resolved_temperature,
         max_tokens=max_tokens,
         timeout=cfg.task_llm_timeout,
         litellm_params=_build_litellm_params(
@@ -341,7 +345,11 @@ def create_task_llm(
 
 @validate
 def create_optimizer_llm(
-    *, llm: str, api_key: str, limits: BaseLimitSet
+    *,
+    llm: str,
+    api_key: str,
+    limits: BaseLimitSet,
+    temperature: Optional[float] = None,
 ) -> SlowBurnLLM:
     """Create optimizer LLM using SlowBurnLLM.
 
@@ -349,6 +357,8 @@ def create_optimizer_llm(
         llm: LLM family key in LLM_CONFIGS.
         api_key: API key for LLM service.
         limits: Shared LimitSet for rate limiting.
+        temperature: Explicit temperature override from the algorithm class.
+            When ``None``, falls back to ``promptmoo_config.defaults.optimizer_llm_temperature``.
     """
     if llm not in LLM_CONFIGS:
         raise ValueError(f"Unknown LLM: {llm}. Options: {list(LLM_CONFIGS.keys())}")
@@ -362,6 +372,7 @@ def create_optimizer_llm(
     if reasoning and _detect_reasoning_family(model_name) is not None:
         max_tokens += REASONING_EXTRA_TOKENS
 
+    resolved_temperature = temperature if temperature is not None else cfg.optimizer_llm_temperature
     llm = SlowBurnLLM.options(
         mode="asyncio",
         limits=limits,
@@ -370,7 +381,7 @@ def create_optimizer_llm(
         name="optimizer_llm",
         model_name=model_name,
         api_key=api_key,
-        temperature=cfg.optimizer_llm_temperature,
+        temperature=resolved_temperature,
         max_tokens=max_tokens,
         timeout=cfg.optimizer_llm_timeout,
         litellm_params=_build_litellm_params(
@@ -384,13 +395,21 @@ def create_optimizer_llm(
 
 
 @validate
-def create_gradient_llm(*, llm: str, api_key: str, limits: BaseLimitSet) -> SlowBurnLLM:
+def create_gradient_llm(
+    *,
+    llm: str,
+    api_key: str,
+    limits: BaseLimitSet,
+    temperature: Optional[float] = None,
+) -> SlowBurnLLM:
     """Create gradient LLM using SlowBurnLLM.
 
     Args:
         llm: LLM family key in LLM_CONFIGS.
         api_key: API key for LLM service.
         limits: Shared LimitSet for rate limiting.
+        temperature: Explicit temperature override from the algorithm class.
+            When ``None``, falls back to ``promptmoo_config.defaults.gradient_llm_temperature``.
     """
     if llm not in LLM_CONFIGS:
         raise ValueError(f"Unknown LLM: {llm}. Options: {list(LLM_CONFIGS.keys())}")
@@ -404,6 +423,7 @@ def create_gradient_llm(*, llm: str, api_key: str, limits: BaseLimitSet) -> Slow
     if reasoning and _detect_reasoning_family(model_name) is not None:
         max_tokens += REASONING_EXTRA_TOKENS
 
+    resolved_temperature = temperature if temperature is not None else cfg.gradient_llm_temperature
     llm = SlowBurnLLM.options(
         mode="asyncio",
         limits=limits,
@@ -412,7 +432,7 @@ def create_gradient_llm(*, llm: str, api_key: str, limits: BaseLimitSet) -> Slow
         name="gradient_llm",
         model_name=model_name,
         api_key=api_key,
-        temperature=cfg.gradient_llm_temperature,
+        temperature=resolved_temperature,
         max_tokens=max_tokens,
         timeout=cfg.gradient_llm_timeout,
         litellm_params=_build_litellm_params(
@@ -426,13 +446,21 @@ def create_gradient_llm(*, llm: str, api_key: str, limits: BaseLimitSet) -> Slow
 
 
 @validate
-def create_loss_llm(*, llm: str, api_key: str, limits: BaseLimitSet) -> SlowBurnLLM:
+def create_loss_llm(
+    *,
+    llm: str,
+    api_key: str,
+    limits: BaseLimitSet,
+    temperature: Optional[float] = None,
+) -> SlowBurnLLM:
     """Create loss LLM using SlowBurnLLM.
 
     Args:
         llm: LLM family key in LLM_CONFIGS.
         api_key: API key for LLM service.
         limits: Shared LimitSet for rate limiting.
+        temperature: Explicit temperature override from the algorithm class.
+            When ``None``, falls back to ``promptmoo_config.defaults.loss_llm_temperature``.
     """
     if llm not in LLM_CONFIGS:
         raise ValueError(f"Unknown LLM: {llm}. Options: {list(LLM_CONFIGS.keys())}")
@@ -446,6 +474,7 @@ def create_loss_llm(*, llm: str, api_key: str, limits: BaseLimitSet) -> SlowBurn
     if reasoning and _detect_reasoning_family(model_name) is not None:
         max_tokens += REASONING_EXTRA_TOKENS
 
+    resolved_temperature = temperature if temperature is not None else cfg.loss_llm_temperature
     llm = SlowBurnLLM.options(
         mode="asyncio",
         limits=limits,
@@ -454,7 +483,7 @@ def create_loss_llm(*, llm: str, api_key: str, limits: BaseLimitSet) -> SlowBurn
         name="loss_llm",
         model_name=model_name,
         api_key=api_key,
-        temperature=cfg.loss_llm_temperature,
+        temperature=resolved_temperature,
         max_tokens=max_tokens,
         timeout=cfg.loss_llm_timeout,
         litellm_params=_build_litellm_params(
@@ -805,14 +834,58 @@ class AlgorithmRunner(Worker):
 
             shared_limits = create_shared_limits()
 
-            task_llm = create_task_llm(llm=llm, api_key=api_key, limits=shared_limits)
+            # Resolve the algorithm class so we can read its temperature defaults
+            # BEFORE creating LLM workers.  If the caller passed explicit
+            # temperature overrides in algo_params, those take priority over
+            # the class-level defaults.
+            algo_cls_map = {
+                "gpo": GPO,
+                "opro": OPRO,
+                "textgrad": TextGrad,
+                "pe2": PE2,
+            }
+            if algo_name not in algo_cls_map:
+                raise ValueError(
+                    f"Unknown algorithm: {algo_name!r}. "
+                    f"Must be 'gpo', 'textgrad', 'opro', or 'pe2'."
+                )
+            algo_cls = algo_cls_map[algo_name]
+
+            def _resolve_temperature(
+                field_name: str,
+            ) -> Optional[float]:
+                """Read temperature from algo_params (explicit override) or class default."""
+                if field_name in algo_params:
+                    return algo_params[field_name]
+                field_info = algo_cls.model_fields.get(field_name)
+                if field_info is not None:
+                    return field_info.default
+                return None
+
+            task_llm = create_task_llm(
+                llm=llm,
+                api_key=api_key,
+                limits=shared_limits,
+                temperature=_resolve_temperature("task_llm_temperature"),
+            )
             optimizer_llm = create_optimizer_llm(
-                llm=llm, api_key=api_key, limits=shared_limits
+                llm=llm,
+                api_key=api_key,
+                limits=shared_limits,
+                temperature=_resolve_temperature("optimizer_llm_temperature"),
             )
             gradient_llm = create_gradient_llm(
-                llm=llm, api_key=api_key, limits=shared_limits
+                llm=llm,
+                api_key=api_key,
+                limits=shared_limits,
+                temperature=_resolve_temperature("gradient_llm_temperature"),
             )
-            loss_llm = create_loss_llm(llm=llm, api_key=api_key, limits=shared_limits)
+            loss_llm = create_loss_llm(
+                llm=llm,
+                api_key=api_key,
+                limits=shared_limits,
+                temperature=_resolve_temperature("loss_llm_temperature"),
+            )
 
             common_params: Dict[str, Any] = {
                 "tasks": tasks,
@@ -824,7 +897,7 @@ class AlgorithmRunner(Worker):
             }
 
             if algo_name == "gpo":
-                algo = GPO(
+                algo = algo_cls(
                     task_llm=task_llm,
                     optimizer_llm=optimizer_llm,
                     task_losses=task_losses,
@@ -834,7 +907,7 @@ class AlgorithmRunner(Worker):
                     },
                 )
             elif algo_name == "textgrad":
-                algo = TextGrad(
+                algo = algo_cls(
                     task_llm=task_llm,
                     gradient_llm=gradient_llm,
                     optimizer_llm=optimizer_llm,
@@ -845,7 +918,7 @@ class AlgorithmRunner(Worker):
                     },
                 )
             elif algo_name == "opro":
-                algo = OPRO(
+                algo = algo_cls(
                     task_llm=task_llm,
                     optimizer_llm=optimizer_llm,
                     task_losses=task_losses,
@@ -855,7 +928,7 @@ class AlgorithmRunner(Worker):
                     },
                 )
             elif algo_name == "pe2":
-                algo = PE2(
+                algo = algo_cls(
                     task_llm=task_llm,
                     gradient_llm=optimizer_llm,
                     optimizer_llm=optimizer_llm,

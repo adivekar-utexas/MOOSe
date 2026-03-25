@@ -150,6 +150,16 @@ class GPO(PromptAlgorithm):
     # Set True to enable the hybrid mode (Loss LLM + Gradient LLM).
     use_textual_feedback: bool = False
 
+    # Paper (Appendix A): "set its temperature to 0 to make the output as
+    # deterministic as possible" for task LLM; "set its temperature to 1.0
+    # to encourage the generation to be more diverse" for optimizer LLM.
+    # Paper (Appendix B, line 102): "performance shows an upward trend as
+    # temperature increases, reaching its peak at 1.0."
+    task_llm_temperature: Optional[float] = Field(default=0.0, ge=0.0, le=2.0)
+    optimizer_llm_temperature: Optional[float] = Field(default=1.0, ge=0.0, le=2.0)
+    gradient_llm_temperature: Optional[float] = Field(default=0.7, ge=0.0, le=2.0)
+    loss_llm_temperature: Optional[float] = Field(default=0.7, ge=0.0, le=2.0)
+
     # Trajectory retrieval strategy (GPO paper Section 3.1).
     # "relevance" = paper-faithful: semantic similarity via sentence-transformer.
     # "importance" = fallback: top-k by score (same as OPRO).
@@ -252,6 +262,13 @@ class GPO(PromptAlgorithm):
 
         if self.trajectory_strategy == "relevance":
             context["embed_fn"] = self._embed_instructions
+        elif self.trajectory_strategy == "importance":
+            pass
+        else:
+            raise ValueError(
+                f"Unknown trajectory_strategy={self.trajectory_strategy!r}. "
+                f"Must be 'relevance' or 'importance'."
+            )
 
         task_demonstrations = self._require_task_demonstrations()
         if len(task_demonstrations) > 0:
@@ -719,18 +736,23 @@ class GPOGradientComputer(GradientComputer):
         observability but never included in the optimizer meta-prompt (the
         GPOOptimizer checks ``has_llm_gradients`` and omits the gradient
         section when all gradients have ``gradient_prompt is None``).
+
+        Score formatting uses ``NumericFeedback.to_score_str()`` which
+        delegates to the ``Metric`` instance's ``decimals`` setting.  GPO
+        injects ``decimals=0`` via ``_build_loss_fn_config``, producing
+        integer-rounded 0-100 scores consistent with the trajectory.
         """
         result: Dict[Task, List[TextGradient]] = {}
         for task, feedback_list in feedbacks.items():
             scores: List[str] = []
             for fb in feedback_list:
                 if isinstance(fb, NumericFeedback):
-                    scores.append(f"{fb.metric_name}: {fb.value:.4f}")
+                    scores.append(f"{fb.metric_name}: {fb.to_score_str()}")
 
             if len(scores) > 0:
                 gradient: TextGradient = TextGradient(
                     task_name=task.task_name,
-                    gradient_text=f"Average scores: {', '.join(scores)}",
+                    gradient_text=f"Scores: {', '.join(scores)}",
                     based_on_feedbacks=[],
                     gradient_prompt=None,
                 )

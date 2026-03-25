@@ -70,6 +70,12 @@ class PE2(PromptAlgorithm):
     max_prompt_tokens: int = 50
     step_size: Optional[int] = None
 
+    # Paper: task LLM uses low temperature for deterministic scoring;
+    # the proposal model (gradient + optimizer) uses higher temperature.
+    task_llm_temperature: Optional[float] = Field(default=0.1, ge=0.0, le=2.0)
+    optimizer_llm_temperature: Optional[float] = Field(default=0.7, ge=0.0, le=2.0)
+    gradient_llm_temperature: Optional[float] = Field(default=0.7, ge=0.0, le=2.0)
+
     _pe2_conversation: Optional[Dict[str, str]] = PrivateAttr(default=None)
     _previous_instructions: Optional[Dict[str, str]] = PrivateAttr(default=None)
     _last_predictions: Optional[List[PredictionResult]] = PrivateAttr(default=None)

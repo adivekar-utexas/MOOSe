@@ -228,10 +228,6 @@ def _run_one_config(
     os.makedirs(output_dir, exist_ok=True)
 
     with temp_config(
-        task_llm_temperature=0.1,
-        optimizer_llm_temperature=0.7,
-        gradient_llm_temperature=0.7,
-        loss_llm_temperature=0.7,
         substep_delay=1.0,
         verbosity=2,
     ):

@@ -52,6 +52,12 @@ class OPRO(PromptAlgorithm):
     num_candidates: int = 8  # Paper: 8 candidates per step
     trajectory_order: Literal["worst_to_best", "best_to_worst"] = "worst_to_best"
 
+    # Paper (exp.tex L33-34): scorer LLM uses temperature 0 for greedy
+    # decoding; optimizer LLM uses temperature 1.0 for diverse candidate
+    # generation. Ablation (exp.tex L354-358) confirms 1.0 is optimal.
+    task_llm_temperature: Optional[float] = Field(default=0.0, ge=0.0, le=2.0)
+    optimizer_llm_temperature: Optional[float] = Field(default=1.0, ge=0.0, le=2.0)
+
     @classmethod
     def pre_initialize(cls, data: dict) -> None:
         """Default loss_batch_size and gradient_batch_size to batch_size,
