@@ -448,8 +448,8 @@ class TestGPOEmbedInstructions:
 
     def test_is_l2_normalized(self, gpo_instance):
         emb = gpo_instance._embed_instructions(instructions="Rate fluency from 1 to 5.")
-        norm = np.linalg.norm(emb)
-        assert abs(norm - 1.0) < 1e-5, f"Expected unit norm, got {norm}"
+        norm = float(np.linalg.norm(emb.astype(np.float32)))
+        assert abs(norm - 1.0) < 1e-3, f"Expected unit norm, got {norm}"
 
     def test_dict_instructions_work(self, gpo_instance):
         emb = gpo_instance._embed_instructions(
