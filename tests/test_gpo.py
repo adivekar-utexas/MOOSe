@@ -312,8 +312,8 @@ class TestGPOGradientComputer:
             gradient_batch_size=4,
             use_textual_feedback=False,
         )
-        assert "0.5000" in gradients[TASKS[0]][0].gradient_text
-        assert "0.7500" in gradients[TASKS[1]][0].gradient_text
+        assert "50.0" in gradients[TASKS[0]][0].gradient_text
+        assert "75.0" in gradients[TASKS[1]][0].gradient_text
 
 
 # -----------------------------------------------------------------------
@@ -361,7 +361,7 @@ class TestGPOOptimizerMetaPrompt:
                     task_name="fluency",
                     gradient_text="Add calibration guidance for fluency."
                     if use_textual_feedback
-                    else "Average scores: accuracy: 0.5000",
+                    else "Scores: accuracy: 50.0",
                     based_on_feedbacks=[],
                     gradient_prompt=grad_prompt,
                 )

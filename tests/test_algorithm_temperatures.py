@@ -118,15 +118,15 @@ def _make_pe2(**overrides):
 
 @pytest.mark.unit
 class TestOPROTemperatureDefaults:
-    """OPRO paper uses task=0.1, optimizer=0.7. No gradient/loss LLM."""
+    """OPRO paper: task=0.0 (deterministic scoring), optimizer=1.0 (diverse candidates). No gradient/loss LLM."""
 
     def test_task_llm_temperature(self):
         algo = _make_opro()
-        assert algo.task_llm_temperature == 0.1
+        assert algo.task_llm_temperature == 0.0
 
     def test_optimizer_llm_temperature(self):
         algo = _make_opro()
-        assert algo.optimizer_llm_temperature == 0.7
+        assert algo.optimizer_llm_temperature == 1.0
 
     def test_gradient_llm_temperature_is_none(self):
         algo = _make_opro()
@@ -139,15 +139,15 @@ class TestOPROTemperatureDefaults:
 
 @pytest.mark.unit
 class TestGPOTemperatureDefaults:
-    """GPO paper uses task=0.1, optimizer=0.7, gradient=0.7, loss=0.7."""
+    """GPO paper: task=0.0 (deterministic scoring), optimizer=1.0 (diverse candidates), gradient=0.7, loss=0.7."""
 
     def test_task_llm_temperature(self):
         algo = _make_gpo()
-        assert algo.task_llm_temperature == 0.1
+        assert algo.task_llm_temperature == 0.0
 
     def test_optimizer_llm_temperature(self):
         algo = _make_gpo()
-        assert algo.optimizer_llm_temperature == 0.7
+        assert algo.optimizer_llm_temperature == 1.0
 
     def test_gradient_llm_temperature(self):
         algo = _make_gpo()
@@ -266,8 +266,8 @@ class TestTemperaturesInRunConfig:
             initial_prompt=_make_prompt(),
             start_step=0,
         )
-        assert config["task_llm_temperature"] == 0.1
-        assert config["optimizer_llm_temperature"] == 0.7
+        assert config["task_llm_temperature"] == 0.0
+        assert config["optimizer_llm_temperature"] == 1.0
         assert config["gradient_llm_temperature"] is None
         assert config["loss_llm_temperature"] is None
 
@@ -329,13 +329,13 @@ class TestAlgorithmRunnerTemperatureResolution:
 
         field_info = GPO.model_fields.get("task_llm_temperature")
         assert field_info is not None
-        assert field_info.default == 0.1
+        assert field_info.default == 0.0
 
     def test_resolve_temperature_from_algo_params_override(self):
         from prompt_moo.algorithm import GPO
 
         class_default = GPO.model_fields["task_llm_temperature"].default
-        assert class_default == 0.1
+        assert class_default == 0.0
         algo_params = {"task_llm_temperature": 0.5}
         resolved = algo_params.get(
             "task_llm_temperature",
