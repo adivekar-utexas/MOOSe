@@ -125,7 +125,7 @@ class TestMultiCandidateDefaults:
             task_llm=None, optimizer_llm=None, loss_llm=None,
             gradient_llm=None, tasks=TASKS, steps=1,
             batch_size=2, loss_batch_size=1, gradient_batch_size=1,
-            eval_every=1, name="t",
+            eval_every=1, name="t", validation_metric="accuracy",
         )
         assert tg.num_candidates == 1
 

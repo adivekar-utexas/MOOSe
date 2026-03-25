@@ -17,7 +17,7 @@ from prompt_moo.data_structures import (
     TextualFeedback,
 )
 from prompt_moo.metrics import Accuracy
-from prompt_moo.metrics import Accuracy
+from prompt_moo.prompt_template_utils import PromptTemplate
 
 
 @pytest.mark.unit
@@ -181,9 +181,12 @@ class TestTextGradient:
 @pytest.mark.unit
 class TestOptimizerResult:
     def test_create_optimizer_result(self):
+        prompt: PromptTemplate = PromptTemplate(
+            skeleton="Evaluate.", tasks=[], instruction={},
+        )
         result = OptimizerResult(
-            new_prompt="updated prompt object",
+            new_prompt=prompt,
             meta_prompt="meta prompt text",
             raw_response="raw optimizer response",
         )
-        assert result.new_prompt == "updated prompt object"
+        assert result.new_prompt == prompt

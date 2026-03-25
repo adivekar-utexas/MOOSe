@@ -875,6 +875,7 @@ class TestPE2GoldenExampleFormatting:
         preds = [
             PredictionResult(
                 sample_id="m0",
+                prompt="test_prompt",
                 task_outputs={"fluency": 2, "coherence": 1},
                 raw_response='{"fluency": 2, "coherence": 1}',
             ),
@@ -908,9 +909,11 @@ class TestPE2GoldenLossOutput:
         """All predictions wrong -> accuracy = 0.0"""
         comp = PE2LossComputer()
         preds = [
-            PredictionResult(sample_id="x", task_outputs={"fluency": 1},
+            PredictionResult(sample_id="x", prompt="test_prompt",
+                             task_outputs={"fluency": 1},
                              raw_response='{"fluency": 1}'),
-            PredictionResult(sample_id="y", task_outputs={"fluency": 2},
+            PredictionResult(sample_id="y", prompt="test_prompt",
+                             task_outputs={"fluency": 2},
                              raw_response='{"fluency": 2}'),
         ]
         gts = [
@@ -934,7 +937,8 @@ class TestPE2GoldenLossOutput:
     def test_single_task_all_correct(self):
         comp = PE2LossComputer()
         preds = [
-            PredictionResult(sample_id="x", task_outputs={"fluency": 5},
+            PredictionResult(sample_id="x", prompt="test_prompt",
+                             task_outputs={"fluency": 5},
                              raw_response='{"fluency": 5}'),
         ]
         gts = [
@@ -953,6 +957,7 @@ class TestPE2GoldenLossOutput:
         comp = PE2LossComputer()
         preds = [
             PredictionResult(sample_id="x",
+                             prompt="test_prompt",
                              task_outputs={"fluency": 5, "coherence": 1},
                              raw_response='{}'),
         ]

@@ -13,6 +13,7 @@ from ..data_structures import (
     CombinedFeedback,
     DatasetSample,
     NumericFeedback,
+    PredictionResult,
     Task,
     TextGradient,
     TextualFeedback,
@@ -422,14 +423,14 @@ class GPOOptimizer(PromptOptimizer):
         Returns an absolute word count (int), not a percentage.
         """
         if warmup_steps > 0 and step < warmup_steps:
-            progress = (step + 1) / warmup_steps
-            current_step_size = initial_step_size * progress
+            progress: float = (step + 1) / warmup_steps
+            current_step_size: float = initial_step_size * progress
         else:
-            decay_start = warmup_steps
-            decay_length = max(1, total_steps - warmup_steps)
-            progress = min(1.0, (step - decay_start) / decay_length)
-            cosine_decay = 0.5 * (1 + np.cos(np.pi * progress))
-            current_step_size = (
+            decay_start: int = warmup_steps
+            decay_length: int = max(1, total_steps - warmup_steps)
+            progress: float = min(1.0, (step - decay_start) / decay_length)
+            cosine_decay: float = 0.5 * (1 + np.cos(np.pi * progress))
+            current_step_size: float = (
                 final_step_size + (initial_step_size - final_step_size) * cosine_decay
             )
 
@@ -441,12 +442,12 @@ class GPOOptimizer(PromptOptimizer):
         gradients: Dict[Task, List[TextGradient]],
         current_prompt: PromptTemplate,
         tasks: List[Task],
-        trajectory: Optional[Any] = None,
-        batch: Optional[Any] = None,
-        task_demonstrations: Optional[List[Any]] = None,
+        trajectory: Optional[PromptTrajectory] = None,
+        batch: Optional[Batch] = None,
+        task_demonstrations: Optional[List[DatasetSample]] = None,
         input_col_labels: Optional[Dict[str, str]] = None,
-        predictions: Optional[List[Any]] = None,
-        ground_truths: Optional[List[Any]] = None,
+        predictions: Optional[List[PredictionResult]] = None,
+        ground_truths: Optional[List[DatasetSample]] = None,
         use_textual_feedback: bool = False,
         optimizer_task_strategy: Optional[str] = None,
         warmup_steps: int = 0,
@@ -474,7 +475,7 @@ class GPOOptimizer(PromptOptimizer):
 
         step: int = batch.step
 
-        max_word_changes = self._calculate_step_size(
+        max_word_changes: int = self._calculate_step_size(
             step=step,
             warmup_steps=warmup_steps,
             total_steps=total_steps,
@@ -488,30 +489,30 @@ class GPOOptimizer(PromptOptimizer):
                     "[GPOOptimizer] trajectory_strategy='relevance' requires "
                     "'embed_fn' in kwargs (set by GPO._get_algorithm_context)."
                 )
-            query_embedding = embed_fn(instructions=current_prompt.instruction)
-            top_k_elements = trajectory.get_most_similar(
+            query_embedding: "np.ndarray" = embed_fn(instructions=current_prompt.instruction)
+            top_k_elements: List[TrajectoryElement] = trajectory.get_most_similar(
                 query_embedding=query_embedding,
                 limit=top_k_retrieve,
             )
         elif trajectory_strategy == "importance":
-            top_k_elements = trajectory.get_topk(limit=top_k_retrieve)
+            top_k_elements: List[TrajectoryElement] = trajectory.get_topk(limit=top_k_retrieve)
         else:
             raise ValueError(
                 f"[GPOOptimizer] Unknown trajectory_strategy={trajectory_strategy!r}. "
                 f"Must be 'relevance' or 'importance'."
             )
 
-        top_k_text = "\n".join([str(e) for e in top_k_elements])
+        top_k_text: str = "\n".join([str(e) for e in top_k_elements])
 
-        has_llm_gradients = use_textual_feedback and any(
+        has_llm_gradients: bool = use_textual_feedback and any(
             g.gradient_prompt is not None
             for grad_list in gradients.values()
             for g in grad_list
         )
 
-        gradient_section = ""
+        gradient_section: str = ""
         if has_llm_gradients:
-            gradient_text = self._format_gradients_for_meta_prompt(gradients)
+            gradient_text: str = self._format_gradients_for_meta_prompt(gradients)
             gradient_section = f"""
 Below are the **Gradients / Improvement suggestions** from the last step:
 {gradient_text}
@@ -520,24 +521,24 @@ Your primary goal is to incorporate the improvement suggestions above. You may m
 Preserve aspects that are working well, but remove or rewrite aspects that are causing errors.
 """
 
-        task_demos: List[Any] = (
+        task_demos: List[DatasetSample] = (
             task_demonstrations if task_demonstrations is not None else []
         )
         col_labels: Dict[str, str] = current_prompt.input_col_labels
-        demos_section = self._format_task_demonstrations(
+        demos_section: str = self._format_task_demonstrations(
             demonstrations=task_demos,
             tasks=tasks,
             input_col_labels=col_labels,
         )
 
-        example_instruction = ",\n".join(
+        example_instruction: str = ",\n".join(
             [
                 f'        "{task.task_name}": "Improved instruction for {task.task_name} based on all the things provided to you in this prompt."'
                 for task in tasks
             ]
         )
 
-        meta_prompt = f"""Your task is to write improved instructions to replace the current Instructions in the prompt template below.
+        meta_prompt: str = f"""Your task is to write improved instructions to replace the current Instructions in the prompt template below.
 
 The task LLM receives the following prompt template (the Instructions section is what you are optimizing):
 ---
@@ -582,8 +583,8 @@ The JSON structure should be:
         Raises:
             ValueError: If parsing fails
         """
-        task_names = [t.task_name for t in tasks]
-        result = extract_instructions_json(response, task_names=task_names)
+        task_names: List[str] = [t.task_name for t in tasks]
+        result: Dict[str, str] = extract_instructions_json(response, task_names=task_names)
         for task in tasks:
             if task.task_name not in result:
                 result[task.task_name] = task.task_instruction
@@ -602,7 +603,7 @@ The JSON structure should be:
         """
         formatted: List[str] = []
         for task, grad_list in gradients.items():
-            gtext = " ".join(g.gradient_text for g in grad_list)
+            gtext: str = " ".join(g.gradient_text for g in grad_list)
             formatted.append(f"Task {task.task_name}: {gtext}")
         return "\n".join(formatted)
 
@@ -622,7 +623,7 @@ The JSON structure should be:
         if len(demonstrations) == 0:
             return ""
 
-        lines = [
+        lines: List[str] = [
             "The following exemplars show how the prompt is applied to real data. "
             "The input is what the task LLM receives (after the prompt), and the "
             "output is the expected correct answer.",
@@ -632,10 +633,10 @@ The JSON structure should be:
             lines.append(f"Example {i}:")
             lines.append("  Input:")
             for col, val in demo.inputs.items():
-                label = input_col_labels.get(col, col)
+                label: str = input_col_labels.get(col, col)
                 lines.append(f"    {label}: {val}")
             lines.append("  Expected output:")
-            gt_parts = []
+            gt_parts: List[str] = []
             for task in tasks:
                 gt_val = demo.ground_truths.get(task.task_name)
                 if gt_val is not None:
@@ -667,13 +668,13 @@ class GPOGradientComputer(GradientComputer):
         feedbacks: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]],
         prompt_template: PromptTemplate,
         tasks: List[Task],
-        llm_pool: Any,
+        llm_pool: Any,  # LLMPool protocol; see types.py
         gradient_batch_size: int,
         verbosity: int = 1,
         *,
         use_textual_feedback: bool = False,
-        predictions: Optional[List[Any]] = None,
-        ground_truths: Optional[List[Any]] = None,
+        predictions: Optional[List[PredictionResult]] = None,
+        ground_truths: Optional[List[DatasetSample]] = None,
         input_col_labels: Optional[Dict[str, str]] = None,
         gradient_task_strategy: Optional[str] = None,
         **kwargs: Any,
@@ -709,15 +710,15 @@ class GPOGradientComputer(GradientComputer):
         GPOOptimizer checks ``has_llm_gradients`` and omits the gradient
         section when all gradients have ``gradient_prompt is None``).
         """
-        result = {}
+        result: Dict[Task, List[TextGradient]] = {}
         for task, feedback_list in feedbacks.items():
-            scores = []
+            scores: List[str] = []
             for fb in feedback_list:
                 if isinstance(fb, NumericFeedback):
                     scores.append(f"{fb.metric_name}: {fb.value:.4f}")
 
             if len(scores) > 0:
-                gradient = TextGradient(
+                gradient: TextGradient = TextGradient(
                     task_name=task.task_name,
                     gradient_text=f"Average scores: {', '.join(scores)}",
                     based_on_feedbacks=[],
@@ -739,23 +740,23 @@ class GPOGradientComputer(GradientComputer):
         verbosity: int,
     ) -> Dict[Task, List[TextGradient]]:
         """Hybrid mode: use LLM to generate textual gradients from combined feedback."""
-        result = {}
+        result: Dict[Task, List[TextGradient]] = {}
 
         for task, feedback_list in feedbacks.items():
             if len(feedback_list) == 0:
                 result[task] = []
                 continue
 
-            combined_feedbacks = self._combine_feedbacks_by_samples(
+            combined_feedbacks: List[CombinedFeedback] = self._combine_feedbacks_by_samples(
                 feedbacks=feedback_list, task=task
             )
-            feedback_batches = self._batch_combined_feedbacks(
+            feedback_batches: List[List[CombinedFeedback]] = self._batch_combined_feedbacks(
                 feedbacks=combined_feedbacks, batch_size=gradient_batch_size
             )
 
-            prompts = []
+            prompts: List[str] = []
             for fb_batch in feedback_batches:
-                grad_prompt = self._build_gradient_prompt(
+                grad_prompt: str = self._build_gradient_prompt(
                     feedbacks=fb_batch,
                     task=task,
                     prompt_template=prompt_template,
@@ -763,23 +764,23 @@ class GPOGradientComputer(GradientComputer):
                 )
                 prompts.append(grad_prompt)
 
-            gradients = []
+            gradients: List[TextGradient] = []
             if len(prompts) > 0:
                 try:
                     prompts = apply_prompt_suffix(prompts, llm_pool)
-                    responses = llm_pool.call_llm_batch(
+                    responses: List[str] = llm_pool.call_llm_batch(
                         prompts=prompts, verbosity=verbosity
                     ).result(timeout=promptmoo_config.defaults.batch_invocation_timeout)
 
                     for fb_batch, prompt, response in zip(
                         feedback_batches, prompts, responses
                     ):
-                        feedback_ids = []
+                        feedback_ids: List[str] = []
                         for combined_fb in fb_batch:
                             if len(combined_fb.aggregated_from_samples) > 0:
                                 feedback_ids.extend(combined_fb.aggregated_from_samples)
 
-                        gradient = TextGradient(
+                        gradient: TextGradient = TextGradient(
                             task_name=task.task_name,
                             gradient_text=response,
                             based_on_feedbacks=feedback_ids,
@@ -820,7 +821,7 @@ class GPOGradientComputer(GradientComputer):
         sample_groups: Dict[frozenset, Dict[str, List]] = {}
 
         for fb in feedbacks:
-            sample_key = frozenset(fb.aggregated_from_samples)
+            sample_key: frozenset = frozenset(fb.aggregated_from_samples)
 
             if sample_key not in sample_groups:
                 sample_groups[sample_key] = {
@@ -835,7 +836,7 @@ class GPOGradientComputer(GradientComputer):
                 sample_groups[sample_key]["textual"].append(fb)
 
         # Create CombinedFeedback objects
-        combined = []
+        combined: List[CombinedFeedback] = []
         for sample_key, group in sample_groups.items():
             combined.append(
                 CombinedFeedback(
@@ -866,7 +867,7 @@ class GPOGradientComputer(GradientComputer):
         if batch_size <= 0:
             return [feedbacks]
 
-        batches = []
+        batches: List[List[CombinedFeedback]] = []
         for i in range(0, len(feedbacks), batch_size):
             batches.append(feedbacks[i : i + batch_size])
         return batches
@@ -894,9 +895,9 @@ class GPOGradientComputer(GradientComputer):
         Returns:
             A string prompt for gradient generation
         """
-        feedback_sections = []
+        feedback_sections: List[str] = []
         for i, combined_fb in enumerate(feedbacks, 1):
-            section_lines = [
+            section_lines: List[str] = [
                 f"Batch {i} (samples: {', '.join(combined_fb.aggregated_from_samples)}):"
             ]
             for nf in combined_fb.numeric_feedbacks:
@@ -912,7 +913,7 @@ class GPOGradientComputer(GradientComputer):
                 section_lines.append("  (no feedback)")
             feedback_sections.append("\n".join(section_lines))
 
-        prompt = f"""You are optimizing the task: {task.task_name}
+        prompt: str = f"""You are optimizing the task: {task.task_name}
 
 Current prompt template:
 {prompt_template.render_instructions()}
