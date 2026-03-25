@@ -204,6 +204,7 @@ class ObservabilityManager(Typed):
                 },
                 f,
                 indent=2,
+                default=str,
             )
 
     # ------------------------------------------------------------------

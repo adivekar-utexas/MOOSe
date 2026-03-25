@@ -50,9 +50,171 @@ result = obj.my_function(param1="value", param2=42, param3=True)
 - Use `-> None` for functions that return no value (side-effect functions, lifecycle hooks)
 - Use `-> NoReturn` ONLY for functions that genuinely never return (unconditional `raise`, `sys.exit()`, infinite loops)
 - Include type hints for class attributes and instance variables
-- Never use bare `Any` without a good reason — prefer specific types
 - **Prefer `morphic.Typed` over `TypedDict`** for structured data. `TypedDict` is a fallback for cases where `Typed` cannot be used (e.g., dicts that must remain plain `dict` for JSON serialization to a third-party API, or when the consuming code expects a raw dict, not a model). When you control both producer and consumer, use `Typed`.
 - **`Protocol` is for function parameters and call-site typing, NOT for Pydantic/Typed field types.** Pydantic v2 validates Protocol fields with `isinstance()` at construction time, which (a) rejects `None` for non-Optional fields even in tests that don't exercise the field, and (b) fails on proxy objects that use `__getattr__`-based dynamic dispatch (e.g., Concurry `Worker` proxies) because Python's `isinstance` Protocol check inspects the type's `__dict__` and MRO, not dynamic attributes. Declare such fields as `Any` and document the duck-typed contract in a comment referencing the Protocol class. The Protocol provides type safety at *call sites* (IDE autocomplete, static analysis); Pydantic field validation is the wrong enforcement point.
+
+#### Strict `Any` Ban (CRITICAL)
+
+**`Any` is as good as no typing.** Using `Any` removes the entire reason to use Morphic Typed, Pydantic, and type hints. It tells neither the reader nor the type checker what the value actually is. LLM coding assistants produce `Any` reflexively because it silences type errors without solving them.
+
+**`Any` is ONLY acceptable in these specific situations:**
+
+| Situation | Why `Any` is acceptable | Example |
+|---|---|---|
+| **Pydantic/Typed fields for duck-typed workers** | Pydantic's `isinstance()` validation rejects Concurry `WorkerProxy` proxy objects; the Protocol cannot be used as a field type. | `task_llm: Any  # LLMPool protocol; see types.py` |
+| **`_serialize_value`-style functions** | Serialization functions that genuinely accept any Python object. | `def _serialize_value(value: Any) -> Any:` |
+| **`Dict[str, Any]` for genuinely heterogeneous dicts** | When the dict's values are mixed types by design (JSON payloads, config dicts, serialized model_dump output). | `run_config: Dict[str, Any]` |
+| **`**kwargs: Any`** | Catch-all for pass-through kwargs to parent classes or third-party libraries. | `**kwargs: Any` |
+| **`PrivateAttr` for opaque runtime handles** | Locks, queues, processes, embedding models — objects from external libraries whose type is complex or private. | `_embedding_model: Optional[Any] = PrivateAttr(default=None)` |
+
+**`Any` is NEVER acceptable in these situations:**
+
+| Situation | What to use instead | Example fix |
+|---|---|---|
+| **Function parameters where you know the type** | Use the actual type. | `predictions: Optional[List[PredictionResult]]` not `predictions: Optional[List[Any]]` |
+| **Return types where you know the type** | Use the actual type. | `-> Dict[Task, List[TextGradient]]` not `-> Dict[Task, List[Any]]` |
+| **List/Dict generic parameters** | Spell out the element type. | `List[DatasetSample]` not `List[Any]` |
+| **Forward references within the same package** | Use string annotations or fix import ordering. See the Forward References rule below. | `new_prompt: "PromptTemplate"` not `new_prompt: Any` |
+| **Component config dicts like `loss_computer: Dict[str, Any]`** | These are acceptable as `Dict[str, Any]` because they are genuinely heterogeneous config dicts resolved by the Registry at runtime. But parameters extracted FROM these dicts into function signatures must be typed precisely. | |
+
+**The test is simple:** when you write `Any`, ask: **"Do I know what type this actually is at runtime?"** If yes, write that type. If you are writing `Any` to avoid an import or to silence a type error, fix the import or the type error instead.
+
+❌ Bad (known types hidden behind `Any`):
+```python
+def compute(
+    self,
+    feedbacks: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]],
+    prompt_template: PromptTemplate,
+    tasks: List[Task],
+    llm_pool: Any,              # ← OK: duck-typed worker proxy
+    gradient_batch_size: int,
+    verbosity: int = 1,
+    *,
+    predictions: Optional[List[Any]] = None,      # ❌ These are PredictionResult
+    ground_truths: Optional[List[Any]] = None,     # ❌ These are DatasetSample
+    trajectory: Optional[Any] = None,              # ❌ This is PromptTrajectory
+    batch: Optional[Any] = None,                   # ❌ This is Batch
+    task_demonstrations: Optional[List[Any]] = None,  # ❌ These are DatasetSample
+) -> Dict[Task, List[TextGradient]]:
+```
+
+✅ Good (actual types everywhere they are known):
+```python
+def compute(
+    self,
+    feedbacks: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]],
+    prompt_template: PromptTemplate,
+    tasks: List[Task],
+    llm_pool: Any,              # LLMPool protocol; see types.py
+    gradient_batch_size: int,
+    verbosity: int = 1,
+    *,
+    predictions: Optional[List[PredictionResult]] = None,
+    ground_truths: Optional[List[DatasetSample]] = None,
+    trajectory: Optional[PromptTrajectory] = None,
+    batch: Optional[Batch] = None,
+    task_demonstrations: Optional[List[DatasetSample]] = None,
+) -> Dict[Task, List[TextGradient]]:
+```
+
+#### No `Any` for Forward References (CRITICAL)
+
+**Never use `Any` as a workaround for forward references.** This is the single most common source of gratuitous `Any` in the codebase. It defeats the entire purpose of Morphic Typed — if the field is typed `Any`, Pydantic cannot validate it, the IDE cannot autocomplete it, and the reader does not know what it holds.
+
+**Forward references within the same file:** Use a string annotation (`"ClassName"`) or add `from __future__ import annotations` at the top of the file.
+
+**Forward references across files:** Fix the import ordering. In a well-structured package, there should be no circular imports. The dependency graph flows one way: `data_structures.py` depends on nothing internal, `metrics.py` depends on `data_structures.py`, `prompt_template_utils.py` depends on `data_structures.py`, etc. If module A needs a type from module B and module B needs a type from module A, the modules need restructuring — either extract the shared type into a lower-level module, or merge the files.
+
+❌ Bad (using `Any` to avoid importing a type from another module):
+```python
+class OptimizerResult(Typed):
+    new_prompt: Any  # PromptTemplate (Any required: forward ref)
+    meta_prompt: str
+    raw_response: str
+
+class NumericFeedback(Typed):
+    metric: Any  # Metric instance (Any: forward ref)
+
+class AlgoMetricSeries(Typed):
+    run_ctx: Any  # SingleRunContext (Any: forward ref)
+```
+
+✅ Good (import the type and use it directly):
+```python
+from prompt_moo.prompt_template_utils import PromptTemplate
+from prompt_moo.metrics import Metric
+from prompt_moo.context_manager import SingleRunContext
+
+class OptimizerResult(Typed):
+    new_prompt: PromptTemplate
+    meta_prompt: str
+    raw_response: str
+
+class NumericFeedback(Typed):
+    metric: Metric
+
+class AlgoMetricSeries(Typed):
+    run_ctx: SingleRunContext
+```
+
+✅ Also good (string annotation when the type is defined later in the same file):
+```python
+class OptimizerResult(Typed):
+    new_prompt: "PromptTemplate"
+    meta_prompt: str
+```
+
+**If adding the import creates a circular dependency, that is a bug in the module structure.** Fix the structure (extract the shared type into a leaf module) instead of papering over it with `Any`.
+
+#### Type-Annotate All Intermediate Variables (CRITICAL)
+
+**Every local variable MUST have a type annotation the first time it is assigned.** If the variable later changes type (which should be rare), annotate the re-assignment. This applies even when the type is "obvious" from the right-hand side.
+
+**Why this matters:**
+
+1. **Readability.** A reader scanning a 200-line function can see `feedbacks: Dict[Task, List[NumericFeedback]] = {}` and immediately know the shape. Without the annotation, they must trace through the loop body to figure out what gets put into `feedbacks`.
+2. **Refactoring safety.** When you change the return type of a called function, annotated variables produce immediate type errors at every downstream usage. Unannotated variables silently propagate the wrong type.
+3. **LLM code generation.** When an LLM reads your function to extend it, explicit types on every variable tell it exactly what data is available. Without annotations, it guesses — and guesses wrong.
+
+❌ Bad (no annotations on intermediates):
+```python
+batch_sample_ids = {s.sample_id for s in batch.samples}
+
+shuffled = data.sample(frac=1, random_state=step).reset_index(drop=True)
+
+pred_map = {p.sample_id: p for p in preds}
+input_map = {s.sample_id: s for s in inputs}
+
+scores = [fb.value for fb in feedback_list if isinstance(fb, NumericFeedback)]
+```
+
+✅ Good (every variable annotated at first assignment):
+```python
+batch_sample_ids: Set[str] = {s.sample_id for s in batch.samples}
+
+shuffled: pd.DataFrame = data.sample(frac=1, random_state=step).reset_index(drop=True)
+
+pred_map: Dict[str, PredictionResult] = {p.sample_id: p for p in preds}
+input_map: Dict[str, DatasetSample] = {s.sample_id: s for s in inputs}
+
+scores: List[float] = [fb.value for fb in feedback_list if isinstance(fb, NumericFeedback)]
+```
+
+**Loop variables** in `for` loops should be annotated when the iterable's element type is not obvious:
+
+```python
+# Obvious (iterating a List[Task]) — annotation optional but encouraged:
+for task in self.tasks:
+    ...
+
+# Not obvious (iterating dict items, zip, enumerate) — annotation required:
+for task_name, feedbacks in feedback_dict.items():
+    task_name: str
+    feedbacks: List[NumericFeedback]
+    ...
+```
+
+**This rule has no exceptions.** Annotate every intermediate variable. The cost is a few extra characters per line. The benefit is that every function reads like a specification of the data flowing through it.
 
 ❌ Bad (lowercase generics, pipe unions):
 ```python

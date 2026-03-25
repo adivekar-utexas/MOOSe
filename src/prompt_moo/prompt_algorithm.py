@@ -271,6 +271,11 @@ class PromptAlgorithm(Typed, Registry, ABC):
                     new_prompt=new_prompt,
                     meta_prompt=best_meta_prompt,
                     optimizer_response=best_raw_response,
+                    num_candidates_attempted=max(1, self.num_candidates),
+                    num_candidates_succeeded=len(candidate_prompts)
+                    if candidate_prompts is not None
+                    else 1,
+                    candidate_scores=candidate_scores,
                 )
 
                 accepted = self._should_accept_prompt_update(
@@ -278,6 +283,10 @@ class PromptAlgorithm(Typed, Registry, ABC):
                     new_prompt=new_prompt,
                     step=step,
                     observer=observer,
+                )
+                observer.record(
+                    key="prompt_accepted",
+                    value=accepted,
                 )
                 if not accepted:
                     new_prompt = current_prompt
@@ -496,21 +505,33 @@ class PromptAlgorithm(Typed, Registry, ABC):
         initial_prompt: PromptTemplate,
         start_step: int,
     ) -> Dict[str, Any]:
-        return {
-            "algorithm": self.__class__.__name__,
-            "task_predictor": self.task_predictor,
-            "loss_computer": self.loss_computer,
-            "gradient_computer": self.gradient_computer,
-            "prompt_optimizer": self.prompt_optimizer,
-            "steps": self.steps,
-            "batch_size": self.batch_size,
-            "loss_batch_size": self.loss_batch_size,
-            "gradient_batch_size": self.gradient_batch_size,
-            "eval_every": self.eval_every,
-            "tasks": [t.model_dump() for t in self.tasks],
-            "initial_prompt": initial_prompt.render_instructions(),
-            "start_step": start_step,
-        }
+        llm_field_names = {"task_llm", "optimizer_llm", "gradient_llm", "loss_llm"}
+        algo_config = self.model_dump(exclude=llm_field_names)
+
+        def _make_json_safe(value: Any) -> Any:
+            if value is None or isinstance(value, (bool, int, float, str)):
+                return value
+            if isinstance(value, dict):
+                return {str(k): _make_json_safe(v) for k, v in value.items()}
+            if isinstance(value, (list, tuple)):
+                return [_make_json_safe(v) for v in value]
+            return repr(value)
+
+        algo_config = _make_json_safe(algo_config)
+        algo_config["algo_name"] = self.__class__.__name__
+        algo_config["initial_prompt"] = initial_prompt.render_instructions()
+        algo_config["start_step"] = start_step
+
+        llm_models = {}
+        for role in llm_field_names:
+            worker = getattr(self, role, None)
+            if worker is not None:
+                llm_models[role] = getattr(worker, "model_name", type(worker).__name__)
+            else:
+                llm_models[role] = None
+        algo_config["llm_models"] = llm_models
+
+        return algo_config
 
     @staticmethod
     def _record_batch(
@@ -584,6 +605,9 @@ class PromptAlgorithm(Typed, Registry, ABC):
         new_prompt: PromptTemplate,
         meta_prompt: Optional[str],
         optimizer_response: Optional[str],
+        num_candidates_attempted: int,
+        num_candidates_succeeded: int,
+        candidate_scores: Optional[List[Dict[Task, List[NumericFeedback]]]] = None,
     ) -> None:
         observer.write_file(
             relative_path=f"prompts/step_{step}_old.txt",
@@ -603,6 +627,17 @@ class PromptAlgorithm(Typed, Registry, ABC):
                 relative_path=f"prompts/step_{step}_optimizer_response.txt",
                 content=optimizer_response,
             )
+
+        serialized_candidate_scores = None
+        if candidate_scores is not None:
+            serialized_candidate_scores = [
+                {
+                    task.task_name: [fb.model_dump() for fb in fbs]
+                    for task, fbs in cs.items()
+                }
+                for cs in candidate_scores
+            ]
+
         observer.record(
             key="prompt_update",
             value={
@@ -610,7 +645,6 @@ class PromptAlgorithm(Typed, Registry, ABC):
                 "new_prompt_file": f"prompts/step_{step}_new.txt",
                 "old_instruction": old_prompt.instruction,
                 "new_instruction": new_prompt.instruction,
-                "instructions_changed": new_prompt.instruction,
                 "meta_prompt": meta_prompt,
                 "optimizer_response": optimizer_response,
                 "meta_prompt_file": f"prompts/step_{step}_meta_prompt.txt"
@@ -619,6 +653,9 @@ class PromptAlgorithm(Typed, Registry, ABC):
                 "optimizer_response_file": f"prompts/step_{step}_optimizer_response.txt"
                 if optimizer_response is not None
                 else None,
+                "num_candidates_attempted": num_candidates_attempted,
+                "num_candidates_succeeded": num_candidates_succeeded,
+                "candidate_scores": serialized_candidate_scores,
             },
         )
 
@@ -640,7 +677,6 @@ class PromptAlgorithm(Typed, Registry, ABC):
         This lives on the algorithm (not the observer) because it knows the
         shape of PredictionResult and DatasetSample.
         """
-        prompt: str = results["task_prompt"]
         preds = results["prompt_predictions"]
         inputs = results["dataset_inputs"]
 
@@ -659,15 +695,17 @@ class PromptAlgorithm(Typed, Registry, ABC):
             row = {
                 "step": step,
                 "sample_id": sid,
-                "task_prompt": prompt,
+                "prompt": pred_obj.prompt,
+                "raw_response": pred_obj.raw_response,
+                "parser_error": pred_obj.parser_error,
                 "inputs": sample.inputs,
-                "prediction_score": pred_obj.raw_response,
             }
             row.update(ground_truth_flat)
             row.update(pred_flat)
             flattened.append(row)
 
         dataframe = pd.DataFrame(flattened)
+        num_parse_failures = int(dataframe["parser_error"].notna().sum())
         output_path = observer.write_parquet(
             relative_path=f"eval_step_{step}.parquet",
             dataframe=dataframe,
@@ -676,6 +714,8 @@ class PromptAlgorithm(Typed, Registry, ABC):
             key="evaluation",
             value={
                 "step": step,
+                "num_samples": len(flattened),
+                "num_parse_failures": num_parse_failures,
                 "results_file": output_path,
             },
         )
@@ -932,9 +972,10 @@ class PromptAlgorithm(Typed, Registry, ABC):
             Batch object with samples
         """
         # Shuffle with step as seed for reproducibility
-        shuffled = data.sample(frac=1, random_state=abs(int(step))).reset_index(
-            drop=True
-        )
+        shuffled = data.sample(
+            frac=1,
+            random_state=abs(int(step)),
+        ).reset_index(drop=True)
         batch_data = shuffled if full else shuffled.head(self.batch_size)
 
         samples = []
@@ -990,9 +1031,10 @@ class PromptAlgorithm(Typed, Registry, ABC):
 
         batch_sample_ids = {s.sample_id for s in batch.samples}
 
-        shuffled = data.sample(frac=1, random_state=step + 10_000).reset_index(
-            drop=True
-        )
+        shuffled = data.sample(
+            frac=1,
+            random_state=abs(int(step)),
+        ).reset_index(drop=True)
 
         demos: List[DatasetSample] = []
         for idx, row in shuffled.iterrows():
@@ -1028,16 +1070,19 @@ class PromptAlgorithm(Typed, Registry, ABC):
             step: Current step number
 
         Returns:
-            Dict with task_prompt, prompt_predictions, dataset_inputs
+            Dict with prompt_predictions, dataset_inputs
         """
         # Default implementation: return empty dict
         # Subclasses can override for actual evaluation
         test_data = dataset.test()
         test_batch = self._sample_batch(
-            data=test_data, dataset=dataset, step=step, full=True
+            data=test_data,
+            dataset=dataset,
+            step=step,
+            full=True,
         )
 
-        predictor = TaskPredictor.of(self.task_predictor["name"])
+        predictor: TaskPredictor = TaskPredictor.of(self.task_predictor["name"])
         if self.verbosity >= 2:
             print(
                 f"Evaluating {len(test_batch.samples)} samples using {self.task_predictor['name']} predictor"
@@ -1058,7 +1103,6 @@ class PromptAlgorithm(Typed, Registry, ABC):
             print(f"Generated {len(predictions)} predictions.")
 
         return {
-            "task_prompt": prompt.render_instructions(),
             "prompt_predictions": predictions,
             "dataset_inputs": test_batch.samples,
         }

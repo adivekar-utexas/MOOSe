@@ -63,21 +63,25 @@ def _make_predictions_and_gts():
     preds = [
         PredictionResult(
             sample_id="s0",
+            prompt="test_prompt",
             task_outputs={"fluency": 3, "coherence": 2},
             raw_response='{"fluency": 3, "coherence": 2}',
         ),
         PredictionResult(
             sample_id="s1",
+            prompt="test_prompt",
             task_outputs={"fluency": 5, "coherence": 5},
             raw_response='{"fluency": 5, "coherence": 5}',
         ),
         PredictionResult(
             sample_id="s2",
+            prompt="test_prompt",
             task_outputs={"fluency": 2, "coherence": 4},
             raw_response='{"fluency": 2, "coherence": 4}',
         ),
         PredictionResult(
             sample_id="s3",
+            prompt="test_prompt",
             task_outputs={"fluency": 4, "coherence": 3},
             raw_response='{"fluency": 4, "coherence": 3}',
         ),
@@ -394,6 +398,7 @@ class TestPE2HardNegativeSampling:
         preds = [
             PredictionResult(
                 sample_id="s0",
+                prompt="test_prompt",
                 task_outputs={"fluency": 4},
                 raw_response='{"fluency": 4}',
             ),
@@ -468,6 +473,7 @@ class TestPE2HardNegativeSampling:
         preds = [
             PredictionResult(
                 sample_id="s0",
+                prompt="test_prompt",
                 task_outputs={"fluency": 3},
                 raw_response='{"fluency": 3}',
             ),
@@ -770,6 +776,7 @@ def _make_minimal_data():
     preds = [
         PredictionResult(
             sample_id="g0",
+            prompt="test_prompt",
             task_outputs={"fluency": 3},
             raw_response='{"fluency": 3}',
         ),
@@ -827,11 +834,11 @@ class TestPE2GoldenExampleFormatting:
         comp = PE2GradientComputer()
         preds = [
             PredictionResult(
-                sample_id="a", task_outputs={"fluency": 3},
+                sample_id="a", prompt="test_prompt", task_outputs={"fluency": 3},
                 raw_response='{"fluency": 3}',
             ),
             PredictionResult(
-                sample_id="b", task_outputs={"fluency": 5},
+                sample_id="b", prompt="test_prompt", task_outputs={"fluency": 5},
                 raw_response='{"fluency": 5}',
             ),
         ]
