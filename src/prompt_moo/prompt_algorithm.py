@@ -62,6 +62,16 @@ class PromptAlgorithm(Typed, Registry, ABC):
     optimizer_llm: Any
     loss_llm: Optional[Any] = None
 
+    # Per-role LLM temperatures.  These are algorithm hyperparameters: changing
+    # them produces different experimental results (low temperature = deterministic
+    # task predictions; high temperature = creative optimizer suggestions).
+    # ``None`` means "defer to promptmoo_config.defaults.*_temperature" at LLM
+    # creation time.  Subclasses override with paper-sourced values.
+    task_llm_temperature: Optional[float] = Field(default=None, ge=0.0, le=2.0)
+    optimizer_llm_temperature: Optional[float] = Field(default=None, ge=0.0, le=2.0)
+    gradient_llm_temperature: Optional[float] = Field(default=None, ge=0.0, le=2.0)
+    loss_llm_temperature: Optional[float] = Field(default=None, ge=0.0, le=2.0)
+
     # Training hyperparameters
     steps: int
     batch_size: int
