@@ -8,7 +8,7 @@ from abc import ABC, abstractmethod
 from collections import OrderedDict
 from typing import Any, ClassVar, Dict, List, Optional, Union
 
-from morphic import Registry, Typed
+from morphic import Registry, Typed, validate
 from morphic.typed import format_exception_msg
 
 from .config import promptmoo_config
@@ -21,7 +21,7 @@ from .data_structures import (
     TextualFeedback,
 )
 from .llm_utils import apply_prompt_suffix
-from .prompt_template_utils import PromptTemplate
+from .prompt_template import PromptTemplate
 
 # Export validator for use when creating LLM pools
 __all__ = [
@@ -125,6 +125,7 @@ class StandardGradientComputer(GradientComputer):
 
     aliases = ["standard", "default"]
 
+    @validate
     def compute(
         self,
         feedbacks: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]],
@@ -167,9 +168,11 @@ class StandardGradientComputer(GradientComputer):
                 continue
 
             # Batch feedbacks for gradient computation
-            feedback_batches: List[List[Union[NumericFeedback, TextualFeedback]]] = self._batch_feedbacks(
-                feedbacks=feedback_list,
-                batch_size=gradient_batch_size,
+            feedback_batches: List[List[Union[NumericFeedback, TextualFeedback]]] = (
+                self._batch_feedbacks(
+                    feedbacks=feedback_list,
+                    batch_size=gradient_batch_size,
+                )
             )
 
             # Build all gradient prompts first

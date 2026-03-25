@@ -20,18 +20,29 @@ from prompt_moo.metrics import Metric
 
 
 TASKS = [
-    Task(task_name="fluency", task_description="Evaluate fluency",
-         task_instruction="Rate fluency from 1 to 5.", gt_col="fluency"),
-    Task(task_name="consistency", task_description="Evaluate consistency",
-         task_instruction="Rate consistency from 1 to 5.", gt_col="consistency"),
+    Task(
+        task_name="fluency",
+        task_description="Evaluate fluency",
+        task_instruction="Rate fluency from 1 to 5.",
+        gt_col="fluency",
+    ),
+    Task(
+        task_name="consistency",
+        task_description="Evaluate consistency",
+        task_instruction="Rate consistency from 1 to 5.",
+        gt_col="consistency",
+    ),
 ]
 TASK_LOSSES = {"fluency": "accuracy", "consistency": "accuracy"}
 
 
-def _fb(*, task: str, metric: str, value: float, **metric_kwargs: Any) -> NumericFeedback:
+def _fb(
+    *, task: str, metric: str, value: float, **metric_kwargs: Any
+) -> NumericFeedback:
     metric_cls = Metric.get_subclass(metric)
     return NumericFeedback(
-        task_name=task, metric=metric_cls(value=value, **metric_kwargs),
+        task_name=task,
+        metric=metric_cls(value=value, **metric_kwargs),
         aggregated_from_samples=[],
     )
 
@@ -83,10 +94,9 @@ class TestCandidateRankingScore:
             TASKS[0]: [_fb(task="fluency", metric="accuracy", value=0.40)],
             TASKS[1]: [_fb(task="consistency", metric="accuracy", value=0.30)],
         }
-        assert (
-            PromptAlgorithm._candidate_ranking_score(scores_good)
-            > PromptAlgorithm._candidate_ranking_score(scores_bad)
-        )
+        assert PromptAlgorithm._candidate_ranking_score(
+            scores_good
+        ) > PromptAlgorithm._candidate_ranking_score(scores_bad)
 
     def test_lower_loss_candidate_wins(self):
         scores_good = {
@@ -95,10 +105,9 @@ class TestCandidateRankingScore:
         scores_bad = {
             TASKS[0]: [_fb(task="fluency", metric="lce", value=3.0, num_classes=5)],
         }
-        assert (
-            PromptAlgorithm._candidate_ranking_score(scores_good)
-            > PromptAlgorithm._candidate_ranking_score(scores_bad)
-        )
+        assert PromptAlgorithm._candidate_ranking_score(
+            scores_good
+        ) > PromptAlgorithm._candidate_ranking_score(scores_bad)
 
 
 class TestMultiCandidateDefaults:
@@ -106,26 +115,48 @@ class TestMultiCandidateDefaults:
 
     def test_opro_default_8(self):
         opro = OPRO(
-            task_llm=None, optimizer_llm=None, tasks=TASKS, steps=1,
-            batch_size=2, loss_batch_size=2, gradient_batch_size=2,
-            eval_every=1, name="t", task_losses=TASK_LOSSES,
+            task_llm=None,
+            optimizer_llm=None,
+            tasks=TASKS,
+            steps=1,
+            batch_size=2,
+            loss_batch_size=2,
+            gradient_batch_size=2,
+            eval_every=1,
+            name="t",
+            task_losses=TASK_LOSSES,
         )
         assert opro.num_candidates == 8
 
     def test_gpo_default_8(self):
         gpo = GPO(
-            task_llm=None, optimizer_llm=None, tasks=TASKS, steps=1,
-            batch_size=2, loss_batch_size=2, gradient_batch_size=2,
-            eval_every=1, name="t", task_losses=TASK_LOSSES,
+            task_llm=None,
+            optimizer_llm=None,
+            tasks=TASKS,
+            steps=1,
+            batch_size=2,
+            loss_batch_size=2,
+            gradient_batch_size=2,
+            eval_every=1,
+            name="t",
+            task_losses=TASK_LOSSES,
         )
         assert gpo.num_candidates == 8
 
     def test_textgrad_default_1(self):
         tg = TextGrad(
-            task_llm=None, optimizer_llm=None, loss_llm=None,
-            gradient_llm=None, tasks=TASKS, steps=1,
-            batch_size=2, loss_batch_size=1, gradient_batch_size=1,
-            eval_every=1, name="t", validation_metric="accuracy",
+            task_llm=None,
+            optimizer_llm=None,
+            loss_llm=None,
+            gradient_llm=None,
+            tasks=TASKS,
+            steps=1,
+            batch_size=2,
+            loss_batch_size=1,
+            gradient_batch_size=1,
+            eval_every=1,
+            name="t",
+            validation_metric="accuracy",
         )
         assert tg.num_candidates == 1
 

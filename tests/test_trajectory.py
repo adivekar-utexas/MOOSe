@@ -28,12 +28,16 @@ from prompt_moo.prompt_trajectory import (
 
 
 def _fb(
-    *, task: str = "t", metric: str = "accuracy",
-    value: float = 0.5, **metric_kwargs: Any,
+    *,
+    task: str = "t",
+    metric: str = "accuracy",
+    value: float = 0.5,
+    **metric_kwargs: Any,
 ) -> NumericFeedback:
     metric_cls = Metric.get_subclass(metric)
     return NumericFeedback(
-        task_name=task, metric=metric_cls(value=value, **metric_kwargs),
+        task_name=task,
+        metric=metric_cls(value=value, **metric_kwargs),
         aggregated_from_samples=[],
     )
 
@@ -41,6 +45,7 @@ def _fb(
 # =====================================================================
 # NumericFeedback.normalized_score
 # =====================================================================
+
 
 class TestNormalizedScore:
     def test_maximize_returns_value(self):
@@ -65,6 +70,7 @@ class TestNormalizedScore:
 # =====================================================================
 # NumericFeedback.to_score_str
 # =====================================================================
+
 
 class TestToScoreStr:
     def test_accuracy_50_percent(self):
@@ -102,24 +108,31 @@ class TestToScoreStr:
 # TrajectoryElement.ranking_key
 # =====================================================================
 
-class TestRankingKeyComprehensive:
 
+class TestRankingKeyComprehensive:
     def test_empty_numeric_scores(self):
-        elem = TrajectoryElement(instruction_label="Instruction",
-            instructions="x", numeric_scores={}, text_gradients=[],
+        elem = TrajectoryElement(
+            instruction_label="Instruction",
+            instructions="x",
+            numeric_scores={},
+            text_gradients=[],
         )
         key = elem.ranking_key(metric_priority=["accuracy"])
         assert key == (0.0,)
 
     def test_empty_numeric_scores_multi_metric(self):
-        elem = TrajectoryElement(instruction_label="Instruction",
-            instructions="x", numeric_scores={}, text_gradients=[],
+        elem = TrajectoryElement(
+            instruction_label="Instruction",
+            instructions="x",
+            numeric_scores={},
+            text_gradients=[],
         )
         key = elem.ranking_key(metric_priority=["accuracy", "f1"])
         assert key == (0.0, 0.0)
 
     def test_single_task_single_metric(self):
-        elem = TrajectoryElement(instruction_label="Instruction",
+        elem = TrajectoryElement(
+            instruction_label="Instruction",
             instructions="x",
             numeric_scores={"t": [_fb(value=0.80)]},
             text_gradients=[],
@@ -127,7 +140,8 @@ class TestRankingKeyComprehensive:
         assert elem.ranking_key(metric_priority=["accuracy"]) == pytest.approx((0.80,))
 
     def test_single_task_minimize(self):
-        elem = TrajectoryElement(instruction_label="Instruction",
+        elem = TrajectoryElement(
+            instruction_label="Instruction",
             instructions="x",
             numeric_scores={"t": [_fb(metric="lce", num_classes=5, value=1.5)]},
             text_gradients=[],
@@ -135,7 +149,8 @@ class TestRankingKeyComprehensive:
         assert elem.ranking_key(metric_priority=["lce"]) == pytest.approx((-1.5,))
 
     def test_two_tasks_equal_weight(self):
-        elem = TrajectoryElement(instruction_label="Instruction",
+        elem = TrajectoryElement(
+            instruction_label="Instruction",
             instructions="x",
             numeric_scores={
                 "a": [_fb(task="a", value=1.0)],
@@ -146,7 +161,8 @@ class TestRankingKeyComprehensive:
         assert elem.ranking_key(metric_priority=["accuracy"]) == pytest.approx((0.5,))
 
     def test_three_tasks_equal_weight(self):
-        elem = TrajectoryElement(instruction_label="Instruction",
+        elem = TrajectoryElement(
+            instruction_label="Instruction",
             instructions="x",
             numeric_scores={
                 "a": [_fb(task="a", value=0.90)],
@@ -158,7 +174,8 @@ class TestRankingKeyComprehensive:
         assert elem.ranking_key(metric_priority=["accuracy"]) == pytest.approx((0.60,))
 
     def test_custom_weights(self):
-        elem = TrajectoryElement(instruction_label="Instruction",
+        elem = TrajectoryElement(
+            instruction_label="Instruction",
             instructions="x",
             numeric_scores={
                 "a": [_fb(task="a", value=1.0)],
@@ -173,7 +190,8 @@ class TestRankingKeyComprehensive:
         assert key == pytest.approx((0.9,))
 
     def test_weight_for_missing_task_is_zero(self):
-        elem = TrajectoryElement(instruction_label="Instruction",
+        elem = TrajectoryElement(
+            instruction_label="Instruction",
             instructions="x",
             numeric_scores={
                 "a": [_fb(task="a", value=1.0)],
@@ -188,12 +206,14 @@ class TestRankingKeyComprehensive:
         assert key == pytest.approx((1.0,))
 
     def test_lexicographic_primary_wins(self):
-        high_acc_low_f1 = TrajectoryElement(instruction_label="Instruction",
+        high_acc_low_f1 = TrajectoryElement(
+            instruction_label="Instruction",
             instructions="a",
             numeric_scores={"t": [_fb(value=0.90), _fb(metric="f1", value=0.10)]},
             text_gradients=[],
         )
-        low_acc_high_f1 = TrajectoryElement(instruction_label="Instruction",
+        low_acc_high_f1 = TrajectoryElement(
+            instruction_label="Instruction",
             instructions="b",
             numeric_scores={"t": [_fb(value=0.50), _fb(metric="f1", value=0.99)]},
             text_gradients=[],
@@ -203,12 +223,14 @@ class TestRankingKeyComprehensive:
         assert key_a > key_b
 
     def test_lexicographic_tiebreak_on_secondary(self):
-        elem_a = TrajectoryElement(instruction_label="Instruction",
+        elem_a = TrajectoryElement(
+            instruction_label="Instruction",
             instructions="a",
             numeric_scores={"t": [_fb(value=0.70), _fb(metric="f1", value=0.60)]},
             text_gradients=[],
         )
-        elem_b = TrajectoryElement(instruction_label="Instruction",
+        elem_b = TrajectoryElement(
+            instruction_label="Instruction",
             instructions="b",
             numeric_scores={"t": [_fb(value=0.70), _fb(metric="f1", value=0.40)]},
             text_gradients=[],
@@ -218,19 +240,23 @@ class TestRankingKeyComprehensive:
         assert key_a > key_b
 
     def test_mixed_directions_across_metrics(self):
-        elem = TrajectoryElement(instruction_label="Instruction",
+        elem = TrajectoryElement(
+            instruction_label="Instruction",
             instructions="x",
-            numeric_scores={"t": [
-                _fb(value=0.80),
-                _fb(metric="lce", num_classes=5, value=0.50),
-            ]},
+            numeric_scores={
+                "t": [
+                    _fb(value=0.80),
+                    _fb(metric="lce", num_classes=5, value=0.50),
+                ]
+            },
             text_gradients=[],
         )
         key = elem.ranking_key(metric_priority=["accuracy", "lce"])
         assert key == pytest.approx((0.80, -0.50))
 
     def test_mixed_directions_across_tasks(self):
-        elem = TrajectoryElement(instruction_label="Instruction",
+        elem = TrajectoryElement(
+            instruction_label="Instruction",
             instructions="x",
             numeric_scores={
                 "quality": [_fb(task="quality", value=0.80)],
@@ -242,19 +268,23 @@ class TestRankingKeyComprehensive:
         assert key == pytest.approx((0.40, -0.50))
 
     def test_multiple_feedbacks_per_task_averaged(self):
-        elem = TrajectoryElement(instruction_label="Instruction",
+        elem = TrajectoryElement(
+            instruction_label="Instruction",
             instructions="x",
-            numeric_scores={"t": [
-                _fb(value=0.80),
-                _fb(value=0.60),
-            ]},
+            numeric_scores={
+                "t": [
+                    _fb(value=0.80),
+                    _fb(value=0.60),
+                ]
+            },
             text_gradients=[],
         )
         key = elem.ranking_key(metric_priority=["accuracy"])
         assert key == pytest.approx((0.70,))
 
     def test_metric_not_in_element_contributes_zero(self):
-        elem = TrajectoryElement(instruction_label="Instruction",
+        elem = TrajectoryElement(
+            instruction_label="Instruction",
             instructions="x",
             numeric_scores={"t": [_fb(value=0.80)]},
             text_gradients=[],
@@ -264,11 +294,17 @@ class TestRankingKeyComprehensive:
         assert key[1] == pytest.approx(0.0)
 
     def test_direct_comparison_raises(self):
-        a = TrajectoryElement(instruction_label="Instruction",
-            instructions="a", numeric_scores={}, text_gradients=[],
+        a = TrajectoryElement(
+            instruction_label="Instruction",
+            instructions="a",
+            numeric_scores={},
+            text_gradients=[],
         )
-        b = TrajectoryElement(instruction_label="Instruction",
-            instructions="b", numeric_scores={}, text_gradients=[],
+        b = TrajectoryElement(
+            instruction_label="Instruction",
+            instructions="b",
+            numeric_scores={},
+            text_gradients=[],
         )
         with pytest.raises(NotImplementedError):
             _ = a < b
@@ -278,8 +314,8 @@ class TestRankingKeyComprehensive:
 # PromptTrajectory construction validation
 # =====================================================================
 
-class TestTrajectoryValidation:
 
+class TestTrajectoryValidation:
     def test_requires_order(self):
         with pytest.raises(Exception):
             PromptTrajectory(k=5, metric_priority="accuracy")
@@ -293,26 +329,34 @@ class TestTrajectoryValidation:
         assert t.metric_priority == ["accuracy"]
 
     def test_list_metric_priority_preserved(self):
-        t = PromptTrajectory(k=5, order="worst_to_best", metric_priority=["accuracy", "f1"])
+        t = PromptTrajectory(
+            k=5, order="worst_to_best", metric_priority=["accuracy", "f1"]
+        )
         assert t.metric_priority == ["accuracy", "f1"]
 
     def test_task_weights_sum_to_1_exact(self):
         PromptTrajectory(
-            k=5, order="worst_to_best", metric_priority="accuracy",
+            k=5,
+            order="worst_to_best",
+            metric_priority="accuracy",
             task_weights={"a": 0.5, "b": 0.5},
         )
 
     def test_task_weights_sum_less_than_1_raises(self):
         with pytest.raises(ValueError, match="sum to 1.0"):
             PromptTrajectory(
-                k=5, order="worst_to_best", metric_priority="accuracy",
+                k=5,
+                order="worst_to_best",
+                metric_priority="accuracy",
                 task_weights={"a": 0.3, "b": 0.3},
             )
 
     def test_task_weights_sum_greater_than_1_raises(self):
         with pytest.raises(ValueError, match="sum to 1.0"):
             PromptTrajectory(
-                k=5, order="worst_to_best", metric_priority="accuracy",
+                k=5,
+                order="worst_to_best",
+                metric_priority="accuracy",
                 task_weights={"a": 0.6, "b": 0.6},
             )
 
@@ -329,10 +373,11 @@ class TestTrajectoryValidation:
 # PromptTrajectory push/eviction/ordering
 # =====================================================================
 
-class TestTrajectoryPushAndEviction:
 
+class TestTrajectoryPushAndEviction:
     def _elem(self, value: float, instr: str = "x") -> TrajectoryElement:
-        return TrajectoryElement(instruction_label="Instruction",
+        return TrajectoryElement(
+            instruction_label="Instruction",
             instructions=instr,
             numeric_scores={"t": [_fb(value=value)]},
             text_gradients=[],
@@ -371,11 +416,13 @@ class TestTrajectoryPushAndEviction:
 
     def test_eviction_with_minimize_metric(self):
         def _loss_elem(val: float, instr: str) -> TrajectoryElement:
-            return TrajectoryElement(instruction_label="Instruction",
+            return TrajectoryElement(
+                instruction_label="Instruction",
                 instructions=instr,
                 numeric_scores={"t": [_fb(metric="lce", num_classes=5, value=val)]},
                 text_gradients=[],
             )
+
         t = PromptTrajectory(k=2, order="worst_to_best", metric_priority="lce")
         t.push(_loss_elem(3.0, "terrible"))
         t.push(_loss_elem(0.5, "good"))
@@ -404,18 +451,24 @@ class TestTrajectoryPushAndEviction:
     def test_stability_equal_scores_preserve_insertion_order(self):
         t = PromptTrajectory(k=10, order="worst_to_best", metric_priority="accuracy")
         for i in range(5):
-            t.push(TrajectoryElement(instruction_label="Instruction",
-                instructions=f"elem_{i}",
-                numeric_scores={"t": [_fb(value=0.50)]},
-                text_gradients=[],
-            ))
+            t.push(
+                TrajectoryElement(
+                    instruction_label="Instruction",
+                    instructions=f"elem_{i}",
+                    numeric_scores={"t": [_fb(value=0.50)]},
+                    text_gradients=[],
+                )
+            )
         topk = t.get_topk()
         instructions = [e.instructions for e in topk]
         assert instructions == [f"elem_{i}" for i in range(5)]
 
     def test_push_validates_missing_metric(self):
-        t = PromptTrajectory(k=5, order="worst_to_best", metric_priority=["accuracy", "f1"])
-        elem = TrajectoryElement(instruction_label="Instruction",
+        t = PromptTrajectory(
+            k=5, order="worst_to_best", metric_priority=["accuracy", "f1"]
+        )
+        elem = TrajectoryElement(
+            instruction_label="Instruction",
             instructions="x",
             numeric_scores={"t": [_fb(value=0.5)]},
             text_gradients=[],
@@ -425,18 +478,24 @@ class TestTrajectoryPushAndEviction:
 
     def test_push_allows_empty_numeric_scores(self):
         t = PromptTrajectory(k=5, order="worst_to_best", metric_priority="accuracy")
-        elem = TrajectoryElement(instruction_label="Instruction",
-            instructions="x", numeric_scores={}, text_gradients=[],
+        elem = TrajectoryElement(
+            instruction_label="Instruction",
+            instructions="x",
+            numeric_scores={},
+            text_gradients=[],
         )
         t.push(elem)
         assert len(t) == 1
 
     def test_push_with_task_weights(self):
         t = PromptTrajectory(
-            k=5, order="worst_to_best", metric_priority="accuracy",
+            k=5,
+            order="worst_to_best",
+            metric_priority="accuracy",
             task_weights={"a": 0.8, "b": 0.2},
         )
-        elem = TrajectoryElement(instruction_label="Instruction",
+        elem = TrajectoryElement(
+            instruction_label="Instruction",
             instructions="x",
             numeric_scores={
                 "a": [_fb(task="a", value=1.0)],
@@ -453,23 +512,21 @@ class TestTrajectoryPushAndEviction:
 # (now: TrajectoryElement with instruction_label="Instruction")
 # =====================================================================
 
-class TestOPROTrajectoryStr:
 
+class TestOPROTrajectoryStr:
     def test_single_task_single_metric(self):
-        elem = TrajectoryElement(instruction_label="Instruction",
+        elem = TrajectoryElement(
+            instruction_label="Instruction",
             instructions={"fluency": "Rate fluency carefully."},
             numeric_scores={"fluency": [_fb(task="fluency", value=0.75)]},
             text_gradients=[],
         )
         s = str(elem)
-        assert s == (
-            'fluency:\n'
-            '- Instruction: Rate fluency carefully.\n'
-            '- Score: 75.0'
-        )
+        assert s == ("fluency:\n- Instruction: Rate fluency carefully.\n- Score: 75.0")
 
     def test_multi_task(self):
-        elem = TrajectoryElement(instruction_label="Instruction",
+        elem = TrajectoryElement(
+            instruction_label="Instruction",
             instructions={"fluency": "Rate fluency.", "consistency": "Check facts."},
             numeric_scores={
                 "fluency": [_fb(task="fluency", value=0.50)],
@@ -484,12 +541,15 @@ class TestOPROTrajectoryStr:
         assert "- Instruction: Check facts." in s
 
     def test_multiple_metrics_per_task(self):
-        elem = TrajectoryElement(instruction_label="Instruction",
+        elem = TrajectoryElement(
+            instruction_label="Instruction",
             instructions="Rate it.",
-            numeric_scores={"t": [
-                _fb(metric="accuracy", value=0.70),
-                _fb(metric="f1", value=0.45),
-            ]},
+            numeric_scores={
+                "t": [
+                    _fb(metric="accuracy", value=0.70),
+                    _fb(metric="f1", value=0.45),
+                ]
+            },
             text_gradients=[],
         )
         s = str(elem)
@@ -497,7 +557,8 @@ class TestOPROTrajectoryStr:
         assert "Score: 45" in s
 
     def test_string_instructions(self):
-        elem = TrajectoryElement(instruction_label="Instruction",
+        elem = TrajectoryElement(
+            instruction_label="Instruction",
             instructions="Just a plain string.",
             numeric_scores={"t": [_fb(value=0.60)]},
             text_gradients=[],
@@ -506,7 +567,8 @@ class TestOPROTrajectoryStr:
         assert s.startswith("Instruction: Just a plain string.")
 
     def test_no_text_gradients_section(self):
-        elem = TrajectoryElement(instruction_label="Instruction",
+        elem = TrajectoryElement(
+            instruction_label="Instruction",
             instructions="x",
             numeric_scores={"t": [_fb(value=0.50)]},
             text_gradients=["should be ignored"],
@@ -515,7 +577,8 @@ class TestOPROTrajectoryStr:
         assert "Textual Gradients" not in s
 
     def test_zero_score(self):
-        elem = TrajectoryElement(instruction_label="Instruction",
+        elem = TrajectoryElement(
+            instruction_label="Instruction",
             instructions={"t": "x"},
             numeric_scores={"t": [_fb(value=0.0)]},
             text_gradients=[],
@@ -523,7 +586,8 @@ class TestOPROTrajectoryStr:
         assert "- Score: 0" in str(elem)
 
     def test_perfect_score(self):
-        elem = TrajectoryElement(instruction_label="Instruction",
+        elem = TrajectoryElement(
+            instruction_label="Instruction",
             instructions={"t": "x"},
             numeric_scores={"t": [_fb(value=1.0)]},
             text_gradients=[],
@@ -531,8 +595,11 @@ class TestOPROTrajectoryStr:
         assert "- Score: 100" in str(elem)
 
     def test_empty_scores(self):
-        elem = TrajectoryElement(instruction_label="Instruction",
-            instructions="x", numeric_scores={}, text_gradients=[],
+        elem = TrajectoryElement(
+            instruction_label="Instruction",
+            instructions="x",
+            numeric_scores={},
+            text_gradients=[],
         )
         s = str(elem)
         assert "Instruction: x" in s
@@ -543,10 +610,12 @@ class TestOPROTrajectoryStr:
 # (now: TrajectoryElement with instruction_label="Prompt", include_text_gradients=True)
 # =====================================================================
 
-class TestGPOTrajectoryStr:
 
+class TestGPOTrajectoryStr:
     def test_without_gradients(self):
-        elem = TrajectoryElement(instruction_label="Prompt", include_text_gradients=True,
+        elem = TrajectoryElement(
+            instruction_label="Prompt",
+            include_text_gradients=True,
             instructions={"fluency": "Rate fluency."},
             numeric_scores={"fluency": [_fb(task="fluency", value=0.6543)]},
             text_gradients=[],
@@ -557,7 +626,9 @@ class TestGPOTrajectoryStr:
         assert "Textual Gradients" not in s
 
     def test_with_gradients(self):
-        elem = TrajectoryElement(instruction_label="Prompt", include_text_gradients=True,
+        elem = TrajectoryElement(
+            instruction_label="Prompt",
+            include_text_gradients=True,
             instructions={"fluency": "Rate fluency."},
             numeric_scores={"fluency": [_fb(task="fluency", value=0.65)]},
             text_gradients=["Add calibration guidance", "Be more specific"],
@@ -568,7 +639,9 @@ class TestGPOTrajectoryStr:
         assert "2. Be more specific" in s
 
     def test_multi_task_float_format(self):
-        elem = TrajectoryElement(instruction_label="Prompt", include_text_gradients=True,
+        elem = TrajectoryElement(
+            instruction_label="Prompt",
+            include_text_gradients=True,
             instructions={"a": "x", "b": "y"},
             numeric_scores={
                 "a": [_fb(task="a", value=0.1234)],
@@ -583,7 +656,9 @@ class TestGPOTrajectoryStr:
         assert "- Prompt: y" in s
 
     def test_gpo_uses_aggregate_score_format(self):
-        elem = TrajectoryElement(instruction_label="Prompt", include_text_gradients=True,
+        elem = TrajectoryElement(
+            instruction_label="Prompt",
+            include_text_gradients=True,
             instructions="x",
             numeric_scores={"t": [_fb(value=0.75)]},
             text_gradients=[],
@@ -596,35 +671,47 @@ class TestGPOTrajectoryStr:
 # get_top_k_str: multi-element ordered output
 # =====================================================================
 
-class TestGetTopKStr:
 
+class TestGetTopKStr:
     def test_worst_to_best_string_order(self):
         t = PromptTrajectory(k=10, order="worst_to_best", metric_priority="accuracy")
-        t.push(TrajectoryElement(instruction_label="Instruction",
-            instructions="low",
-            numeric_scores={"t": [_fb(value=0.30)]},
-            text_gradients=[],
-        ))
-        t.push(TrajectoryElement(instruction_label="Instruction",
-            instructions="high",
-            numeric_scores={"t": [_fb(value=0.90)]},
-            text_gradients=[],
-        ))
+        t.push(
+            TrajectoryElement(
+                instruction_label="Instruction",
+                instructions="low",
+                numeric_scores={"t": [_fb(value=0.30)]},
+                text_gradients=[],
+            )
+        )
+        t.push(
+            TrajectoryElement(
+                instruction_label="Instruction",
+                instructions="high",
+                numeric_scores={"t": [_fb(value=0.90)]},
+                text_gradients=[],
+            )
+        )
         text = t.get_top_k_str()
         assert text.index("low") < text.index("high")
 
     def test_best_to_worst_string_order(self):
         t = PromptTrajectory(k=10, order="best_to_worst", metric_priority="accuracy")
-        t.push(TrajectoryElement(instruction_label="Instruction",
-            instructions="low",
-            numeric_scores={"t": [_fb(value=0.30)]},
-            text_gradients=[],
-        ))
-        t.push(TrajectoryElement(instruction_label="Instruction",
-            instructions="high",
-            numeric_scores={"t": [_fb(value=0.90)]},
-            text_gradients=[],
-        ))
+        t.push(
+            TrajectoryElement(
+                instruction_label="Instruction",
+                instructions="low",
+                numeric_scores={"t": [_fb(value=0.30)]},
+                text_gradients=[],
+            )
+        )
+        t.push(
+            TrajectoryElement(
+                instruction_label="Instruction",
+                instructions="high",
+                numeric_scores={"t": [_fb(value=0.90)]},
+                text_gradients=[],
+            )
+        )
         text = t.get_top_k_str()
         assert text.index("high") < text.index("low")
 
@@ -634,11 +721,14 @@ class TestGetTopKStr:
 
     def test_single_element_str(self):
         t = PromptTrajectory(k=5, order="worst_to_best", metric_priority="accuracy")
-        t.push(TrajectoryElement(instruction_label="Instruction",
-            instructions="only one",
-            numeric_scores={"t": [_fb(value=0.55)]},
-            text_gradients=[],
-        ))
+        t.push(
+            TrajectoryElement(
+                instruction_label="Instruction",
+                instructions="only one",
+                numeric_scores={"t": [_fb(value=0.55)]},
+                text_gradients=[],
+            )
+        )
         text = t.get_top_k_str()
         assert "only one" in text
         assert "55" in text
@@ -646,11 +736,14 @@ class TestGetTopKStr:
     def test_three_elements_worst_to_best(self):
         t = PromptTrajectory(k=10, order="worst_to_best", metric_priority="accuracy")
         for val, name in [(0.50, "mid"), (0.30, "low"), (0.80, "high")]:
-            t.push(TrajectoryElement(instruction_label="Instruction",
-                instructions=name,
-                numeric_scores={"t": [_fb(value=val)]},
-                text_gradients=[],
-            ))
+            t.push(
+                TrajectoryElement(
+                    instruction_label="Instruction",
+                    instructions=name,
+                    numeric_scores={"t": [_fb(value=val)]},
+                    text_gradients=[],
+                )
+            )
         text = t.get_top_k_str()
         pos_low = text.index("low")
         pos_mid = text.index("mid")
@@ -659,16 +752,24 @@ class TestGetTopKStr:
 
     def test_gpo_elements_in_trajectory(self):
         t = PromptTrajectory(k=5, order="best_to_worst", metric_priority="accuracy")
-        t.push(TrajectoryElement(instruction_label="Prompt", include_text_gradients=True,
-            instructions="good",
-            numeric_scores={"t": [_fb(value=0.90)]},
-            text_gradients=["Improve clarity"],
-        ))
-        t.push(TrajectoryElement(instruction_label="Prompt", include_text_gradients=True,
-            instructions="ok",
-            numeric_scores={"t": [_fb(value=0.60)]},
-            text_gradients=[],
-        ))
+        t.push(
+            TrajectoryElement(
+                instruction_label="Prompt",
+                include_text_gradients=True,
+                instructions="good",
+                numeric_scores={"t": [_fb(value=0.90)]},
+                text_gradients=["Improve clarity"],
+            )
+        )
+        t.push(
+            TrajectoryElement(
+                instruction_label="Prompt",
+                include_text_gradients=True,
+                instructions="ok",
+                numeric_scores={"t": [_fb(value=0.60)]},
+                text_gradients=[],
+            )
+        )
         text = t.get_top_k_str()
         assert text.index("good") < text.index("ok")
         assert "Textual Gradients (1):" in text
@@ -676,16 +777,22 @@ class TestGetTopKStr:
 
     def test_minimize_metric_ordering_in_string(self):
         t = PromptTrajectory(k=10, order="worst_to_best", metric_priority="lce")
-        t.push(TrajectoryElement(instruction_label="Instruction",
-            instructions="high_loss",
-            numeric_scores={"t": [_fb(metric="lce", num_classes=5, value=5.0)]},
-            text_gradients=[],
-        ))
-        t.push(TrajectoryElement(instruction_label="Instruction",
-            instructions="low_loss",
-            numeric_scores={"t": [_fb(metric="lce", num_classes=5, value=0.5)]},
-            text_gradients=[],
-        ))
+        t.push(
+            TrajectoryElement(
+                instruction_label="Instruction",
+                instructions="high_loss",
+                numeric_scores={"t": [_fb(metric="lce", num_classes=5, value=5.0)]},
+                text_gradients=[],
+            )
+        )
+        t.push(
+            TrajectoryElement(
+                instruction_label="Instruction",
+                instructions="low_loss",
+                numeric_scores={"t": [_fb(metric="lce", num_classes=5, value=0.5)]},
+                text_gradients=[],
+            )
+        )
         text = t.get_top_k_str()
         assert text.index("high_loss") < text.index("low_loss")
 
@@ -694,11 +801,13 @@ class TestGetTopKStr:
 # PromptTrajectory.get_topk(limit=N) pagination
 # =====================================================================
 
+
 class TestGetTopKWithLimit:
     """Test get_topk(limit=N) where N < heap size."""
 
     def _elem(self, value: float, instr: str = "x") -> TrajectoryElement:
-        return TrajectoryElement(instruction_label="Instruction",
+        return TrajectoryElement(
+            instruction_label="Instruction",
             instructions=instr,
             numeric_scores={"t": [_fb(value=value)]},
             text_gradients=[],

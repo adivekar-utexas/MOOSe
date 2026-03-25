@@ -8,10 +8,11 @@ Validates:
 - Singular/plural task header is correct
 - Skeleton output format uses explicit valid values (no invalid-format priming)
 """
+
 import pytest
 
 from prompt_moo.data_structures import Task
-from prompt_moo.prompt_template_utils import PromptTemplate
+from prompt_moo.prompt_template import PromptTemplate
 
 
 COHERENCE_TASK = Task(
@@ -90,9 +91,7 @@ class TestMultiObjectivePromptTemplateToStr:
         prompt = tmpl.render_instructions()
         for task in [COHERENCE_TASK, FLUENCY_TASK]:
             count = prompt.count(task.task_instruction)
-            assert count == 1, (
-                f"{task.task_name} instruction appeared {count} times"
-            )
+            assert count == 1, f"{task.task_name} instruction appeared {count} times"
 
     def test_multi_task_descriptions_not_in_prompt(self):
         """No task_description from any task in multi-task prompt."""

@@ -3,7 +3,7 @@ from abc import ABC, abstractmethod
 from typing import ClassVar, Dict, List, Optional
 
 import pandas as pd
-from morphic import Registry, Typed
+from morphic import Registry, Typed, validate
 from morphic.typed import format_exception_msg
 
 from .task_output_spec import TaskOutputSpec
@@ -59,12 +59,14 @@ class Dataset(Typed, Registry, ABC):
     def setup(cls, base_dir: str):
         pass
 
+    @validate
     def train_path(self, base_dir: Optional[str] = None) -> str:
         base_dir = base_dir or self.data_dir
         return os.path.join(
             base_dir, self.dataset_name, f"{self.dataset_name}-train.parquet"
         )
 
+    @validate
     def test_path(self, base_dir: Optional[str] = None) -> str:
         base_dir = base_dir or self.data_dir
         return os.path.join(

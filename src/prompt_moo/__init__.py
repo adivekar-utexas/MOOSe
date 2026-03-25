@@ -73,7 +73,7 @@ from .prompt_optimizer import (
 # Supporting modules
 from .data_input import Dataset
 from .metrics import Accuracy, F1, LCE, Metric, Precision, Recall
-from .prompt_template_utils import PromptTemplate
+from .prompt_template import PromptTemplate
 from .task_output_spec import TaskOutputSpec
 from .observability import ObservabilityManager
 from .prompt_trajectory import PromptTrajectory, TrajectoryElement
@@ -136,6 +136,6 @@ __all__ = [
 
 # Resolve deferred forward references now that all types are defined.
 # OptimizerResult.new_prompt uses a string annotation "PromptTemplate"
-# because prompt_template_utils.py imports from data_structures.py
+# because prompt_template.py imports from data_structures.py
 # (circular at module level). With all modules loaded, rebuild resolves it.
 OptimizerResult.model_rebuild(_types_namespace={"PromptTemplate": PromptTemplate})

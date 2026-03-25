@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
 import pandas as pd
 from concurry import ProgressBar
-from morphic import Registry, Typed
+from morphic import Registry, Typed, validate
 from morphic.typed import format_exception_msg
 from pydantic import Field, PrivateAttr
 
@@ -32,7 +32,7 @@ from .gradient_computer import GradientComputer
 from .loss_computer import LossComputer
 from .observability import ObservabilityManager
 from .prompt_optimizer import PromptOptimizer
-from .prompt_template_utils import PromptTemplate
+from .prompt_template import PromptTemplate
 from .task_predictor import TaskPredictor
 
 
@@ -95,6 +95,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
     _task_demonstrations: Optional[List[DatasetSample]] = PrivateAttr(default=None)
     _num_classes: Optional[Dict[str, int]] = PrivateAttr(default=None)
 
+    @validate
     def train(
         self,
         dataset: Dataset,
@@ -142,12 +143,16 @@ class PromptAlgorithm(Typed, Registry, ABC):
         run_config: Dict[str, Any] = self._build_run_config(
             initial_prompt=initial_prompt, start_step=start_step
         )
-        observer: ObservabilityManager = ObservabilityManager(output_dir=output_dir, verbosity=self.verbosity)
+        observer: ObservabilityManager = ObservabilityManager(
+            output_dir=output_dir, verbosity=self.verbosity
+        )
         observer.log_config(run_config)
 
         predictor: TaskPredictor = TaskPredictor.of(self.task_predictor["name"])
         loss_comp: LossComputer = LossComputer.of(self.loss_computer["name"])
-        grad_comp: GradientComputer = GradientComputer.of(self.gradient_computer["name"])
+        grad_comp: GradientComputer = GradientComputer.of(
+            self.gradient_computer["name"]
+        )
         optimizer: PromptOptimizer = PromptOptimizer.of(self.prompt_optimizer["name"])
 
         current_prompt: PromptTemplate = initial_prompt
@@ -171,7 +176,9 @@ class PromptAlgorithm(Typed, Registry, ABC):
                     print(f"\n===== Step {step + 1}/{self.steps} =====")
                 observer.log_step_start(step)
 
-                batch: Batch = self._sample_batch(data=train_data, dataset=dataset, step=step)
+                batch: Batch = self._sample_batch(
+                    data=train_data, dataset=dataset, step=step
+                )
                 self._record_batch(observer=observer, batch=batch)
 
                 self._task_demonstrations = self._sample_task_demonstrations(
@@ -207,15 +214,17 @@ class PromptAlgorithm(Typed, Registry, ABC):
                 if self.verbosity >= 2:
                     print(f"\n{step_prefix} 2/4: Computing losses...")
                 loss_context: Dict[str, Any] = self._build_loss_context(step=step)
-                feedbacks: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]] = loss_comp.compute(
-                    predictions=predictions,
-                    ground_truths=batch.samples,
-                    tasks=self.tasks,
-                    prompt_template=current_prompt,
-                    llm_pool=self.loss_llm,
-                    loss_batch_size=self.loss_batch_size,
-                    verbosity=self.verbosity,
-                    **loss_context,
+                feedbacks: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]] = (
+                    loss_comp.compute(
+                        predictions=predictions,
+                        ground_truths=batch.samples,
+                        tasks=self.tasks,
+                        prompt_template=current_prompt,
+                        llm_pool=self.loss_llm,
+                        loss_batch_size=self.loss_batch_size,
+                        verbosity=self.verbosity,
+                        **loss_context,
+                    )
                 )
                 self._record_feedbacks(observer=observer, feedbacks=feedbacks)
                 if self.verbosity >= 2:
@@ -227,7 +236,9 @@ class PromptAlgorithm(Typed, Registry, ABC):
                 # Step 3: Compute gradients
                 if self.verbosity >= 2:
                     print(f"\n{step_prefix} 3/4: Computing gradients...")
-                gradient_context: Dict[str, Any] = self._build_gradient_context(step=step)
+                gradient_context: Dict[str, Any] = self._build_gradient_context(
+                    step=step
+                )
                 gradients: Dict[Task, List[TextGradient]] = grad_comp.compute(
                     feedbacks=feedbacks,
                     prompt_template=current_prompt,
@@ -508,7 +519,12 @@ class PromptAlgorithm(Typed, Registry, ABC):
         initial_prompt: PromptTemplate,
         start_step: int,
     ) -> Dict[str, Any]:
-        llm_field_names: Set[str] = {"task_llm", "optimizer_llm", "gradient_llm", "loss_llm"}
+        llm_field_names: Set[str] = {
+            "task_llm",
+            "optimizer_llm",
+            "gradient_llm",
+            "loss_llm",
+        }
         algo_config: Dict[str, Any] = self.model_dump(exclude=llm_field_names)
 
         def _make_json_safe(value: Any) -> Any:
@@ -700,8 +716,12 @@ class PromptAlgorithm(Typed, Registry, ABC):
             if pred_obj is None:
                 raise ValueError(f"No prediction found for sample {sid}")
 
-            ground_truth_flat: Dict[str, Any] = {f"gt_{k}": v for k, v in sample.ground_truths.items()}
-            pred_flat: Dict[str, Any] = {f"pred_{k}": v for k, v in pred_obj.task_outputs.items()}
+            ground_truth_flat: Dict[str, Any] = {
+                f"gt_{k}": v for k, v in sample.ground_truths.items()
+            }
+            pred_flat: Dict[str, Any] = {
+                f"pred_{k}": v for k, v in pred_obj.task_outputs.items()
+            }
 
             row: Dict[str, Any] = {
                 "step": step,
@@ -909,7 +929,9 @@ class PromptAlgorithm(Typed, Registry, ABC):
         )
 
         force_numeric_context: Dict[str, Any] = dict(algorithm_context)
-        loss_fns: Dict[str, Dict[str, Any]] = force_numeric_context.get("loss_functions", {})
+        loss_fns: Dict[str, Dict[str, Any]] = force_numeric_context.get(
+            "loss_functions", {}
+        )
         numeric_only_loss_fns: Dict[str, Dict[str, Any]] = {
             k: {**v, "use_textual": False} for k, v in loss_fns.items()
         }
@@ -928,7 +950,9 @@ class PromptAlgorithm(Typed, Registry, ABC):
 
         numeric_scores: Dict[Task, List[NumericFeedback]] = {}
         for task, fb_list in feedbacks.items():
-            nfbs: List[NumericFeedback] = [fb for fb in fb_list if isinstance(fb, NumericFeedback)]
+            nfbs: List[NumericFeedback] = [
+                fb for fb in fb_list if isinstance(fb, NumericFeedback)
+            ]
             if len(nfbs) > 0:
                 numeric_scores[task] = nfbs
         return numeric_scores
@@ -1055,8 +1079,12 @@ class PromptAlgorithm(Typed, Registry, ABC):
             if sample_id in batch_sample_ids:
                 continue
 
-            inputs: Dict[str, Any] = {col: row[col] for col in dataset.input_cols if col in row}
-            ground_truths: Dict[str, Any] = {col: row[col] for col in dataset.gt_cols if col in row}
+            inputs: Dict[str, Any] = {
+                col: row[col] for col in dataset.input_cols if col in row
+            }
+            ground_truths: Dict[str, Any] = {
+                col: row[col] for col in dataset.gt_cols if col in row
+            }
             demos.append(
                 DatasetSample(
                     sample_id=sample_id,
@@ -1067,6 +1095,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
 
         return demos
 
+    @validate
     def evaluate(
         self,
         dataset: Dataset,

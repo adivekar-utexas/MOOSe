@@ -8,12 +8,19 @@ import json
 from abc import ABC, abstractmethod
 from typing import Any, ClassVar, Dict, List, Optional
 
-from morphic import Registry, Typed
+from morphic import Registry, Typed, validate
 
 from .config import promptmoo_config
-from .data_structures import Batch, DatasetSample, OptimizerResult, PredictionResult, Task, TextGradient
+from .data_structures import (
+    Batch,
+    DatasetSample,
+    OptimizerResult,
+    PredictionResult,
+    Task,
+    TextGradient,
+)
 from .llm_utils import apply_prompt_suffix
-from .prompt_template_utils import PromptTemplate
+from .prompt_template import PromptTemplate
 from .prompt_trajectory import PromptTrajectory
 from .types import (
     extract_instructions_json,
@@ -112,7 +119,7 @@ class PromptOptimizer(Typed, Registry, ABC):
 
     @abstractmethod
     def parse_meta_prompt_response(
-        self, *, response: str, tasks: List[Task], **kwargs: Dict[str, Any]
+        self, *, response: str, tasks: List[Task], **kwargs: Any
     ) -> Dict[str, str]:
         """Parse LLM response into task instructions.
 
@@ -129,6 +136,7 @@ class PromptOptimizer(Typed, Registry, ABC):
         """
         pass
 
+    @validate
     def optimize(
         self,
         gradients: Dict[Task, List[TextGradient]],
@@ -275,6 +283,7 @@ class LLMBasedOptimizer(PromptOptimizer):
 
     aliases: ClassVar[List[str]] = ["llm-based", "meta-prompt"]
 
+    @validate
     def create_meta_prompt(
         self,
         *,
@@ -330,12 +339,13 @@ Use these exact task names: {", ".join(task_names)}
 """
         return prompt
 
+    @validate
     def parse_meta_prompt_response(
         self,
         *,
         response: str,
         tasks: List[Task],
-        **kwargs: Dict[str, Any],
+        **kwargs: Any,
     ) -> Dict[str, str]:
         """Parse instructions from LLM response."""
         task_names: List[str] = [t.task_name for t in tasks]

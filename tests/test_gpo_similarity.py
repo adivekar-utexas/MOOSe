@@ -21,7 +21,7 @@ import shutil
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, ClassVar, Dict, List, Optional
 
 import numpy as np
 import pandas as pd
@@ -29,6 +29,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
+from prompt_moo.data_input import Dataset
 from prompt_moo.data_structures import (
     Batch,
     DatasetSample,
@@ -38,7 +39,7 @@ from prompt_moo.data_structures import (
     TextGradient,
 )
 from prompt_moo.metrics import Accuracy
-from prompt_moo.prompt_template_utils import PromptTemplate
+from prompt_moo.prompt_template import PromptTemplate
 from prompt_moo.algorithm.gpo import (
     GPOOptimizer,
 )
@@ -103,7 +104,9 @@ def _make_element(
         instructions=instructions,
         numeric_scores={
             "fluency": [_make_feedback(task_name="fluency", value=fluency_score)],
-            "consistency": [_make_feedback(task_name="consistency", value=consistency_score)],
+            "consistency": [
+                _make_feedback(task_name="consistency", value=consistency_score)
+            ],
         },
         text_gradients=[],
     )
@@ -127,10 +130,12 @@ class TestInstructionsToText:
         assert _instructions_to_text("Rate fluency 1-5.") == "Rate fluency 1-5."
 
     def test_dict_concatenation(self):
-        result = _instructions_to_text({
-            "fluency": "Rate fluency.",
-            "consistency": "Rate consistency.",
-        })
+        result = _instructions_to_text(
+            {
+                "fluency": "Rate fluency.",
+                "consistency": "Rate consistency.",
+            }
+        )
         assert "fluency: Rate fluency." in result
         assert "consistency: Rate consistency." in result
         assert "\n" in result
@@ -152,7 +157,9 @@ class TestPushWithEmbeddings:
     """Verify that embeddings are stored parallel to heap entries."""
 
     def test_push_stores_embedding(self):
-        traj = PromptTrajectory(k=None, order="worst_to_best", metric_priority="accuracy")
+        traj = PromptTrajectory(
+            k=None, order="worst_to_best", metric_priority="accuracy"
+        )
         emb = _random_normalized_embedding(seed=42)
         elem = _make_element(instructions={"fluency": "v1", "consistency": "v1"})
         traj.push(elem, embedding=emb)
@@ -163,14 +170,18 @@ class TestPushWithEmbeddings:
         assert np.allclose(stored_emb, emb)
 
     def test_push_without_embedding_stores_nothing(self):
-        traj = PromptTrajectory(k=None, order="worst_to_best", metric_priority="accuracy")
+        traj = PromptTrajectory(
+            k=None, order="worst_to_best", metric_priority="accuracy"
+        )
         elem = _make_element(instructions={"fluency": "v1", "consistency": "v1"})
         traj.push(elem)
 
         assert len(traj._embedding_by_id) == 0
 
     def test_mixed_with_and_without_embeddings(self):
-        traj = PromptTrajectory(k=None, order="worst_to_best", metric_priority="accuracy")
+        traj = PromptTrajectory(
+            k=None, order="worst_to_best", metric_priority="accuracy"
+        )
         traj.push(
             _make_element(instructions={"fluency": "v1", "consistency": "v1"}),
             embedding=_random_normalized_embedding(seed=1),
@@ -188,7 +199,9 @@ class TestPushWithEmbeddings:
 
     def test_unbounded_trajectory_grows(self):
         """k=None means no eviction, so all elements and embeddings are retained."""
-        traj = PromptTrajectory(k=None, order="worst_to_best", metric_priority="accuracy")
+        traj = PromptTrajectory(
+            k=None, order="worst_to_best", metric_priority="accuracy"
+        )
         for i in range(20):
             traj.push(
                 _make_element(
@@ -223,7 +236,9 @@ class TestGetMostSimilar:
         For query = [1, 0]:
           sim(e0) ≈ 1.0, sim(e1) ≈ 0.9, sim(e2) ≈ 0.6, sim(e3) = 0.0, sim(e4) ≈ -0.7
         """
-        traj = PromptTrajectory(k=None, order="worst_to_best", metric_priority="accuracy")
+        traj = PromptTrajectory(
+            k=None, order="worst_to_best", metric_priority="accuracy"
+        )
 
         raw_embeddings = [
             np.array([1.0, 0.0]),
@@ -290,13 +305,17 @@ class TestGetMostSimilar:
         assert result_labels[-1] == "pure_y"
 
     def test_empty_trajectory_returns_empty(self):
-        traj = PromptTrajectory(k=None, order="worst_to_best", metric_priority="accuracy")
+        traj = PromptTrajectory(
+            k=None, order="worst_to_best", metric_priority="accuracy"
+        )
         query = np.array([1.0, 0.0], dtype=np.float32)
         assert len(traj.get_most_similar(query_embedding=query, limit=5)) == 0
 
     def test_no_embeddings_returns_empty(self):
         """Elements pushed without embeddings are skipped."""
-        traj = PromptTrajectory(k=None, order="worst_to_best", metric_priority="accuracy")
+        traj = PromptTrajectory(
+            k=None, order="worst_to_best", metric_priority="accuracy"
+        )
         traj.push(_make_element(instructions={"fluency": "v1", "consistency": "v1"}))
         traj.push(_make_element(instructions={"fluency": "v2", "consistency": "v2"}))
 
@@ -305,13 +324,17 @@ class TestGetMostSimilar:
 
     def test_mixed_embedded_and_non_embedded(self):
         """Only elements with embeddings participate in similarity retrieval."""
-        traj = PromptTrajectory(k=None, order="worst_to_best", metric_priority="accuracy")
+        traj = PromptTrajectory(
+            k=None, order="worst_to_best", metric_priority="accuracy"
+        )
         traj.push(
             _make_element(instructions={"fluency": "embedded", "consistency": "v1"}),
             embedding=np.array([1.0, 0.0], dtype=np.float32),
         )
         traj.push(
-            _make_element(instructions={"fluency": "not_embedded", "consistency": "v2"}),
+            _make_element(
+                instructions={"fluency": "not_embedded", "consistency": "v2"}
+            ),
         )
 
         query = np.array([1.0, 0.0], dtype=np.float32)
@@ -332,11 +355,16 @@ class TestSimilarityVsImportance:
     def test_different_elements_selected(self):
         """Build a trajectory where the highest-scoring elements are NOT
         the most similar to the query, proving the two strategies diverge."""
-        traj = PromptTrajectory(k=None, order="worst_to_best", metric_priority="accuracy")
+        traj = PromptTrajectory(
+            k=None, order="worst_to_best", metric_priority="accuracy"
+        )
 
         traj.push(
             _make_element(
-                instructions={"fluency": "grammar and readability focus", "consistency": "v_high"},
+                instructions={
+                    "fluency": "grammar and readability focus",
+                    "consistency": "v_high",
+                },
                 fluency_score=0.95,
                 consistency_score=0.95,
             ),
@@ -344,7 +372,10 @@ class TestSimilarityVsImportance:
         )
         traj.push(
             _make_element(
-                instructions={"fluency": "writing quality assessment", "consistency": "v_low"},
+                instructions={
+                    "fluency": "writing quality assessment",
+                    "consistency": "v_low",
+                },
                 fluency_score=0.10,
                 consistency_score=0.10,
             ),
@@ -352,11 +383,15 @@ class TestSimilarityVsImportance:
         )
         traj.push(
             _make_element(
-                instructions={"fluency": "rate text smoothness", "consistency": "v_mid"},
+                instructions={
+                    "fluency": "rate text smoothness",
+                    "consistency": "v_mid",
+                },
                 fluency_score=0.50,
                 consistency_score=0.50,
             ),
-            embedding=np.array([0.95, 0.31], dtype=np.float32) / np.linalg.norm(np.array([0.95, 0.31])),
+            embedding=np.array([0.95, 0.31], dtype=np.float32)
+            / np.linalg.norm(np.array([0.95, 0.31])),
         )
 
         query = np.array([1.0, 0.0], dtype=np.float32)
@@ -390,6 +425,7 @@ class TestGPOEmbedInstructions:
     @pytest.fixture(scope="class")
     def gpo_instance(self):
         from prompt_moo.algorithm import GPO
+
         return GPO(
             task_llm=None,
             optimizer_llm=None,
@@ -417,16 +453,25 @@ class TestGPOEmbedInstructions:
 
     def test_dict_instructions_work(self, gpo_instance):
         emb = gpo_instance._embed_instructions(
-            instructions={"fluency": "Rate fluency.", "consistency": "Rate consistency."},
+            instructions={
+                "fluency": "Rate fluency.",
+                "consistency": "Rate consistency.",
+            },
         )
         assert isinstance(emb, np.ndarray)
         assert emb.ndim == 1
 
     def test_similar_instructions_have_higher_similarity(self, gpo_instance):
         """Semantically similar instructions should have higher cosine similarity."""
-        emb_a = gpo_instance._embed_instructions(instructions="Rate the fluency and readability of this text.")
-        emb_b = gpo_instance._embed_instructions(instructions="Evaluate grammatical quality and reading flow.")
-        emb_c = gpo_instance._embed_instructions(instructions="Count the number of blue objects in the room.")
+        emb_a = gpo_instance._embed_instructions(
+            instructions="Rate the fluency and readability of this text."
+        )
+        emb_b = gpo_instance._embed_instructions(
+            instructions="Evaluate grammatical quality and reading flow."
+        )
+        emb_c = gpo_instance._embed_instructions(
+            instructions="Count the number of blue objects in the room."
+        )
 
         sim_ab = float(np.dot(emb_a, emb_b))
         sim_ac = float(np.dot(emb_a, emb_c))
@@ -439,6 +484,7 @@ class TestGPOEmbedInstructions:
     def test_model_is_lazy_loaded(self):
         """The embedding model should NOT be loaded until first _embed call."""
         from prompt_moo.algorithm import GPO
+
         gpo = GPO(
             task_llm=None,
             optimizer_llm=None,
@@ -470,7 +516,9 @@ class TestGPOOptimizerTrajectoryStrategy:
     ) -> Dict[str, Any]:
         from prompt_moo.algorithm.gpo import GPOOptimizer
 
-        traj = PromptTrajectory(k=None, order="worst_to_best", metric_priority="accuracy")
+        traj = PromptTrajectory(
+            k=None, order="worst_to_best", metric_priority="accuracy"
+        )
 
         emb_x = np.array([1.0, 0.0], dtype=np.float32)
         emb_y = np.array([0.0, 1.0], dtype=np.float32)
@@ -515,6 +563,7 @@ class TestGPOOptimizerTrajectoryStrategy:
 
     def test_relevance_meta_prompt_contains_similar_element(self):
         from prompt_moo.algorithm.gpo import GPOOptimizer
+
         optimizer = GPOOptimizer()
         kwargs = self._build_trajectory_and_kwargs(strategy="relevance")
         meta = optimizer.create_meta_prompt(**kwargs)
@@ -525,6 +574,7 @@ class TestGPOOptimizerTrajectoryStrategy:
 
     def test_importance_meta_prompt_contains_highest_scored(self):
         from prompt_moo.algorithm.gpo import GPOOptimizer
+
         optimizer = GPOOptimizer()
         kwargs = self._build_trajectory_and_kwargs(strategy="importance")
         meta = optimizer.create_meta_prompt(**kwargs)
@@ -535,6 +585,7 @@ class TestGPOOptimizerTrajectoryStrategy:
 
     def test_relevance_requires_embed_fn(self):
         from prompt_moo.algorithm.gpo import GPOOptimizer
+
         optimizer = GPOOptimizer()
         kwargs = self._build_trajectory_and_kwargs(strategy="relevance")
         del kwargs["embed_fn"]
@@ -547,29 +598,60 @@ class TestGPOOptimizerTrajectoryStrategy:
 # -----------------------------------------------------------------------
 
 
-class _MockDataset:
-    dataset_name = "MockSummEval"
-    input_cols = ["machine_summary", "text"]
-    gt_cols = ["fluency", "consistency"]
-    input_col_labels = INPUT_COL_LABELS
-    task_output_formats = {"fluency": "1|2|3|4|5", "consistency": "1|2|3|4|5"}
-    task_losses = TASK_LOSSES
-    tasks = TASKS
+class _MockDataset(Dataset):
+    """Minimal Dataset subclass for testing without real data files."""
 
-    def __init__(self):
-        self._train = pd.DataFrame([
-            {"machine_summary": "Cat sat.", "text": "Cat story.", "fluency": 4, "consistency": 5},
-            {"machine_summary": "Dog ran.", "text": "Dog story.", "fluency": 3, "consistency": 2},
-            {"machine_summary": "Bird flew.", "text": "Bird story.", "fluency": 5, "consistency": 4},
-            {"machine_summary": "Fish swam.", "text": "Fish story.", "fluency": 2, "consistency": 3},
-        ])
-        self._test = self._train.copy()
+    _allow_subclass_override = True
 
-    def train(self):
-        return self._train
+    dataset_name: ClassVar[str] = "MockSummEval"
+    train_size: ClassVar[int] = 4
+    test_size: ClassVar[int] = 4
+    input_cols: ClassVar[List[str]] = ["machine_summary", "text"]
+    gt_cols: ClassVar[List[str]] = ["fluency", "consistency"]
+    input_col_labels: ClassVar[Dict[str, str]] = INPUT_COL_LABELS
+    task_output_formats: ClassVar[dict] = {
+        "fluency": "1|2|3|4|5",
+        "consistency": "1|2|3|4|5",
+    }
+    task_losses: ClassVar[Dict[str, str]] = TASK_LOSSES
+    tasks: ClassVar[List[Any]] = TASKS
 
-    def test(self):
-        return self._test
+    @classmethod
+    def setup(cls, base_dir: str):
+        pass
+
+    def train(self) -> pd.DataFrame:
+        return pd.DataFrame(
+            [
+                {
+                    "machine_summary": "Cat sat.",
+                    "text": "Cat story.",
+                    "fluency": 4,
+                    "consistency": 5,
+                },
+                {
+                    "machine_summary": "Dog ran.",
+                    "text": "Dog story.",
+                    "fluency": 3,
+                    "consistency": 2,
+                },
+                {
+                    "machine_summary": "Bird flew.",
+                    "text": "Bird story.",
+                    "fluency": 5,
+                    "consistency": 4,
+                },
+                {
+                    "machine_summary": "Fish swam.",
+                    "text": "Fish story.",
+                    "fluency": 2,
+                    "consistency": 3,
+                },
+            ]
+        )
+
+    def test(self) -> pd.DataFrame:
+        return self.train()
 
 
 class _MockLLMPool:
@@ -589,12 +671,14 @@ class _MockLLMPool:
         if self._role == "task":
             return '{"fluency": 3, "consistency": 4}'
         if self._role == "optimizer":
-            return json.dumps({
-                "instructions": {
-                    "fluency": "Improved fluency instruction.",
-                    "consistency": "Improved consistency instruction.",
+            return json.dumps(
+                {
+                    "instructions": {
+                        "fluency": "Improved fluency instruction.",
+                        "consistency": "Improved consistency instruction.",
+                    }
                 }
-            })
+            )
         return "Mock response"
 
     def stop(self):
@@ -622,7 +706,7 @@ class TestGPOE2EImportanceStrategy:
         from prompt_moo.algorithm import GPO
         from prompt_moo.config import temp_config
 
-        dataset = _MockDataset()
+        dataset = _MockDataset(data_dir=".")
         task_llm = _MockLLMPool(role="task")
         optimizer_llm = _MockLLMPool(role="optimizer")
 
@@ -669,7 +753,7 @@ class TestGPOE2ERelevanceStrategy:
         from prompt_moo.algorithm import GPO
         from prompt_moo.config import temp_config
 
-        dataset = _MockDataset()
+        dataset = _MockDataset(data_dir=".")
         task_llm = _MockLLMPool(role="task")
         optimizer_llm = _MockLLMPool(role="optimizer")
 
@@ -712,6 +796,7 @@ class TestGPOE2ERelevanceStrategy:
 
     def test_default_strategy_is_relevance(self):
         from prompt_moo.algorithm import GPO
+
         gpo = GPO(
             task_llm=None,
             optimizer_llm=None,
@@ -728,6 +813,7 @@ class TestGPOE2ERelevanceStrategy:
 
     def test_default_embedding_model_is_mxbai(self):
         from prompt_moo.algorithm import GPO
+
         gpo = GPO(
             task_llm=None,
             optimizer_llm=None,

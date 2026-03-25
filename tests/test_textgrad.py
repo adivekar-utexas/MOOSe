@@ -27,7 +27,7 @@ from prompt_moo.data_structures import (
     TextGradient,
     TextualFeedback,
 )
-from prompt_moo.prompt_template_utils import PromptTemplate
+from prompt_moo.prompt_template import PromptTemplate
 
 
 TASKS = [
@@ -163,9 +163,15 @@ class TestTextGradLossPrompt:
             input_col_labels=INPUT_COL_LABELS,
         )
 
-        assert "The cat sat on the mat." in prompt, "Loss prompt must include the summary text"
-        assert "Source Text:" in prompt or "text:" in prompt, "Loss prompt must include input labels"
-        assert "A story about a cat" in prompt, "Loss prompt must include the source text"
+        assert "The cat sat on the mat." in prompt, (
+            "Loss prompt must include the summary text"
+        )
+        assert "Source Text:" in prompt or "text:" in prompt, (
+            "Loss prompt must include input labels"
+        )
+        assert "A story about a cat" in prompt, (
+            "Loss prompt must include the source text"
+        )
 
     def test_loss_prompt_contains_prediction_and_ground_truth(self):
         from prompt_moo.algorithm.textgrad import TextGradLossComputer
@@ -377,7 +383,7 @@ class TestTextGradOptimizerParsing:
 
         optimizer = TextGradOptimizer()
         response = (
-            'Here is the improved instruction:\n'
+            "Here is the improved instruction:\n"
             '{"instructions": {"fluency": "new fluency instr", "consistency": "new consistency instr"} }'
         )
         result = optimizer.parse_meta_prompt_response(response=response, tasks=TASKS)
@@ -811,18 +817,29 @@ class TestTextGradSeparateOptimizerCompute:
         mock_llm = _TextGradMockLLM()
 
         gradients = {
-            TASKS[0]: [TextGradient(
-                task_name="fluency", gradient_text="fix fluency",
-                based_on_feedbacks=["s0"], gradient_prompt=None,
-            )],
-            TASKS[1]: [TextGradient(
-                task_name="consistency", gradient_text="fix consistency",
-                based_on_feedbacks=["s0"], gradient_prompt=None,
-            )],
+            TASKS[0]: [
+                TextGradient(
+                    task_name="fluency",
+                    gradient_text="fix fluency",
+                    based_on_feedbacks=["s0"],
+                    gradient_prompt=None,
+                )
+            ],
+            TASKS[1]: [
+                TextGradient(
+                    task_name="consistency",
+                    gradient_text="fix consistency",
+                    based_on_feedbacks=["s0"],
+                    gradient_prompt=None,
+                )
+            ],
         }
 
         result = optimizer.optimize(
-            gradients, _make_prompt_template(), TASKS, mock_llm,
+            gradients,
+            _make_prompt_template(),
+            TASKS,
+            mock_llm,
             verbosity=0,
             optimizer_task_strategy="separate_tasks",
             predictions=_make_predictions(),
@@ -841,18 +858,29 @@ class TestTextGradSeparateOptimizerCompute:
         mock_llm = _TextGradMockLLM()
 
         gradients = {
-            TASKS[0]: [TextGradient(
-                task_name="fluency", gradient_text="fix fluency",
-                based_on_feedbacks=["s0"], gradient_prompt=None,
-            )],
-            TASKS[1]: [TextGradient(
-                task_name="consistency", gradient_text="fix consistency",
-                based_on_feedbacks=["s0"], gradient_prompt=None,
-            )],
+            TASKS[0]: [
+                TextGradient(
+                    task_name="fluency",
+                    gradient_text="fix fluency",
+                    based_on_feedbacks=["s0"],
+                    gradient_prompt=None,
+                )
+            ],
+            TASKS[1]: [
+                TextGradient(
+                    task_name="consistency",
+                    gradient_text="fix consistency",
+                    based_on_feedbacks=["s0"],
+                    gradient_prompt=None,
+                )
+            ],
         }
 
         result = optimizer.optimize(
-            gradients, _make_prompt_template(), TASKS, mock_llm,
+            gradients,
+            _make_prompt_template(),
+            TASKS,
+            mock_llm,
             verbosity=0,
             optimizer_task_strategy="separate_tasks",
             predictions=_make_predictions(),
@@ -910,6 +938,7 @@ class TestTextGradCombinedLossCompute:
         for task in TASKS:
             assert len(feedbacks[task]) > 0
             from prompt_moo.data_structures import TextualFeedback
+
             assert isinstance(feedbacks[task][0], TextualFeedback)
 
 
@@ -923,19 +952,24 @@ class TestTextGradCombinedGradientCompute:
         mock_llm = _TextGradFeedbackMockLLM()
 
         from prompt_moo.data_structures import TextualFeedback
+
         feedbacks = {
-            TASKS[0]: [TextualFeedback(
-                task_name="fluency",
-                feedback_text="Fluency was bad",
-                aggregated_from_samples=["s0"],
-                feedback_prompt="prompt",
-            )],
-            TASKS[1]: [TextualFeedback(
-                task_name="consistency",
-                feedback_text="Consistency was ok",
-                aggregated_from_samples=["s0"],
-                feedback_prompt="prompt",
-            )],
+            TASKS[0]: [
+                TextualFeedback(
+                    task_name="fluency",
+                    feedback_text="Fluency was bad",
+                    aggregated_from_samples=["s0"],
+                    feedback_prompt="prompt",
+                )
+            ],
+            TASKS[1]: [
+                TextualFeedback(
+                    task_name="consistency",
+                    feedback_text="Consistency was ok",
+                    aggregated_from_samples=["s0"],
+                    feedback_prompt="prompt",
+                )
+            ],
         }
 
         gradients = gc.compute(

@@ -45,12 +45,14 @@ def _make_eval_parquet(directory: str, step: int, accuracy: float) -> str:
     gt_coherence = [3] * n_samples
     pred_coherence = [3] * correct_count + [4] * (n_samples - correct_count)
 
-    df = pd.DataFrame({
-        "gt_fluency": gt_fluency,
-        "pred_fluency": pred_fluency,
-        "gt_coherence": gt_coherence,
-        "pred_coherence": pred_coherence,
-    })
+    df = pd.DataFrame(
+        {
+            "gt_fluency": gt_fluency,
+            "pred_fluency": pred_fluency,
+            "gt_coherence": gt_coherence,
+            "pred_coherence": pred_coherence,
+        }
+    )
 
     path = os.path.join(directory, f"eval_step_{step}.parquet")
     df.to_parquet(path, index=False)
@@ -58,7 +60,6 @@ def _make_eval_parquet(directory: str, step: int, accuracy: float) -> str:
 
 
 class TestMetrics:
-
     def test_accuracy_basic(self):
         metric = Accuracy.of()
         y_true = [1, 1, 0, 0]
@@ -88,7 +89,6 @@ class TestMetrics:
 
 
 class TestStepMetricResult:
-
     def test_creation(self):
         result = StepMetricResult(
             step=5,
@@ -111,7 +111,6 @@ class TestStepMetricResult:
 
 
 class TestAlgoMetricSeries:
-
     def test_creation_with_steps(self):
         steps = [
             StepMetricResult(
@@ -136,7 +135,6 @@ class TestAlgoMetricSeries:
 
 
 class TestExptMetricReport:
-
     def test_creation(self):
         algo_series = AlgoMetricSeries(
             algo_name="GPO",
@@ -157,7 +155,6 @@ class TestExptMetricReport:
 
 
 class TestComputeAllMetrics:
-
     def test_compute_all_metrics_structure(self, tmp_path):
 
         algo_dir = tmp_path / "AlgoRun"
@@ -197,7 +194,6 @@ class TestComputeAllMetrics:
 
 
 class TestGenerateSingleRunDF:
-
     def test_dataframe_generation(self, tmp_path):
 
         algo_dir = tmp_path / "AlgoRun"

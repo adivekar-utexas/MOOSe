@@ -109,7 +109,11 @@ def _extract_prompts_from_run(*, output_dir: str, num_steps: int) -> str:
 
         # Task LLM prompts (first prediction only, for brevity)
         if "predictions" in row and row["predictions"] is not None:
-            pred_data = json.loads(row["predictions"]) if isinstance(row["predictions"], str) else row["predictions"]
+            pred_data = (
+                json.loads(row["predictions"])
+                if isinstance(row["predictions"], str)
+                else row["predictions"]
+            )
             preds = pred_data.get("predictions", [])
             if len(preds) > 0:
                 p = preds[0]
@@ -125,7 +129,11 @@ def _extract_prompts_from_run(*, output_dir: str, num_steps: int) -> str:
 
         # Loss LLM prompts (first feedback per task, for brevity)
         if "feedbacks" in row and row["feedbacks"] is not None:
-            fb_data = json.loads(row["feedbacks"]) if isinstance(row["feedbacks"], str) else row["feedbacks"]
+            fb_data = (
+                json.loads(row["feedbacks"])
+                if isinstance(row["feedbacks"], str)
+                else row["feedbacks"]
+            )
             feedbacks_dict = fb_data.get("feedbacks", {})
             lines.append("### Loss LLM (Step 2: Compute Loss)")
             lines.append("")
@@ -142,7 +150,11 @@ def _extract_prompts_from_run(*, output_dir: str, num_steps: int) -> str:
 
         # Gradient LLM prompts (first gradient per task)
         if "gradients" in row and row["gradients"] is not None:
-            grad_data = json.loads(row["gradients"]) if isinstance(row["gradients"], str) else row["gradients"]
+            grad_data = (
+                json.loads(row["gradients"])
+                if isinstance(row["gradients"], str)
+                else row["gradients"]
+            )
             gradients_dict = grad_data.get("gradients", {})
             lines.append("### Gradient LLM (Step 3: Compute Gradient)")
             lines.append("")
@@ -150,7 +162,9 @@ def _extract_prompts_from_run(*, output_dir: str, num_steps: int) -> str:
                 if len(grads) > 0:
                     g = grads[0]
                     if g.get("gradient_prompt") is not None:
-                        lines.append(f"**Task: {task_name} — Gradient prompt (sample 0):**")
+                        lines.append(
+                            f"**Task: {task_name} — Gradient prompt (sample 0):**"
+                        )
                         lines.append("```")
                         lines.append(g["gradient_prompt"])
                         lines.append("```")
@@ -159,7 +173,11 @@ def _extract_prompts_from_run(*, output_dir: str, num_steps: int) -> str:
 
         # Optimizer LLM prompt
         if "prompt_update" in row and row["prompt_update"] is not None:
-            pu_data = json.loads(row["prompt_update"]) if isinstance(row["prompt_update"], str) else row["prompt_update"]
+            pu_data = (
+                json.loads(row["prompt_update"])
+                if isinstance(row["prompt_update"], str)
+                else row["prompt_update"]
+            )
             meta_prompt = pu_data.get("meta_prompt")
             if meta_prompt is not None:
                 lines.append("### Optimizer LLM (Step 4: Optimize Prompt)")
@@ -220,10 +238,18 @@ def _run_one_config(
         initial_prompt = get_initial_prompt(dataset=dataset, tasks=tasks)
         shared_limits = create_shared_limits()
 
-        task_llm = create_task_llm(llm=LLM_FAMILY, api_key=api_key, limits=shared_limits)
-        optimizer_llm = create_optimizer_llm(llm=LLM_FAMILY, api_key=api_key, limits=shared_limits)
-        gradient_llm = create_gradient_llm(llm=LLM_FAMILY, api_key=api_key, limits=shared_limits)
-        loss_llm = create_loss_llm(llm=LLM_FAMILY, api_key=api_key, limits=shared_limits)
+        task_llm = create_task_llm(
+            llm=LLM_FAMILY, api_key=api_key, limits=shared_limits
+        )
+        optimizer_llm = create_optimizer_llm(
+            llm=LLM_FAMILY, api_key=api_key, limits=shared_limits
+        )
+        gradient_llm = create_gradient_llm(
+            llm=LLM_FAMILY, api_key=api_key, limits=shared_limits
+        )
+        loss_llm = create_loss_llm(
+            llm=LLM_FAMILY, api_key=api_key, limits=shared_limits
+        )
 
         try:
             algo = TextGrad(
@@ -284,6 +310,7 @@ class TestTextGradModes:
     @pytest.fixture(scope="class")
     def summeval_dataset(self):
         from dataset import SummEval
+
         return SummEval(data_dir="expt")
 
     @pytest.mark.timeout(900)

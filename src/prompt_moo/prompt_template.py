@@ -8,7 +8,7 @@ so that callers never need to manually assemble prompt sections.
 
 from typing import Dict, List
 
-from morphic import Typed
+from morphic import Typed, validate
 from pydantic import Field
 
 from .data_structures import DatasetSample, Task
@@ -62,6 +62,7 @@ class PromptTemplate(Typed):
         instr_str = "\n".join(instr_lines)
         return f"{self.skeleton.strip()}\n\n## Instructions:\n{instr_str}\n"
 
+    @validate
     def render_sample(self, *, sample: DatasetSample) -> str:
         """Format a single sample's input fields using ``input_col_labels``.
 
@@ -80,6 +81,7 @@ class PromptTemplate(Typed):
             lines.append(f"{label}: {val}")
         return "\n".join(lines)
 
+    @validate
     def render_task_prompt(self, *, sample: DatasetSample) -> str:
         """Full prompt sent to the task LLM for one sample.
 

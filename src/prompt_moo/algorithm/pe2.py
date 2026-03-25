@@ -15,6 +15,7 @@ In PromptMOO's 4-step pipeline, this is approximated by:
 import json
 from typing import Any, ClassVar, Dict, List, Optional, Union
 
+from morphic import validate
 from morphic.typed import format_exception_msg
 from pydantic import Field, PrivateAttr
 
@@ -33,7 +34,7 @@ from ..llm_utils import apply_prompt_suffix
 from ..loss_computer import LossComputer, TaskLevelLossComputer
 from ..prompt_algorithm import PromptAlgorithm
 from ..prompt_optimizer import PromptOptimizer
-from ..prompt_template_utils import PromptTemplate
+from ..prompt_template import PromptTemplate
 from ..prompt_trajectory import PromptTrajectory
 from ..types import strip_smart_quotes
 
@@ -235,6 +236,7 @@ class PE2Optimizer(PromptOptimizer):
 
     aliases: ClassVar[List[str]] = ["pe2"]
 
+    @validate
     def create_meta_prompt(
         self,
         *,
@@ -330,12 +332,13 @@ Do not include any text outside the JSON."""
 
         return meta_prompt
 
+    @validate
     def parse_meta_prompt_response(
         self,
         *,
         response: str,
         tasks: List[Task],
-        **kwargs: Dict[str, Any],
+        **kwargs: Any,
     ) -> Dict[str, str]:
         """Parse the optimizer LLM response into a task -> instruction dict.
 
@@ -414,6 +417,10 @@ class PE2GradientComputer(GradientComputer):
 
     aliases = ["pe2"]
 
+    # @validate omitted: pe2_conversation is a mutable dict mutated in-place
+    # by this method (writes step1_prompt and step1_reasoning). Pydantic's
+    # validate_call does not preserve object identity for dict arguments,
+    # breaking the mutable pass-through contract.
     def compute(
         self,
         feedbacks: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]],
@@ -691,6 +698,7 @@ class PE2LossComputer(TaskLevelLossComputer):
 
     aliases = ["pe2"]
 
+    @validate
     def compute(
         self,
         predictions: List[PredictionResult],

@@ -27,7 +27,7 @@ from typing import Any, ClassVar, Dict, List, Literal, Optional
 
 import numpy as np
 import pandas as pd
-from morphic import Registry, Typed
+from morphic import Registry, Typed, validate
 from sklearn.metrics import f1_score as sklearn_f1_score
 
 
@@ -74,6 +74,7 @@ class Metric(Typed, Registry):
             data["decimals"] = cls._default_decimals
 
     @classmethod
+    @validate
     def compute(cls, *, y_true: List[Any], y_pred: List[Any], **kwargs: Any) -> float:
         """Compute the metric from ground-truth and prediction arrays.
 
@@ -123,6 +124,7 @@ class Accuracy(Metric):
     aliases: ClassVar[List[str]] = ["accuracy", "acc"]
 
     @classmethod
+    @validate
     def compute(cls, *, y_true: List[Any], y_pred: List[Any], **kwargs: Any) -> float:
         """Compute exact-match accuracy.
 
@@ -165,6 +167,7 @@ class F1(Metric):
     aliases: ClassVar[List[str]] = ["f1"]
 
     @classmethod
+    @validate
     def compute(cls, *, y_true: List[Any], y_pred: List[Any], **kwargs: Any) -> float:
         """Compute macro-averaged F1, filtering NaN values.
 
@@ -207,6 +210,7 @@ class Precision(Metric):
     aliases: ClassVar[List[str]] = ["precision"]
 
     @classmethod
+    @validate
     def compute(cls, *, y_true: List[Any], y_pred: List[Any], **kwargs: Any) -> float:
         """Compute macro-averaged precision, filtering NaN values.
 
@@ -253,6 +257,7 @@ class Recall(Metric):
     aliases: ClassVar[List[str]] = ["recall"]
 
     @classmethod
+    @validate
     def compute(cls, *, y_true: List[Any], y_pred: List[Any], **kwargs: Any) -> float:
         """Compute macro-averaged recall, filtering NaN values.
 
@@ -308,6 +313,7 @@ class LCE(Metric):
     num_classes: int
 
     @classmethod
+    @validate
     def compute(
         cls, *, y_true: List[Any], y_pred: List[Any], num_classes: int, **kwargs: Any
     ) -> float:

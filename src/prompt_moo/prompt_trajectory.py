@@ -16,7 +16,7 @@ import heapq
 from typing import Any, Dict, List, Literal, Optional, Tuple, Union
 
 import numpy as np
-from morphic import Typed
+from morphic import Typed, validate
 from pydantic import PrivateAttr, conint
 
 from .data_structures import NumericFeedback
@@ -69,6 +69,7 @@ class TrajectoryElement(Typed):
     instruction_label: str = "Instruction"
     include_text_gradients: bool = False
 
+    @validate
     def ranking_key(
         self,
         *,
@@ -243,6 +244,7 @@ class PromptTrajectory(Typed):
             task_weights=self.task_weights,
         )
 
+    @validate
     def push(
         self,
         element: TrajectoryElement,
@@ -286,6 +288,7 @@ class PromptTrajectory(Typed):
             evicted_id = evicted[1]
             self._embedding_by_id.pop(evicted_id, None)
 
+    @validate
     def get_topk(self, *, limit: Optional[int] = None) -> List[TrajectoryElement]:
         """Return elements sorted according to ``self.order``.
 
@@ -308,6 +311,7 @@ class PromptTrajectory(Typed):
 
         return [elem for _key, _cnt, elem in sorted_items]
 
+    @validate
     def get_most_similar(
         self,
         *,

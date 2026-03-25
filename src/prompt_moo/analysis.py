@@ -7,7 +7,7 @@ hv.extension("bokeh")
 
 from typing import ClassVar, Dict, List, Optional, Tuple
 
-from morphic import Registry, Typed
+from morphic import Registry, Typed, validate
 from morphic.typed import format_exception_msg
 
 from .context_manager import ExptRunContext, SingleRunContext
@@ -226,6 +226,7 @@ class ExptEvaluator(Typed, Registry):
     _allow_subclass_override: ClassVar[bool] = True
 
     @staticmethod
+    @validate
     def compute_all_metrics(
         *,
         parquet_path: str,
@@ -305,6 +306,7 @@ class ExptEvaluator(Typed, Registry):
         )
 
     @staticmethod
+    @validate
     def generate_single_run_df(
         *,
         run_ctx: SingleRunContext,

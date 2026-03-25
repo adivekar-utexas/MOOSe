@@ -224,9 +224,7 @@ def _append_step_section(
         lines.append("")
         lines.append(f"- Num samples: {batch_data.get('num_samples', 'N/A')}")
         sample_ids = [s.get("sample_id", "?") for s in batch_data.get("samples", [])]
-        lines.append(
-            f"- Sample IDs: {', '.join(sample_ids)}"
-        )
+        lines.append(f"- Sample IDs: {', '.join(sample_ids)}")
         lines.append("")
 
     # --- Step 1: Predictions ---
@@ -317,9 +315,7 @@ def _append_step_section(
                             lines.append(f"  {line}")
                         lines.append("  ```")
                         lines.append("")
-                    lines.append(
-                        f"  **Loss LLM response:** {feedback_text}"
-                    )
+                    lines.append(f"  **Loss LLM response:** {feedback_text}")
                     lines.append("")
             lines.append("")
 
@@ -352,9 +348,7 @@ def _append_step_section(
                     lines.append("  ```")
                     lines.append("")
 
-                lines.append(
-                    f"  **Gradient text:** {gradient_text}"
-                )
+                lines.append(f"  **Gradient text:** {gradient_text}")
                 lines.append("")
 
     # --- Step 4: Prompt Update ---
@@ -374,9 +368,7 @@ def _append_step_section(
 
         optimizer_response = pu_data.get("optimizer_response")
         if optimizer_response is not None:
-            lines.append(
-                f"**Optimizer LLM raw response:** `{optimizer_response}`"
-            )
+            lines.append(f"**Optimizer LLM raw response:** `{optimizer_response}`")
             lines.append("")
 
         old_instr = pu_data.get("old_instruction", {})

@@ -3,6 +3,7 @@ Tests for runner.py: LLM factory functions, prompt building, algorithm instantia
 
 Mix of unit tests (no API calls) and integration tests (require API key).
 """
+
 import pytest
 
 from dataset import SummEval
@@ -25,6 +26,7 @@ class TestPromptSkeleton:
 
     def test_single_task_skeleton(self):
         from runner import build_prompt_skeleton
+
         skeleton = build_prompt_skeleton(
             dataset=SUMMEVAL_DATASET,
             tasks=[FLUENCY_TASK],
@@ -34,6 +36,7 @@ class TestPromptSkeleton:
 
     def test_multi_task_skeleton(self):
         from runner import build_prompt_skeleton
+
         coherence_task = Task(
             task_name="coherence",
             task_description="1-5 flow",
@@ -49,7 +52,8 @@ class TestPromptSkeleton:
 
     def test_initial_prompt_returns_prompt_template(self):
         from runner import get_initial_prompt
-        from prompt_moo.prompt_template_utils import PromptTemplate
+        from prompt_moo.prompt_template import PromptTemplate
+
         prompt = get_initial_prompt(
             dataset=SUMMEVAL_DATASET,
             tasks=[FLUENCY_TASK],
@@ -60,6 +64,7 @@ class TestPromptSkeleton:
 
     def test_unknown_task_raises(self):
         from runner import build_prompt_skeleton
+
         unknown_task = Task(
             task_name="nonexistent_metric",
             task_description="Does not exist",
@@ -76,6 +81,7 @@ class TestTaskLosses:
 
     def test_get_all_losses(self):
         from runner import get_task_losses
+
         losses = get_task_losses(dataset=SUMMEVAL_DATASET)
         assert "fluency" in losses
         assert "coherence" in losses
@@ -83,6 +89,7 @@ class TestTaskLosses:
 
     def test_get_filtered_losses(self):
         from runner import get_task_losses
+
         losses = get_task_losses(dataset=SUMMEVAL_DATASET, tasks=[FLUENCY_TASK])
         assert "fluency" in losses
         assert "coherence" not in losses
@@ -94,12 +101,14 @@ class TestLLMConfigs:
 
     def test_llama_config_exists(self):
         from runner import LLM_CONFIGS
+
         assert "llama3.1" in LLM_CONFIGS
         assert "task_model" in LLM_CONFIGS["llama3.1"]
         assert "other_model" in LLM_CONFIGS["llama3.1"]
 
     def test_all_configs_have_required_keys(self):
         from runner import LLM_CONFIGS
+
         for name, config in LLM_CONFIGS.items():
             assert "task_model" in config, f"{name} missing task_model"
             assert "other_model" in config, f"{name} missing other_model"
@@ -107,6 +116,7 @@ class TestLLMConfigs:
 
     def test_model_names_include_provider_prefix(self):
         from runner import LLM_CONFIGS
+
         for name, config in LLM_CONFIGS.items():
             assert "openrouter/" in config["task_model"], (
                 f"{name} task_model missing provider prefix: {config['task_model']}"
@@ -122,32 +132,41 @@ class TestLLMCreation:
 
     def test_create_task_llm(self, api_key, shared_limits):
         from runner import create_task_llm
+
         llm = create_task_llm(llm="llama3.1", api_key=api_key, limits=shared_limits)
         assert llm is not None
         llm.stop()
 
     def test_create_optimizer_llm(self, api_key, shared_limits):
         from runner import create_optimizer_llm
-        llm = create_optimizer_llm(llm="llama3.1", api_key=api_key, limits=shared_limits)
+
+        llm = create_optimizer_llm(
+            llm="llama3.1", api_key=api_key, limits=shared_limits
+        )
         assert llm is not None
         llm.stop()
 
     def test_create_gradient_llm(self, api_key, shared_limits):
         from runner import create_gradient_llm
+
         llm = create_gradient_llm(llm="llama3.1", api_key=api_key, limits=shared_limits)
         assert llm is not None
         llm.stop()
 
     def test_create_loss_llm(self, api_key, shared_limits):
         from runner import create_loss_llm
+
         llm = create_loss_llm(llm="llama3.1", api_key=api_key, limits=shared_limits)
         assert llm is not None
         llm.stop()
 
     def test_unknown_llm_raises(self, api_key, shared_limits):
         from runner import create_task_llm
+
         with pytest.raises(ValueError, match="Unknown LLM"):
-            create_task_llm(llm="nonexistent-model", api_key=api_key, limits=shared_limits)
+            create_task_llm(
+                llm="nonexistent-model", api_key=api_key, limits=shared_limits
+            )
 
 
 @pytest.mark.integration
@@ -158,8 +177,12 @@ class TestAlgorithmInstantiation:
         from runner import create_task_llm, create_optimizer_llm, get_task_losses
         from prompt_moo.algorithm import OPRO
 
-        task_llm = create_task_llm(llm="llama3.1", api_key=api_key, limits=shared_limits)
-        optimizer_llm = create_optimizer_llm(llm="llama3.1", api_key=api_key, limits=shared_limits)
+        task_llm = create_task_llm(
+            llm="llama3.1", api_key=api_key, limits=shared_limits
+        )
+        optimizer_llm = create_optimizer_llm(
+            llm="llama3.1", api_key=api_key, limits=shared_limits
+        )
         task_losses = get_task_losses(dataset=SUMMEVAL_DATASET, tasks=[FLUENCY_TASK])
 
         algo = OPRO(

@@ -20,7 +20,7 @@ from prompt_moo.data_structures import (
 from prompt_moo.algorithm.pe2 import PE2GradientComputer
 from prompt_moo.algorithm.pe2 import PE2LossComputer
 from prompt_moo.algorithm.pe2 import PE2Optimizer
-from prompt_moo.prompt_template_utils import PromptTemplate
+from prompt_moo.prompt_template import PromptTemplate
 
 # ---------------------------------------------------------------------------
 # Shared fixtures
@@ -512,18 +512,22 @@ class TestPE2OptimizerMetaPrompt:
         opt = PE2Optimizer()
         tmpl = _make_template()
         gradients = {
-            FLUENCY: [TextGradient(
-                task_name="all_tasks",
-                gradient_text="The model overpredicts fluency.",
-                based_on_feedbacks=[],
-                gradient_prompt="step1 prompt here",
-            )],
-            COHERENCE: [TextGradient(
-                task_name="all_tasks",
-                gradient_text="The model overpredicts fluency.",
-                based_on_feedbacks=[],
-                gradient_prompt="step1 prompt here",
-            )],
+            FLUENCY: [
+                TextGradient(
+                    task_name="all_tasks",
+                    gradient_text="The model overpredicts fluency.",
+                    based_on_feedbacks=[],
+                    gradient_prompt="step1 prompt here",
+                )
+            ],
+            COHERENCE: [
+                TextGradient(
+                    task_name="all_tasks",
+                    gradient_text="The model overpredicts fluency.",
+                    based_on_feedbacks=[],
+                    gradient_prompt="step1 prompt here",
+                )
+            ],
         }
         conversation = {
             "step1_prompt": "[System] You are a helpful assistant.\n[User] ...step1...",
@@ -598,12 +602,14 @@ class TestPE2OptimizerParsing:
 
     def test_parse_clean_json(self):
         opt = PE2Optimizer()
-        response = json.dumps({
-            "instructions": {
-                "fluency": "Improved fluency instruction",
-                "coherence": "Improved coherence instruction",
+        response = json.dumps(
+            {
+                "instructions": {
+                    "fluency": "Improved fluency instruction",
+                    "coherence": "Improved coherence instruction",
+                }
             }
-        })
+        )
         result = opt.parse_meta_prompt_response(response=response, tasks=TASKS)
         assert result["fluency"] == "Improved fluency instruction"
         assert result["coherence"] == "Improved coherence instruction"
@@ -611,9 +617,9 @@ class TestPE2OptimizerParsing:
     def test_parse_json_with_surrounding_text(self):
         opt = PE2Optimizer()
         response = (
-            'Here is the improved prompt:\n'
+            "Here is the improved prompt:\n"
             '{"instructions": {"fluency": "new flu", "coherence": "new coh"}}\n'
-            'Done.'
+            "Done."
         )
         result = opt.parse_meta_prompt_response(response=response, tasks=TASKS)
         assert result["fluency"] == "new flu"
@@ -622,11 +628,13 @@ class TestPE2OptimizerParsing:
     def test_parse_missing_task_falls_back(self):
         """If the LLM omits a task, fallback to the task's original instruction."""
         opt = PE2Optimizer()
-        response = json.dumps({
-            "instructions": {
-                "fluency": "new fluency",
+        response = json.dumps(
+            {
+                "instructions": {
+                    "fluency": "new fluency",
+                }
             }
-        })
+        )
         result = opt.parse_meta_prompt_response(response=response, tasks=TASKS)
         assert result["fluency"] == "new fluency"
         assert result["coherence"] == COHERENCE.task_instruction
@@ -634,19 +642,19 @@ class TestPE2OptimizerParsing:
     def test_parse_flat_dict_format(self):
         """PE2Optimizer accepts flat dict (no "instructions" wrapper)."""
         opt = PE2Optimizer()
-        response = json.dumps({
-            "fluency": "flat flu",
-            "coherence": "flat coh",
-        })
+        response = json.dumps(
+            {
+                "fluency": "flat flu",
+                "coherence": "flat coh",
+            }
+        )
         result = opt.parse_meta_prompt_response(response=response, tasks=TASKS)
         assert result["fluency"] == "flat flu"
 
     def test_parse_no_json_raises(self):
         opt = PE2Optimizer()
         with pytest.raises(ValueError, match="No JSON"):
-            opt.parse_meta_prompt_response(
-                response="No JSON here", tasks=TASKS
-            )
+            opt.parse_meta_prompt_response(response="No JSON here", tasks=TASKS)
 
     def test_parse_invalid_json_raises(self):
         opt = PE2Optimizer()
@@ -771,6 +779,7 @@ class TestPE2ConversationContinuity:
 # Golden-value tests: exact expected inputs and outputs
 # ===========================================================================
 
+
 def _make_minimal_data():
     """Single failure example for deterministic golden-value tests."""
     preds = [
@@ -793,10 +802,7 @@ def _make_minimal_data():
 
 SINGLE_TASK = [FLUENCY]
 
-SINGLE_SKELETON = (
-    "Evaluate the summary.\n"
-    'Output format: {"fluency": <1-5>}\n'
-)
+SINGLE_SKELETON = 'Evaluate the summary.\nOutput format: {"fluency": <1-5>}\n'
 
 
 def _make_single_template():
@@ -834,27 +840,35 @@ class TestPE2GoldenExampleFormatting:
         comp = PE2GradientComputer()
         preds = [
             PredictionResult(
-                sample_id="a", prompt="test_prompt", task_outputs={"fluency": 3},
+                sample_id="a",
+                prompt="test_prompt",
+                task_outputs={"fluency": 3},
                 raw_response='{"fluency": 3}',
             ),
             PredictionResult(
-                sample_id="b", prompt="test_prompt", task_outputs={"fluency": 5},
+                sample_id="b",
+                prompt="test_prompt",
+                task_outputs={"fluency": 5},
                 raw_response='{"fluency": 5}',
             ),
         ]
         gts = [
             DatasetSample(
-                sample_id="a", inputs={"text": "Bad."},
+                sample_id="a",
+                inputs={"text": "Bad."},
                 ground_truths={"fluency": 5},
             ),
             DatasetSample(
-                sample_id="b", inputs={"text": "Good."},
+                sample_id="b",
+                inputs={"text": "Good."},
                 ground_truths={"fluency": 5},
             ),
         ]
         text = comp._format_examples(
-            predictions=preds, ground_truths=gts,
-            tasks=SINGLE_TASK, max_examples=2,
+            predictions=preds,
+            ground_truths=gts,
+            tasks=SINGLE_TASK,
+            max_examples=2,
             input_col_labels={},
         )
         expected = (
@@ -888,8 +902,10 @@ class TestPE2GoldenExampleFormatting:
             ),
         ]
         text = comp._format_examples(
-            predictions=preds, ground_truths=gts,
-            tasks=TASKS, max_examples=1,
+            predictions=preds,
+            ground_truths=gts,
+            tasks=TASKS,
+            max_examples=1,
             input_col_labels={},
         )
         expected = (
@@ -909,21 +925,31 @@ class TestPE2GoldenLossOutput:
         """All predictions wrong -> accuracy = 0.0"""
         comp = PE2LossComputer()
         preds = [
-            PredictionResult(sample_id="x", prompt="test_prompt",
-                             task_outputs={"fluency": 1},
-                             raw_response='{"fluency": 1}'),
-            PredictionResult(sample_id="y", prompt="test_prompt",
-                             task_outputs={"fluency": 2},
-                             raw_response='{"fluency": 2}'),
+            PredictionResult(
+                sample_id="x",
+                prompt="test_prompt",
+                task_outputs={"fluency": 1},
+                raw_response='{"fluency": 1}',
+            ),
+            PredictionResult(
+                sample_id="y",
+                prompt="test_prompt",
+                task_outputs={"fluency": 2},
+                raw_response='{"fluency": 2}',
+            ),
         ]
         gts = [
             DatasetSample(sample_id="x", inputs={}, ground_truths={"fluency": 5}),
             DatasetSample(sample_id="y", inputs={}, ground_truths={"fluency": 5}),
         ]
         result = comp.compute(
-            predictions=preds, ground_truths=gts, tasks=[FLUENCY],
+            predictions=preds,
+            ground_truths=gts,
+            tasks=[FLUENCY],
             prompt_template=_make_single_template(),
-            llm_pool=None, loss_batch_size=10, verbosity=0,
+            llm_pool=None,
+            loss_batch_size=10,
+            verbosity=0,
             loss_functions={"fluency": {"metric": "accuracy"}},
         )
         assert len(result[FLUENCY]) == 1
@@ -937,17 +963,24 @@ class TestPE2GoldenLossOutput:
     def test_single_task_all_correct(self):
         comp = PE2LossComputer()
         preds = [
-            PredictionResult(sample_id="x", prompt="test_prompt",
-                             task_outputs={"fluency": 5},
-                             raw_response='{"fluency": 5}'),
+            PredictionResult(
+                sample_id="x",
+                prompt="test_prompt",
+                task_outputs={"fluency": 5},
+                raw_response='{"fluency": 5}',
+            ),
         ]
         gts = [
             DatasetSample(sample_id="x", inputs={}, ground_truths={"fluency": 5}),
         ]
         result = comp.compute(
-            predictions=preds, ground_truths=gts, tasks=[FLUENCY],
+            predictions=preds,
+            ground_truths=gts,
+            tasks=[FLUENCY],
             prompt_template=_make_single_template(),
-            llm_pool=None, loss_batch_size=10, verbosity=0,
+            llm_pool=None,
+            loss_batch_size=10,
+            verbosity=0,
             loss_functions={"fluency": {"metric": "accuracy"}},
         )
         assert result[FLUENCY][0].value == pytest.approx(1.0)
@@ -956,19 +989,26 @@ class TestPE2GoldenLossOutput:
         """Each task's accuracy is computed independently."""
         comp = PE2LossComputer()
         preds = [
-            PredictionResult(sample_id="x",
-                             prompt="test_prompt",
-                             task_outputs={"fluency": 5, "coherence": 1},
-                             raw_response='{}'),
+            PredictionResult(
+                sample_id="x",
+                prompt="test_prompt",
+                task_outputs={"fluency": 5, "coherence": 1},
+                raw_response="{}",
+            ),
         ]
         gts = [
-            DatasetSample(sample_id="x", inputs={},
-                          ground_truths={"fluency": 5, "coherence": 3}),
+            DatasetSample(
+                sample_id="x", inputs={}, ground_truths={"fluency": 5, "coherence": 3}
+            ),
         ]
         result = comp.compute(
-            predictions=preds, ground_truths=gts, tasks=TASKS,
+            predictions=preds,
+            ground_truths=gts,
+            tasks=TASKS,
             prompt_template=_make_template(),
-            llm_pool=None, loss_batch_size=10, verbosity=0,
+            llm_pool=None,
+            loss_batch_size=10,
+            verbosity=0,
             loss_functions={
                 "fluency": {"metric": "accuracy"},
                 "coherence": {"metric": "accuracy"},
@@ -1010,9 +1050,12 @@ class TestPE2GoldenStep1PromptStructure:
         comp = PE2GradientComputer()
         preds, gts = _make_minimal_data()
         prompt = comp._build_pe2_step1_prompt(
-            predictions=preds, ground_truths=gts,
-            tasks=SINGLE_TASK, prompt_template=_make_single_template(),
-            full_template="{{prompt}}\n{{input}}", batch_size_shown=1,
+            predictions=preds,
+            ground_truths=gts,
+            tasks=SINGLE_TASK,
+            prompt_template=_make_single_template(),
+            full_template="{{prompt}}\n{{input}}",
+            batch_size_shown=1,
             input_col_labels={},
         )
         sections = [
@@ -1041,7 +1084,7 @@ class TestPE2GoldenStep1PromptStructure:
             assert pos > prev_pos, (
                 f"Section {section!r} not found after position {prev_pos}.\n"
                 f"Prompt excerpt around expected location:\n"
-                f"{prompt[max(0, prev_pos):prev_pos + 200]}"
+                f"{prompt[max(0, prev_pos) : prev_pos + 200]}"
             )
             prev_pos = pos
 
@@ -1050,9 +1093,12 @@ class TestPE2GoldenStep1PromptStructure:
         comp = PE2GradientComputer()
         preds, gts = _make_minimal_data()
         prompt = comp._build_pe2_step1_prompt(
-            predictions=preds, ground_truths=gts,
-            tasks=SINGLE_TASK, prompt_template=_make_single_template(),
-            full_template="{{prompt}}\n{{input}}", batch_size_shown=1,
+            predictions=preds,
+            ground_truths=gts,
+            tasks=SINGLE_TASK,
+            prompt_template=_make_single_template(),
+            full_template="{{prompt}}\n{{input}}",
+            batch_size_shown=1,
             input_col_labels={},
         )
         assert "Hello world." in prompt
@@ -1070,16 +1116,20 @@ class TestPE2GoldenMetaPromptStructure:
         preds, gts = _make_minimal_data()
         tmpl = _make_single_template()
         step1_prompt = comp._build_pe2_step1_prompt(
-            predictions=preds, ground_truths=gts,
-            tasks=SINGLE_TASK, prompt_template=tmpl,
-            full_template="{{prompt}}\n{{input}}", batch_size_shown=1,
+            predictions=preds,
+            ground_truths=gts,
+            tasks=SINGLE_TASK,
+            prompt_template=tmpl,
+            full_template="{{prompt}}\n{{input}}",
+            batch_size_shown=1,
             input_col_labels={},
         )
         reasoning = "The output fluency=3 does not match label fluency=4."
 
         opt = PE2Optimizer()
         meta = opt.create_meta_prompt(
-            gradients={FLUENCY: []}, current_prompt=tmpl,
+            gradients={FLUENCY: []},
+            current_prompt=tmpl,
             tasks=SINGLE_TASK,
             pe2_conversation={
                 "step1_prompt": step1_prompt,
@@ -1116,8 +1166,10 @@ class TestPE2GoldenMetaPromptStructure:
 # E2E test: LossComputer -> GradientComputer -> Optimizer with mock LLM
 # ===========================================================================
 
+
 class _MockFuture:
     """Mimics a Concurry Future for test purposes."""
+
     def __init__(self, value):
         self._value = value
 
@@ -1127,6 +1179,7 @@ class _MockFuture:
 
 class _MockLLMPool:
     """Mock LLM pool that records calls and returns canned responses."""
+
     def __init__(self, responses):
         self._responses = list(responses)
         self._call_idx = 0
@@ -1154,10 +1207,13 @@ class TestPE2EndToEnd:
         loss_comp = PE2LossComputer()
         loss_functions = {"fluency": {"metric": "accuracy"}}
         feedbacks = loss_comp.compute(
-            predictions=preds, ground_truths=gts,
-            tasks=SINGLE_TASK, prompt_template=tmpl,
+            predictions=preds,
+            ground_truths=gts,
+            tasks=SINGLE_TASK,
+            prompt_template=tmpl,
             llm_pool=None,
-            loss_batch_size=10, verbosity=0,
+            loss_batch_size=10,
+            verbosity=0,
             loss_functions=loss_functions,
         )
         assert FLUENCY in feedbacks
@@ -1208,11 +1264,13 @@ class TestPE2EndToEnd:
         assert "absolutely correct" in sent_to_gradient_llm
 
         # ---- Stage 3: Optimizer (with mock LLM) ----
-        optimizer_json = json.dumps({
-            "instructions": {
-                "fluency": "Rate fluency 1-5. Consider grammar, clarity, readability."
+        optimizer_json = json.dumps(
+            {
+                "instructions": {
+                    "fluency": "Rate fluency 1-5. Consider grammar, clarity, readability."
+                }
             }
-        })
+        )
         optimizer_llm = _MockLLMPool(responses=[[optimizer_json]])
 
         opt = PE2Optimizer()
@@ -1246,10 +1304,13 @@ class TestPE2EndToEnd:
 
         loss_comp = PE2LossComputer()
         feedbacks = loss_comp.compute(
-            predictions=preds, ground_truths=gts,
-            tasks=SINGLE_TASK, prompt_template=tmpl,
+            predictions=preds,
+            ground_truths=gts,
+            tasks=SINGLE_TASK,
+            prompt_template=tmpl,
             llm_pool=None,
-            loss_batch_size=10, verbosity=0,
+            loss_batch_size=10,
+            verbosity=0,
             loss_functions={"fluency": {"metric": "accuracy"}},
         )
 
@@ -1259,23 +1320,32 @@ class TestPE2EndToEnd:
 
         grad_comp = PE2GradientComputer()
         grad_comp.compute(
-            feedbacks=feedbacks, prompt_template=tmpl,
-            tasks=SINGLE_TASK, llm_pool=gradient_llm,
-            gradient_batch_size=1, verbosity=0,
-            predictions=preds, ground_truths=gts,
-            pe2_conversation=pe2_conversation, pe2_batch_size=1,
+            feedbacks=feedbacks,
+            prompt_template=tmpl,
+            tasks=SINGLE_TASK,
+            llm_pool=gradient_llm,
+            gradient_batch_size=1,
+            verbosity=0,
+            predictions=preds,
+            ground_truths=gts,
+            pe2_conversation=pe2_conversation,
+            pe2_batch_size=1,
         )
 
         step1_prompt_sent_to_llm = gradient_llm.recorded_prompts[0][0]
 
-        optimizer_llm = _MockLLMPool(responses=[
-            [json.dumps({"instructions": {"fluency": "new instruction"}})]
-        ])
+        optimizer_llm = _MockLLMPool(
+            responses=[[json.dumps({"instructions": {"fluency": "new instruction"}})]]
+        )
         opt = PE2Optimizer()
         opt.optimize(
-            gradients={FLUENCY: []}, current_prompt=tmpl,
-            tasks=SINGLE_TASK, llm_pool=optimizer_llm, verbosity=0,
-            pe2_conversation=pe2_conversation, max_prompt_tokens=50,
+            gradients={FLUENCY: []},
+            current_prompt=tmpl,
+            tasks=SINGLE_TASK,
+            llm_pool=optimizer_llm,
+            verbosity=0,
+            pe2_conversation=pe2_conversation,
+            max_prompt_tokens=50,
         )
 
         optimizer_prompt = optimizer_llm.recorded_prompts[0][0]
