@@ -76,7 +76,9 @@ class TestOrdinalIntOutputSpec:
         spec = TaskOutputSpec.ordinal_int(
             min_val=0,
             max_val=3,
-            format_fn=lambda self: f"integer from {self.min_val} (none) to {self.max_val} (intense)",
+            format_fn=lambda self: (
+                f"integer from {self.min_val} (none) to {self.max_val} (intense)"
+            ),
         )
         assert spec.description_str == "integer from 0 (none) to 3 (intense)"
         assert spec.format_str == "0|1|2|3"
@@ -314,14 +316,20 @@ class TestCollectiveOutputNoun:
 
     def test_custom_output_noun_propagates(self) -> None:
         specs = {
-            "t1": TaskOutputSpec.ordinal_int(min_val=1, max_val=5, output_noun="metric"),
-            "t2": TaskOutputSpec.ordinal_int(min_val=1, max_val=5, output_noun="metric"),
+            "t1": TaskOutputSpec.ordinal_int(
+                min_val=1, max_val=5, output_noun="metric"
+            ),
+            "t2": TaskOutputSpec.ordinal_int(
+                min_val=1, max_val=5, output_noun="metric"
+            ),
         }
         assert collective_output_noun(specs) == "metrics"
 
     def test_custom_output_noun_mixed(self) -> None:
         specs = {
-            "t1": TaskOutputSpec.ordinal_int(min_val=1, max_val=5, output_noun="metric"),
+            "t1": TaskOutputSpec.ordinal_int(
+                min_val=1, max_val=5, output_noun="metric"
+            ),
             "t2": TaskOutputSpec.ordinal_int(min_val=1, max_val=5),
         }
         assert collective_output_noun(specs) == "values"
@@ -355,9 +363,14 @@ class TestFormatFnOverride:
         spec = TaskOutputSpec.binary(
             true_label="safe",
             false_label="unsafe",
-            format_fn=lambda self: f'either "{self.true_label}" (safe content) or "{self.false_label}" (unsafe content)',
+            format_fn=lambda self: (
+                f'either "{self.true_label}" (safe content) or "{self.false_label}" (unsafe content)'
+            ),
         )
-        assert spec.description_str == 'either "safe" (safe content) or "unsafe" (unsafe content)'
+        assert (
+            spec.description_str
+            == 'either "safe" (safe content) or "unsafe" (unsafe content)'
+        )
 
     def test_format_fn_does_not_affect_format_str(self) -> None:
         spec = TaskOutputSpec.ordinal_int(

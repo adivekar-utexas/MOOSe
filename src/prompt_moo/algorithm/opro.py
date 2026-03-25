@@ -3,6 +3,7 @@
 import warnings
 from typing import Any, ClassVar, Dict, List, Literal, Optional, Union
 
+from morphic import validate
 from pydantic import Field, PrivateAttr
 
 from ..data_structures import (
@@ -17,7 +18,7 @@ from ..data_structures import (
 from ..gradient_computer import GradientComputer
 from ..prompt_algorithm import PromptAlgorithm
 from ..prompt_optimizer import PromptOptimizer
-from ..prompt_template_utils import PromptTemplate
+from ..prompt_template import PromptTemplate
 from ..prompt_trajectory import (
     PromptTrajectory,
     TrajectoryElement,
@@ -300,6 +301,7 @@ class OPROOptimizer(PromptOptimizer):
 
     aliases: ClassVar[List[str]] = ["opro"]
 
+    @validate
     def create_meta_prompt(
         self,
         *,
@@ -403,12 +405,13 @@ DO NOT include any explanations or text outside the JSON.
 """
         return meta_prompt
 
+    @validate
     def parse_meta_prompt_response(
         self,
         *,
         response: str,
         tasks: List[Task],
-        **kwargs: Dict[str, Any],
+        **kwargs: Any,
     ) -> Dict[str, str]:
         """Parse the optimizer LLM response into a task -> instruction dict."""
         task_names: List[str] = [t.task_name for t in tasks]
@@ -488,6 +491,7 @@ class OPROGradientComputer(GradientComputer):
 
     aliases = ["opro"]
 
+    @validate
     def compute(
         self,
         feedbacks: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]],

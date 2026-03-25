@@ -9,19 +9,20 @@ import re
 from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional, Union
 
-from morphic import Registry, Typed
+from morphic import Registry, Typed, validate
 from morphic.typed import format_exception_msg
 
 from .config import promptmoo_config
 from .data_structures import Batch, PredictionResult
 from .llm_utils import apply_prompt_suffix
-from .prompt_template_utils import PromptTemplate
+from .prompt_template import PromptTemplate
 from .types import strip_smart_quotes
 
 # Export validator for use when creating LLM pools
 __all__ = ["TaskPredictor", "StandardTaskPredictor", "validate_task_response"]
 
 
+@validate
 def parse_task_response(response: str, **context) -> dict:
     """Parse JSON from LLM response.
 
@@ -50,7 +51,9 @@ def parse_task_response(response: str, **context) -> dict:
 
     text: str = response.strip()
 
-    fence_match: Optional[re.Match] = re.search(r"```(?:json)?\s*\n?(.*?)\n?\s*```", text, re.DOTALL)
+    fence_match: Optional[re.Match] = re.search(
+        r"```(?:json)?\s*\n?(.*?)\n?\s*```", text, re.DOTALL
+    )
     if fence_match is not None:
         inner: str = fence_match.group(1).strip()
         if len(inner) > 0 and "{" in inner:
@@ -168,6 +171,7 @@ class StandardTaskPredictor(TaskPredictor):
 
     aliases = ["standard", "default"]
 
+    @validate
     def predict(
         self,
         batch: Batch,

@@ -48,7 +48,7 @@ from prompt_moo.algorithm import GPO, OPRO, PE2, TextGrad
 from prompt_moo.config import promptmoo_config
 from prompt_moo.data_input import Dataset
 from prompt_moo.data_structures import Task
-from prompt_moo.prompt_template_utils import PromptTemplate
+from prompt_moo.prompt_template import PromptTemplate
 from prompt_moo.task_predictor import parse_task_response
 
 
@@ -264,6 +264,7 @@ def _build_retry_config(*, cfg: Any) -> Dict[str, Any]:
     )
 
 
+@validate
 def create_shared_limits() -> BaseLimitSet:
     """Create shared LimitSet for all LLM workers.
 
@@ -640,6 +641,7 @@ def get_single_task_prompt(
     )
 
 
+@validate
 def find_last_prompt(output_dir: str) -> Tuple[Optional[int], Optional[str]]:
     """Find the latest saved prompt in an output directory."""
     prompts_dir = os.path.join(output_dir, "prompts")
@@ -654,6 +656,7 @@ def find_last_prompt(output_dir: str) -> Tuple[Optional[int], Optional[str]]:
     return None, None
 
 
+@validate
 def check_run_status(output_dir: str) -> Dict[str, Any]:
     """Check the status of a run based on its output files."""
     summary_path = os.path.join(output_dir, "run_summary.json")
@@ -681,6 +684,7 @@ def check_run_status(output_dir: str) -> Dict[str, Any]:
     return result
 
 
+@validate
 def resume_failed_runs(
     futures: Dict[str, Any],
     experiments: List[Dict[str, Any]],
@@ -740,6 +744,8 @@ class AlgorithmRunner(Worker):
     The runner does not hard-code any algorithm hyperparameters.
     """
 
+    # @validate omitted: Worker methods are serialized for Ray remote execution.
+    # validate_call closure is not picklable across process boundaries.
     def run(
         self,
         *,

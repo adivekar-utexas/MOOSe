@@ -32,21 +32,27 @@ from prompt_moo.data_structures import NumericFeedback
 class TestMetricRegistryLookup:
     """Verify Metric.of() resolves every alias to the correct subclass."""
 
-    @pytest.mark.parametrize("alias,expected_cls", [
-        ("accuracy", Accuracy),
-        ("acc", Accuracy),
-        ("f1", F1),
-        ("precision", Precision),
-        ("recall", Recall),
-    ])
+    @pytest.mark.parametrize(
+        "alias,expected_cls",
+        [
+            ("accuracy", Accuracy),
+            ("acc", Accuracy),
+            ("f1", F1),
+            ("precision", Precision),
+            ("recall", Recall),
+        ],
+    )
     def test_of_resolves_alias(self, alias: str, expected_cls: type) -> None:
         instance = Metric.of(alias)
         assert isinstance(instance, expected_cls)
 
-    @pytest.mark.parametrize("alias,expected_cls", [
-        ("lce", LCE),
-        ("ce", LCE),
-    ])
+    @pytest.mark.parametrize(
+        "alias,expected_cls",
+        [
+            ("lce", LCE),
+            ("ce", LCE),
+        ],
+    )
     def test_of_resolves_lce_alias(self, alias: str, expected_cls: type) -> None:
         instance = Metric.of(alias, num_classes=5)
         assert isinstance(instance, expected_cls)
@@ -65,15 +71,18 @@ class TestMetricRegistryLookup:
         instance = Metric.of(alias)
         assert instance.value == 0.0
 
-    @pytest.mark.parametrize("alias,expected_cls", [
-        ("accuracy", Accuracy),
-        ("acc", Accuracy),
-        ("f1", F1),
-        ("precision", Precision),
-        ("recall", Recall),
-        ("lce", LCE),
-        ("ce", LCE),
-    ])
+    @pytest.mark.parametrize(
+        "alias,expected_cls",
+        [
+            ("accuracy", Accuracy),
+            ("acc", Accuracy),
+            ("f1", F1),
+            ("precision", Precision),
+            ("recall", Recall),
+            ("lce", LCE),
+            ("ce", LCE),
+        ],
+    )
     def test_get_subclass_resolves_alias(self, alias: str, expected_cls: type) -> None:
         cls = Metric.get_subclass(alias)
         assert cls is expected_cls
@@ -87,13 +96,16 @@ class TestMetricRegistryLookup:
 class TestMetricClassVars:
     """Verify ClassVar declarations on each subclass."""
 
-    @pytest.mark.parametrize("metric_cls,expected_name,expected_direction", [
-        (Accuracy, "accuracy", "maximize"),
-        (F1, "f1", "maximize"),
-        (Precision, "precision", "maximize"),
-        (Recall, "recall", "maximize"),
-        (LCE, "lce", "minimize"),
-    ])
+    @pytest.mark.parametrize(
+        "metric_cls,expected_name,expected_direction",
+        [
+            (Accuracy, "accuracy", "maximize"),
+            (F1, "f1", "maximize"),
+            (Precision, "precision", "maximize"),
+            (Recall, "recall", "maximize"),
+            (LCE, "lce", "minimize"),
+        ],
+    )
     def test_class_level_properties(
         self,
         metric_cls: type,
@@ -112,14 +124,19 @@ class TestMetricClassVars:
 class TestMetricConstruction:
     """Verify instance creation, name auto-population, and model_dump."""
 
-    @pytest.mark.parametrize("metric_cls,expected_name,extra_kwargs", [
-        (Accuracy, "accuracy", {}),
-        (F1, "f1", {}),
-        (Precision, "precision", {}),
-        (Recall, "recall", {}),
-        (LCE, "lce", {"num_classes": 5}),
-    ])
-    def test_name_auto_populated(self, metric_cls: type, expected_name: str, extra_kwargs: dict) -> None:
+    @pytest.mark.parametrize(
+        "metric_cls,expected_name,extra_kwargs",
+        [
+            (Accuracy, "accuracy", {}),
+            (F1, "f1", {}),
+            (Precision, "precision", {}),
+            (Recall, "recall", {}),
+            (LCE, "lce", {"num_classes": 5}),
+        ],
+    )
+    def test_name_auto_populated(
+        self, metric_cls: type, expected_name: str, extra_kwargs: dict
+    ) -> None:
         instance = metric_cls(value=0.5, **extra_kwargs)
         assert instance.name == expected_name
 
@@ -155,25 +172,30 @@ class TestMetricConstruction:
 class TestToScoreStr:
     """Verify display formatting for each metric type."""
 
-    @pytest.mark.parametrize("metric_cls,value,expected_str,extra_kwargs", [
-        (Accuracy, 0.0, "0.0", {}),
-        (Accuracy, 0.5, "50.0", {}),
-        (Accuracy, 0.7083, "70.8", {}),
-        (Accuracy, 1.0, "100.0", {}),
-        (Accuracy, 0.123456, "12.3", {}),
-        (F1, 0.0, "0.0", {}),
-        (F1, 0.333, "33.3", {}),
-        (F1, 1.0, "100.0", {}),
-        (Precision, 0.856, "85.6", {}),
-        (Precision, 0.0, "0.0", {}),
-        (Recall, 0.125, "12.5", {}),
-        (Recall, 1.0, "100.0", {}),
-        (LCE, 0.0, "0.0", {"num_classes": 5}),
-        (LCE, 0.342, "0.342", {"num_classes": 5}),
-        (LCE, 2.7, "2.7", {"num_classes": 5}),
-        (LCE, 1.23456, "1.235", {"num_classes": 5}),
-    ])
-    def test_formatting(self, metric_cls: type, value: float, expected_str: str, extra_kwargs: dict) -> None:
+    @pytest.mark.parametrize(
+        "metric_cls,value,expected_str,extra_kwargs",
+        [
+            (Accuracy, 0.0, "0.0", {}),
+            (Accuracy, 0.5, "50.0", {}),
+            (Accuracy, 0.7083, "70.8", {}),
+            (Accuracy, 1.0, "100.0", {}),
+            (Accuracy, 0.123456, "12.3", {}),
+            (F1, 0.0, "0.0", {}),
+            (F1, 0.333, "33.3", {}),
+            (F1, 1.0, "100.0", {}),
+            (Precision, 0.856, "85.6", {}),
+            (Precision, 0.0, "0.0", {}),
+            (Recall, 0.125, "12.5", {}),
+            (Recall, 1.0, "100.0", {}),
+            (LCE, 0.0, "0.0", {"num_classes": 5}),
+            (LCE, 0.342, "0.342", {"num_classes": 5}),
+            (LCE, 2.7, "2.7", {"num_classes": 5}),
+            (LCE, 1.23456, "1.235", {"num_classes": 5}),
+        ],
+    )
+    def test_formatting(
+        self, metric_cls: type, value: float, expected_str: str, extra_kwargs: dict
+    ) -> None:
         instance = metric_cls(value=value, **extra_kwargs)
         assert instance.to_score_str() == expected_str
 

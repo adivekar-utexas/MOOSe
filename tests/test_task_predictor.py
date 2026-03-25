@@ -12,6 +12,7 @@ Observed patterns:
 - NESTED_JSON: {"scores": {"fluency": 5}} (possible with some prompt formats)
 - DOUBLE_BRACES: {{"fluency": 5}} (template echo artifact)
 """
+
 import pytest
 
 from prompt_moo.task_predictor import parse_task_response, validate_task_response
@@ -43,7 +44,9 @@ class TestParseTaskResponse:
 
     def test_clean_multi_task_with_whitespace(self):
         """Verbatim Llama-8B output at temp=0.1."""
-        raw = '{   "fluency": 5,   "relevance": 5,   "coherence": 5,   "consistency": 5 }'
+        raw = (
+            '{   "fluency": 5,   "relevance": 5,   "coherence": 5,   "consistency": 5 }'
+        )
         result = parse_task_response(raw)
         assert result["fluency"] == 5
         assert len(result) == 4
@@ -162,7 +165,9 @@ class TestParseTaskResponse:
 
     def test_llama_multi_messy_prompt(self):
         """Verbatim from Llama-8B at temp=0.9 with optimized prompt."""
-        raw = '{   "fluency": 4,   "relevance": 4,   "coherence": 5,   "consistency": 4 }'
+        raw = (
+            '{   "fluency": 4,   "relevance": 4,   "coherence": 5,   "consistency": 4 }'
+        )
         result = parse_task_response(raw)
         assert result["fluency"] == 4
         assert result["consistency"] == 4
@@ -175,7 +180,9 @@ class TestParseTaskResponse:
     # --- Real Qwen3-8B verbatim samples ---
 
     def test_qwen3_multi_task(self):
-        raw = '{   "fluency": 5,   "relevance": 4,   "coherence": 4,   "consistency": 5 }'
+        raw = (
+            '{   "fluency": 5,   "relevance": 4,   "coherence": 4,   "consistency": 5 }'
+        )
         result = parse_task_response(raw)
         assert result["fluency"] == 5
         assert result["consistency"] == 5
@@ -293,11 +300,13 @@ class TestExtractNumericOutputs:
         """Non-numeric strings (e.g. reasoning text) should be dropped."""
         from prompt_moo.task_predictor import _extract_numeric_outputs
 
-        result = _extract_numeric_outputs({
-            "fluency": 4,
-            "consistency": 3,
-            "reasoning": "The summary is good",
-        })
+        result = _extract_numeric_outputs(
+            {
+                "fluency": 4,
+                "consistency": 3,
+                "reasoning": "The summary is good",
+            }
+        )
         assert result == {"fluency": 4, "consistency": 3}
 
     def test_dict_value_excluded(self):

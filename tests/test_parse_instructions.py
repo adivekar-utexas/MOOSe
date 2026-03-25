@@ -34,7 +34,7 @@ class TestCleanJSON:
             '{\n  "instructions": {\n'
             '    "fluency": "Rate fluency from 1 to 5, prioritizing grammar.",\n'
             '    "consistency": "Rate consistency from 1 to 5, verifying facts."\n'
-            '  }\n}'
+            "  }\n}"
         )
         result = extract_instructions_json(raw, task_names=MULTI_TASKS)
         assert result["fluency"] == "Rate fluency from 1 to 5, prioritizing grammar."
@@ -59,11 +59,10 @@ class TestCleanJSON:
 
 
 class TestPreamble:
-
     def test_preamble_text(self):
         """Llama often starts with 'Here is the improved instruction:'"""
         raw = (
-            'Here is the improved instruction:\n\n'
+            "Here is the improved instruction:\n\n"
             '{"instructions": {"fluency": "Rate fluency carefully.", "consistency": "Check facts."}}'
         )
         result = extract_instructions_json(raw, task_names=MULTI_TASKS)
@@ -71,7 +70,7 @@ class TestPreamble:
 
     def test_preamble_with_improved_instructions(self):
         raw = (
-            'Here are the improved instructions in JSON format:\n\n'
+            "Here are the improved instructions in JSON format:\n\n"
             '{"instructions": {"fluency": "Assess coherence.", "consistency": "Rate consistency."}}'
         )
         result = extract_instructions_json(raw, task_names=MULTI_TASKS)
@@ -95,7 +94,6 @@ class TestPreamble:
 
 
 class TestCodeFence:
-
     def test_code_fence_json(self):
         raw = '```json\n{"instructions": {"fluency": "Rate fluency.", "consistency": "Rate consistency."}}\n```'
         result = extract_instructions_json(raw, task_names=MULTI_TASKS)
@@ -109,13 +107,13 @@ class TestCodeFence:
     def test_preamble_plus_code_fence(self):
         raw = (
             "Here is an improved prompt:\n\n"
-            '```\n'
+            "```\n"
             '{\n  "instructions": {\n'
             '    "fluency": "Rate fluency carefully.",\n'
             '    "consistency": "Rate consistency accurately."\n'
-            '  }\n'
-            '}\n'
-            '```\n\n'
+            "  }\n"
+            "}\n"
+            "```\n\n"
             "I made the following changes to improve the prompt."
         )
         result = extract_instructions_json(raw, task_names=MULTI_TASKS)
@@ -124,13 +122,13 @@ class TestCodeFence:
     def test_code_fence_with_json_tag_and_explanation(self):
         """Real sample from single_task prompt."""
         raw = (
-            'Here is an optimized version:\n\n'
-            '```json\n'
+            "Here is an optimized version:\n\n"
+            "```json\n"
             '{\n  "instructions": {\n'
             '    "coherence": "Rate coherence on a 1-5 scale."\n'
-            '  }\n'
-            '}\n'
-            '```\n\n'
+            "  }\n"
+            "}\n"
+            "```\n\n"
             "I've made the following changes to enhance clarity."
         )
         result = extract_instructions_json(raw, task_names=SINGLE_TASK)
@@ -143,7 +141,6 @@ class TestCodeFence:
 
 
 class TestEscapedBraces:
-
     def test_double_opening_and_closing_braces(self):
         """LLM echoes back the f-string template format."""
         raw = '{{"instructions": {{"fluency": "Rate fluency.", "consistency": "Rate consistency."}}}}'
@@ -157,38 +154,41 @@ class TestEscapedBraces:
 
 
 class TestNestedDictValue:
-
     def test_nested_dict_flattened_to_string(self):
         """Llama sometimes returns structured dicts instead of plain strings."""
-        raw = json.dumps({
-            "instructions": {
-                "coherence": {
-                    "goal": "Evaluate coherence.",
-                    "interpretation": {
-                        "score3": "Partially conveys the main idea.",
-                        "score4": "Effectively conveys with strong coherence."
+        raw = json.dumps(
+            {
+                "instructions": {
+                    "coherence": {
+                        "goal": "Evaluate coherence.",
+                        "interpretation": {
+                            "score3": "Partially conveys the main idea.",
+                            "score4": "Effectively conveys with strong coherence.",
+                        },
                     }
                 }
             }
-        })
+        )
         result = extract_instructions_json(raw, task_names=SINGLE_TASK)
         assert isinstance(result["coherence"], str)
         assert "Evaluate coherence." in result["coherence"]
         assert "Partially conveys" in result["coherence"]
 
     def test_nested_dict_with_description_and_rating(self):
-        raw = json.dumps({
-            "instructions": {
-                "coherence": {
-                    "description": "Evaluate coherence of the response.",
-                    "rating": "Assign a rating from 1 to 5.",
-                    "guidelines": {
-                        "3": "Somewhat coherent.",
-                        "4": "Generally coherent.",
+        raw = json.dumps(
+            {
+                "instructions": {
+                    "coherence": {
+                        "description": "Evaluate coherence of the response.",
+                        "rating": "Assign a rating from 1 to 5.",
+                        "guidelines": {
+                            "3": "Somewhat coherent.",
+                            "4": "Generally coherent.",
+                        },
                     }
                 }
             }
-        })
+        )
         result = extract_instructions_json(raw, task_names=SINGLE_TASK)
         assert isinstance(result["coherence"], str)
         assert "Evaluate coherence" in result["coherence"]
@@ -200,7 +200,6 @@ class TestNestedDictValue:
 
 
 class TestTopLevelKeys:
-
     def test_bare_task_name_keys(self):
         raw = '{"fluency": "Rate fluency from 1 to 5.", "consistency": "Rate consistency."}'
         result = extract_instructions_json(raw, task_names=MULTI_TASKS)
@@ -218,14 +217,15 @@ class TestTopLevelKeys:
 
 
 class TestEdgeCases:
-
     def test_empty_response_raises(self):
         with pytest.raises(ValueError):
             extract_instructions_json("", task_names=MULTI_TASKS)
 
     def test_no_json_raises(self):
         with pytest.raises(ValueError):
-            extract_instructions_json("Here is some text without JSON.", task_names=MULTI_TASKS)
+            extract_instructions_json(
+                "Here is some text without JSON.", task_names=MULTI_TASKS
+            )
 
     def test_missing_task_returns_only_present_tasks(self):
         raw = '{"instructions": {"fluency": "Rate fluency."}}'
@@ -280,19 +280,21 @@ class TestRealLlamaSamples:
 
     def test_single_task_nested_dict_value(self):
         """Real sample: single_task index 3 — nested dict value."""
-        raw = json.dumps({
-            "instructions": {
-                "coherence": {
-                    "goal": "Evaluate the effectiveness of the text.",
-                    "interpretation": {
-                        "score1-2-5": "Does not clearly convey the main idea.",
-                        "score3": "Partially conveys the main idea but lacks clarity.",
-                        "score4": "Effectively conveys with strong coherence.",
-                        "score5": "Clearly and precisely conveys the central idea.",
+        raw = json.dumps(
+            {
+                "instructions": {
+                    "coherence": {
+                        "goal": "Evaluate the effectiveness of the text.",
+                        "interpretation": {
+                            "score1-2-5": "Does not clearly convey the main idea.",
+                            "score3": "Partially conveys the main idea but lacks clarity.",
+                            "score4": "Effectively conveys with strong coherence.",
+                            "score5": "Clearly and precisely conveys the central idea.",
+                        },
                     }
                 }
             }
-        })
+        )
         result = extract_instructions_json(raw, task_names=SINGLE_TASK)
         assert isinstance(result["coherence"], str)
         assert "Evaluate the effectiveness" in result["coherence"]
@@ -307,12 +309,12 @@ class TestRealLlamaSamples:
             "This optimized instruction includes:\n"
             "1. Clear definition\n2. Clarified criteria\n\n"
             "Here is the optimized instruction in the requested format:\n\n"
-            '```json\n'
+            "```json\n"
             '{\n  "instructions": {\n'
             '    "coherence": "Provide a coherence score from 1 to 5."\n'
-            '  }\n'
-            '}\n'
-            '```\n\n'
+            "  }\n"
+            "}\n"
+            "```\n\n"
             "This improvement is designed to enhance clarity."
         )
         result = extract_instructions_json(raw, task_names=SINGLE_TASK)
@@ -325,7 +327,7 @@ class TestRealLlamaSamples:
             '{\n  "instructions": {\n'
             '    "coherence": "Rate coherence from 1-2 (low) or 4-5 (high), '
             'with 3 indicating a neutral point."\n'
-            '  }\n}\n\n'
+            "  }\n}\n\n"
             "Changes made:\n"
             "1. Added context to ambiguity.\n"
             "2. Rephrased for clarity."

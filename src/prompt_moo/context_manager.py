@@ -5,7 +5,6 @@ from typing import Any, ClassVar, Dict, Optional
 
 from morphic import Registry, Typed
 
-
 # from morphic.string import hash as hash_str
 
 
@@ -29,8 +28,13 @@ class SingleRunContext(Typed, Registry):
     summary_path: str
 
     @classmethod
+    # @validate omitted: return type "SingleRunContext" is a forward reference
+    # that Pydantic's validate_call cannot resolve at class-definition time.
     def produce(
-        cls, *, run_dir: str, dataset_con: Dict[str, Any]
+        cls,
+        *,
+        run_dir: str,
+        dataset_config: Dict[str, Any],
     ) -> "SingleRunContext":
         run_directory = os.path.abspath(run_dir)
 
@@ -57,8 +61,6 @@ class SingleRunContext(Typed, Registry):
         short_hash = hashlib.md5(hash_input.encode()).hexdigest()[:6]
 
         unique_id = f"{algo_name}_{short_hash}"
-
-        dataset_config = dataset_con
 
         return cls.of(
             algo_name=algo_name,
@@ -124,6 +126,8 @@ class ExptRunContext(Typed, Registry):
     runs: Dict[str, SingleRunContext]  ## Key = unique_id for each SingleRunContext
 
     @classmethod
+    # @validate omitted: return type "ExptRunContext" is a forward reference
+    # that Pydantic's validate_call cannot resolve at class-definition time.
     def build(
         cls, *, expt_dir: str, dataset_configuration: Dict[str, Any]
     ) -> "ExptRunContext":
@@ -140,7 +144,7 @@ class ExptRunContext(Typed, Registry):
                     # print(f"Found run_dir: {run_dir}")
                     ctx = SingleRunContext.produce(
                         run_dir=run_dir,
-                        dataset_con=dataset_config,
+                        dataset_config=dataset_config,
                     )
                     runs[ctx.unique_id] = ctx
 

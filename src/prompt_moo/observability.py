@@ -42,7 +42,7 @@ from datetime import datetime
 from typing import Any, Dict, List, Tuple
 
 import pandas as pd
-from morphic import Typed
+from morphic import Typed, validate
 from morphic.typed import format_exception_msg
 from pydantic import BaseModel, PrivateAttr
 
@@ -178,6 +178,7 @@ class ObservabilityManager(Typed):
     # ------------------------------------------------------------------
     # Primitive: config logging
     # ------------------------------------------------------------------
+    @validate
     def log_config(self, config: Dict[str, Any]) -> None:
         """Log run configuration to run_summary.json.
 
@@ -210,6 +211,7 @@ class ObservabilityManager(Typed):
     # ------------------------------------------------------------------
     # Primitive: step lifecycle
     # ------------------------------------------------------------------
+    @validate
     def log_step_start(self, step: int) -> None:
         """Start a new ledger page for the given step.
 
@@ -221,6 +223,7 @@ class ObservabilityManager(Typed):
             "timestamp": datetime.now().isoformat(),
         }
 
+    @validate
     def record(self, *, key: str, value: Any) -> None:
         """Add a key-value pair to the current step page.
 
@@ -235,6 +238,7 @@ class ObservabilityManager(Typed):
         """
         self._current_step_data[key] = _serialize_value(value)
 
+    @validate
     def write_file(self, *, relative_path: str, content: str) -> None:
         """Write arbitrary text to a file under the output directory.
 
@@ -249,6 +253,7 @@ class ObservabilityManager(Typed):
         with open(full_path, "w") as f:
             f.write(content)
 
+    @validate
     def write_parquet(self, *, relative_path: str, dataframe: pd.DataFrame) -> str:
         """Write a DataFrame to a parquet file under the output directory.
 
@@ -266,6 +271,7 @@ class ObservabilityManager(Typed):
             print(f"[Observer] Saved → {full_path}")
         return full_path
 
+    @validate
     def log_step_end(self, step: int) -> None:
         """Flush the current step page to a Parquet file.
 
@@ -302,6 +308,7 @@ class ObservabilityManager(Typed):
     # ------------------------------------------------------------------
     # Error logging
     # ------------------------------------------------------------------
+    @validate
     def log_error(self, step: int, error: str) -> None:
         """Log an error. Must NOT raise — called from exception handlers.
 

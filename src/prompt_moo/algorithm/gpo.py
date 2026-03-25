@@ -3,6 +3,7 @@
 from typing import Any, Callable, ClassVar, Dict, List, Literal, Optional, Union
 
 import numpy as np
+from morphic import validate
 from morphic.imports import optional_dependency
 from morphic.typed import format_exception_msg
 from pydantic import Field, PrivateAttr
@@ -22,7 +23,7 @@ from ..gradient_computer import GradientComputer
 from ..llm_utils import apply_prompt_suffix
 from ..prompt_algorithm import PromptAlgorithm
 from ..prompt_optimizer import PromptOptimizer
-from ..prompt_template_utils import PromptTemplate
+from ..prompt_template import PromptTemplate
 from ..prompt_trajectory import (
     PromptTrajectory,
     TrajectoryElement,
@@ -436,6 +437,7 @@ class GPOOptimizer(PromptOptimizer):
 
         return max(1, round(current_step_size))
 
+    @validate
     def create_meta_prompt(
         self,
         *,
@@ -489,13 +491,17 @@ class GPOOptimizer(PromptOptimizer):
                     "[GPOOptimizer] trajectory_strategy='relevance' requires "
                     "'embed_fn' in kwargs (set by GPO._get_algorithm_context)."
                 )
-            query_embedding: "np.ndarray" = embed_fn(instructions=current_prompt.instruction)
+            query_embedding: "np.ndarray" = embed_fn(
+                instructions=current_prompt.instruction
+            )
             top_k_elements: List[TrajectoryElement] = trajectory.get_most_similar(
                 query_embedding=query_embedding,
                 limit=top_k_retrieve,
             )
         elif trajectory_strategy == "importance":
-            top_k_elements: List[TrajectoryElement] = trajectory.get_topk(limit=top_k_retrieve)
+            top_k_elements: List[TrajectoryElement] = trajectory.get_topk(
+                limit=top_k_retrieve
+            )
         else:
             raise ValueError(
                 f"[GPOOptimizer] Unknown trajectory_strategy={trajectory_strategy!r}. "
@@ -563,12 +569,13 @@ The JSON structure should be:
 
         return meta_prompt
 
+    @validate
     def parse_meta_prompt_response(
         self,
         *,
         response: str,
         tasks: List[Task],
-        **kwargs: Dict[str, Any],
+        **kwargs: Any,
     ) -> Dict[str, str]:
         """Parse GPO meta-prompt response.
 
@@ -584,7 +591,9 @@ The JSON structure should be:
             ValueError: If parsing fails
         """
         task_names: List[str] = [t.task_name for t in tasks]
-        result: Dict[str, str] = extract_instructions_json(response, task_names=task_names)
+        result: Dict[str, str] = extract_instructions_json(
+            response, task_names=task_names
+        )
         for task in tasks:
             if task.task_name not in result:
                 result[task.task_name] = task.task_instruction
@@ -663,6 +672,7 @@ class GPOGradientComputer(GradientComputer):
 
     aliases = ["gpo"]
 
+    @validate
     def compute(
         self,
         feedbacks: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]],
@@ -747,11 +757,13 @@ class GPOGradientComputer(GradientComputer):
                 result[task] = []
                 continue
 
-            combined_feedbacks: List[CombinedFeedback] = self._combine_feedbacks_by_samples(
-                feedbacks=feedback_list, task=task
+            combined_feedbacks: List[CombinedFeedback] = (
+                self._combine_feedbacks_by_samples(feedbacks=feedback_list, task=task)
             )
-            feedback_batches: List[List[CombinedFeedback]] = self._batch_combined_feedbacks(
-                feedbacks=combined_feedbacks, batch_size=gradient_batch_size
+            feedback_batches: List[List[CombinedFeedback]] = (
+                self._batch_combined_feedbacks(
+                    feedbacks=combined_feedbacks, batch_size=gradient_batch_size
+                )
             )
 
             prompts: List[str] = []

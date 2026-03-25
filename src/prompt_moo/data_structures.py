@@ -211,7 +211,7 @@ class OptimizerResult(Typed):
         raw_response: The raw response from the optimizer LLM
     """
 
-    new_prompt: "PromptTemplate"  # String annotation: avoids circular import with prompt_template_utils
+    new_prompt: "PromptTemplate"  # String annotation: avoids circular import with prompt_template
     meta_prompt: str
     raw_response: str
 

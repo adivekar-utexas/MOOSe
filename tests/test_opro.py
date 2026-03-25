@@ -37,17 +37,25 @@ from prompt_moo.data_structures import (
 )
 from prompt_moo.metrics import Metric
 from prompt_moo.metrics import Metric
-from prompt_moo.prompt_template_utils import PromptTemplate
+from prompt_moo.prompt_template import PromptTemplate
 from prompt_moo.prompt_trajectory import (
     PromptTrajectory,
     TrajectoryElement,
 )
 
 TASKS = [
-    Task(task_name="fluency", task_description="Evaluate fluency",
-         task_instruction="Rate fluency from 1 to 5.", gt_col="fluency"),
-    Task(task_name="consistency", task_description="Evaluate consistency",
-         task_instruction="Rate consistency from 1 to 5.", gt_col="consistency"),
+    Task(
+        task_name="fluency",
+        task_description="Evaluate fluency",
+        task_instruction="Rate fluency from 1 to 5.",
+        gt_col="fluency",
+    ),
+    Task(
+        task_name="consistency",
+        task_description="Evaluate consistency",
+        task_instruction="Rate consistency from 1 to 5.",
+        gt_col="consistency",
+    ),
 ]
 SKELETON = "Evaluate the summary. Output JSON with the requested task scores."
 TASK_LOSSES = {"fluency": "accuracy", "consistency": "accuracy"}
@@ -57,27 +65,40 @@ INPUT_COL_LABELS = {"machine_summary": "Summary", "text": "Source Text"}
 def _make_prompt() -> PromptTemplate:
     return PromptTemplate(
         skeleton=SKELETON,
-        instruction={t.task_name: t.task_instruction for t in TASKS}, tasks=TASKS,
+        instruction={t.task_name: t.task_instruction for t in TASKS},
+        tasks=TASKS,
     )
 
 
 def _make_samples() -> List[DatasetSample]:
     return [
-        DatasetSample(sample_id="s0",
-                      inputs={"machine_summary": "The cat sat.", "text": "A story about a cat."},
-                      ground_truths={"fluency": 4, "consistency": 5}),
-        DatasetSample(sample_id="s1",
-                      inputs={"machine_summary": "Dogs are great.", "text": "Dogs are loyal."},
-                      ground_truths={"fluency": 3, "consistency": 2}),
+        DatasetSample(
+            sample_id="s0",
+            inputs={"machine_summary": "The cat sat.", "text": "A story about a cat."},
+            ground_truths={"fluency": 4, "consistency": 5},
+        ),
+        DatasetSample(
+            sample_id="s1",
+            inputs={"machine_summary": "Dogs are great.", "text": "Dogs are loyal."},
+            ground_truths={"fluency": 3, "consistency": 2},
+        ),
     ]
 
 
 def _make_predictions() -> List[PredictionResult]:
     return [
-        PredictionResult(sample_id="s0", prompt="test_prompt", task_outputs={"fluency": 4, "consistency": 5},
-                         raw_response='{"fluency": 4, "consistency": 5}'),
-        PredictionResult(sample_id="s1", prompt="test_prompt", task_outputs={"fluency": 5, "consistency": 2},
-                         raw_response='{"fluency": 5, "consistency": 2}'),
+        PredictionResult(
+            sample_id="s0",
+            prompt="test_prompt",
+            task_outputs={"fluency": 4, "consistency": 5},
+            raw_response='{"fluency": 4, "consistency": 5}',
+        ),
+        PredictionResult(
+            sample_id="s1",
+            prompt="test_prompt",
+            task_outputs={"fluency": 5, "consistency": 2},
+            raw_response='{"fluency": 5, "consistency": 2}',
+        ),
     ]
 
 
@@ -85,7 +106,8 @@ def _fb(*, task: str, metric: str, value: float) -> NumericFeedback:
     """Shorthand factory for NumericFeedback."""
     metric_cls = Metric.of(metric).__class__
     return NumericFeedback(
-        task_name=task, metric=metric_cls(value=value),
+        task_name=task,
+        metric=metric_cls(value=value),
         aggregated_from_samples=[],
     )
 
@@ -94,41 +116,92 @@ def _fb(*, task: str, metric: str, value: float) -> NumericFeedback:
 # 1. Paper defaults
 # -----------------------------------------------------------------------
 
+
 class TestOPROPaperDefaults:
     def test_k_equals_20(self):
         from prompt_moo.algorithm import OPRO
-        opro = OPRO(task_llm=None, optimizer_llm=None, tasks=TASKS, steps=1,
-                     batch_size=2, loss_batch_size=2, gradient_batch_size=2,
-                     eval_every=1, name="t", task_losses=TASK_LOSSES)
+
+        opro = OPRO(
+            task_llm=None,
+            optimizer_llm=None,
+            tasks=TASKS,
+            steps=1,
+            batch_size=2,
+            loss_batch_size=2,
+            gradient_batch_size=2,
+            eval_every=1,
+            name="t",
+            task_losses=TASK_LOSSES,
+        )
         assert opro.k == 20
 
     def test_num_task_demonstrations_equals_3(self):
         from prompt_moo.algorithm import OPRO
-        opro = OPRO(task_llm=None, optimizer_llm=None, tasks=TASKS, steps=1,
-                     batch_size=2, loss_batch_size=2, gradient_batch_size=2,
-                     eval_every=1, name="t", task_losses=TASK_LOSSES)
+
+        opro = OPRO(
+            task_llm=None,
+            optimizer_llm=None,
+            tasks=TASKS,
+            steps=1,
+            batch_size=2,
+            loss_batch_size=2,
+            gradient_batch_size=2,
+            eval_every=1,
+            name="t",
+            task_losses=TASK_LOSSES,
+        )
         assert opro.num_task_demonstrations == 3
 
     def test_no_gradient_or_loss_llm(self):
         from prompt_moo.algorithm import OPRO
-        opro = OPRO(task_llm="task", optimizer_llm="opt", tasks=TASKS, steps=1,
-                     batch_size=2, loss_batch_size=2, gradient_batch_size=2,
-                     eval_every=1, name="t", task_losses=TASK_LOSSES)
+
+        opro = OPRO(
+            task_llm="task",
+            optimizer_llm="opt",
+            tasks=TASKS,
+            steps=1,
+            batch_size=2,
+            loss_batch_size=2,
+            gradient_batch_size=2,
+            eval_every=1,
+            name="t",
+            task_losses=TASK_LOSSES,
+        )
         assert opro.gradient_llm is None
         assert opro.loss_llm is None
 
     def test_trajectory_order_worst_to_best(self):
         from prompt_moo.algorithm import OPRO
-        opro = OPRO(task_llm=None, optimizer_llm=None, tasks=TASKS, steps=1,
-                     batch_size=2, loss_batch_size=2, gradient_batch_size=2,
-                     eval_every=1, name="t", task_losses=TASK_LOSSES)
+
+        opro = OPRO(
+            task_llm=None,
+            optimizer_llm=None,
+            tasks=TASKS,
+            steps=1,
+            batch_size=2,
+            loss_batch_size=2,
+            gradient_batch_size=2,
+            eval_every=1,
+            name="t",
+            task_losses=TASK_LOSSES,
+        )
         assert opro.trajectory.order == "worst_to_best"
 
     def test_trajectory_metric_priority_from_task_losses(self):
         from prompt_moo.algorithm import OPRO
-        opro = OPRO(task_llm=None, optimizer_llm=None, tasks=TASKS, steps=1,
-                     batch_size=2, loss_batch_size=2, gradient_batch_size=2,
-                     eval_every=1, name="t", task_losses=TASK_LOSSES)
+
+        opro = OPRO(
+            task_llm=None,
+            optimizer_llm=None,
+            tasks=TASKS,
+            steps=1,
+            batch_size=2,
+            loss_batch_size=2,
+            gradient_batch_size=2,
+            eval_every=1,
+            name="t",
+            task_losses=TASK_LOSSES,
+        )
         assert opro.trajectory.metric_priority == ["accuracy"]
 
 
@@ -136,18 +209,27 @@ class TestOPROPaperDefaults:
 # 2. Step 2: Loss (numeric only)
 # -----------------------------------------------------------------------
 
+
 class TestOPROLoss:
     """OPRO uses the base TaskLevelLossComputer with llm_pool=None and
     use_textual=False, producing only numeric feedback."""
 
     def test_produces_only_numeric_feedback(self):
         from prompt_moo.loss_computer import TaskLevelLossComputer
+
         lc = TaskLevelLossComputer()
         feedbacks = lc.compute(
-            predictions=_make_predictions(), ground_truths=_make_samples(),
-            tasks=TASKS, prompt_template=_make_prompt(), llm_pool=None,
-            loss_batch_size=10, verbosity=0,
-            loss_functions={"fluency": {"metric": "accuracy"}, "consistency": {"metric": "accuracy"}},
+            predictions=_make_predictions(),
+            ground_truths=_make_samples(),
+            tasks=TASKS,
+            prompt_template=_make_prompt(),
+            llm_pool=None,
+            loss_batch_size=10,
+            verbosity=0,
+            loss_functions={
+                "fluency": {"metric": "accuracy"},
+                "consistency": {"metric": "accuracy"},
+            },
         )
         for task, fb_list in feedbacks.items():
             for fb in fb_list:
@@ -155,12 +237,20 @@ class TestOPROLoss:
 
     def test_accuracy_values(self):
         from prompt_moo.loss_computer import TaskLevelLossComputer
+
         lc = TaskLevelLossComputer()
         feedbacks = lc.compute(
-            predictions=_make_predictions(), ground_truths=_make_samples(),
-            tasks=TASKS, prompt_template=_make_prompt(), llm_pool=None,
-            loss_batch_size=10, verbosity=0,
-            loss_functions={"fluency": {"metric": "accuracy"}, "consistency": {"metric": "accuracy"}},
+            predictions=_make_predictions(),
+            ground_truths=_make_samples(),
+            tasks=TASKS,
+            prompt_template=_make_prompt(),
+            llm_pool=None,
+            loss_batch_size=10,
+            verbosity=0,
+            loss_functions={
+                "fluency": {"metric": "accuracy"},
+                "consistency": {"metric": "accuracy"},
+            },
         )
         assert feedbacks[TASKS[0]][0].value == pytest.approx(0.5)
         assert feedbacks[TASKS[1]][0].value == pytest.approx(1.0)
@@ -170,17 +260,23 @@ class TestOPROLoss:
 # 3. Step 3: Gradient (no LLM)
 # -----------------------------------------------------------------------
 
+
 class TestOPROGradient:
     def test_deterministic_no_llm(self):
         from prompt_moo.algorithm.opro import OPROGradientComputer
+
         gc = OPROGradientComputer()
         feedbacks = {
             TASKS[0]: [_fb(task="fluency", metric="accuracy", value=0.5)],
             TASKS[1]: [_fb(task="consistency", metric="accuracy", value=1.0)],
         }
         grads = gc.compute(
-            feedbacks=feedbacks, prompt_template=_make_prompt(), tasks=TASKS,
-            llm_pool=None, gradient_batch_size=10, verbosity=0,
+            feedbacks=feedbacks,
+            prompt_template=_make_prompt(),
+            tasks=TASKS,
+            llm_pool=None,
+            gradient_batch_size=10,
+            verbosity=0,
         )
         for task, gl in grads.items():
             assert len(gl) == 1
@@ -198,72 +294,114 @@ class TestOPROGradient:
 # -----------------------------------------------------------------------
 # -----------------------------------------------------------------------
 
+
 class TestOPROMetaPrompt:
     def _make_kwargs(self) -> Dict[str, Any]:
         traj = PromptTrajectory(k=20, order="worst_to_best", metric_priority="accuracy")
-        traj.push(TrajectoryElement(instruction_label="Instruction",
-            instructions={"fluency": "Rate carefully.", "consistency": "Check facts."},
-            numeric_scores={
-                "fluency": [_fb(task="fluency", metric="accuracy", value=0.50)],
-                "consistency": [_fb(task="consistency", metric="accuracy", value=0.80)],
-            },
-            text_gradients=[],
-        ))
-        traj.push(TrajectoryElement(instruction_label="Instruction",
-            instructions={"fluency": "Be precise.", "consistency": "Verify alignment."},
-            numeric_scores={
-                "fluency": [_fb(task="fluency", metric="accuracy", value=0.70)],
-                "consistency": [_fb(task="consistency", metric="accuracy", value=0.90)],
-            },
-            text_gradients=[],
-        ))
-        demos = [DatasetSample(
-            sample_id="demo0",
-            inputs={"machine_summary": "Summary text.", "text": "Source text."},
-            ground_truths={"fluency": 4, "consistency": 5},
-        )]
+        traj.push(
+            TrajectoryElement(
+                instruction_label="Instruction",
+                instructions={
+                    "fluency": "Rate carefully.",
+                    "consistency": "Check facts.",
+                },
+                numeric_scores={
+                    "fluency": [_fb(task="fluency", metric="accuracy", value=0.50)],
+                    "consistency": [
+                        _fb(task="consistency", metric="accuracy", value=0.80)
+                    ],
+                },
+                text_gradients=[],
+            )
+        )
+        traj.push(
+            TrajectoryElement(
+                instruction_label="Instruction",
+                instructions={
+                    "fluency": "Be precise.",
+                    "consistency": "Verify alignment.",
+                },
+                numeric_scores={
+                    "fluency": [_fb(task="fluency", metric="accuracy", value=0.70)],
+                    "consistency": [
+                        _fb(task="consistency", metric="accuracy", value=0.90)
+                    ],
+                },
+                text_gradients=[],
+            )
+        )
+        demos = [
+            DatasetSample(
+                sample_id="demo0",
+                inputs={"machine_summary": "Summary text.", "text": "Source text."},
+                ground_truths={"fluency": 4, "consistency": 5},
+            )
+        ]
         return {
             "trajectory": traj,
-            "loss_functions": {"fluency": {"metric": "accuracy"}, "consistency": {"metric": "accuracy"}},
+            "loss_functions": {
+                "fluency": {"metric": "accuracy"},
+                "consistency": {"metric": "accuracy"},
+            },
             "task_demonstrations": demos,
             "input_col_labels": INPUT_COL_LABELS,
         }
 
     def test_contains_trajectory(self):
         from prompt_moo.algorithm.opro import OPROOptimizer
+
         meta = OPROOptimizer().create_meta_prompt(
-            gradients={}, current_prompt=_make_prompt(), tasks=TASKS, **self._make_kwargs(),
+            gradients={},
+            current_prompt=_make_prompt(),
+            tasks=TASKS,
+            **self._make_kwargs(),
         )
         assert "Rate carefully." in meta
         assert "Be precise." in meta
 
     def test_worst_first(self):
         from prompt_moo.algorithm.opro import OPROOptimizer
+
         meta = OPROOptimizer().create_meta_prompt(
-            gradients={}, current_prompt=_make_prompt(), tasks=TASKS, **self._make_kwargs(),
+            gradients={},
+            current_prompt=_make_prompt(),
+            tasks=TASKS,
+            **self._make_kwargs(),
         )
         assert meta.find("Rate carefully.") < meta.find("Be precise.")
 
     def test_contains_exemplars(self):
         from prompt_moo.algorithm.opro import OPROOptimizer
+
         meta = OPROOptimizer().create_meta_prompt(
-            gradients={}, current_prompt=_make_prompt(), tasks=TASKS, **self._make_kwargs(),
+            gradients={},
+            current_prompt=_make_prompt(),
+            tasks=TASKS,
+            **self._make_kwargs(),
         )
         assert "Exemplar" in meta
         assert "fluency: 4" in meta
 
     def test_no_float_scores(self):
         from prompt_moo.algorithm.opro import OPROOptimizer
+
         meta = OPROOptimizer().create_meta_prompt(
-            gradients={}, current_prompt=_make_prompt(), tasks=TASKS, **self._make_kwargs(),
+            gradients={},
+            current_prompt=_make_prompt(),
+            tasks=TASKS,
+            **self._make_kwargs(),
         )
         assert "0.5000" not in meta
         assert "0.7000" not in meta
 
     def test_meta_instructions_quality(self):
         from prompt_moo.algorithm.opro import OPROOptimizer
+
         meta = OPROOptimizer().create_meta_prompt(
-            gradients={}, current_prompt=_make_prompt(), tasks=TASKS, **self._make_kwargs(),
+            gradients={},
+            current_prompt=_make_prompt(),
+            tasks=TASKS,
+            **self._make_kwargs(),
         )
         assert "higher score" in meta.lower()
         assert "different" in meta.lower()
@@ -273,9 +411,11 @@ class TestOPROMetaPrompt:
 # 8. E2E
 # -----------------------------------------------------------------------
 
+
 class _MockFuture:
     def __init__(self, value):
         self._value = value
+
     def result(self, timeout=None):
         return self._value
 
@@ -310,14 +450,19 @@ class _MockLLM:
 class TestOPROE2E:
     def _make_dataset(self, tmp_dir):
         from prompt_moo.data_input import Dataset
+
         train = {
             "machine_summary": ["Cat sat.", "Dog ran.", "Bird flew.", "Fish swam."] * 2,
             "text": ["Cat.", "Dog.", "Bird.", "Fish."] * 2,
             "fluency": [4, 3, 5, 2, 4, 3, 5, 1],
             "consistency": [5, 2, 4, 3, 5, 4, 3, 2],
         }
-        test = {"machine_summary": ["T1.", "T2."], "text": ["S1.", "S2."],
-                "fluency": [4, 3], "consistency": [5, 2]}
+        test = {
+            "machine_summary": ["T1.", "T2."],
+            "text": ["S1.", "S2."],
+            "fluency": [4, 3],
+            "consistency": [5, 2],
+        }
         os.makedirs(os.path.join(tmp_dir, "DS"), exist_ok=True)
         pd.DataFrame(train).to_parquet(os.path.join(tmp_dir, "DS", "DS-train.parquet"))
         pd.DataFrame(test).to_parquet(os.path.join(tmp_dir, "DS", "DS-test.parquet"))
@@ -333,8 +478,11 @@ class TestOPROE2E:
             task_output_formats = {"fluency": "1|2|3|4|5", "consistency": "1|2|3|4|5"}
             task_losses = TASK_LOSSES
             tasks: ClassVar[List[Task]] = TASKS
+
             @classmethod
-            def setup(cls, base_dir): pass
+            def setup(cls, base_dir):
+                pass
+
         return DS(data_dir=tmp_dir)
 
     def test_e2e_runs(self):
@@ -362,14 +510,25 @@ class TestOPROE2E:
             initial_prompt = _make_prompt()
             with temp_config(substep_delay=0.0, batch_invocation_timeout=10.0):
                 opro = OPRO(
-                    task_llm=_MockLLM(), optimizer_llm=_MockLLM([optimizer_resp] * 10),
-                    tasks=TASKS, steps=2, batch_size=2, loss_batch_size=2,
-                    gradient_batch_size=2, eval_every=1, name="e2e",
-                    task_losses=TASK_LOSSES, k=5, num_task_demonstrations=2,
-                    num_candidates=1, verbosity=0,
+                    task_llm=_MockLLM(),
+                    optimizer_llm=_MockLLM([optimizer_resp] * 10),
+                    tasks=TASKS,
+                    steps=2,
+                    batch_size=2,
+                    loss_batch_size=2,
+                    gradient_batch_size=2,
+                    eval_every=1,
+                    name="e2e",
+                    task_losses=TASK_LOSSES,
+                    k=5,
+                    num_task_demonstrations=2,
+                    num_candidates=1,
+                    verbosity=0,
                 )
                 out = os.path.join(tmp, "out")
-                results = opro.train(dataset=ds, initial_prompt=initial_prompt, output_dir=out)
+                results = opro.train(
+                    dataset=ds, initial_prompt=initial_prompt, output_dir=out
+                )
 
             assert results["final_prompt"] is not None
             assert os.path.isdir(os.path.join(out, "run_logs"))
@@ -481,6 +640,7 @@ class TestMultiCandidateE2E:
 
     def _make_dataset(self, tmp_dir):
         from prompt_moo.data_input import Dataset
+
         train = {
             "machine_summary": ["Cat sat.", "Dog ran.", "Bird flew.", "Fish swam."] * 2,
             "text": ["Cat.", "Dog.", "Bird.", "Fish."] * 2,
@@ -508,8 +668,11 @@ class TestMultiCandidateE2E:
             task_output_formats = {"fluency": "1|2|3|4|5", "consistency": "1|2|3|4|5"}
             task_losses = TASK_LOSSES
             tasks: ClassVar[List[Task]] = TASKS
+
             @classmethod
-            def setup(cls, base_dir): pass
+            def setup(cls, base_dir):
+                pass
+
         return DS(data_dir=tmp_dir)
 
     def test_num_candidates_3_generates_distinct_candidates(self):
@@ -535,10 +698,18 @@ class TestMultiCandidateE2E:
                 opro = OPRO(
                     task_llm=_MockLLM(),
                     optimizer_llm=counting_llm,
-                    tasks=TASKS, steps=1, batch_size=2, loss_batch_size=2,
-                    gradient_batch_size=2, eval_every=1, name="mc3",
-                    task_losses=TASK_LOSSES, k=20, num_candidates=3,
-                    num_task_demonstrations=0, verbosity=0,
+                    tasks=TASKS,
+                    steps=1,
+                    batch_size=2,
+                    loss_batch_size=2,
+                    gradient_batch_size=2,
+                    eval_every=1,
+                    name="mc3",
+                    task_losses=TASK_LOSSES,
+                    k=20,
+                    num_candidates=3,
+                    num_task_demonstrations=0,
+                    verbosity=0,
                 )
                 out = os.path.join(tmp, "out")
                 opro.train(dataset=ds, initial_prompt=initial_prompt, output_dir=out)
@@ -550,7 +721,9 @@ class TestMultiCandidateE2E:
             )
 
             all_instructions = [e.instructions for e in topk]
-            unique_instructions = set(json.dumps(i, sort_keys=True) for i in all_instructions)
+            unique_instructions = set(
+                json.dumps(i, sort_keys=True) for i in all_instructions
+            )
             assert len(unique_instructions) >= 3, (
                 f"Expected at least 3 distinct instruction sets (from 3 candidates), "
                 f"got {len(unique_instructions)}: {all_instructions}"
@@ -567,9 +740,14 @@ class TestMultiCandidateE2E:
         from prompt_moo.algorithm import OPRO
         from prompt_moo.config import temp_config
 
-        optimizer_resp = json.dumps({"instructions": {
-            "fluency": "new f", "consistency": "new c",
-        }})
+        optimizer_resp = json.dumps(
+            {
+                "instructions": {
+                    "fluency": "new f",
+                    "consistency": "new c",
+                }
+            }
+        )
 
         tmp = tempfile.mkdtemp()
         try:
@@ -581,10 +759,18 @@ class TestMultiCandidateE2E:
                 opro = OPRO(
                     task_llm=task_mock,
                     optimizer_llm=_MockLLM([optimizer_resp]),
-                    tasks=TASKS, steps=1, batch_size=2, loss_batch_size=2,
-                    gradient_batch_size=2, eval_every=99,
-                    name="mc1", task_losses=TASK_LOSSES, k=20,
-                    num_candidates=1, num_task_demonstrations=0, verbosity=0,
+                    tasks=TASKS,
+                    steps=1,
+                    batch_size=2,
+                    loss_batch_size=2,
+                    gradient_batch_size=2,
+                    eval_every=99,
+                    name="mc1",
+                    task_losses=TASK_LOSSES,
+                    k=20,
+                    num_candidates=1,
+                    num_task_demonstrations=0,
+                    verbosity=0,
                 )
                 out = os.path.join(tmp, "out")
                 opro.train(dataset=ds, initial_prompt=initial_prompt, output_dir=out)
@@ -611,7 +797,8 @@ class TestMultiCandidateE2E:
 
         ground_truths = {"fluency": 4, "consistency": 5}
         scoring_llm = _ScoringMockLLM(
-            ground_truths=ground_truths, winning_idx=1,
+            ground_truths=ground_truths,
+            winning_idx=1,
         )
 
         tmp = tempfile.mkdtemp()
@@ -623,14 +810,24 @@ class TestMultiCandidateE2E:
                 opro = OPRO(
                     task_llm=scoring_llm,
                     optimizer_llm=scoring_llm,
-                    tasks=TASKS, steps=1, batch_size=2, loss_batch_size=2,
-                    gradient_batch_size=2, eval_every=99,
-                    name="select", task_losses=TASK_LOSSES, k=20,
-                    num_candidates=3, num_task_demonstrations=0, verbosity=0,
+                    tasks=TASKS,
+                    steps=1,
+                    batch_size=2,
+                    loss_batch_size=2,
+                    gradient_batch_size=2,
+                    eval_every=99,
+                    name="select",
+                    task_losses=TASK_LOSSES,
+                    k=20,
+                    num_candidates=3,
+                    num_task_demonstrations=0,
+                    verbosity=0,
                 )
                 out = os.path.join(tmp, "out")
                 results = opro.train(
-                    dataset=ds, initial_prompt=initial_prompt, output_dir=out,
+                    dataset=ds,
+                    initial_prompt=initial_prompt,
+                    output_dir=out,
                 )
 
             final = results["final_prompt"]
@@ -662,10 +859,18 @@ class TestMultiCandidateE2E:
                 opro = OPRO(
                     task_llm=_MockLLM(),
                     optimizer_llm=_CountingMockLLM(),
-                    tasks=TASKS, steps=1, batch_size=2, loss_batch_size=2,
-                    gradient_batch_size=2, eval_every=99,
-                    name="allpush", task_losses=TASK_LOSSES, k=20,
-                    num_candidates=4, num_task_demonstrations=0, verbosity=0,
+                    tasks=TASKS,
+                    steps=1,
+                    batch_size=2,
+                    loss_batch_size=2,
+                    gradient_batch_size=2,
+                    eval_every=99,
+                    name="allpush",
+                    task_losses=TASK_LOSSES,
+                    k=20,
+                    num_candidates=4,
+                    num_task_demonstrations=0,
+                    verbosity=0,
                 )
                 out = os.path.join(tmp, "out")
                 opro.train(dataset=ds, initial_prompt=initial_prompt, output_dir=out)
@@ -677,9 +882,7 @@ class TestMultiCandidateE2E:
             )
 
             for elem in topk:
-                has_scores = any(
-                    len(fbs) > 0 for fbs in elem.numeric_scores.values()
-                )
+                has_scores = any(len(fbs) > 0 for fbs in elem.numeric_scores.values())
                 assert has_scores, (
                     f"Every trajectory element must have numeric scores, "
                     f"but element with instructions {elem.instructions} has none"
@@ -692,32 +895,56 @@ class TestMultiCandidateE2E:
 # 9. Batch size validation (post_initialize)
 # -----------------------------------------------------------------------
 
+
 class TestOPROBatchSizeValidation:
     """OPRO requires loss_batch_size == batch_size and gradient_batch_size == batch_size."""
 
     def test_loss_batch_size_mismatch_raises(self):
         from prompt_moo.algorithm import OPRO
+
         with pytest.raises(ValueError, match="loss_batch_size == batch_size"):
             OPRO(
-                task_llm=None, optimizer_llm=None, tasks=TASKS, steps=1,
-                batch_size=10, loss_batch_size=5, gradient_batch_size=10,
-                eval_every=1, name="t", task_losses=TASK_LOSSES,
+                task_llm=None,
+                optimizer_llm=None,
+                tasks=TASKS,
+                steps=1,
+                batch_size=10,
+                loss_batch_size=5,
+                gradient_batch_size=10,
+                eval_every=1,
+                name="t",
+                task_losses=TASK_LOSSES,
             )
 
     def test_gradient_batch_size_mismatch_raises(self):
         from prompt_moo.algorithm import OPRO
+
         with pytest.raises(ValueError, match="gradient_batch_size == batch_size"):
             OPRO(
-                task_llm=None, optimizer_llm=None, tasks=TASKS, steps=1,
-                batch_size=10, loss_batch_size=10, gradient_batch_size=3,
-                eval_every=1, name="t", task_losses=TASK_LOSSES,
+                task_llm=None,
+                optimizer_llm=None,
+                tasks=TASKS,
+                steps=1,
+                batch_size=10,
+                loss_batch_size=10,
+                gradient_batch_size=3,
+                eval_every=1,
+                name="t",
+                task_losses=TASK_LOSSES,
             )
 
     def test_pre_initialize_auto_fills_from_batch_size(self):
         from prompt_moo.algorithm import OPRO
+
         opro = OPRO(
-            task_llm=None, optimizer_llm=None, tasks=TASKS, steps=1,
-            batch_size=24, eval_every=1, name="t", task_losses=TASK_LOSSES,
+            task_llm=None,
+            optimizer_llm=None,
+            tasks=TASKS,
+            steps=1,
+            batch_size=24,
+            eval_every=1,
+            name="t",
+            task_losses=TASK_LOSSES,
         )
         assert opro.loss_batch_size == 24
         assert opro.gradient_batch_size == 24
@@ -727,6 +954,7 @@ class TestOPROBatchSizeValidation:
 # 10. OPRO uses TaskLevelLossComputer directly (no OPRO-specific subclass)
 # -----------------------------------------------------------------------
 
+
 class TestOPROUsesTaskLevelLossComputer:
     """OPRO uses the base TaskLevelLossComputer with llm_pool=None.
     No OPRO-specific LossComputer subclass is needed because the base class
@@ -735,27 +963,41 @@ class TestOPROUsesTaskLevelLossComputer:
     def test_opro_loss_computer_is_task_level(self):
         """OPRO's loss_computer config resolves to TaskLevelLossComputer."""
         from prompt_moo.loss_computer import LossComputer, TaskLevelLossComputer
+
         resolved = LossComputer.of("task-level")
         assert isinstance(resolved, TaskLevelLossComputer)
 
     def test_requires_loss_functions(self):
         from prompt_moo.loss_computer import TaskLevelLossComputer
+
         lc = TaskLevelLossComputer()
         with pytest.raises(ValueError, match="requires 'loss_functions'"):
             lc.compute(
-                predictions=[], ground_truths=[], tasks=TASKS,
-                prompt_template=_make_prompt(), llm_pool=None,
-                loss_batch_size=10, verbosity=0,
+                predictions=[],
+                ground_truths=[],
+                tasks=TASKS,
+                prompt_template=_make_prompt(),
+                llm_pool=None,
+                loss_batch_size=10,
+                verbosity=0,
             )
 
     def test_empty_predictions_returns_empty_feedbacks(self):
         from prompt_moo.loss_computer import TaskLevelLossComputer
+
         lc = TaskLevelLossComputer()
         feedbacks = lc.compute(
-            predictions=[], ground_truths=[], tasks=TASKS,
-            prompt_template=_make_prompt(), llm_pool=None,
-            loss_batch_size=10, verbosity=0,
-            loss_functions={"fluency": {"metric": "accuracy"}, "consistency": {"metric": "accuracy"}},
+            predictions=[],
+            ground_truths=[],
+            tasks=TASKS,
+            prompt_template=_make_prompt(),
+            llm_pool=None,
+            loss_batch_size=10,
+            verbosity=0,
+            loss_functions={
+                "fluency": {"metric": "accuracy"},
+                "consistency": {"metric": "accuracy"},
+            },
         )
         for task in TASKS:
             assert len(feedbacks[task]) == 0
@@ -765,30 +1007,41 @@ class TestOPROUsesTaskLevelLossComputer:
 # 11. Integer score formatting (decimals=0)
 # -----------------------------------------------------------------------
 
+
 class TestOPROIntegerScores:
     """OPRO scores must be integer percentages per the paper."""
 
     def test_decimals_zero_in_loss_fn_config(self):
         from prompt_moo.algorithm import OPRO
+
         opro = OPRO(
-            task_llm=None, optimizer_llm=None, tasks=TASKS, steps=1,
-            batch_size=2, eval_every=1, name="t", task_losses=TASK_LOSSES,
+            task_llm=None,
+            optimizer_llm=None,
+            tasks=TASKS,
+            steps=1,
+            batch_size=2,
+            eval_every=1,
+            name="t",
+            task_losses=TASK_LOSSES,
         )
         config = opro._build_loss_fn_config(task_name="fluency", use_textual=False)
         assert config["decimals"] == 0
 
     def test_accuracy_to_score_str_with_decimals_0(self):
         from prompt_moo.metrics import Accuracy
+
         metric = Accuracy(value=0.6667, decimals=0)
         assert metric.to_score_str() == "67"
 
     def test_accuracy_to_score_str_with_decimals_1(self):
         from prompt_moo.metrics import Accuracy
+
         metric = Accuracy(value=0.6667, decimals=1)
         assert metric.to_score_str() == "66.7"
 
     def test_trajectory_element_shows_integer_scores(self):
-        elem = TrajectoryElement(instruction_label="Instruction",
+        elem = TrajectoryElement(
+            instruction_label="Instruction",
             instructions={"fluency": "Test instruction"},
             numeric_scores={
                 "fluency": [_fb(task="fluency", metric="accuracy", value=0.6667)],
@@ -801,9 +1054,13 @@ class TestOPROIntegerScores:
 
     def test_trajectory_element_with_decimals_0_shows_integer(self):
         from prompt_moo.metrics import Accuracy
+
         metric = Accuracy(value=0.6667, decimals=0)
-        fb = NumericFeedback(task_name="fluency", metric=metric, aggregated_from_samples=[])
-        elem = TrajectoryElement(instruction_label="Instruction",
+        fb = NumericFeedback(
+            task_name="fluency", metric=metric, aggregated_from_samples=[]
+        )
+        elem = TrajectoryElement(
+            instruction_label="Instruction",
             instructions={"fluency": "Test instruction"},
             numeric_scores={"fluency": [fb]},
             text_gradients=[],
@@ -817,33 +1074,47 @@ class TestOPROIntegerScores:
 # 12. Meta-prompt structure (paper-faithful checks)
 # -----------------------------------------------------------------------
 
+
 class TestOPROMetaPromptStructure:
     """Verify the meta-prompt follows OPRO paper conventions."""
 
     def _build_meta_prompt(self, *, order: str = "worst_to_best") -> str:
         from prompt_moo.algorithm.opro import OPROOptimizer
+
         traj = PromptTrajectory(k=20, order=order, metric_priority="accuracy")
-        traj.push(TrajectoryElement(instruction_label="Instruction",
-            instructions={"fluency": "Instruction A", "consistency": "Check A"},
-            numeric_scores={
-                "fluency": [_fb(task="fluency", metric="accuracy", value=0.30)],
-                "consistency": [_fb(task="consistency", metric="accuracy", value=0.50)],
-            },
-            text_gradients=[],
-        ))
-        traj.push(TrajectoryElement(instruction_label="Instruction",
-            instructions={"fluency": "Instruction B", "consistency": "Check B"},
-            numeric_scores={
-                "fluency": [_fb(task="fluency", metric="accuracy", value=0.70)],
-                "consistency": [_fb(task="consistency", metric="accuracy", value=0.90)],
-            },
-            text_gradients=[],
-        ))
-        demos = [DatasetSample(
-            sample_id="d0",
-            inputs={"machine_summary": "Summary.", "text": "Source."},
-            ground_truths={"fluency": 4, "consistency": 5},
-        )]
+        traj.push(
+            TrajectoryElement(
+                instruction_label="Instruction",
+                instructions={"fluency": "Instruction A", "consistency": "Check A"},
+                numeric_scores={
+                    "fluency": [_fb(task="fluency", metric="accuracy", value=0.30)],
+                    "consistency": [
+                        _fb(task="consistency", metric="accuracy", value=0.50)
+                    ],
+                },
+                text_gradients=[],
+            )
+        )
+        traj.push(
+            TrajectoryElement(
+                instruction_label="Instruction",
+                instructions={"fluency": "Instruction B", "consistency": "Check B"},
+                numeric_scores={
+                    "fluency": [_fb(task="fluency", metric="accuracy", value=0.70)],
+                    "consistency": [
+                        _fb(task="consistency", metric="accuracy", value=0.90)
+                    ],
+                },
+                text_gradients=[],
+            )
+        )
+        demos = [
+            DatasetSample(
+                sample_id="d0",
+                inputs={"machine_summary": "Summary.", "text": "Source."},
+                ground_truths={"fluency": 4, "consistency": 5},
+            )
+        ]
         return OPROOptimizer().create_meta_prompt(
             gradients={},
             current_prompt=_make_prompt(),
@@ -912,13 +1183,17 @@ class TestOPROMetaPromptStructure:
 # 13. TrajectoryElement (instruction_label="Instruction") display format
 # -----------------------------------------------------------------------
 
+
 class TestTrajectoryElementDisplay:
     """Test the string representation of trajectory elements."""
 
     def test_single_task_format(self):
-        elem = TrajectoryElement(instruction_label="Instruction",
+        elem = TrajectoryElement(
+            instruction_label="Instruction",
             instructions="Rate coherence from 1 to 5.",
-            numeric_scores={"coherence": [_fb(task="coherence", metric="accuracy", value=0.33)]},
+            numeric_scores={
+                "coherence": [_fb(task="coherence", metric="accuracy", value=0.33)]
+            },
             text_gradients=[],
         )
         text = str(elem)
@@ -926,7 +1201,8 @@ class TestTrajectoryElementDisplay:
         assert "Score: 33.0" in text
 
     def test_multi_task_interleaved_format(self):
-        elem = TrajectoryElement(instruction_label="Instruction",
+        elem = TrajectoryElement(
+            instruction_label="Instruction",
             instructions={"fluency": "Rate fluency.", "coherence": "Rate coherence."},
             numeric_scores={
                 "fluency": [_fb(task="fluency", metric="accuracy", value=0.50)],
@@ -941,7 +1217,8 @@ class TestTrajectoryElementDisplay:
         assert fluency_pos < fluency_score_pos < coherence_pos
 
     def test_empty_scores(self):
-        elem = TrajectoryElement(instruction_label="Instruction",
+        elem = TrajectoryElement(
+            instruction_label="Instruction",
             instructions={"fluency": "Rate fluency."},
             numeric_scores={},
             text_gradients=[],
@@ -955,38 +1232,55 @@ class TestTrajectoryElementDisplay:
 # 14. OPROGradientComputer edge cases
 # -----------------------------------------------------------------------
 
+
 class TestOPROGradientEdgeCases:
     def test_empty_feedbacks(self):
         from prompt_moo.algorithm.opro import OPROGradientComputer
+
         gc = OPROGradientComputer()
         grads = gc.compute(
             feedbacks={TASKS[0]: []},
-            prompt_template=_make_prompt(), tasks=TASKS,
-            llm_pool=None, gradient_batch_size=10, verbosity=0,
+            prompt_template=_make_prompt(),
+            tasks=TASKS,
+            llm_pool=None,
+            gradient_batch_size=10,
+            verbosity=0,
         )
         assert len(grads[TASKS[0]]) == 0
 
     def test_only_textual_feedbacks_produces_empty(self):
         from prompt_moo.algorithm.opro import OPROGradientComputer
+
         gc = OPROGradientComputer()
         grads = gc.compute(
             feedbacks={
-                TASKS[0]: [TextualFeedback(
-                    task_name="fluency", feedback_text="Some feedback",
-                    aggregated_from_samples=[], feedback_prompt=None,
-                )],
+                TASKS[0]: [
+                    TextualFeedback(
+                        task_name="fluency",
+                        feedback_text="Some feedback",
+                        aggregated_from_samples=[],
+                        feedback_prompt=None,
+                    )
+                ],
             },
-            prompt_template=_make_prompt(), tasks=TASKS,
-            llm_pool=None, gradient_batch_size=10, verbosity=0,
+            prompt_template=_make_prompt(),
+            tasks=TASKS,
+            llm_pool=None,
+            gradient_batch_size=10,
+            verbosity=0,
         )
         assert len(grads[TASKS[0]]) == 0
 
     def test_gradient_prompt_is_none(self):
         from prompt_moo.algorithm.opro import OPROGradientComputer
+
         gc = OPROGradientComputer()
         grads = gc.compute(
             feedbacks={TASKS[0]: [_fb(task="fluency", metric="accuracy", value=0.5)]},
-            prompt_template=_make_prompt(), tasks=TASKS,
-            llm_pool=None, gradient_batch_size=10, verbosity=0,
+            prompt_template=_make_prompt(),
+            tasks=TASKS,
+            llm_pool=None,
+            gradient_batch_size=10,
+            verbosity=0,
         )
         assert grads[TASKS[0]][0].gradient_prompt is None

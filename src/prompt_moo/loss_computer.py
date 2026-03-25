@@ -7,7 +7,7 @@ This is Step 2 of the optimization pipeline.
 from abc import ABC, abstractmethod
 from typing import Any, ClassVar, Dict, List, Optional, Tuple, Type, Union
 
-from morphic import Registry, Typed
+from morphic import Registry, Typed, validate
 from morphic.typed import format_exception_msg
 
 from .config import promptmoo_config
@@ -20,7 +20,7 @@ from .data_structures import (
 )
 from .llm_utils import apply_prompt_suffix
 from .metrics import Metric
-from .prompt_template_utils import PromptTemplate
+from .prompt_template import PromptTemplate
 
 # Export validator for use when creating LLM pools
 __all__ = [
@@ -93,6 +93,7 @@ class LossComputer(Typed, Registry, ABC):
         pass
 
     @staticmethod
+    @validate
     def batch_predictions(
         *,
         predictions: List[PredictionResult],
@@ -124,6 +125,7 @@ class TaskLevelLossComputer(LossComputer):
 
     aliases = ["task-level", "independent"]
 
+    @validate
     def compute(
         self,
         predictions: List[PredictionResult],
@@ -172,11 +174,13 @@ class TaskLevelLossComputer(LossComputer):
 
             loss_fn_config: Dict[str, Any] = loss_functions[task.task_name]
 
-            task_batches: List[Tuple[List[PredictionResult], List[DatasetSample]]] = LossComputer.batch_predictions(
-                predictions=predictions,
-                ground_truths=ground_truths,
-                task=task,
-                batch_size=loss_batch_size,
+            task_batches: List[Tuple[List[PredictionResult], List[DatasetSample]]] = (
+                LossComputer.batch_predictions(
+                    predictions=predictions,
+                    ground_truths=ground_truths,
+                    task=task,
+                    batch_size=loss_batch_size,
+                )
             )
 
             feedbacks: List[Union[NumericFeedback, TextualFeedback]] = []
@@ -293,7 +297,9 @@ class TaskLevelLossComputer(LossComputer):
             return None
 
         try:
-            value: float = metric_cls.compute(y_true=y_true, y_pred=y_pred, **metric_kwargs)
+            value: float = metric_cls.compute(
+                y_true=y_true, y_pred=y_pred, **metric_kwargs
+            )
             constructor_kwargs: Dict[str, Any] = {
                 k: v for k, v in metric_kwargs.items() if k in metric_cls.model_fields
             }

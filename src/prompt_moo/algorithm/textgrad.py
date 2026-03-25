@@ -2,6 +2,7 @@
 
 from typing import Any, ClassVar, Dict, List, Literal, Optional, Set, Type, Union
 
+from morphic import validate
 from morphic.typed import format_exception_msg
 import pandas as pd
 from pydantic import Field, PrivateAttr, conint
@@ -25,7 +26,7 @@ from ..metrics import Metric
 from ..observability import ObservabilityManager
 from ..prompt_algorithm import PromptAlgorithm
 from ..prompt_optimizer import PromptOptimizer
-from ..prompt_template_utils import PromptTemplate
+from ..prompt_template import PromptTemplate
 from ..prompt_trajectory import PromptTrajectory
 from ..types import (
     COMBINE_ALL_TASKS,
@@ -267,7 +268,9 @@ class TextGrad(PromptAlgorithm):
             dataset=dataset,
             step=-1,
         )
-        capped_samples: List[DatasetSample] = full_batch.samples[: self.validation_gate_samples]
+        capped_samples: List[DatasetSample] = full_batch.samples[
+            : self.validation_gate_samples
+        ]
         self._validation_batch = Batch(step=-1, samples=capped_samples)
         self._current_validation_score = None
 
@@ -420,6 +423,7 @@ class TextGradOptimizer(PromptOptimizer):
 
     aliases: ClassVar[List[str]] = ["textgrad"]
 
+    @validate
     def optimize(
         self,
         gradients: Dict[Task, List[TextGradient]],
@@ -584,7 +588,9 @@ class TextGradOptimizer(PromptOptimizer):
         only that task's gradients in <FEEDBACK>, and shows the full context.
         """
         current_instructions: Dict[str, str] = current_prompt.instruction
-        current_instr: str = current_instructions.get(task.task_name, task.task_instruction)
+        current_instr: str = current_instructions.get(
+            task.task_name, task.task_instruction
+        )
 
         gradient_text: str = "\n".join(f"  - {g.gradient_text}" for g in gradients)
 
@@ -618,6 +624,7 @@ Improve the instruction using the feedback provided in <FEEDBACK> tags.
 Output ONLY the improved instruction text for '{task.task_name}'. Do not include JSON, quotes, or any other formatting.
 """.strip()
 
+    @validate
     def create_meta_prompt(
         self,
         *,
@@ -699,15 +706,18 @@ The JSON structure should be:
 
         return meta_prompt
 
+    @validate
     def parse_meta_prompt_response(
         self,
         *,
         response: str,
         tasks: List[Task],
-        **kwargs: Dict[str, Any],
+        **kwargs: Any,
     ) -> Dict[str, str]:
         task_names: List[str] = [t.task_name for t in tasks]
-        result: Dict[str, str] = extract_instructions_json(response, task_names=task_names)
+        result: Dict[str, str] = extract_instructions_json(
+            response, task_names=task_names
+        )
         for task in tasks:
             if task.task_name not in result:
                 result[task.task_name] = task.task_instruction
@@ -824,6 +834,7 @@ class TextGradGradientComputer(GradientComputer):
 
     aliases = ["textgrad"]
 
+    @validate
     def compute(
         self,
         feedbacks: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]],
@@ -915,9 +926,11 @@ class TextGradGradientComputer(GradientComputer):
                 result[task] = []
                 continue
 
-            feedback_batches: List[List[Union[NumericFeedback, TextualFeedback]]] = self._batch_feedbacks(
-                feedbacks=feedback_list,
-                batch_size=gradient_batch_size,
+            feedback_batches: List[List[Union[NumericFeedback, TextualFeedback]]] = (
+                self._batch_feedbacks(
+                    feedbacks=feedback_list,
+                    batch_size=gradient_batch_size,
+                )
             )
 
             prompts: List[str] = []
@@ -1077,7 +1090,9 @@ class TextGradGradientComputer(GradientComputer):
         ``<VARIABLE>`` shows only this task's instruction.
         """
         current_instruction: str = ""
-        instruction_dict: Optional[Dict[str, str]] = getattr(prompt_template, "instruction", None)
+        instruction_dict: Optional[Dict[str, str]] = getattr(
+            prompt_template, "instruction", None
+        )
         if isinstance(instruction_dict, dict):
             current_instruction = instruction_dict.get(
                 task.task_name, task.task_instruction
@@ -1154,10 +1169,14 @@ class TextGradGradientComputer(GradientComputer):
         ``<VARIABLE>`` shows all task instructions.
         ``<OBJECTIVE_FUNCTION>`` contains feedback from all tasks.
         """
-        instruction_dict: Optional[Dict[str, str]] = getattr(prompt_template, "instruction", None)
+        instruction_dict: Optional[Dict[str, str]] = getattr(
+            prompt_template, "instruction", None
+        )
         all_instructions: str = ""
         if isinstance(instruction_dict, dict):
-            parts: List[str] = [f"  {tn}: {instr}" for tn, instr in instruction_dict.items()]
+            parts: List[str] = [
+                f"  {tn}: {instr}" for tn, instr in instruction_dict.items()
+            ]
             all_instructions = "\n".join(parts)
         else:
             all_instructions = "\n".join(
@@ -1254,6 +1273,7 @@ class TextGradLossComputer(LossComputer):
 
     aliases = ["textgrad"]
 
+    @validate
     def compute(
         self,
         predictions: List[PredictionResult],

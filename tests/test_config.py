@@ -9,6 +9,7 @@ Covers:
 - reset_to_defaults restores original values
 - Pydantic validation rejects invalid values
 """
+
 import pytest
 
 from prompt_moo.config import (

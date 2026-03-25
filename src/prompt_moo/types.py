@@ -4,6 +4,7 @@ import json
 import re
 from typing import Any, List, Literal, Optional, Protocol, runtime_checkable
 
+from morphic import validate
 from morphic.typed import format_exception_msg
 
 from prompt_moo.exceptions import PromptParsingError
@@ -76,6 +77,7 @@ def clean_json_response(response: str) -> str:
 _CODE_FENCE_RE = re.compile(r"```(?:json)?\s*\n?(.*?)\n?\s*```", re.DOTALL)
 
 
+@validate
 def extract_instructions_json(
     response: str,
     *,

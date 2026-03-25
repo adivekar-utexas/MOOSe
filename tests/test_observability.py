@@ -48,7 +48,9 @@ class TestRunSummaryStepTracking:
         mgr.finalize()
 
         run_logs_dir = os.path.join(output_dir, "run_logs")
-        parquet_files = sorted(f for f in os.listdir(run_logs_dir) if f.endswith(".parquet"))
+        parquet_files = sorted(
+            f for f in os.listdir(run_logs_dir) if f.endswith(".parquet")
+        )
         assert len(parquet_files) == num_steps
 
         expected_names = [f"step_{i:04d}.parquet" for i in range(num_steps)]
@@ -201,7 +203,10 @@ class TestRunSummaryStepTracking:
         for step in range(4):
             mgr.log_step_start(step)
             if step == 2:
-                mgr.current_step_data["evaluation"] = {"step": step, "results_file": "dummy"}
+                mgr.current_step_data["evaluation"] = {
+                    "step": step,
+                    "results_file": "dummy",
+                }
             mgr.log_step_end(step)
 
         with open(mgr.summary_path, "r") as f:
