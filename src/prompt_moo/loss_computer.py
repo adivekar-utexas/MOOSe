@@ -5,7 +5,7 @@ This is Step 2 of the optimization pipeline.
 """
 
 from abc import ABC, abstractmethod
-from typing import Any, ClassVar, Dict, List, Optional, Tuple, Union
+from typing import Any, ClassVar, Dict, List, Optional, Tuple, Type, Union
 
 from morphic import Registry, Typed
 from morphic.typed import format_exception_msg
@@ -59,7 +59,7 @@ class LossComputer(Typed, Registry, ABC):
         ground_truths: List[DatasetSample],
         tasks: List[Task],
         prompt_template: PromptTemplate,
-        llm_pool: Optional[Any],
+        llm_pool: Optional[Any],  # LLMPool protocol; see types.py
         loss_batch_size: int,
         verbosity: int = 1,
         *,
@@ -130,7 +130,7 @@ class TaskLevelLossComputer(LossComputer):
         ground_truths: List[DatasetSample],
         tasks: List[Task],
         prompt_template: PromptTemplate,
-        llm_pool: Optional[Any],
+        llm_pool: Optional[Any],  # LLMPool protocol; see types.py
         loss_batch_size: int,
         verbosity: int = 1,
         *,
@@ -161,7 +161,7 @@ class TaskLevelLossComputer(LossComputer):
             raise ValueError(
                 f"{self.__class__.__name__}.compute() requires 'loss_functions'"
             )
-        result = {}
+        result: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]] = {}
 
         for task in tasks:
             if task.task_name not in loss_functions:
@@ -170,20 +170,20 @@ class TaskLevelLossComputer(LossComputer):
                     f"in loss_functions. Available: {list(loss_functions.keys())}"
                 )
 
-            loss_fn_config = loss_functions[task.task_name]
+            loss_fn_config: Dict[str, Any] = loss_functions[task.task_name]
 
-            task_batches = LossComputer.batch_predictions(
+            task_batches: List[Tuple[List[PredictionResult], List[DatasetSample]]] = LossComputer.batch_predictions(
                 predictions=predictions,
                 ground_truths=ground_truths,
                 task=task,
                 batch_size=loss_batch_size,
             )
 
-            feedbacks = []
+            feedbacks: List[Union[NumericFeedback, TextualFeedback]] = []
 
             # First compute all numeric losses
             for pred_batch, gt_batch in task_batches:
-                numeric = self._compute_numeric_loss(
+                numeric: Optional[NumericFeedback] = self._compute_numeric_loss(
                     predictions=pred_batch,
                     ground_truths=gt_batch,
                     task=task,
@@ -195,9 +195,9 @@ class TaskLevelLossComputer(LossComputer):
             # Optionally compute textual feedback via LLM (batched)
             if llm_pool is not None and loss_fn_config.get("use_textual", False):
                 # Build all prompts first
-                prompts = []
+                prompts: List[str] = []
                 for pred_batch, gt_batch in task_batches:
-                    feedback_prompt = self._build_feedback_prompt(
+                    feedback_prompt: str = self._build_feedback_prompt(
                         predictions=pred_batch,
                         ground_truths=gt_batch,
                         task=task,
@@ -218,8 +218,8 @@ class TaskLevelLossComputer(LossComputer):
                         for (pred_batch, _gt_batch), prompt, response in zip(
                             task_batches, prompts, responses
                         ):
-                            sample_ids = [p.sample_id for p in pred_batch]
-                            textual = TextualFeedback(
+                            sample_ids: List[str] = [p.sample_id for p in pred_batch]
+                            textual: TextualFeedback = TextualFeedback(
                                 task_name=task.task_name,
                                 feedback_text=response,
                                 aggregated_from_samples=sample_ids,
@@ -266,22 +266,24 @@ class TaskLevelLossComputer(LossComputer):
         Returns:
             NumericFeedback object, or None if no valid pairs found.
         """
-        metric_name = loss_fn_config.get("metric", "accuracy")
+        metric_name: str = loss_fn_config.get("metric", "accuracy")
 
         try:
-            metric_cls = Metric.get_subclass(metric_name)
+            metric_cls: Type[Metric] = Metric.get_subclass(metric_name)
         except (KeyError, ValueError) as e:
             raise ValueError(
                 f"{self.__class__.__name__}: unknown metric {metric_name!r}. "
                 f"Register it as a Metric subclass in metrics.py."
             ) from e
 
-        metric_kwargs = {
+        metric_kwargs: Dict[str, Any] = {
             k: v
             for k, v in loss_fn_config.items()
             if k not in ("metric", "use_textual")
         }
 
+        y_true: List[Any]
+        y_pred: List[Any]
         y_true, y_pred = self._extract_task_arrays(
             predictions=predictions,
             ground_truths=ground_truths,
@@ -291,12 +293,12 @@ class TaskLevelLossComputer(LossComputer):
             return None
 
         try:
-            value = metric_cls.compute(y_true=y_true, y_pred=y_pred, **metric_kwargs)
-            constructor_kwargs = {
+            value: float = metric_cls.compute(y_true=y_true, y_pred=y_pred, **metric_kwargs)
+            constructor_kwargs: Dict[str, Any] = {
                 k: v for k, v in metric_kwargs.items() if k in metric_cls.model_fields
             }
-            metric_instance = metric_cls(value=value, **constructor_kwargs)
-            sample_ids = [p.sample_id for p in predictions]
+            metric_instance: Metric = metric_cls(value=value, **constructor_kwargs)
+            sample_ids: List[str] = [p.sample_id for p in predictions]
             return NumericFeedback(
                 task_name=task.task_name,
                 metric=metric_instance,
@@ -328,8 +330,8 @@ class TaskLevelLossComputer(LossComputer):
         Returns:
             Tuple of (y_true, y_pred) lists with matching lengths.
         """
-        y_true = []
-        y_pred = []
+        y_true: List[Any] = []
+        y_pred: List[Any] = []
         for pred, gt in zip(predictions, ground_truths):
             if task_name in pred.task_outputs and task_name in gt.ground_truths:
                 y_true.append(gt.ground_truths[task_name])
@@ -351,7 +353,7 @@ class TaskLevelLossComputer(LossComputer):
         than the frozen ``task.task_instruction`` so the loss LLM evaluates
         predictions against the instruction the task LLM actually received.
         """
-        current_instruction = self._get_current_instruction(
+        current_instruction: str = self._get_current_instruction(
             task=task, prompt_template=prompt_template
         )
         prompt = f"""You are given evaluation results for the task: {task.task_name}

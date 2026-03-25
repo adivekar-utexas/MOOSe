@@ -7,7 +7,7 @@ This is Step 1 of the optimization pipeline.
 import json
 import re
 from abc import ABC, abstractmethod
-from typing import Any, List
+from typing import Any, Dict, List, Optional, Union
 
 from morphic import Registry, Typed
 from morphic.typed import format_exception_msg
@@ -48,21 +48,21 @@ def parse_task_response(response: str, **context) -> dict:
     if not isinstance(response, str):
         response = str(response)
 
-    text = response.strip()
+    text: str = response.strip()
 
-    fence_match = re.search(r"```(?:json)?\s*\n?(.*?)\n?\s*```", text, re.DOTALL)
+    fence_match: Optional[re.Match] = re.search(r"```(?:json)?\s*\n?(.*?)\n?\s*```", text, re.DOTALL)
     if fence_match is not None:
-        inner = fence_match.group(1).strip()
+        inner: str = fence_match.group(1).strip()
         if len(inner) > 0 and "{" in inner:
             text = inner
 
-    start = text.find("{")
-    end = text.rfind("}") + 1
+    start: int = text.find("{")
+    end: int = text.rfind("}") + 1
 
     if start == -1 or end == 0:
         raise ValueError(f"No JSON found in response:\n{response}")
 
-    json_str = strip_smart_quotes(text[start:end])
+    json_str: str = strip_smart_quotes(text[start:end])
 
     try:
         return json.loads(json_str)
@@ -70,7 +70,7 @@ def parse_task_response(response: str, **context) -> dict:
         pass
 
     # Fallback: try replacing escaped braces from template echo
-    fallback = json_str.replace("{{", "{").replace("}}", "}")
+    fallback: str = json_str.replace("{{", "{").replace("}}", "}")
     try:
         return json.loads(fallback)
     except (json.JSONDecodeError, ValueError) as e:
@@ -109,7 +109,7 @@ def _extract_numeric_outputs(parsed: dict) -> dict:
     - Booleans: excluded (bool is subclass of int in Python)
     - Strings, nulls, dicts: excluded
     """
-    result = {}
+    result: Dict[str, Union[int, float]] = {}
     for k, v in parsed.items():
         if isinstance(v, bool):
             continue
@@ -117,7 +117,7 @@ def _extract_numeric_outputs(parsed: dict) -> dict:
             result[k] = v
             continue
         if isinstance(v, str):
-            v_stripped = v.strip()
+            v_stripped: str = v.strip()
             try:
                 result[k] = int(v_stripped)
                 continue
@@ -144,7 +144,7 @@ class TaskPredictor(Typed, Registry, ABC):
         self,
         batch: Batch,
         prompt_template: PromptTemplate,
-        llm_pool: Any,
+        llm_pool: Any,  # LLMPool protocol; see types.py
         verbosity: int = 1,
         **kwargs,
     ) -> List[PredictionResult]:
@@ -172,7 +172,7 @@ class StandardTaskPredictor(TaskPredictor):
         self,
         batch: Batch,
         prompt_template: PromptTemplate,
-        llm_pool: Any,
+        llm_pool: Any,  # LLMPool protocol; see types.py
         verbosity: int = 1,
         failure_tolerance: float = 0.05,
         **kwargs,
@@ -189,7 +189,7 @@ class StandardTaskPredictor(TaskPredictor):
         Returns:
             List of PredictionResult objects
         """
-        prompts = []
+        prompts: List[str] = []
         for sample in batch.samples:
             prompts.append(prompt_template.render_task_prompt(sample=sample))
 
@@ -201,14 +201,14 @@ class StandardTaskPredictor(TaskPredictor):
         ).result(timeout=cfg.batch_invocation_timeout)
 
         # Parse responses into PredictionResult
-        results = []
-        num_failed_parsing = 0
+        results: List[PredictionResult] = []
+        num_failed_parsing: int = 0
         for sample, prompt, response in zip(batch.samples, prompts, responses):
             try:
-                outputs = parse_task_response(response)
+                outputs: dict = parse_task_response(response)
             except ValueError as e:
                 num_failed_parsing += 1
-                error_message = format_exception_msg(e)
+                error_message: str = format_exception_msg(e)
                 if verbosity >= 1:
                     print(
                         f"Failed to parse task response for sample {sample.sample_id}:\n{error_message}"

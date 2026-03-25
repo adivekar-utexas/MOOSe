@@ -34,6 +34,7 @@ from ..loss_computer import LossComputer, TaskLevelLossComputer
 from ..prompt_algorithm import PromptAlgorithm
 from ..prompt_optimizer import PromptOptimizer
 from ..prompt_template_utils import PromptTemplate
+from ..prompt_trajectory import PromptTrajectory
 from ..types import strip_smart_quotes
 
 
@@ -240,12 +241,12 @@ class PE2Optimizer(PromptOptimizer):
         gradients: Dict[Task, List[TextGradient]],
         current_prompt: PromptTemplate,
         tasks: List[Task],
-        trajectory: Optional[Any] = None,
-        batch: Optional[Any] = None,
-        task_demonstrations: Optional[List[Any]] = None,
+        trajectory: Optional[PromptTrajectory] = None,
+        batch: Optional[Batch] = None,
+        task_demonstrations: Optional[List[DatasetSample]] = None,
         input_col_labels: Optional[Dict[str, str]] = None,
-        predictions: Optional[List[Any]] = None,
-        ground_truths: Optional[List[Any]] = None,
+        predictions: Optional[List[PredictionResult]] = None,
+        ground_truths: Optional[List[DatasetSample]] = None,
         use_textual_feedback: bool = False,
         optimizer_task_strategy: Optional[str] = None,
         pe2_conversation: Optional[Dict[str, str]] = None,
@@ -282,27 +283,27 @@ class PE2Optimizer(PromptOptimizer):
         """
         if pe2_conversation is None:
             pe2_conversation = {}
-        step1_prompt = pe2_conversation.get("step1_prompt", "")
-        step1_reasoning = pe2_conversation.get("step1_reasoning", "")
+        step1_prompt: str = pe2_conversation.get("step1_prompt", "")
+        step1_reasoning: str = pe2_conversation.get("step1_reasoning", "")
 
         resolved_max_tokens: int = (
             max_prompt_tokens if max_prompt_tokens is not None else 50
         )
 
-        current_prompt_text = current_prompt.render_instructions()
+        current_prompt_text: str = current_prompt.render_instructions()
 
-        step_size_line = ""
+        step_size_line: str = ""
         if step_size is not None:
             step_size_line = f"* You are allowed to change up to {step_size} words in the original prompt.\n"
 
-        example_instruction = ",\n".join(
+        example_instruction: str = ",\n".join(
             [
                 f'        "{t.task_name}": "improved instruction for {t.task_name}"'
                 for t in tasks
             ]
         )
 
-        meta_prompt = f"""{step1_prompt}
+        meta_prompt: str = f"""{step1_prompt}
 
 [Assistant]
 {step1_reasoning}
@@ -351,22 +352,22 @@ Do not include any text outside the JSON."""
         Raises:
             ValueError: If no valid JSON found or parsing fails.
         """
-        cleaned = response.strip()
+        cleaned: str = response.strip()
 
-        start = cleaned.find("{")
-        end = cleaned.rfind("}") + 1
+        start: int = cleaned.find("{")
+        end: int = cleaned.rfind("}") + 1
 
         if start == -1 or end == 0:
             raise ValueError(
                 f"[PE2Optimizer] No JSON object found in LLM output:\n{response}"
             )
 
-        json_str = cleaned[start:end].replace("\n", " ").strip()
+        json_str: str = cleaned[start:end].replace("\n", " ").strip()
 
         try:
             response_json: Dict[str, Any] = json.loads(json_str)
         except json.JSONDecodeError:
-            json_str_fallback = strip_smart_quotes(
+            json_str_fallback: str = strip_smart_quotes(
                 json_str.replace("{{", "{").replace("}}", "}")
             )
             try:
@@ -380,11 +381,11 @@ Do not include any text outside the JSON."""
         if "instructions" in response_json and isinstance(
             response_json["instructions"], dict
         ):
-            candidate = response_json["instructions"]
+            candidate: Dict[str, str] = response_json["instructions"]
         elif isinstance(response_json, dict) and all(
             isinstance(v, str) for v in response_json.values()
         ):
-            candidate = response_json
+            candidate: Dict[str, str] = response_json
         else:
             raise ValueError(
                 f"[PE2Optimizer] Invalid response format: expected dict of "
@@ -418,7 +419,7 @@ class PE2GradientComputer(GradientComputer):
         feedbacks: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]],
         prompt_template: PromptTemplate,
         tasks: List[Task],
-        llm_pool: Any,
+        llm_pool: Any,  # LLMPool protocol; see types.py
         gradient_batch_size: int,
         verbosity: int = 1,
         *,
@@ -482,7 +483,7 @@ class PE2GradientComputer(GradientComputer):
             else prompt_template.input_col_labels
         )
 
-        step1_prompt = self._build_pe2_step1_prompt(
+        step1_prompt: str = self._build_pe2_step1_prompt(
             predictions=predictions,
             ground_truths=ground_truths,
             tasks=tasks,
@@ -492,17 +493,17 @@ class PE2GradientComputer(GradientComputer):
             input_col_labels=resolved_col_labels,
         )
 
-        prompts = apply_prompt_suffix([step1_prompt], llm_pool)
-        responses = llm_pool.call_llm_batch(
+        prompts: List[str] = apply_prompt_suffix([step1_prompt], llm_pool)
+        responses: List[str] = llm_pool.call_llm_batch(
             prompts=prompts, verbosity=verbosity
         ).result(timeout=promptmoo_config.defaults.batch_invocation_timeout)
 
-        reasoning_text = responses[0] if len(responses) > 0 else ""
+        reasoning_text: str = responses[0] if len(responses) > 0 else ""
 
         pe2_conversation["step1_prompt"] = step1_prompt
         pe2_conversation["step1_reasoning"] = reasoning_text
 
-        combined_gradient = TextGradient(
+        combined_gradient: TextGradient = TextGradient(
             task_name="all_tasks",
             gradient_text=reasoning_text,
             based_on_feedbacks=[],
@@ -547,9 +548,9 @@ class PE2GradientComputer(GradientComputer):
         Returns:
             The complete Step 1 prompt string.
         """
-        current_prompt_text = prompt_template.render_instructions()
+        current_prompt_text: str = prompt_template.render_instructions()
 
-        examples_text = self._format_examples(
+        examples_text: str = self._format_examples(
             predictions=predictions,
             ground_truths=ground_truths,
             tasks=tasks,
@@ -557,9 +558,9 @@ class PE2GradientComputer(GradientComputer):
             input_col_labels=input_col_labels,
         )
 
-        num_examples = min(batch_size_shown, len(predictions))
+        num_examples: int = min(batch_size_shown, len(predictions))
 
-        prompt = f"""[System] You are a helpful assistant.
+        prompt: str = f"""[System] You are a helpful assistant.
 
 [User]
 A prompt is a text paragraph that outlines the expected actions and instructs the model to generate a specific output. This prompt is concatenated with the input text, and the model then creates the required output.
@@ -629,11 +630,11 @@ If yes, provide detailed analysis and actionable suggestions to edit the prompt:
         Returns:
             Formatted examples string with Input/Output/Label per example.
         """
-        failures = []
-        successes = []
+        failures: List[tuple] = []
+        successes: List[tuple] = []
 
         for pred, gt in zip(predictions, ground_truths):
-            is_failure = False
+            is_failure: bool = False
             for task in tasks:
                 pred_val = pred.task_outputs.get(task.task_name)
                 gt_val = gt.ground_truths.get(task.task_name)
@@ -645,27 +646,27 @@ If yes, provide detailed analysis and actionable suggestions to edit the prompt:
             else:
                 successes.append((pred, gt))
 
-        selected = failures[:max_examples]
+        selected: List[tuple] = failures[:max_examples]
         if len(selected) < max_examples:
             selected.extend(successes[: max_examples - len(selected)])
 
-        lines = []
+        lines: List[str] = []
         for idx, (pred, gt) in enumerate(selected, 1):
             lines.append(f"### Example {idx}")
 
-            input_parts = []
+            input_parts: List[str] = []
             for col, val in gt.inputs.items():
-                label = input_col_labels.get(col, col)
+                label: str = input_col_labels.get(col, col)
                 input_parts.append(f"{label}: {val}")
             lines.append("Input: " + "; ".join(input_parts))
 
-            output_parts = []
+            output_parts: List[str] = []
             for task in tasks:
                 val = pred.task_outputs.get(task.task_name, "N/A")
                 output_parts.append(f"{task.task_name}={val}")
             lines.append("Output: " + ", ".join(output_parts))
 
-            label_parts = []
+            label_parts: List[str] = []
             for task in tasks:
                 val = gt.ground_truths.get(task.task_name, "N/A")
                 label_parts.append(f"{task.task_name}={val}")
@@ -696,7 +697,7 @@ class PE2LossComputer(TaskLevelLossComputer):
         ground_truths: List[DatasetSample],
         tasks: List[Task],
         prompt_template: PromptTemplate,
-        llm_pool: Optional[Any],
+        llm_pool: Optional[Any],  # LLMPool protocol; see types.py
         loss_batch_size: int,
         verbosity: int = 1,
         *,
@@ -735,7 +736,7 @@ class PE2LossComputer(TaskLevelLossComputer):
         for task in tasks:
             if task.task_name not in loss_functions:
                 continue
-            loss_fn_config = loss_functions[task.task_name]
+            loss_fn_config: Dict[str, Any] = loss_functions[task.task_name]
             task_batches = LossComputer.batch_predictions(
                 predictions=predictions,
                 ground_truths=ground_truths,

@@ -9,6 +9,7 @@ from ..data_structures import (
     Batch,
     DatasetSample,
     NumericFeedback,
+    PredictionResult,
     Task,
     TextGradient,
     TextualFeedback,
@@ -305,12 +306,12 @@ class OPROOptimizer(PromptOptimizer):
         gradients: Dict[Task, List[TextGradient]],
         current_prompt: PromptTemplate,
         tasks: List[Task],
-        trajectory: Optional[Any] = None,
-        batch: Optional[Any] = None,
-        task_demonstrations: Optional[List[Any]] = None,
+        trajectory: Optional[PromptTrajectory] = None,
+        batch: Optional[Batch] = None,
+        task_demonstrations: Optional[List[DatasetSample]] = None,
         input_col_labels: Optional[Dict[str, str]] = None,
-        predictions: Optional[List[Any]] = None,
-        ground_truths: Optional[List[Any]] = None,
+        predictions: Optional[List[PredictionResult]] = None,
+        ground_truths: Optional[List[DatasetSample]] = None,
         use_textual_feedback: bool = False,
         optimizer_task_strategy: Optional[str] = None,
         **kwargs: Any,
@@ -351,13 +352,13 @@ class OPROOptimizer(PromptOptimizer):
 
         task_names: List[str] = [t.task_name for t in tasks]
 
-        task_demos: List[Any] = (
+        task_demos: List[DatasetSample] = (
             task_demonstrations if task_demonstrations is not None else []
         )
         col_labels: Dict[str, str] = current_prompt.input_col_labels
 
-        evaluation_directive = current_prompt.skeleton.split("\n")[0].rstrip(".")
-        demos_section = self._format_task_exemplars(
+        evaluation_directive: str = current_prompt.skeleton.split("\n")[0].rstrip(".")
+        demos_section: str = self._format_task_exemplars(
             demonstrations=task_demos,
             tasks=tasks,
             input_col_labels=col_labels,
@@ -365,12 +366,12 @@ class OPROOptimizer(PromptOptimizer):
         )
 
         if trajectory.order == "worst_to_best":
-            order_description = (
+            order_description: str = (
                 "The instructions are arranged in ascending order based on "
                 "their scores, where instructions with higher scores appear last."
             )
         elif trajectory.order == "best_to_worst":
-            order_description = (
+            order_description: str = (
                 "The instructions are arranged in descending order based on "
                 "their scores, where instructions with higher scores appear first."
             )
@@ -380,11 +381,11 @@ class OPROOptimizer(PromptOptimizer):
                 f"Must be 'worst_to_best' or 'best_to_worst'."
             )
 
-        example_instruction = ",\n".join(
+        example_instruction: str = ",\n".join(
             [f'    "{tn}": "improved instruction for {tn}"' for tn in task_names]
         )
 
-        meta_prompt = f"""Your task is to generate improved instructions for each task listed below. Below are some previous instruction sets with their scores. {order_description}
+        meta_prompt: str = f"""Your task is to generate improved instructions for each task listed below. Below are some previous instruction sets with their scores. {order_description}
 
 {top_k_str}
 ---
@@ -410,7 +411,7 @@ DO NOT include any explanations or text outside the JSON.
         **kwargs: Dict[str, Any],
     ) -> Dict[str, str]:
         """Parse the optimizer LLM response into a task -> instruction dict."""
-        task_names = [t.task_name for t in tasks]
+        task_names: List[str] = [t.task_name for t in tasks]
         return extract_instructions_json(response, task_names=task_names)
 
     @staticmethod
@@ -446,10 +447,10 @@ DO NOT include any explanations or text outside the JSON.
         if len(demonstrations) == 0:
             return ""
 
-        task_names = [t.task_name for t in tasks]
-        ins_placeholders = ", ".join(f"<INS_{tn}>" for tn in task_names)
+        task_names: List[str] = [t.task_name for t in tasks]
+        ins_placeholders: str = ", ".join(f"<INS_{tn}>" for tn in task_names)
 
-        lines = [
+        lines: List[str] = [
             "",
             f"The following exemplars show how your instructions are applied. "
             f"You replace {ins_placeholders} in the prompt with your "
@@ -461,12 +462,12 @@ DO NOT include any explanations or text outside the JSON.
             lines.append(f"Exemplar {i}:")
             lines.append("  Input:")
             for col, val in demo.inputs.items():
-                label = input_col_labels.get(col, col)
+                label: str = input_col_labels.get(col, col)
                 lines.append(f"    {label}: {val}")
             lines.append(f"  Instructions: {evaluation_directive}")
             for tn in task_names:
                 lines.append(f"    {tn}: <INS_{tn}>")
-            gt_parts = []
+            gt_parts: List[str] = []
             for task in tasks:
                 gt_val = demo.ground_truths.get(task.task_name)
                 if gt_val is not None:
@@ -492,13 +493,13 @@ class OPROGradientComputer(GradientComputer):
         feedbacks: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]],
         prompt_template: PromptTemplate,
         tasks: List[Task],
-        llm_pool: Optional[Any],
+        llm_pool: Optional[Any],  # LLMPool protocol; see types.py
         gradient_batch_size: int,
         verbosity: int = 1,
         *,
         use_textual_feedback: bool = False,
-        predictions: Optional[List[Any]] = None,
-        ground_truths: Optional[List[Any]] = None,
+        predictions: Optional[List[PredictionResult]] = None,
+        ground_truths: Optional[List[DatasetSample]] = None,
         input_col_labels: Optional[Dict[str, str]] = None,
         gradient_task_strategy: Optional[str] = None,
         **kwargs: Any,
@@ -525,13 +526,13 @@ class OPROGradientComputer(GradientComputer):
         result: Dict[Task, List[TextGradient]] = {}
 
         for task, feedback_list in feedbacks.items():
-            scores = [
+            scores: List[float] = [
                 fb.value for fb in feedback_list if isinstance(fb, NumericFeedback)
             ]
 
             if len(scores) > 0:
-                avg_score = sum(scores) / len(scores)
-                gradient = TextGradient(
+                avg_score: float = sum(scores) / len(scores)
+                gradient: TextGradient = TextGradient(
                     task_name=task.task_name,
                     gradient_text=f"Average score: {avg_score:.4f}",
                     based_on_feedbacks=[],

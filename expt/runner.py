@@ -291,7 +291,11 @@ def create_shared_limits() -> BaseLimitSet:
 
 @validate
 def create_task_llm(
-    *, llm: str, api_key: str, limits: BaseLimitSet, reasoning: bool = False
+    *,
+    llm: str,
+    api_key: str,
+    limits: BaseLimitSet,
+    reasoning: bool = False,
 ) -> SlowBurnLLM:
     """Create task LLM using SlowBurnLLM.
 

@@ -45,6 +45,7 @@ from .data_structures import (
     CombinedFeedback,
     DatasetSample,
     NumericFeedback,
+    OptimizerResult,
     PredictionResult,
     Task,
     TextGradient,
@@ -98,6 +99,7 @@ __all__ = [
     "TextualFeedback",
     "CombinedFeedback",
     "TextGradient",
+    "OptimizerResult",
     # Pipeline components (base + shared)
     "TaskPredictor",
     "StandardTaskPredictor",
@@ -131,3 +133,9 @@ __all__ = [
     "PromptTrajectory",
     "TrajectoryElement",
 ]
+
+# Resolve deferred forward references now that all types are defined.
+# OptimizerResult.new_prompt uses a string annotation "PromptTemplate"
+# because prompt_template_utils.py imports from data_structures.py
+# (circular at module level). With all modules loaded, rebuild resolves it.
+OptimizerResult.model_rebuild(_types_namespace={"PromptTemplate": PromptTemplate})

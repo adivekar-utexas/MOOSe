@@ -11,9 +11,10 @@ from typing import Any, ClassVar, Dict, List, Optional
 from morphic import Registry, Typed
 
 from .config import promptmoo_config
-from .data_structures import OptimizerResult, Task, TextGradient
+from .data_structures import Batch, DatasetSample, OptimizerResult, PredictionResult, Task, TextGradient
 from .llm_utils import apply_prompt_suffix
 from .prompt_template_utils import PromptTemplate
+from .prompt_trajectory import PromptTrajectory
 from .types import (
     extract_instructions_json,
 )
@@ -40,12 +41,12 @@ def validate_optimizer_response(result: str, **context) -> bool:
         True if response contains valid JSON with instructions, False otherwise
     """
     try:
-        start = result.find("{")
-        end = result.rfind("}") + 1
+        start: int = result.find("{")
+        end: int = result.rfind("}") + 1
         if start == -1 or end == 0:
             return False
-        json_str = result[start:end]
-        parsed = json.loads(json_str)
+        json_str: str = result[start:end]
+        parsed: Any = json.loads(json_str)
         # Must have instructions key or be a dict of task names to instructions
         if isinstance(parsed, dict):
             if "instructions" in parsed or "instruction" in parsed:
@@ -77,12 +78,12 @@ class PromptOptimizer(Typed, Registry, ABC):
         gradients: Dict[Task, List[TextGradient]],
         current_prompt: PromptTemplate,
         tasks: List[Task],
-        trajectory: Optional[Any] = None,
-        batch: Optional[Any] = None,
-        task_demonstrations: Optional[List[Any]] = None,
+        trajectory: Optional[PromptTrajectory] = None,
+        batch: Optional[Batch] = None,
+        task_demonstrations: Optional[List[DatasetSample]] = None,
         input_col_labels: Optional[Dict[str, str]] = None,
-        predictions: Optional[List[Any]] = None,
-        ground_truths: Optional[List[Any]] = None,
+        predictions: Optional[List[PredictionResult]] = None,
+        ground_truths: Optional[List[DatasetSample]] = None,
         use_textual_feedback: bool = False,
         optimizer_task_strategy: Optional[str] = None,
         **kwargs: Any,
@@ -133,15 +134,15 @@ class PromptOptimizer(Typed, Registry, ABC):
         gradients: Dict[Task, List[TextGradient]],
         current_prompt: PromptTemplate,
         tasks: List[Task],
-        llm_pool: Any,
+        llm_pool: Any,  # LLMPool protocol; see types.py
         verbosity: int = 1,
         *,
-        trajectory: Optional[Any] = None,
-        batch: Optional[Any] = None,
-        task_demonstrations: Optional[List[Any]] = None,
+        trajectory: Optional[PromptTrajectory] = None,
+        batch: Optional[Batch] = None,
+        task_demonstrations: Optional[List[DatasetSample]] = None,
         input_col_labels: Optional[Dict[str, str]] = None,
-        predictions: Optional[List[Any]] = None,
-        ground_truths: Optional[List[Any]] = None,
+        predictions: Optional[List[PredictionResult]] = None,
+        ground_truths: Optional[List[DatasetSample]] = None,
         use_textual_feedback: bool = False,
         optimizer_task_strategy: Optional[str] = None,
         **kwargs: Any,
@@ -174,7 +175,7 @@ class PromptOptimizer(Typed, Registry, ABC):
             OptimizerResult containing new PromptTemplate, meta_prompt, and raw_response
         """
         # Build meta-prompt
-        meta_prompt = self.create_meta_prompt(
+        meta_prompt: str = self.create_meta_prompt(
             gradients=gradients,
             current_prompt=current_prompt,
             tasks=tasks,
@@ -190,7 +191,7 @@ class PromptOptimizer(Typed, Registry, ABC):
         )
 
         # Call optimizer LLM with structural validator for retry
-        task_names = [t.task_name for t in tasks]
+        task_names: List[str] = [t.task_name for t in tasks]
 
         def _optimizer_validator(response_text: str) -> Dict[str, str]:
             """Parse and validate the response, returning the instructions dict.
@@ -207,7 +208,7 @@ class PromptOptimizer(Typed, Registry, ABC):
                 ValueError: If parsing fails or required tasks are missing
                     (triggers retry via SlowBurnLLM's retry_on=[ValueError]).
             """
-            parsed = self.parse_meta_prompt_response(
+            parsed: Dict[str, str] = self.parse_meta_prompt_response(
                 response=response_text, tasks=tasks, **kwargs
             )
             if not isinstance(parsed, dict) or len(parsed) == 0:
@@ -220,8 +221,8 @@ class PromptOptimizer(Typed, Registry, ABC):
             return parsed
 
         cfg = promptmoo_config.defaults
-        prompts_to_send = apply_prompt_suffix([meta_prompt], llm_pool)
-        responses = llm_pool.call_llm_batch(
+        prompts_to_send: List[str] = apply_prompt_suffix([meta_prompt], llm_pool)
+        responses: List[Any] = llm_pool.call_llm_batch(
             prompts=prompts_to_send,
             verbosity=verbosity,
             validator=_optimizer_validator,
@@ -236,9 +237,9 @@ class PromptOptimizer(Typed, Registry, ABC):
             )
 
         # Update tasks with new instructions
-        updated_tasks = []
+        updated_tasks: List[Task] = []
         for task in tasks:
-            new_instr = new_instructions.get(task.task_name)
+            new_instr: Optional[str] = new_instructions.get(task.task_name)
             if new_instr is None:
                 raise ValueError(
                     f"{self.__class__.__name__}: optimizer LLM did not produce "
@@ -255,7 +256,7 @@ class PromptOptimizer(Typed, Registry, ABC):
             )
 
         # Create new prompt template
-        new_prompt = PromptTemplate(
+        new_prompt: PromptTemplate = PromptTemplate(
             skeleton=current_prompt.skeleton,
             instruction=new_instructions,
             tasks=updated_tasks,
@@ -280,12 +281,12 @@ class LLMBasedOptimizer(PromptOptimizer):
         gradients: Dict[Task, List[TextGradient]],
         current_prompt: PromptTemplate,
         tasks: List[Task],
-        trajectory: Optional[Any] = None,
-        batch: Optional[Any] = None,
-        task_demonstrations: Optional[List[Any]] = None,
+        trajectory: Optional[PromptTrajectory] = None,
+        batch: Optional[Batch] = None,
+        task_demonstrations: Optional[List[DatasetSample]] = None,
         input_col_labels: Optional[Dict[str, str]] = None,
-        predictions: Optional[List[Any]] = None,
-        ground_truths: Optional[List[Any]] = None,
+        predictions: Optional[List[PredictionResult]] = None,
+        ground_truths: Optional[List[DatasetSample]] = None,
         use_textual_feedback: bool = False,
         optimizer_task_strategy: Optional[str] = None,
         **kwargs: Any,
@@ -301,7 +302,7 @@ class LLMBasedOptimizer(PromptOptimizer):
         Returns:
             Meta-prompt string
         """
-        prompt = """You are a meta-optimizer that improves prompts based on feedback.
+        prompt: str = """You are a meta-optimizer that improves prompts based on feedback.
 
 Current prompt template:
 """
@@ -313,7 +314,7 @@ Current prompt template:
             for grad in grad_list:
                 prompt += f"- {grad.gradient_text}\n"
 
-        task_names = [t.task_name for t in tasks]
+        task_names: List[str] = [t.task_name for t in tasks]
         prompt += f"""
 Based on these suggestions, generate improved instructions for each task.
 
@@ -337,5 +338,5 @@ Use these exact task names: {", ".join(task_names)}
         **kwargs: Dict[str, Any],
     ) -> Dict[str, str]:
         """Parse instructions from LLM response."""
-        task_names = [t.task_name for t in tasks]
+        task_names: List[str] = [t.task_name for t in tasks]
         return extract_instructions_json(response, task_names=task_names)
