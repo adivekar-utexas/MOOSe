@@ -105,7 +105,7 @@ class TextGrad(PromptAlgorithm):
     # not regress.  This prevents the cascading-failure mode where a bad
     # update compounds across steps (TextGrad has no trajectory safety net).
     validation_gate_samples: conint(ge=1) = 100
-    validation_metric: str  # Metric registry name, e.g. "accuracy", "f1", "lce"
+    validation_metric: str# Metric registry name, e.g. "accuracy", "f1", "lce"
 
     _validation_metric_cls: Optional[Type[Metric]] = PrivateAttr(default=None)
     _current_validation_score: Optional[float] = PrivateAttr(default=None)
