@@ -274,7 +274,7 @@ class TestRealLlamaSamples:
         assert "grammar and sentence structure" in result["fluency"]
 
     def test_textgrad_sample_improved_instruction_set_preamble(self):
-        raw = 'Here is the improved instruction set:\n\n{\n  "instructions": {\n    "fluency": "Rate fluency from 1 (worst) to 5 (best), considering both grammatical correctness and natural phrasing of the summary.",\n    "consistency": "Rate consistency from 1 (worst) to 5 (best), specifically looking for alignment between the summary\'s main points and the original source material, avoiding contradictions and unclear or ambiguous statements."\n  }\n}'
+        raw = 'Here is the improved instruction set:\n\n{\n  "instructions": {\n    "fluency": "Rate fluency from 1 to 5, considering both grammatical correctness and natural phrasing of the summary.",\n    "consistency": "Rate consistency from 1 to 5, specifically looking for alignment between the summary\'s main points and the original source material, avoiding contradictions and unclear or ambiguous statements."\n  }\n}'
         result = extract_instructions_json(raw, task_names=MULTI_TASKS)
         assert "grammatical correctness" in result["fluency"]
 
@@ -358,7 +358,7 @@ class TestRealQwen3Samples:
         assert "fragmented" in result["fluency"]
 
     def test_qwen3_textgrad_single_line(self):
-        raw = '{"instructions": {"fluency": "Rate fluency from 1 (worst) to 5 (best). Consider grammar, sentence structure, and natural flow.", "consistency": "Rate consistency from 1 (worst) to 5 (best). Check alignment with the source, especially key findings."}}'
+        raw = '{"instructions": {"fluency": "Rate fluency from 1 to 5. Consider grammar, sentence structure, and natural flow.", "consistency": "Rate consistency from 1 to 5. Check alignment with the source, especially key findings."}}'
         result = extract_instructions_json(raw, task_names=MULTI_TASKS)
         assert "grammar" in result["fluency"]
         assert "alignment" in result["consistency"]

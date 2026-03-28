@@ -71,25 +71,25 @@ Evaluate the Summary given the Source Text using the Instructions below.
         Task(
             task_name="fluency",
             task_description="Evaluate the fluency and readability of the summary",
-            task_instruction="Rate fluency from 1 (worst) to 5 (best).",
+            task_instruction="Rate fluency from 1 to 5.",
             gt_col="fluency",
         ),
         Task(
             task_name="relevance",
             task_description="Evaluate whether the summary captures the most important information from the source text",
-            task_instruction="Rate relevance from 1 (worst) to 5 (best).",
+            task_instruction="Rate relevance from 1 to 5.",
             gt_col="relevance",
         ),
         Task(
             task_name="coherence",
             task_description="Evaluate the logical structure and organization of the summary",
-            task_instruction="Rate coherence from 1 (worst) to 5 (best).",
+            task_instruction="Rate coherence from 1 to 5.",
             gt_col="coherence",
         ),
         Task(
             task_name="consistency",
             task_description="Evaluate whether the summary is factually consistent with the source text",
-            task_instruction="Rate consistency from 1 (worst) to 5 (best).",
+            task_instruction="Rate consistency from 1 to 5.",
             gt_col="consistency",
         ),
     ]
