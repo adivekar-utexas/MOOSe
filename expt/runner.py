@@ -582,9 +582,7 @@ def build_prompt_skeleton(
         f"Output a JSON with the requested {output_noun_plural}. "
         f"Do NOT include reasoning or explanations.\n"
         f"\n"
-        f"Output {output_noun_plural} for the following tasks: {task_list}.\n"
-        f"\n"
-        f"Output format (follow this EXACTLY):\n"
+        f"## Output format (follow this EXACTLY):\n"
         f"{json_format}\n"
     )
 
