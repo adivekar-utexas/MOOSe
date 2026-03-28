@@ -53,13 +53,13 @@ TASKS = [
     Task(
         task_name="fluency",
         task_description="Evaluate fluency",
-        task_instruction="Rate fluency from 1 to 5.",
+        task_instruction="Rate from 1 to 5.",
         gt_col="fluency",
     ),
     Task(
         task_name="consistency",
         task_description="Evaluate consistency",
-        task_instruction="Rate consistency from 1 to 5.",
+        task_instruction="Rate from 1 to 5.",
         gt_col="consistency",
     ),
 ]
@@ -441,13 +441,13 @@ class TestGPOEmbedInstructions:
         )
 
     def test_returns_1d_numpy_array(self, gpo_instance):
-        emb = gpo_instance._embed_instructions(instructions="Rate fluency from 1 to 5.")
+        emb = gpo_instance._embed_instructions(instructions="Rate from 1 to 5.")
         assert isinstance(emb, np.ndarray)
         assert emb.ndim == 1
         assert len(emb) > 0
 
     def test_is_l2_normalized(self, gpo_instance):
-        emb = gpo_instance._embed_instructions(instructions="Rate fluency from 1 to 5.")
+        emb = gpo_instance._embed_instructions(instructions="Rate from 1 to 5.")
         norm = float(np.linalg.norm(emb.astype(np.float32)))
         assert abs(norm - 1.0) < 1e-3, f"Expected unit norm, got {norm}"
 

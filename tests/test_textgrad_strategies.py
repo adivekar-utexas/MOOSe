@@ -28,13 +28,13 @@ def _make_tasks() -> List[Task]:
         Task(
             task_name="fluency",
             task_description="Rate fluency",
-            task_instruction="Rate fluency from 1 to 5.",
+            task_instruction="Rate from 1 to 5.",
             gt_col="fluency",
         ),
         Task(
             task_name="coherence",
             task_description="Rate coherence",
-            task_instruction="Rate coherence from 1 to 5.",
+            task_instruction="Rate from 1 to 5.",
             gt_col="coherence",
         ),
     ]

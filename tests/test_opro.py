@@ -47,13 +47,13 @@ TASKS = [
     Task(
         task_name="fluency",
         task_description="Evaluate fluency",
-        task_instruction="Rate fluency from 1 to 5.",
+        task_instruction="Rate from 1 to 5.",
         gt_col="fluency",
     ),
     Task(
         task_name="consistency",
         task_description="Evaluate consistency",
-        task_instruction="Rate consistency from 1 to 5.",
+        task_instruction="Rate from 1 to 5.",
         gt_col="consistency",
     ),
 ]
@@ -1190,14 +1190,14 @@ class TestTrajectoryElementDisplay:
     def test_single_task_format(self):
         elem = TrajectoryElement(
             instruction_label="Instruction",
-            instructions="Rate coherence from 1 to 5.",
+            instructions="Rate from 1 to 5.",
             numeric_scores={
                 "coherence": [_fb(task="coherence", metric="accuracy", value=0.33)]
             },
             text_gradients=[],
         )
         text = str(elem)
-        assert "Instruction: Rate coherence from 1 to 5." in text
+        assert "Instruction: Rate from 1 to 5." in text
         assert "Score: 33.0" in text
 
     def test_multi_task_interleaved_format(self):

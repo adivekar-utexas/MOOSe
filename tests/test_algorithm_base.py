@@ -23,13 +23,13 @@ TASKS = [
     Task(
         task_name="fluency",
         task_description="Evaluate fluency",
-        task_instruction="Rate fluency from 1 to 5.",
+        task_instruction="Rate from 1 to 5.",
         gt_col="fluency",
     ),
     Task(
         task_name="consistency",
         task_description="Evaluate consistency",
-        task_instruction="Rate consistency from 1 to 5.",
+        task_instruction="Rate from 1 to 5.",
         gt_col="consistency",
     ),
 ]
