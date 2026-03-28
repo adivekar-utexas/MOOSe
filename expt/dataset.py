@@ -24,7 +24,14 @@ class SummEval(Dataset):
         "text": "Source Text",
     }
 
-    evaluation_directive: ClassVar[str] = "Evaluate the Summary of the Source Text"
+    evaluation_directive: ClassVar[str] = """
+You are a careful, calibrated evaluator. Your goal is to produce an accurate evaluation by following the Instructions below.
+
+## Task
+Evaluate the Summary given the Source Text using the Instructions below.
+1. Consider every strength and flaw you find when making your evaluation.
+2. Based on the number and severity of the strengths and flaws, assign a value.
+""".strip()
 
     task_output_specs: ClassVar[dict] = {
         "fluency": TaskOutputSpec.ordinal_int(min_val=1, max_val=5),
