@@ -29,13 +29,13 @@ from prompt_moo.prompt_template import PromptTemplate
 FLUENCY = Task(
     task_name="fluency",
     task_description="Evaluate fluency and readability",
-    task_instruction="Rate fluency from 1 to 5.",
+    task_instruction="Rate from 1 to 5.",
     gt_col="fluency",
 )
 COHERENCE = Task(
     task_name="coherence",
     task_description="Evaluate logical structure",
-    task_instruction="Rate coherence from 1 to 5.",
+    task_instruction="Rate from 1 to 5.",
     gt_col="coherence",
 )
 TASKS = [FLUENCY, COHERENCE]
@@ -1037,7 +1037,7 @@ class TestPE2GoldenOptimizerOutput:
         result = opt.parse_meta_prompt_response(response=response, tasks=TASKS)
         assert result == {
             "fluency": "New instruction.",
-            "coherence": "Rate coherence from 1 to 5.",
+            "coherence": "Rate from 1 to 5.",
         }
 
 

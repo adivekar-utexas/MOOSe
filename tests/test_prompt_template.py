@@ -18,14 +18,14 @@ from prompt_moo.prompt_template import PromptTemplate
 COHERENCE_TASK = Task(
     task_name="coherence",
     task_description="Evaluate the logical structure and organization of the summary",
-    task_instruction="Rate coherence from 1 to 5.",
+    task_instruction="Rate from 1 to 5.",
     gt_col="coherence",
 )
 
 FLUENCY_TASK = Task(
     task_name="fluency",
     task_description="Evaluate the fluency and readability of the summary",
-    task_instruction="Rate fluency from 1 to 5.",
+    task_instruction="Rate from 1 to 5.",
     gt_col="fluency",
 )
 

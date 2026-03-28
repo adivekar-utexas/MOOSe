@@ -32,13 +32,13 @@ class TestCleanJSON:
     def test_multiline_nested_json(self):
         raw = (
             '{\n  "instructions": {\n'
-            '    "fluency": "Rate fluency from 1 to 5, prioritizing grammar.",\n'
-            '    "consistency": "Rate consistency from 1 to 5, verifying facts."\n'
+            '    "fluency": "Rate from 1 to 5, prioritizing grammar.",\n'
+            '    "consistency": "Rate from 1 to 5, verifying facts."\n'
             "  }\n}"
         )
         result = extract_instructions_json(raw, task_names=MULTI_TASKS)
-        assert result["fluency"] == "Rate fluency from 1 to 5, prioritizing grammar."
-        assert result["consistency"] == "Rate consistency from 1 to 5, verifying facts."
+        assert result["fluency"] == "Rate from 1 to 5, prioritizing grammar."
+        assert result["consistency"] == "Rate from 1 to 5, verifying facts."
 
     def test_single_line_nested_json(self):
         raw = '{"instructions": {"fluency": "Rate fluency.", "consistency": "Rate consistency."}}'
@@ -201,9 +201,9 @@ class TestNestedDictValue:
 
 class TestTopLevelKeys:
     def test_bare_task_name_keys(self):
-        raw = '{"fluency": "Rate fluency from 1 to 5.", "consistency": "Rate consistency."}'
+        raw = '{"fluency": "Rate from 1 to 5.", "consistency": "Rate consistency."}'
         result = extract_instructions_json(raw, task_names=MULTI_TASKS)
-        assert result["fluency"] == "Rate fluency from 1 to 5."
+        assert result["fluency"] == "Rate from 1 to 5."
 
     def test_instruction_key_singular(self):
         raw = '{"instruction": {"fluency": "Rate it.", "consistency": "Check it."}}'
@@ -248,12 +248,12 @@ class TestRealLlamaSamples:
     """Verbatim responses from Llama-3.1-8B-Instruct at temperature=1.0."""
 
     def test_gpo_sample_clean(self):
-        raw = '{\n  "instructions": {\n    "fluency": "Rate fluency from 1 to 5, prioritizing grammar and clarity.",\n    "consistency": "Rate consistency from 1 to 5, verifying facts and coherence."\n  }\n}'
+        raw = '{\n  "instructions": {\n    "fluency": "Rate from 1 to 5, prioritizing grammar and clarity.",\n    "consistency": "Rate from 1 to 5, verifying facts and coherence."\n  }\n}'
         result = extract_instructions_json(raw, task_names=MULTI_TASKS)
         assert "grammar and clarity" in result["fluency"]
 
     def test_gpo_sample_preamble_codefence_postamble(self):
-        raw = 'Here is an improved prompt:\n\n```\n{\n  "instructions": {\n    "fluency": "Rate fluency carefully from 1 to 5, considering grammar and context.",\n    "consistency": "Rate consistency from 1 to 5, assessing accuracy and factual correctness."\n  }\n}\n```\n\nI made the following changes to improve the prompt:\n\n1. Added "carefully" to the fluency instruction to emphasize the importance of attention to detail.\n2. Specifically mentioned "grammar" to ensure the model accounts for grammatical correctness.'
+        raw = 'Here is an improved prompt:\n\n```\n{\n  "instructions": {\n    "fluency": "Rate fluency carefully from 1 to 5, considering grammar and context.",\n    "consistency": "Rate from 1 to 5, assessing accuracy and factual correctness."\n  }\n}\n```\n\nI made the following changes to improve the prompt:\n\n1. Added "carefully" to the fluency instruction to emphasize the importance of attention to detail.\n2. Specifically mentioned "grammar" to ensure the model accounts for grammatical correctness.'
         result = extract_instructions_json(raw, task_names=MULTI_TASKS)
         assert "grammar and context" in result["fluency"]
         assert "factual correctness" in result["consistency"]
@@ -274,7 +274,7 @@ class TestRealLlamaSamples:
         assert "grammar and sentence structure" in result["fluency"]
 
     def test_textgrad_sample_improved_instruction_set_preamble(self):
-        raw = 'Here is the improved instruction set:\n\n{\n  "instructions": {\n    "fluency": "Rate fluency from 1 to 5, considering both grammatical correctness and natural phrasing of the summary.",\n    "consistency": "Rate consistency from 1 to 5, specifically looking for alignment between the summary\'s main points and the original source material, avoiding contradictions and unclear or ambiguous statements."\n  }\n}'
+        raw = 'Here is the improved instruction set:\n\n{\n  "instructions": {\n    "fluency": "Rate from 1 to 5, considering both grammatical correctness and natural phrasing of the summary.",\n    "consistency": "Rate from 1 to 5, specifically looking for alignment between the summary\'s main points and the original source material, avoiding contradictions and unclear or ambiguous statements."\n  }\n}'
         result = extract_instructions_json(raw, task_names=MULTI_TASKS)
         assert "grammatical correctness" in result["fluency"]
 
@@ -304,7 +304,7 @@ class TestRealLlamaSamples:
         raw = (
             "To improve the instruction for rating coherence from 1 to 5, "
             "let's refine the instruction. Here's an optimized version:\n\n"
-            "**Original Instruction:** Rate coherence from 1 to 5.\n\n"
+            "**Original Instruction:** Rate from 1 to 5.\n\n"
             "**Improved Instruction:** Provide a coherence score.\n\n"
             "This optimized instruction includes:\n"
             "1. Clear definition\n2. Clarified criteria\n\n"
@@ -345,7 +345,7 @@ class TestRealQwen3Samples:
     """Verbatim responses from Qwen3-8B at temperature=1.0 with /no_think."""
 
     def test_qwen3_gpo_clean(self):
-        raw = '{\n  "instructions": {\n    "fluency": "Rate fluency from 1 to 5, ensuring clear and correct grammar.",\n    "consistency": "Rate consistency from 1 to 5, verifying facts and coherence."\n  }\n}'
+        raw = '{\n  "instructions": {\n    "fluency": "Rate from 1 to 5, ensuring clear and correct grammar.",\n    "consistency": "Rate from 1 to 5, verifying facts and coherence."\n  }\n}'
         result = extract_instructions_json(raw, task_names=MULTI_TASKS)
         assert "grammar" in result["fluency"]
         assert "verifying facts" in result["consistency"]
@@ -358,7 +358,7 @@ class TestRealQwen3Samples:
         assert "fragmented" in result["fluency"]
 
     def test_qwen3_textgrad_single_line(self):
-        raw = '{"instructions": {"fluency": "Rate fluency from 1 to 5. Consider grammar, sentence structure, and natural flow.", "consistency": "Rate consistency from 1 to 5. Check alignment with the source, especially key findings."}}'
+        raw = '{"instructions": {"fluency": "Rate from 1 to 5. Consider grammar, sentence structure, and natural flow.", "consistency": "Rate from 1 to 5. Check alignment with the source, especially key findings."}}'
         result = extract_instructions_json(raw, task_names=MULTI_TASKS)
         assert "grammar" in result["fluency"]
         assert "alignment" in result["consistency"]

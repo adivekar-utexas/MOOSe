@@ -47,13 +47,13 @@ TASKS = [
     Task(
         task_name="fluency",
         task_description="Evaluate fluency",
-        task_instruction="Rate fluency from 1 to 5.",
+        task_instruction="Rate from 1 to 5.",
         gt_col="fluency",
     ),
     Task(
         task_name="consistency",
         task_description="Evaluate consistency",
-        task_instruction="Rate consistency from 1 to 5.",
+        task_instruction="Rate from 1 to 5.",
         gt_col="consistency",
     ),
 ]
@@ -445,7 +445,7 @@ class TestGPOTrajectory:
                 ]
             },
             text_gradients=[],
-            instructions={"fluency": "Rate fluency from 1 to 5."},
+            instructions={"fluency": "Rate from 1 to 5."},
         )
         s = str(elem)
         assert "Prompt:" in s
@@ -467,7 +467,7 @@ class TestGPOTrajectory:
                 ]
             },
             text_gradients=["Add calibration guidance", "Mention score boundaries"],
-            instructions={"fluency": "Rate fluency from 1 to 5."},
+            instructions={"fluency": "Rate from 1 to 5."},
         )
         s = str(elem)
         assert "Textual Gradients (2)" in s

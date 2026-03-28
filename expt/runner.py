@@ -577,8 +577,8 @@ def build_prompt_skeleton(
     task_list = ", ".join(task_names)
 
     skeleton = (
-        f"{evaluation_directive}. "
-        f"Use the instructions below to perform your evaluation. "
+        f"{evaluation_directive.strip()}"
+        f"\nUse the Instructions below to perform your evaluation. "
         f"Output a JSON with the requested {output_noun_plural}. "
         f"Do NOT include reasoning or explanations.\n"
         f"\n"

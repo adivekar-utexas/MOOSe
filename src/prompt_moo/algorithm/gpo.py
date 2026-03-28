@@ -84,14 +84,14 @@ class GPO(PromptAlgorithm):
         False (the default), ``loss_llm`` and ``gradient_llm`` are forced
         to None regardless of what the caller passed.
         """
-        batch_size = data.get("batch_size")
+        batch_size = data["batch_size"]
         if batch_size is not None:
             if data.get("loss_batch_size") is None:
                 data["loss_batch_size"] = batch_size
             if data.get("gradient_batch_size") is None:
                 data["gradient_batch_size"] = batch_size
 
-        if data.get("use_textual_feedback", False) is not True:
+        if data["use_textual_feedback"] is False:
             data["loss_llm"] = None
             data["gradient_llm"] = None
 
