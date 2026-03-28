@@ -18,21 +18,21 @@ from prompt_moo.prompt_template import PromptTemplate
 COHERENCE_TASK = Task(
     task_name="coherence",
     task_description="Evaluate the logical structure and organization of the summary",
-    task_instruction="Rate coherence from 1 (worst) to 5 (best).",
+    task_instruction="Rate coherence from 1 to 5.",
     gt_col="coherence",
 )
 
 FLUENCY_TASK = Task(
     task_name="fluency",
     task_description="Evaluate the fluency and readability of the summary",
-    task_instruction="Rate fluency from 1 (worst) to 5 (best).",
+    task_instruction="Rate fluency from 1 to 5.",
     gt_col="fluency",
 )
 
 SKELETON_SINGLE = (
     "Evaluate the summary. Output JSON with the requested task score. "
     "Do NOT include reasoning or explanations.\n"
-    'Output format: {"coherence": 1 (worst) | 2 | 3 | 4 | 5 (best)}\n'
+    'Output format: {"coherence": 1 | 2 | 3 | 4 | 5}\n'
 )
 
 SKELETON_MULTI = (

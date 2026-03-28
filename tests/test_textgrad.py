@@ -34,13 +34,13 @@ TASKS = [
     Task(
         task_name="fluency",
         task_description="Evaluate the fluency and readability of the summary",
-        task_instruction="Rate fluency from 1 (worst) to 5 (best).",
+        task_instruction="Rate fluency from 1 to 5.",
         gt_col="fluency",
     ),
     Task(
         task_name="consistency",
         task_description="Evaluate factual consistency with the source text",
-        task_instruction="Rate consistency from 1 (worst) to 5 (best).",
+        task_instruction="Rate consistency from 1 to 5.",
         gt_col="consistency",
     ),
 ]
