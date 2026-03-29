@@ -69,6 +69,68 @@ class GPO(PromptAlgorithm):
         7  # Paper: "best performance when setting the length of the trajectory to 7"
     )
 
+
+    warmup_steps: int = 0
+    initial_step_size: int = 25
+    final_step_size: int = (
+        5  # Paper: "reduce to approximately 20% of its maximum value"
+    )
+    task_losses: Dict[str, str] = Field(default_factory=dict)
+
+    # Paper: "we randomly sample 3 examples from the dataset and fill them
+    # into the meta-prompt of the prompt optimizer" (Appendix A)
+    num_task_demonstrations: int = 3
+
+    # Paper: "8 candidate prompts generated per step" (Appendix A, line 38)
+    num_candidates: int = 8
+
+    # Paper-faithful default: no LLM-generated textual feedback or gradients.
+    # Set True to enable the hybrid mode (Loss LLM + Gradient LLM).
+    use_textual_feedback: bool = False
+
+    # Paper (Appendix A): "set its temperature to 0 to make the output as
+    # deterministic as possible" for task LLM; "set its temperature to 1.0
+    # to encourage the generation to be more diverse" for optimizer LLM.
+    # Paper (Appendix B, line 102): "performance shows an upward trend as
+    # temperature increases, reaching its peak at 1.0."
+    task_llm_temperature: Optional[float] = Field(default=0.0, ge=0.0, le=2.0)
+    optimizer_llm_temperature: Optional[float] = Field(default=1.0, ge=0.0, le=2.0)
+    gradient_llm_temperature: Optional[float] = Field(default=0.7, ge=0.0, le=2.0)
+    loss_llm_temperature: Optional[float] = Field(default=0.7, ge=0.0, le=2.0)
+
+    # Trajectory retrieval strategy (GPO paper Section 3.1).
+    # "relevance" = paper-faithful: semantic similarity via sentence-transformer.
+    # "importance" = fallback: top-k by score (same as OPRO).
+    trajectory_strategy: Literal["relevance", "importance"] = "relevance"
+
+    # Sentence-transformer model for embedding prompt instructions when
+    # trajectory_strategy="relevance".  Only loaded when first needed.
+    embedding_model_name: str = "mixedbread-ai/mxbai-embed-xsmall-v1"
+
+    # Trajectory order for presentation in the meta-prompt.
+    # Paper (Appendix F): trajectory shown ascending (worst first, best last)
+    # so the optimizer sees the best examples most recently in context.
+    # For "relevance" strategy, elements are sorted by ascending similarity
+    # regardless of this setting.
+    trajectory_order: Literal["worst_to_best", "best_to_worst"] = "worst_to_best"
+
+    # Trajectory — stores ALL past (prompt, score) pairs (k=None → unbounded).
+    _trajectory: Optional[PromptTrajectory] = PrivateAttr(default=None)
+    # Lazy-loaded sentence-transformer model (only for trajectory_strategy="relevance").
+    _embedding_model: Optional[Any] = PrivateAttr(default=None)
+
+    @property
+    def trajectory(self) -> PromptTrajectory:
+        if self._trajectory is None:
+            metrics = list(dict.fromkeys(self.task_losses.values()))
+            self._trajectory = PromptTrajectory(
+                k=None,
+                order=self.trajectory_order,
+                metric_priority=metrics,
+            )
+        return self._trajectory
+
+
     @classmethod
     def pre_initialize(cls, data: dict) -> None:
         """Auto-default batch sizes and force unused LLMs to None.
@@ -131,66 +193,6 @@ class GPO(PromptAlgorithm):
         )
         config["decimals"] = 0
         return config
-
-    warmup_steps: int = 0
-    initial_step_size: int = 25
-    final_step_size: int = (
-        5  # Paper: "reduce to approximately 20% of its maximum value"
-    )
-    task_losses: Dict[str, str] = Field(default_factory=dict)
-
-    # Paper: "we randomly sample 3 examples from the dataset and fill them
-    # into the meta-prompt of the prompt optimizer" (Appendix A)
-    num_task_demonstrations: int = 3
-
-    # Paper: "8 candidate prompts generated per step" (Appendix A, line 38)
-    num_candidates: int = 8
-
-    # Paper-faithful default: no LLM-generated textual feedback or gradients.
-    # Set True to enable the hybrid mode (Loss LLM + Gradient LLM).
-    use_textual_feedback: bool = False
-
-    # Paper (Appendix A): "set its temperature to 0 to make the output as
-    # deterministic as possible" for task LLM; "set its temperature to 1.0
-    # to encourage the generation to be more diverse" for optimizer LLM.
-    # Paper (Appendix B, line 102): "performance shows an upward trend as
-    # temperature increases, reaching its peak at 1.0."
-    task_llm_temperature: Optional[float] = Field(default=0.0, ge=0.0, le=2.0)
-    optimizer_llm_temperature: Optional[float] = Field(default=1.0, ge=0.0, le=2.0)
-    gradient_llm_temperature: Optional[float] = Field(default=0.7, ge=0.0, le=2.0)
-    loss_llm_temperature: Optional[float] = Field(default=0.7, ge=0.0, le=2.0)
-
-    # Trajectory retrieval strategy (GPO paper Section 3.1).
-    # "relevance" = paper-faithful: semantic similarity via sentence-transformer.
-    # "importance" = fallback: top-k by score (same as OPRO).
-    trajectory_strategy: Literal["relevance", "importance"] = "relevance"
-
-    # Sentence-transformer model for embedding prompt instructions when
-    # trajectory_strategy="relevance".  Only loaded when first needed.
-    embedding_model_name: str = "mixedbread-ai/mxbai-embed-xsmall-v1"
-
-    # Trajectory order for presentation in the meta-prompt.
-    # Paper (Appendix F): trajectory shown ascending (worst first, best last)
-    # so the optimizer sees the best examples most recently in context.
-    # For "relevance" strategy, elements are sorted by ascending similarity
-    # regardless of this setting.
-    trajectory_order: Literal["worst_to_best", "best_to_worst"] = "worst_to_best"
-
-    # Trajectory — stores ALL past (prompt, score) pairs (k=None → unbounded).
-    _trajectory: Optional[PromptTrajectory] = PrivateAttr(default=None)
-    # Lazy-loaded sentence-transformer model (only for trajectory_strategy="relevance").
-    _embedding_model: Optional[Any] = PrivateAttr(default=None)
-
-    @property
-    def trajectory(self) -> PromptTrajectory:
-        if self._trajectory is None:
-            metrics = list(dict.fromkeys(self.task_losses.values()))
-            self._trajectory = PromptTrajectory(
-                k=None,
-                order=self.trajectory_order,
-                metric_priority=metrics,
-            )
-        return self._trajectory
 
     def _get_embedding_model(self) -> Any:
         """Lazy-load the sentence-transformer model for similarity retrieval.
@@ -525,16 +527,14 @@ class GPOOptimizer(PromptOptimizer):
                 f"Must be 'relevance' or 'importance'."
             )
 
-        top_k_text: str = "\n".join([str(e) for e in top_k_elements])
+        top_k_text: str = "\n---\n".join([str(e) for e in top_k_elements])
 
-        has_llm_gradients: bool = use_textual_feedback and any(
-            g.gradient_prompt is not None
-            for grad_list in gradients.values()
-            for g in grad_list
+        has_gradients: bool = use_textual_feedback and any(
+            len(grad_list) > 0 for grad_list in gradients.values()
         )
 
         gradient_section: str = ""
-        if has_llm_gradients:
+        if has_gradients:
             gradient_text: str = self._format_gradients_for_meta_prompt(gradients)
             gradient_section = f"""
 Below are the **Gradients / Improvement suggestions** from the last step:
@@ -568,7 +568,7 @@ The task LLM receives the following prompt template (the Instructions section is
 {current_prompt.render_for_optimizer()}
 ---
 
-Below are the previous instructions with their scores. The score ranges from 0 to 100, and higher scores indicate better quality.
+Below are the previous instructions with their scores.
 {top_k_text}
 {demos_section}{gradient_section}
 Carefully analyze the previous instructions and their scores, and write new improved instructions.
