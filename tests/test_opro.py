@@ -343,6 +343,7 @@ class TestOPROMetaPrompt:
             },
             "task_demonstrations": demos,
             "input_col_labels": INPUT_COL_LABELS,
+            "use_textual_feedback": False,
         }
 
     def test_contains_trajectory(self):
@@ -773,9 +774,10 @@ class TestMultiCandidateE2E:
                 out = os.path.join(tmp, "out")
                 opro.train(dataset=ds, initial_prompt=initial_prompt, output_dir=out)
 
-            assert task_mock._call_count == 2, (
-                f"With num_candidates=1, task LLM should be called exactly twice "
-                f"(Step 1 predict + eval at step 0), got {task_mock._call_count}"
+            assert task_mock._call_count == 3, (
+                f"With num_candidates=1, task LLM should be called exactly 3 times "
+                f"(baseline eval at step 0 + Step 1 predict + eval at step 1), "
+                f"got {task_mock._call_count}"
             )
             assert len(opro.trajectory) == 1
         finally:

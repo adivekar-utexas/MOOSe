@@ -71,7 +71,7 @@ class TestPromptSkeleton:
             task_instruction="N/A",
             gt_col="nonexistent_metric",
         )
-        with pytest.raises(ValueError, match="not found in task_output_formats"):
+        with pytest.raises(ValueError, match="not found in task_output_specs"):
             build_prompt_skeleton(dataset=SUMMEVAL_DATASET, tasks=[unknown_task])
 
 
@@ -192,8 +192,6 @@ class TestAlgorithmInstantiation:
             tasks=[FLUENCY_TASK],
             steps=2,
             batch_size=5,
-            loss_batch_size=2,
-            gradient_batch_size=1,
             eval_every=1,
             name="test_opro",
             k=3,

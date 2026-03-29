@@ -537,6 +537,7 @@ class TestPE2OptimizerMetaPrompt:
         kwargs = {
             "pe2_conversation": conversation,
             "max_prompt_tokens": max_prompt_tokens,
+            "use_textual_feedback": False,
         }
         if step_size is not None:
             kwargs["step_size"] = step_size

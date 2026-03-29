@@ -378,6 +378,7 @@ class TestGPOOptimizerMetaPrompt:
             total_steps=100,
             initial_step_size=25,
             final_step_size=5,
+            top_k_retrieve=7,
             use_textual_feedback=use_textual_feedback,
             input_col_labels=INPUT_COL_LABELS,
             loss_functions={t.task_name: {"metric": "accuracy"} for t in TASKS},
@@ -991,6 +992,11 @@ class TestGPOOptimizerValidation:
                 ),
                 total_steps=100,
                 trajectory_strategy="importance",
+                use_textual_feedback=False,
+                warmup_steps=0,
+                initial_step_size=25,
+                final_step_size=5,
+                top_k_retrieve=7,
             )
 
     def test_missing_trajectory_raises(self):
@@ -1005,6 +1011,11 @@ class TestGPOOptimizerValidation:
                 trajectory=None,
                 total_steps=100,
                 trajectory_strategy="importance",
+                use_textual_feedback=False,
+                warmup_steps=0,
+                initial_step_size=25,
+                final_step_size=5,
+                top_k_retrieve=7,
             )
 
     def test_invalid_trajectory_strategy_raises(self):
@@ -1024,6 +1035,8 @@ class TestGPOOptimizerValidation:
                 total_steps=10,
                 initial_step_size=25,
                 final_step_size=5,
+                top_k_retrieve=7,
+                use_textual_feedback=False,
             )
 
 
