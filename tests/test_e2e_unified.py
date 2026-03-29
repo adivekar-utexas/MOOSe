@@ -15,6 +15,7 @@ Configuration via environment variables:
     E2E_GRADIENT_BATCH_SIZE=1  Batch size for gradient computation (default: 3)
     E2E_EVAL_EVERY=99999    Evaluate every N steps (default: 99999)
     E2E_LLM_FAMILY=qwen3    LLM family key (default: qwen3)
+    E2E_ALGO_PARAMS='{"k":7}'  JSON string of algorithm-specific overrides (default: "{}")
 
 Usage:
     # Run ALL algorithms (single + all-task for each):
@@ -42,6 +43,13 @@ Usage:
 
     # Combine --algorithms with -k for precise control:
     pytest tests/test_e2e_unified.py -s -v --algorithms=gpo -k "all_task" --timeout=600
+
+    # Pass algorithm-specific overrides via E2E_ALGO_PARAMS:
+    E2E_STEPS=3 E2E_BATCH_SIZE=3 E2E_ALGO_PARAMS='{"use_textual_feedback":true}' \\
+      pytest tests/test_e2e_unified.py -s -v --algorithms=gpo -k "all_task" --timeout=600
+
+    E2E_ALGO_PARAMS='{"k":7,"num_candidates":8,"trajectory_strategy":"importance"}' \\
+      pytest tests/test_e2e_unified.py -s -v --algorithms=gpo --timeout=600
 
 Requires OPENROUTER_API_KEY in .env.
 """
@@ -76,12 +84,42 @@ from tests.conftest import skip_no_api_key
 #     E2E_GRADIENT_BATCH_SIZE  Batch size for gradient computation (default: 3)
 #     E2E_EVAL_EVERY     Evaluate every N steps; 99999 = only at start and end (default: 99999)
 #     E2E_LLM_FAMILY     LLM family key from runner.LLM_CONFIGS (default: qwen3)
+#     E2E_ALGO_PARAMS    JSON string of algorithm-specific overrides merged into
+#                        the algorithm constructor kwargs. Applied to ALL algorithms
+#                        in the run; unknown keys are rejected by Pydantic at
+#                        construction time. (default: "{}")
+#
+# Algorithm-specific parameters accepted by E2E_ALGO_PARAMS (examples):
+#
+#   GPO:  {"k": 7, "num_candidates": 8, "trajectory_strategy": "relevance",
+#          "use_textual_feedback": true, "warmup_steps": 0,
+#          "initial_step_size": 25, "final_step_size": 5}
+#   OPRO: {"k": 20, "num_candidates": 8}
+#   TextGrad: {"validation_metric": "accuracy"}
+#   PE2:  {"pe2_batch_size": 2, "max_prompt_tokens": 100, "step_size": 5}
+#
+# Example usage:
+#     E2E_STEPS=3 E2E_BATCH_SIZE=3 E2E_ALGO_PARAMS='{"use_textual_feedback":true}' \
+#       pytest tests/test_e2e_unified.py -s -v --algorithms=gpo -k "all_task"
+#
 STEPS = int(os.environ.get("E2E_STEPS", "6"))
 BATCH_SIZE = int(os.environ.get("E2E_BATCH_SIZE", "12"))
 LOSS_BATCH_SIZE = int(os.environ.get("E2E_LOSS_BATCH_SIZE", "2"))
 GRADIENT_BATCH_SIZE = int(os.environ.get("E2E_GRADIENT_BATCH_SIZE", "3"))
 EVAL_EVERY = int(os.environ.get("E2E_EVAL_EVERY", "99999"))
 LLM_FAMILY = os.environ.get("E2E_LLM_FAMILY", "qwen3")
+
+_raw_algo_params: str = os.environ.get("E2E_ALGO_PARAMS", "{}")
+try:
+    ALGO_PARAMS: Dict[str, Any] = json.loads(_raw_algo_params)
+except json.JSONDecodeError as _e:
+    raise ValueError(
+        f"E2E_ALGO_PARAMS must be valid JSON, got: {_raw_algo_params!r}"
+    ) from _e
+if not isinstance(ALGO_PARAMS, dict):
+    raise ValueError(
+        f"E2E_ALGO_PARAMS must be a JSON object (dict), got: {type(ALGO_PARAMS).__name__}"
+    )
 
 ALL_ALGORITHMS = ["opro", "gpo", "textgrad", "pe2"]
 
@@ -149,6 +187,8 @@ def _build_markdown_report(
     lines.append(f"- **Steps:** {num_steps}")
     lines.append(f"- **Batch size:** {BATCH_SIZE}")
     lines.append(f"- **LLM family:** {LLM_FAMILY}")
+    if len(ALGO_PARAMS) > 0:
+        lines.append(f"- **Algo overrides (E2E_ALGO_PARAMS):** `{json.dumps(ALGO_PARAMS)}`")
     lines.append(f"- **Output dir:** `{output_dir}`")
     lines.append("")
 
@@ -476,7 +516,6 @@ def _run_algorithm_e2e(
             llm=LLM_FAMILY, api_key=api_key, limits=shared_limits
         )
 
-        is_textgrad = algo_name == "textgrad"
         common_params: Dict[str, Any] = {
             "tasks": tasks,
             "steps": STEPS,
@@ -496,44 +535,72 @@ def _run_algorithm_e2e(
             common_params["loss_batch_size"] = LOSS_BATCH_SIZE
             common_params["gradient_batch_size"] = GRADIENT_BATCH_SIZE
 
+        # Merge env-var overrides (E2E_ALGO_PARAMS) into algorithm-specific
+        # defaults. ALGO_PARAMS keys override the hard-coded defaults below.
+        algo_overrides: Dict[str, Any] = dict(ALGO_PARAMS)
+
+        # GPO with use_textual_feedback=True needs gradient_llm and loss_llm.
+        gpo_needs_textual: bool = (
+            algo_name == "gpo" and algo_overrides.get("use_textual_feedback") is True
+        )
+
         try:
             if algo_name == "opro":
+                opro_defaults: Dict[str, Any] = {"k": 3, "num_candidates": 2}
+                opro_defaults.update(algo_overrides)
                 algo = OPRO(
                     task_llm=task_llm,
                     optimizer_llm=optimizer_llm,
                     task_losses=task_losses,
-                    k=3,
-                    num_candidates=2,
                     **common_params,
+                    **opro_defaults,
                 )
             elif algo_name == "gpo":
+                gpo_defaults: Dict[str, Any] = {
+                    "k": 3,
+                    "num_candidates": 2,
+                    "trajectory_strategy": "relevance",
+                }
+                gpo_defaults.update(algo_overrides)
+                gpo_llm_params: Dict[str, Any] = {
+                    "task_llm": task_llm,
+                    "optimizer_llm": optimizer_llm,
+                }
+                if gpo_needs_textual:
+                    gpo_llm_params["gradient_llm"] = gradient_llm
+                    gpo_llm_params["loss_llm"] = loss_llm
                 algo = GPO(
-                    task_llm=task_llm,
-                    optimizer_llm=optimizer_llm,
                     task_losses=task_losses,
-                    k=3,
-                    num_candidates=2,
-                    trajectory_strategy="relevance",
+                    **gpo_llm_params,
                     **common_params,
+                    **gpo_defaults,
                 )
             elif algo_name == "textgrad":
+                textgrad_defaults: Dict[str, Any] = {
+                    "validation_metric": "accuracy",
+                }
+                textgrad_defaults.update(algo_overrides)
                 algo = TextGrad(
                     task_llm=task_llm,
                     gradient_llm=gradient_llm,
                     optimizer_llm=optimizer_llm,
                     loss_llm=loss_llm,
-                    validation_metric="accuracy",
                     **common_params,
+                    **textgrad_defaults,
                 )
             elif algo_name == "pe2":
+                pe2_defaults: Dict[str, Any] = {
+                    "pe2_batch_size": 2,
+                    "max_prompt_tokens": 100,
+                }
+                pe2_defaults.update(algo_overrides)
                 algo = PE2(
                     task_llm=task_llm,
                     gradient_llm=optimizer_llm,
                     optimizer_llm=optimizer_llm,
                     task_losses=task_losses,
-                    pe2_batch_size=2,
-                    max_prompt_tokens=100,
                     **common_params,
+                    **pe2_defaults,
                 )
             else:
                 raise ValueError(
@@ -687,7 +754,7 @@ class TestUnifiedE2E:
                 f"does not include '{algo_name}'"
             )
 
-    @pytest.mark.timeout(600)
+    @pytest.mark.timeout(3600)
     def test_opro_single_task_e2e(self, request, api_key, summeval_dataset):
         """OPRO: single-task (coherence), full artifact dump to markdown."""
         self._skip_unless_requested(request, "opro")
@@ -702,7 +769,7 @@ class TestUnifiedE2E:
             dataset=summeval_dataset,
         )
 
-    @pytest.mark.timeout(600)
+    @pytest.mark.timeout(3600)
     def test_opro_all_task_e2e(self, request, api_key, summeval_dataset):
         """OPRO: all-task (all 4 SummEval tasks), full artifact dump to markdown."""
         self._skip_unless_requested(request, "opro")
@@ -714,7 +781,7 @@ class TestUnifiedE2E:
             dataset=summeval_dataset,
         )
 
-    @pytest.mark.timeout(600)
+    @pytest.mark.timeout(3600)
     def test_gpo_single_task_e2e(self, request, api_key, summeval_dataset):
         """GPO: single-task (coherence), full artifact dump to markdown."""
         self._skip_unless_requested(request, "gpo")
@@ -729,7 +796,7 @@ class TestUnifiedE2E:
             dataset=summeval_dataset,
         )
 
-    @pytest.mark.timeout(600)
+    @pytest.mark.timeout(3600)
     def test_gpo_all_task_e2e(self, request, api_key, summeval_dataset):
         """GPO: all-task (all 4 SummEval tasks), full artifact dump to markdown."""
         self._skip_unless_requested(request, "gpo")
@@ -741,7 +808,7 @@ class TestUnifiedE2E:
             dataset=summeval_dataset,
         )
 
-    @pytest.mark.timeout(600)
+    @pytest.mark.timeout(3600)
     def test_textgrad_single_task_e2e(self, request, api_key, summeval_dataset):
         """TextGrad: single-task (coherence), full artifact dump to markdown."""
         self._skip_unless_requested(request, "textgrad")
@@ -756,7 +823,7 @@ class TestUnifiedE2E:
             dataset=summeval_dataset,
         )
 
-    @pytest.mark.timeout(600)
+    @pytest.mark.timeout(3600)
     def test_textgrad_all_task_e2e(self, request, api_key, summeval_dataset):
         """TextGrad: all-task (all 4 SummEval tasks), full artifact dump to markdown."""
         self._skip_unless_requested(request, "textgrad")
@@ -768,7 +835,7 @@ class TestUnifiedE2E:
             dataset=summeval_dataset,
         )
 
-    @pytest.mark.timeout(600)
+    @pytest.mark.timeout(3600)
     def test_pe2_single_task_e2e(self, request, api_key, summeval_dataset):
         """PE2: single-task (coherence), full artifact dump to markdown."""
         self._skip_unless_requested(request, "pe2")
@@ -783,7 +850,7 @@ class TestUnifiedE2E:
             dataset=summeval_dataset,
         )
 
-    @pytest.mark.timeout(600)
+    @pytest.mark.timeout(3600)
     def test_pe2_all_task_e2e(self, request, api_key, summeval_dataset):
         """PE2: all-task (all 4 SummEval tasks), full artifact dump to markdown."""
         self._skip_unless_requested(request, "pe2")
