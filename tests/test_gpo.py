@@ -41,7 +41,8 @@ from prompt_moo.data_structures import (
 )
 from prompt_moo.metrics import Accuracy
 from prompt_moo.prompt_template import PromptTemplate
-from prompt_moo.prompt_trajectory import PromptTrajectory, TrajectoryElement
+from prompt_moo.algorithm.gpo import GPOTrajectoryElement
+from prompt_moo.prompt_trajectory import PromptTrajectory
 
 TASKS = [
     Task(
@@ -76,6 +77,7 @@ def _make_prompt_template() -> PromptTemplate:
         skeleton=SKELETON,
         instruction={t.task_name: t.task_instruction for t in TASKS},
         tasks=TASKS,
+        input_col_labels=INPUT_COL_LABELS,
     )
 
 
@@ -334,9 +336,7 @@ class TestGPOOptimizerMetaPrompt:
             k=7, order="best_to_worst", metric_priority="accuracy"
         )
         trajectory.push(
-            TrajectoryElement(
-                instruction_label="Prompt",
-                include_text_gradients=True,
+            GPOTrajectoryElement(
                 numeric_scores={
                     "fluency": [
                         NumericFeedback(
@@ -346,7 +346,6 @@ class TestGPOOptimizerMetaPrompt:
                         ),
                     ]
                 },
-                text_gradients=[],
                 instructions={
                     "fluency": "Rate fluency.",
                     "consistency": "Rate consistency.",
@@ -381,6 +380,7 @@ class TestGPOOptimizerMetaPrompt:
             final_step_size=5,
             use_textual_feedback=use_textual_feedback,
             input_col_labels=INPUT_COL_LABELS,
+            loss_functions={t.task_name: {"metric": "accuracy"} for t in TASKS},
         )
         if include_demos:
             kwargs["task_demonstrations"] = _make_samples()[:2]
@@ -424,7 +424,7 @@ class TestGPOOptimizerMetaPrompt:
 
 # -----------------------------------------------------------------------
 # 5. Trajectory: only (instructions, scores) by default
-#    Uses TrajectoryElement (instruction_label="Prompt")
+#    Uses GPOTrajectoryElement
 # -----------------------------------------------------------------------
 
 
@@ -432,9 +432,7 @@ class TestGPOTrajectory:
     """Trajectory element display matches the paper's (Prompt, Score) format."""
 
     def test_default_str_shows_only_instructions_and_scores(self):
-        elem = TrajectoryElement(
-            instruction_label="Prompt",
-            include_text_gradients=True,
+        elem = GPOTrajectoryElement(
             numeric_scores={
                 "fluency": [
                     NumericFeedback(
@@ -444,33 +442,12 @@ class TestGPOTrajectory:
                     ),
                 ]
             },
-            text_gradients=[],
             instructions={"fluency": "Rate from 1 to 5."},
         )
         s = str(elem)
         assert "Prompt:" in s
         assert "Score:" in s
         assert "fluency:" in s
-        assert "Textual Gradients" not in s
-
-    def test_hybrid_str_shows_textual_gradients(self):
-        elem = TrajectoryElement(
-            instruction_label="Prompt",
-            include_text_gradients=True,
-            numeric_scores={
-                "fluency": [
-                    NumericFeedback(
-                        task_name="fluency",
-                        metric=Accuracy(value=0.65),
-                        aggregated_from_samples=[],
-                    ),
-                ]
-            },
-            text_gradients=["Add calibration guidance", "Mention score boundaries"],
-            instructions={"fluency": "Rate from 1 to 5."},
-        )
-        s = str(elem)
-        assert "Textual Gradients (2)" in s
 
 
 # -----------------------------------------------------------------------
@@ -1064,17 +1041,15 @@ class TestGPOOptimizerValidation:
 
 
 # -----------------------------------------------------------------------
-# 12. TrajectoryElement (instruction_label="Prompt"): single-task and empty scores
+# 12. GPOTrajectoryElement: single-task and empty scores
 # -----------------------------------------------------------------------
 
 
-class TestTrajectoryElementPromptLabelEdgeCases:
-    """Edge cases for the trajectory element display format with instruction_label='Prompt'."""
+class TestGPOTrajectoryElementEdgeCases:
+    """Edge cases for the GPOTrajectoryElement display format."""
 
     def test_single_task_str(self):
-        elem = TrajectoryElement(
-            instruction_label="Prompt",
-            include_text_gradients=True,
+        elem = GPOTrajectoryElement(
             instructions={"coherence": "Rate coherence."},
             numeric_scores={
                 "coherence": [
@@ -1085,7 +1060,6 @@ class TestTrajectoryElementPromptLabelEdgeCases:
                     ),
                 ]
             },
-            text_gradients=[],
         )
         s = str(elem)
         assert "coherence:" in s
@@ -1093,9 +1067,7 @@ class TestTrajectoryElementPromptLabelEdgeCases:
         assert "- Score: 33.0" in s
 
     def test_single_string_instruction(self):
-        elem = TrajectoryElement(
-            instruction_label="Prompt",
-            include_text_gradients=True,
+        elem = GPOTrajectoryElement(
             instructions="Rate everything from 1 to 5.",
             numeric_scores={
                 "task": [
@@ -1106,19 +1078,15 @@ class TestTrajectoryElementPromptLabelEdgeCases:
                     ),
                 ]
             },
-            text_gradients=[],
         )
         s = str(elem)
         assert "Prompt: Rate everything from 1 to 5." in s
         assert "Score: 50.0" in s
 
     def test_no_scores_for_task(self):
-        elem = TrajectoryElement(
-            instruction_label="Prompt",
-            include_text_gradients=True,
+        elem = GPOTrajectoryElement(
             instructions={"fluency": "Rate fluency."},
             numeric_scores={},
-            text_gradients=[],
         )
         s = str(elem)
         assert "fluency:" in s

@@ -57,7 +57,7 @@ class PromptTemplate(Typed):
         """
         instr_lines = []
         for task in self.tasks:
-            instr_text = self.instruction.get(task.task_name, task.task_instruction)
+            instr_text = self.instruction[task.task_name]
             instr_lines.append(f"- {task.task_name}: {instr_text}")
         instr_str = "\n".join(instr_lines)
         return f"{self.skeleton.strip()}\n\n## Instructions:\n{instr_str}\n"
@@ -77,7 +77,7 @@ class PromptTemplate(Typed):
         """
         lines = []
         for col, val in sample.inputs.items():
-            label = self.input_col_labels.get(col, col)
+            label = self.input_col_labels[col]
             lines.append(f"{label}: {val}")
         return "\n".join(lines)
 

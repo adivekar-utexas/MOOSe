@@ -26,6 +26,32 @@ from ..prompt_trajectory import (
 from ..types import extract_instructions_json
 
 
+class OPROTrajectoryElement(TrajectoryElement):
+    """OPRO trajectory element: ``Instruction: {text} / Score: {score}``.
+
+    Uses ``"Instruction"`` as the label, matching the OPRO paper's
+    ``text: .../score: N`` format (application.tex Fig 2).
+    """
+
+    aliases = ["opro"]
+
+    def __str__(self) -> str:
+        lines = []
+        if isinstance(self.instructions, str):
+            lines.append(f"Instruction: {self.instructions}")
+            for task_name, feedbacks in self.numeric_scores.items():
+                for fb in feedbacks:
+                    lines.append(f"Score: {fb.display_score()}")
+        else:
+            for task_name, instruction_text in self.instructions.items():
+                lines.append(f"{task_name}:")
+                lines.append(f"- Instruction: {instruction_text}")
+                if task_name in self.numeric_scores:
+                    for fb in self.numeric_scores[task_name]:
+                        lines.append(f"- Score: {fb.display_score()}")
+        return "\n".join(lines)
+
+
 class OPRO(PromptAlgorithm):
     """OPRO algorithm implementation (Yang et al., ICLR 2024).
 
@@ -212,11 +238,9 @@ class OPRO(PromptAlgorithm):
             if len(task_fbs) > 0:
                 numeric_scores[task.task_name] = task_fbs
 
-        element = TrajectoryElement(
+        element = OPROTrajectoryElement(
             instructions=current_prompt.instruction,
             numeric_scores=numeric_scores,
-            text_gradients=[],
-            instruction_label="Instruction",
         )
         self.trajectory.push(element)
 
@@ -245,11 +269,9 @@ class OPRO(PromptAlgorithm):
                 cand_ns: Dict[str, List[NumericFeedback]] = {
                     task.task_name: fbs for task, fbs in cand_scores.items()
                 }
-                cand_element = TrajectoryElement(
+                cand_element = OPROTrajectoryElement(
                     instructions=cand.instruction,
                     numeric_scores=cand_ns,
-                    text_gradients=[],
-                    instruction_label="Instruction",
                 )
                 self.trajectory.push(cand_element)
 
@@ -471,7 +493,12 @@ DO NOT include any explanations or text outside the JSON.
             lines.append(f"Exemplar {i}:")
             lines.append("  Input:")
             for col, val in demo.inputs.items():
-                label: str = input_col_labels.get(col, col)
+                if col not in input_col_labels:
+                    raise ValueError(
+                        f"OPRO._format_task_demonstrations: column {col!r} has no label in "
+                        f"input_col_labels. Available: {list(input_col_labels.keys())}."
+                    )
+                label: str = input_col_labels[col]
                 lines.append(f"    {label}: {val}")
             lines.append(f"  Instructions: {evaluation_directive}")
             for tn in task_names:

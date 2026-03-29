@@ -46,8 +46,18 @@ class SingleRunContext(Typed, Registry):
             with open(summary_path, "r") as f:
                 summary = json.load(f)
 
-                summary_config = summary.get("config", {})
+                if "config" not in summary:
+                    raise ValueError(
+                        f"Run summary at {summary_path} is missing 'config' key. "
+                        f"Available keys: {list(summary.keys())}."
+                    )
+                summary_config = summary["config"]
 
+                if "algo_name" not in summary_config and "algorithm" not in summary_config:
+                    raise ValueError(
+                        f"Run summary config at {summary_path} is missing both 'algo_name' "
+                        f"and 'algorithm' keys. Available keys: {list(summary_config.keys())}."
+                    )
                 algo_name = (
                     summary_config.get("algo_name")
                     or summary_config.get("algorithm")

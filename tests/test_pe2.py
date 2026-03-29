@@ -55,6 +55,7 @@ def _make_template() -> PromptTemplate:
             "coherence": COHERENCE.task_instruction,
         },
         tasks=TASKS,
+        input_col_labels={"text": "text", "summary": "summary"},
     )
 
 
@@ -227,7 +228,7 @@ class TestPE2GradientComputerPromptConstruction:
             prompt_template=_make_template(),
             full_template="{{prompt}}\n{{input}}",
             batch_size_shown=2,
-            input_col_labels={},
+            input_col_labels={"text": "text", "summary": "summary"},
         )
         assert "[System] You are a helpful assistant." in prompt
 
@@ -241,7 +242,7 @@ class TestPE2GradientComputerPromptConstruction:
             prompt_template=_make_template(),
             full_template="{{prompt}}\n{{input}}",
             batch_size_shown=2,
-            input_col_labels={},
+            input_col_labels={"text": "text", "summary": "summary"},
         )
         assert "## Step 1" in prompt
         assert "## Step 2" in prompt
@@ -257,7 +258,7 @@ class TestPE2GradientComputerPromptConstruction:
             prompt_template=_make_template(),
             full_template="{{prompt}}\n{{input}}",
             batch_size_shown=2,
-            input_col_labels={},
+            input_col_labels={"text": "text", "summary": "summary"},
         )
         assert "Sure, I'd be happy to help" in prompt
 
@@ -272,7 +273,7 @@ class TestPE2GradientComputerPromptConstruction:
             prompt_template=tmpl,
             full_template="{{prompt}}\n{{input}}",
             batch_size_shown=2,
-            input_col_labels={},
+            input_col_labels={"text": "text", "summary": "summary"},
         )
         assert "## Prompt" in prompt
         assert "Evaluate the summary" in prompt
@@ -287,7 +288,7 @@ class TestPE2GradientComputerPromptConstruction:
             prompt_template=_make_template(),
             full_template="{{prompt}}\n{{input}}",
             batch_size_shown=2,
-            input_col_labels={},
+            input_col_labels={"text": "text", "summary": "summary"},
         )
         assert "## Full Template" in prompt
         assert "{{prompt}}" in prompt
@@ -303,7 +304,7 @@ class TestPE2GradientComputerPromptConstruction:
             prompt_template=_make_template(),
             full_template="{{prompt}}\n{{input}}",
             batch_size_shown=2,
-            input_col_labels={},
+            input_col_labels={"text": "text", "summary": "summary"},
         )
         assert "Is the output correct compared to the label" in prompt
         assert "Is the output correctly following the given prompt" in prompt
@@ -321,7 +322,7 @@ class TestPE2GradientComputerPromptConstruction:
             prompt_template=_make_template(),
             full_template="{{prompt}}\n{{input}}",
             batch_size_shown=2,
-            input_col_labels={},
+            input_col_labels={"text": "text", "summary": "summary"},
         )
         assert "ground-truth labels are __absolutely correct__" in prompt
 
@@ -335,7 +336,7 @@ class TestPE2GradientComputerPromptConstruction:
             prompt_template=_make_template(),
             full_template="{{prompt}}\n{{input}}",
             batch_size_shown=3,
-            input_col_labels={},
+            input_col_labels={"text": "text", "summary": "summary"},
         )
         assert "3 example(s)" in prompt
 
@@ -349,7 +350,7 @@ class TestPE2GradientComputerPromptConstruction:
             prompt_template=_make_template(),
             full_template="{{prompt}}\n{{input}}",
             batch_size_shown=2,
-            input_col_labels={},
+            input_col_labels={"text": "text", "summary": "summary"},
         )
         assert "## Examples" in prompt
         assert "### Example 1" in prompt
@@ -372,7 +373,7 @@ class TestPE2HardNegativeSampling:
             ground_truths=gts,
             tasks=TASKS,
             max_examples=2,
-            input_col_labels={},
+            input_col_labels={"text": "text", "summary": "summary"},
         )
         assert "### Example 1" in text
         assert "### Example 2" in text
@@ -387,7 +388,7 @@ class TestPE2HardNegativeSampling:
             ground_truths=gts,
             tasks=TASKS,
             max_examples=4,
-            input_col_labels={},
+            input_col_labels={"text": "text", "summary": "summary"},
         )
         assert "### Example 1" in text
         assert "### Example 4" in text
@@ -415,7 +416,7 @@ class TestPE2HardNegativeSampling:
             ground_truths=gts,
             tasks=[FLUENCY],
             max_examples=2,
-            input_col_labels={},
+            input_col_labels={"text": "text"},
         )
         assert "### Example 1" in text
 
@@ -428,7 +429,7 @@ class TestPE2HardNegativeSampling:
             ground_truths=gts,
             tasks=TASKS,
             max_examples=1,
-            input_col_labels={},
+            input_col_labels={"text": "text", "summary": "summary"},
         )
         assert "Input:" in text
         assert "Output:" in text
@@ -443,7 +444,7 @@ class TestPE2HardNegativeSampling:
             ground_truths=gts,
             tasks=TASKS,
             max_examples=1,
-            input_col_labels={},
+            input_col_labels={"text": "text", "summary": "summary"},
         )
         assert "fluency=" in text
         assert "coherence=" in text
@@ -457,7 +458,7 @@ class TestPE2HardNegativeSampling:
             ground_truths=gts,
             tasks=TASKS,
             max_examples=1,
-            input_col_labels={},
+            input_col_labels={"text": "text", "summary": "summary"},
         )
         lines = text.strip().split("\n")
         label_lines = [l for l in lines if l.startswith("Label:")]
@@ -490,7 +491,7 @@ class TestPE2HardNegativeSampling:
             ground_truths=gts,
             tasks=[FLUENCY],
             max_examples=1,
-            input_col_labels={},
+            input_col_labels={"text": "text"},
         )
         assert long_text in text
 
@@ -690,7 +691,7 @@ class TestPE2ConversationContinuity:
             prompt_template=tmpl,
             full_template="{{prompt}}\n{{input}}",
             batch_size_shown=2,
-            input_col_labels={},
+            input_col_labels={"text": "text", "summary": "summary"},
         )
 
         fake_reasoning = "### Example 1\nOutput is wrong because fluency=3 but label=4."
@@ -721,7 +722,7 @@ class TestPE2ConversationContinuity:
             prompt_template=tmpl,
             full_template="{{prompt}}\n{{input}}",
             batch_size_shown=2,
-            input_col_labels={},
+            input_col_labels={"text": "text", "summary": "summary"},
         )
 
         fake_reasoning = "UNIQUE_REASONING_MARKER_XYZ"
@@ -756,7 +757,7 @@ class TestPE2ConversationContinuity:
             prompt_template=tmpl,
             full_template="{{prompt}}\n{{input}}",
             batch_size_shown=2,
-            input_col_labels={},
+            input_col_labels={"text": "text", "summary": "summary"},
         )
 
         opt = PE2Optimizer()
@@ -810,6 +811,7 @@ def _make_single_template():
         skeleton=SINGLE_SKELETON,
         instruction={"fluency": FLUENCY.task_instruction},
         tasks=SINGLE_TASK,
+        input_col_labels={"text": "text"},
     )
 
 
@@ -825,7 +827,7 @@ class TestPE2GoldenExampleFormatting:
             ground_truths=gts,
             tasks=SINGLE_TASK,
             max_examples=1,
-            input_col_labels={},
+            input_col_labels={"text": "text"},
         )
         expected = (
             "### Example 1\n"
@@ -869,7 +871,7 @@ class TestPE2GoldenExampleFormatting:
             ground_truths=gts,
             tasks=SINGLE_TASK,
             max_examples=2,
-            input_col_labels={},
+            input_col_labels={"text": "text"},
         )
         expected = (
             "### Example 1\n"
@@ -906,7 +908,7 @@ class TestPE2GoldenExampleFormatting:
             ground_truths=gts,
             tasks=TASKS,
             max_examples=1,
-            input_col_labels={},
+            input_col_labels={"text": "text"},
         )
         expected = (
             "### Example 1\n"
@@ -1056,7 +1058,7 @@ class TestPE2GoldenStep1PromptStructure:
             prompt_template=_make_single_template(),
             full_template="{{prompt}}\n{{input}}",
             batch_size_shown=1,
-            input_col_labels={},
+            input_col_labels={"text": "text"},
         )
         sections = [
             "[System] You are a helpful assistant.",
@@ -1099,7 +1101,7 @@ class TestPE2GoldenStep1PromptStructure:
             prompt_template=_make_single_template(),
             full_template="{{prompt}}\n{{input}}",
             batch_size_shown=1,
-            input_col_labels={},
+            input_col_labels={"text": "text"},
         )
         assert "Hello world." in prompt
         assert "fluency=3" in prompt
@@ -1122,7 +1124,7 @@ class TestPE2GoldenMetaPromptStructure:
             prompt_template=tmpl,
             full_template="{{prompt}}\n{{input}}",
             batch_size_shown=1,
-            input_col_labels={},
+            input_col_labels={"text": "text"},
         )
         reasoning = "The output fluency=3 does not match label fluency=4."
 

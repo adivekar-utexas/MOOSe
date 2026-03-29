@@ -8,7 +8,7 @@ Test groups:
 3. Step 3 (Gradient): deterministic score summary, no LLM calls
 4. TrajectoryElement.ranking_key: direction-aware, weighted, lexicographic
 5. PromptTrajectory: sort order, eviction, metric_priority validation
-6. NumericFeedback.normalized_score + to_score_str
+6. NumericFeedback.normalized_score + display_score
 7. OPROOptimizer meta-prompt structure
 8. E2E: full pipeline with mock LLM
 """
@@ -42,6 +42,7 @@ from prompt_moo.prompt_trajectory import (
     PromptTrajectory,
     TrajectoryElement,
 )
+from prompt_moo.algorithm.opro import OPROTrajectoryElement
 
 TASKS = [
     Task(
@@ -67,6 +68,7 @@ def _make_prompt() -> PromptTemplate:
         skeleton=SKELETON,
         instruction={t.task_name: t.task_instruction for t in TASKS},
         tasks=TASKS,
+        input_col_labels=INPUT_COL_LABELS,
     )
 
 
@@ -104,7 +106,7 @@ def _make_predictions() -> List[PredictionResult]:
 
 def _fb(*, task: str, metric: str, value: float) -> NumericFeedback:
     """Shorthand factory for NumericFeedback."""
-    metric_cls = Metric.of(metric).__class__
+    metric_cls = Metric.get_subclass(metric)
     return NumericFeedback(
         task_name=task,
         metric=metric_cls(value=value),
@@ -299,8 +301,7 @@ class TestOPROMetaPrompt:
     def _make_kwargs(self) -> Dict[str, Any]:
         traj = PromptTrajectory(k=20, order="worst_to_best", metric_priority="accuracy")
         traj.push(
-            TrajectoryElement(
-                instruction_label="Instruction",
+            OPROTrajectoryElement(
                 instructions={
                     "fluency": "Rate carefully.",
                     "consistency": "Check facts.",
@@ -311,12 +312,10 @@ class TestOPROMetaPrompt:
                         _fb(task="consistency", metric="accuracy", value=0.80)
                     ],
                 },
-                text_gradients=[],
             )
         )
         traj.push(
-            TrajectoryElement(
-                instruction_label="Instruction",
+            OPROTrajectoryElement(
                 instructions={
                     "fluency": "Be precise.",
                     "consistency": "Verify alignment.",
@@ -327,7 +326,6 @@ class TestOPROMetaPrompt:
                         _fb(task="consistency", metric="accuracy", value=0.90)
                     ],
                 },
-                text_gradients=[],
             )
         )
         demos = [
@@ -1031,22 +1029,20 @@ class TestOPROIntegerScores:
         from prompt_moo.metrics import Accuracy
 
         metric = Accuracy(value=0.6667, decimals=0)
-        assert metric.to_score_str() == "67"
+        assert metric.display_score() == "67"
 
     def test_accuracy_to_score_str_with_decimals_1(self):
         from prompt_moo.metrics import Accuracy
 
         metric = Accuracy(value=0.6667, decimals=1)
-        assert metric.to_score_str() == "66.7"
+        assert metric.display_score() == "66.7"
 
     def test_trajectory_element_shows_integer_scores(self):
-        elem = TrajectoryElement(
-            instruction_label="Instruction",
+        elem = OPROTrajectoryElement(
             instructions={"fluency": "Test instruction"},
             numeric_scores={
                 "fluency": [_fb(task="fluency", metric="accuracy", value=0.6667)],
             },
-            text_gradients=[],
         )
         text = str(elem)
         assert "66.7" in text
@@ -1059,11 +1055,9 @@ class TestOPROIntegerScores:
         fb = NumericFeedback(
             task_name="fluency", metric=metric, aggregated_from_samples=[]
         )
-        elem = TrajectoryElement(
-            instruction_label="Instruction",
+        elem = OPROTrajectoryElement(
             instructions={"fluency": "Test instruction"},
             numeric_scores={"fluency": [fb]},
-            text_gradients=[],
         )
         text = str(elem)
         assert "Score: 67" in text
@@ -1083,8 +1077,7 @@ class TestOPROMetaPromptStructure:
 
         traj = PromptTrajectory(k=20, order=order, metric_priority="accuracy")
         traj.push(
-            TrajectoryElement(
-                instruction_label="Instruction",
+            OPROTrajectoryElement(
                 instructions={"fluency": "Instruction A", "consistency": "Check A"},
                 numeric_scores={
                     "fluency": [_fb(task="fluency", metric="accuracy", value=0.30)],
@@ -1092,12 +1085,10 @@ class TestOPROMetaPromptStructure:
                         _fb(task="consistency", metric="accuracy", value=0.50)
                     ],
                 },
-                text_gradients=[],
             )
         )
         traj.push(
-            TrajectoryElement(
-                instruction_label="Instruction",
+            OPROTrajectoryElement(
                 instructions={"fluency": "Instruction B", "consistency": "Check B"},
                 numeric_scores={
                     "fluency": [_fb(task="fluency", metric="accuracy", value=0.70)],
@@ -1105,7 +1096,6 @@ class TestOPROMetaPromptStructure:
                         _fb(task="consistency", metric="accuracy", value=0.90)
                     ],
                 },
-                text_gradients=[],
             )
         )
         demos = [
@@ -1180,7 +1170,7 @@ class TestOPROMetaPromptStructure:
 
 
 # -----------------------------------------------------------------------
-# 13. TrajectoryElement (instruction_label="Instruction") display format
+# 13. OPROTrajectoryElement display format
 # -----------------------------------------------------------------------
 
 
@@ -1188,27 +1178,23 @@ class TestTrajectoryElementDisplay:
     """Test the string representation of trajectory elements."""
 
     def test_single_task_format(self):
-        elem = TrajectoryElement(
-            instruction_label="Instruction",
+        elem = OPROTrajectoryElement(
             instructions="Rate from 1 to 5.",
             numeric_scores={
                 "coherence": [_fb(task="coherence", metric="accuracy", value=0.33)]
             },
-            text_gradients=[],
         )
         text = str(elem)
         assert "Instruction: Rate from 1 to 5." in text
         assert "Score: 33.0" in text
 
     def test_multi_task_interleaved_format(self):
-        elem = TrajectoryElement(
-            instruction_label="Instruction",
+        elem = OPROTrajectoryElement(
             instructions={"fluency": "Rate fluency.", "coherence": "Rate coherence."},
             numeric_scores={
                 "fluency": [_fb(task="fluency", metric="accuracy", value=0.50)],
                 "coherence": [_fb(task="coherence", metric="accuracy", value=0.75)],
             },
-            text_gradients=[],
         )
         text = str(elem)
         fluency_pos = text.find("fluency:")
@@ -1217,11 +1203,9 @@ class TestTrajectoryElementDisplay:
         assert fluency_pos < fluency_score_pos < coherence_pos
 
     def test_empty_scores(self):
-        elem = TrajectoryElement(
-            instruction_label="Instruction",
+        elem = OPROTrajectoryElement(
             instructions={"fluency": "Rate fluency."},
             numeric_scores={},
-            text_gradients=[],
         )
         text = str(elem)
         assert "fluency:" in text

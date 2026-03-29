@@ -36,16 +36,15 @@ from prompt_moo.data_structures import (
     NumericFeedback,
     PredictionResult,
     Task,
-    TextGradient,
 )
 from prompt_moo.metrics import Accuracy
 from prompt_moo.prompt_template import PromptTemplate
 from prompt_moo.algorithm.gpo import (
     GPOOptimizer,
+    GPOTrajectoryElement,
 )
 from prompt_moo.prompt_trajectory import (
     PromptTrajectory,
-    TrajectoryElement,
     _instructions_to_text,
 )
 
@@ -82,6 +81,7 @@ def _make_prompt_template() -> PromptTemplate:
         skeleton=SKELETON,
         instruction={t.task_name: t.task_instruction for t in TASKS},
         tasks=TASKS,
+        input_col_labels=INPUT_COL_LABELS,
     )
 
 
@@ -98,9 +98,8 @@ def _make_element(
     instructions: Dict[str, str],
     fluency_score: float = 0.5,
     consistency_score: float = 0.5,
-) -> TrajectoryElement:
-    return TrajectoryElement(
-        instruction_label="Prompt",
+) -> GPOTrajectoryElement:
+    return GPOTrajectoryElement(
         instructions=instructions,
         numeric_scores={
             "fluency": [_make_feedback(task_name="fluency", value=fluency_score)],
@@ -108,7 +107,6 @@ def _make_element(
                 _make_feedback(task_name="consistency", value=consistency_score)
             ],
         },
-        text_gradients=[],
     )
 
 
@@ -555,6 +553,7 @@ class TestGPOOptimizerTrajectoryStrategy:
             input_col_labels=INPUT_COL_LABELS,
             top_k_retrieve=2,
             trajectory_strategy=strategy,
+            loss_functions={task.task_name: {"metric": "accuracy"} for task in TASKS},
         )
         if strategy == "relevance":
             kwargs["embed_fn"] = _mock_embed_fn

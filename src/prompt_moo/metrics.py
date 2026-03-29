@@ -2,10 +2,10 @@
 Metric classes for prompt optimization.
 
 Each Metric subclass is the single source of truth for:
-- ``_metric_name``: canonical string identifier (ClassVar)
+- ``name``: canonical string identifier (instance field with subclass default)
 - ``optimization_direction``: ``"maximize"`` or ``"minimize"`` (ClassVar)
 - ``compute()``: classmethod that computes the metric from y_true/y_pred arrays
-- ``to_score_str()``: formats the instance's ``value`` for trajectory display
+- ``display_score()``: formats the instance's ``value`` for display
 - ``normalized_score``: direction-aware score (higher is always better)
 
 Usage::
@@ -13,69 +13,80 @@ Usage::
     from prompt_moo.metrics import Metric, Accuracy
 
     # Resolve by name (Registry lookup):
-    metric_cls = Metric.of("accuracy").__class__
+    metric_cls = Metric.get_subclass("accuracy")
     value = metric_cls.compute(y_true=y_true, y_pred=y_pred)
     metric = metric_cls(value=value)
-    print(metric.to_score_str())  # "70.8"
+    print(metric.display_score())  # "70.8"
 
     # Or construct directly:
     metric = Accuracy(value=0.7083)
-    print(metric.to_score_str())  # "70.8"
+    print(metric.display_score())  # "70.8"
 """
 
-from typing import Any, ClassVar, Dict, List, Literal, Optional
+from typing import Any, ClassVar, List, Literal, Tuple
 
 import numpy as np
 import pandas as pd
-from morphic import Registry, Typed, validate
+from pydantic import ConfigDict
+from morphic import Registry, Typed, validate, classproperty
 from sklearn.metrics import f1_score as sklearn_f1_score
 
 
 class Metric(Typed, Registry):
     """Base metric class.
 
-    Subclasses must declare ``_metric_name``, ``optimization_direction``,
-    ``_default_decimals``, and ``aliases`` as ClassVars, and implement
+    Subclasses must declare ``optimization_direction`` and
+    ``display_score_range`` as ClassVars, optionally declare ``aliases``,
+    override ``name`` and ``decimals`` with defaults, and implement
     ``compute()``.
 
-    The ``name`` instance field is set automatically from the ClassVar
-    ``_metric_name`` via ``pre_initialize`` so it appears in serialized
-    output (``model_dump()``).
-
     Attributes:
-        name: Canonical metric name (e.g. ``"accuracy"``).  Populated from
-            the subclass ClassVar; callers should not set this explicitly.
+        name: Canonical metric name (e.g. ``"accuracy"``).  Mandatory on
+            the base class; each subclass overrides with its own default.
         value: The computed metric score.
-        decimals: Number of decimal places used by ``to_score_str()``.
-            Populated from the subclass ClassVar ``_default_decimals`` when
-            not set explicitly.  For [0, 1] metrics displayed as percentages,
-            this controls the decimal places *after* the percentage conversion
-            (e.g. ``decimals=1`` formats 0.7083 as ``"70.8"``; ``decimals=0``
-            formats it as ``"71"``).  OPRO uses ``decimals=0`` to match the
-            paper's integer-rounded 100-bucket scores.
+        decimals: Number of decimal places used by ``display_score()``.
+            Mandatory on the base class; each subclass overrides with its
+            own default.  For [0, 1] metrics displayed as percentages,
+            this controls the decimal places *after* the percentage
+            conversion (e.g. ``decimals=1`` formats 0.7083 as ``"70.8"``;
+            ``decimals=0`` formats it as ``"71"``).  OPRO uses
+            ``decimals=0`` to match the paper's integer-rounded 100-bucket
+            scores.
     """
 
     _allow_subclass_override: ClassVar[bool] = True
 
-    _metric_name: ClassVar[str]
+    model_config = ConfigDict(
+        ## Ignore extra params, useful for params some classes need and others don't.
+        extra="ignore",
+    )
+
     optimization_direction: ClassVar[Literal["maximize", "minimize"]]
-    _default_decimals: ClassVar[int] = 3
 
-    name: str = ""
+    """Score range shown to the optimizer LLM after ``display_score()`` formatting.
+
+    Must reflect the actual output of ``display_score()``.  Percentage
+    metrics (Accuracy, F1) that multiply by 100 declare ``(0, 100)``.
+    Raw-value metrics declare their natural range.  Use ``float('inf')``
+    for unbounded upper limits.
+
+    Mandatory on the base class (no default); each subclass must override.
+    """
+    display_score_range: ClassVar[Tuple[float, float]]
+
+    name: str
     value: float = 0.0
-    decimals: Optional[int] = None
-
-    @classmethod
-    def pre_initialize(cls, data: Dict[str, Any]) -> None:
-        """Populate ``name`` and ``decimals`` from subclass ClassVars."""
-        if data.get("name") is None or len(data.get("name", "")) == 0:
-            data["name"] = cls._metric_name
-        if data.get("decimals") is None:
-            data["decimals"] = cls._default_decimals
+    decimals: int
 
     @classmethod
     @validate
-    def compute(cls, *, y_true: List[Any], y_pred: List[Any], **kwargs: Any) -> float:
+    def compute(
+        cls,
+        *,
+        y_true: List[Any],
+        y_pred: List[Any],
+        **kwargs: Any,
+    ) -> float:
         """Compute the metric from ground-truth and prediction arrays.
 
         Args:
@@ -92,8 +103,8 @@ class Metric(Typed, Registry):
         """
         raise NotImplementedError(f"{cls.__name__}.compute() is not implemented")
 
-    def to_score_str(self) -> str:
-        """Format ``self.value`` for trajectory display.
+    def display_score(self) -> str:
+        """Format ``self.value`` for display.
 
         Default: round to ``self.decimals`` decimal places.  Subclasses
         that produce [0, 1] scores override to show percentage form.
@@ -110,18 +121,36 @@ class Metric(Typed, Registry):
             return -self.value
         return self.value
 
+    @classproperty
+    def display_direction(cls) -> str:
+        """Human-readable direction word: ``"higher"`` or ``"lower"``.
+
+        Computed from ``optimization_direction``.  Access as an attribute
+        (no parentheses): ``metric_cls.display_direction``.
+
+        Returns:
+            ``"higher"`` for maximize metrics, ``"lower"`` for minimize.
+        """
+        if cls.optimization_direction == "minimize":
+            return "lower"
+        return "higher"
+
 
 class Accuracy(Metric):
     """Exact-match accuracy (fraction correct).
 
-    Values are in [0, 1].  ``to_score_str()`` formats as a percentage
+    Values are in [0, 1].  ``display_score()`` formats as a percentage
     (e.g. 0.7083 -> ``"70.8"`` at ``decimals=1``, ``"71"`` at ``decimals=0``).
     """
 
-    _metric_name: ClassVar[str] = "accuracy"
+    aliases: ClassVar[List[str]] = ["acc"]
+
     optimization_direction: ClassVar[Literal["maximize", "minimize"]] = "maximize"
-    _default_decimals: ClassVar[int] = 1
-    aliases: ClassVar[List[str]] = ["accuracy", "acc"]
+    display_score_range: ClassVar[Tuple[float, float]] = (0, 100)
+
+    name: str = "accuracy"
+    decimals: int = 1
+
 
     @classmethod
     @validate
@@ -146,7 +175,7 @@ class Accuracy(Metric):
             return 0.0
         return float((y_true_arr == y_pred_arr).mean())
 
-    def to_score_str(self) -> str:
+    def display_score(self) -> str:
         """Format as percentage with ``self.decimals`` decimal places."""
         rounded = round(self.value * 100, self.decimals)
         if self.decimals == 0:
@@ -157,14 +186,16 @@ class Accuracy(Metric):
 class F1(Metric):
     """Macro-averaged F1 score.
 
-    Values are in [0, 1].  ``to_score_str()`` formats as a percentage.
+    Values are in [0, 1].  ``display_score()`` formats as a percentage.
     NaN values in inputs are filtered out.
     """
 
-    _metric_name: ClassVar[str] = "f1"
     optimization_direction: ClassVar[Literal["maximize", "minimize"]] = "maximize"
-    _default_decimals: ClassVar[int] = 1
-    aliases: ClassVar[List[str]] = ["f1"]
+    display_score_range: ClassVar[Tuple[float, float]] = (0, 100)
+
+    name: str = "f1"
+    decimals: int = 1
+
 
     @classmethod
     @validate
@@ -189,7 +220,7 @@ class F1(Metric):
             sklearn_f1_score(y_true=y_true_arr, y_pred=y_pred_arr, average="macro")
         )
 
-    def to_score_str(self) -> str:
+    def display_score(self) -> str:
         """Format as percentage with ``self.decimals`` decimal places."""
         rounded = round(self.value * 100, self.decimals)
         if self.decimals == 0:
@@ -200,14 +231,16 @@ class F1(Metric):
 class Precision(Metric):
     """Macro-averaged precision.
 
-    Values are in [0, 1].  ``to_score_str()`` formats as a percentage.
+    Values are in [0, 1].  ``display_score()`` formats as a percentage.
     NaN values in inputs are filtered out.
     """
 
-    _metric_name: ClassVar[str] = "precision"
     optimization_direction: ClassVar[Literal["maximize", "minimize"]] = "maximize"
-    _default_decimals: ClassVar[int] = 1
-    aliases: ClassVar[List[str]] = ["precision"]
+    display_score_range: ClassVar[Tuple[float, float]] = (0, 100)
+
+    name: str = "precision"
+    decimals: int = 1
+
 
     @classmethod
     @validate
@@ -236,7 +269,7 @@ class Precision(Metric):
             precisions.append(tp / (tp + fp) if (tp + fp) > 0 else 0.0)
         return float(np.mean(precisions))
 
-    def to_score_str(self) -> str:
+    def display_score(self) -> str:
         """Format as percentage with ``self.decimals`` decimal places."""
         rounded = round(self.value * 100, self.decimals)
         if self.decimals == 0:
@@ -247,14 +280,15 @@ class Precision(Metric):
 class Recall(Metric):
     """Macro-averaged recall.
 
-    Values are in [0, 1].  ``to_score_str()`` formats as a percentage.
+    Values are in [0, 1].  ``display_score()`` formats as a percentage.
     NaN values in inputs are filtered out.
     """
 
-    _metric_name: ClassVar[str] = "recall"
     optimization_direction: ClassVar[Literal["maximize", "minimize"]] = "maximize"
-    _default_decimals: ClassVar[int] = 1
-    aliases: ClassVar[List[str]] = ["recall"]
+    display_score_range: ClassVar[Tuple[float, float]] = (0, 100)
+
+    name: str = "recall"
+    decimals: int = 1
 
     @classmethod
     @validate
@@ -283,7 +317,7 @@ class Recall(Metric):
             recalls.append(tp / (tp + fn) if (tp + fn) > 0 else 0.0)
         return float(np.mean(recalls))
 
-    def to_score_str(self) -> str:
+    def display_score(self) -> str:
         """Format as percentage with ``self.decimals`` decimal places."""
         rounded = round(self.value * 100, self.decimals)
         if self.decimals == 0:
@@ -301,15 +335,17 @@ class LCE(Metric):
     ``num_classes`` is a required instance field with no default — callers
     must pass the dataset's per-task class count explicitly.
 
-    Values are non-negative floats.  ``to_score_str()`` formats with
+    Values are non-negative floats.  ``display_score()`` formats with
     3 decimal places by default (e.g. ``"0.342"``).
     """
 
-    _metric_name: ClassVar[str] = "lce"
-    optimization_direction: ClassVar[Literal["maximize", "minimize"]] = "minimize"
-    _default_decimals: ClassVar[int] = 3
-    aliases: ClassVar[List[str]] = ["lce", "ce"]
+    aliases: ClassVar[List[str]] = ["ce"]
 
+    optimization_direction: ClassVar[Literal["maximize", "minimize"]] = "minimize"
+    display_score_range: ClassVar[Tuple[float, float]] = (0, float("inf"))
+
+    name: str = "lce"
+    decimals: int = 3
     num_classes: int
 
     @classmethod

@@ -289,10 +289,8 @@ class PE2Optimizer(PromptOptimizer):
         Raises:
             ValueError: If ``pe2_conversation`` is None or missing required keys.
         """
-        if pe2_conversation is None:
-            pe2_conversation = {}
-        step1_prompt: str = pe2_conversation.get("step1_prompt", "")
-        step1_reasoning: str = pe2_conversation.get("step1_reasoning", "")
+        step1_prompt: str = pe2_conversation.get("step1_prompt", "") if pe2_conversation is not None else ""
+        step1_reasoning: str = pe2_conversation.get("step1_reasoning", "") if pe2_conversation is not None else ""
 
         resolved_max_tokens: int = (
             max_prompt_tokens if max_prompt_tokens is not None else 50
@@ -403,7 +401,9 @@ Do not include any text outside the JSON."""
             )
 
         return {
-            task.task_name: candidate.get(task.task_name, task.task_instruction)
+            task.task_name: candidate[task.task_name]
+            if task.task_name in candidate
+            else task.task_instruction
             for task in tasks
         }
 
@@ -669,19 +669,34 @@ If yes, provide detailed analysis and actionable suggestions to edit the prompt:
 
             input_parts: List[str] = []
             for col, val in gt.inputs.items():
-                label: str = input_col_labels.get(col, col)
+                if col not in input_col_labels:
+                    raise ValueError(
+                        f"PE2GradientComputer: column {col!r} has no label in "
+                        f"input_col_labels. Available: {list(input_col_labels.keys())}."
+                    )
+                label: str = input_col_labels[col]
                 input_parts.append(f"{label}: {val}")
             lines.append("Input: " + "; ".join(input_parts))
 
             output_parts: List[str] = []
             for task in tasks:
-                val = pred.task_outputs.get(task.task_name, "N/A")
+                if task.task_name not in pred.task_outputs:
+                    raise ValueError(
+                        f"PE2GradientComputer: task {task.task_name!r} not found in "
+                        f"pred.task_outputs. Available: {list(pred.task_outputs.keys())}."
+                    )
+                val = pred.task_outputs[task.task_name]
                 output_parts.append(f"{task.task_name}={val}")
             lines.append("Output: " + ", ".join(output_parts))
 
             label_parts: List[str] = []
             for task in tasks:
-                val = gt.ground_truths.get(task.task_name, "N/A")
+                if task.task_name not in gt.ground_truths:
+                    raise ValueError(
+                        f"PE2GradientComputer: task {task.task_name!r} not found in "
+                        f"gt.ground_truths. Available: {list(gt.ground_truths.keys())}."
+                    )
+                val = gt.ground_truths[task.task_name]
                 label_parts.append(f"{task.task_name}={val}")
             lines.append("Label: " + ", ".join(label_parts))
             lines.append("")

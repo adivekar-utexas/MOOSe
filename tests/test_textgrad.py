@@ -34,13 +34,13 @@ TASKS = [
     Task(
         task_name="fluency",
         task_description="Evaluate the fluency and readability of the summary",
-        task_instruction="Rate from 1 to 5.",
+        task_instruction="Rate fluency from 1 to 5.",
         gt_col="fluency",
     ),
     Task(
         task_name="consistency",
         task_description="Evaluate factual consistency with the source text",
-        task_instruction="Rate from 1 to 5.",
+        task_instruction="Rate consistency from 1 to 5.",
         gt_col="consistency",
     ),
 ]
@@ -61,6 +61,7 @@ def _make_prompt_template() -> PromptTemplate:
         skeleton=SKELETON,
         instruction={t.task_name: t.task_instruction for t in TASKS},
         tasks=TASKS,
+        input_col_labels=INPUT_COL_LABELS,
     )
 
 
@@ -214,7 +215,7 @@ class TestTextGradLossPrompt:
         assert "Evaluate the fluency and readability" in prompt, (
             "Loss prompt must include the frozen task_description"
         )
-        assert "Rate fluency" not in prompt, (
+        assert "Rate fluency from 1 to 5." not in prompt, (
             "Loss prompt must NOT include the mutable task_instruction — "
             "this would leak the optimization variable into the loss signal"
         )
@@ -278,7 +279,7 @@ class TestTextGradGradientPrompt:
         prompt = self._build_gradient_prompt()
         assert "<VARIABLE>" in prompt
         assert "</VARIABLE>" in prompt
-        assert "Rate fluency" in prompt
+        assert "Rate fluency from 1 to 5." in prompt
 
     def test_gradient_prompt_contains_role(self):
         prompt = self._build_gradient_prompt()
@@ -650,8 +651,8 @@ class TestTextGradCombinedLossPrompt:
             input_col_labels=INPUT_COL_LABELS,
         )
 
-        assert "Rate fluency" not in prompt
-        assert "Rate consistency" not in prompt
+        assert "Rate fluency from 1 to 5." not in prompt
+        assert "Rate consistency from 1 to 5." not in prompt
 
 
 class TestTextGradCombinedGradientPrompt:
@@ -687,8 +688,8 @@ class TestTextGradCombinedGradientPrompt:
         assert "fluency: 3" in prompt
         assert "consistency: 5" in prompt
         assert "<VARIABLE>" in prompt
-        assert "Rate fluency" in prompt
-        assert "Rate consistency" in prompt
+        assert "fluency: Rate fluency from 1 to 5." in prompt
+        assert "consistency: Rate consistency from 1 to 5." in prompt
 
     def test_combined_gradient_prompt_deduplicates_samples(self):
         """When feedbacks from different tasks reference the same sample,
@@ -762,10 +763,10 @@ class TestTextGradSeparateOptimizer:
         variable_start = meta.index("<VARIABLE>")
         variable_end = meta.index("</VARIABLE>")
         variable_content = meta[variable_start:variable_end]
-        assert "Rate fluency" in variable_content, (
+        assert "Rate fluency from 1 to 5." in variable_content, (
             "VARIABLE section must contain the target task's instruction"
         )
-        assert "Rate consistency" not in variable_content, (
+        assert "Rate consistency from 1 to 5." not in variable_content, (
             "VARIABLE section must NOT contain the other task's instruction"
         )
         assert "<FEEDBACK>" in meta

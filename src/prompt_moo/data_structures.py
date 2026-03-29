@@ -109,7 +109,7 @@ class NumericFeedback(Typed):
     direction, display formatting, and normalized score.
 
     Delegation properties (``metric_name``, ``value``, ``optimization_direction``,
-    ``normalized_score``, ``to_score_str``) are provided so that all downstream
+    ``normalized_score``, ``display_score``) are provided so that all downstream
     code that reads these attributes continues to work unchanged.
 
     Attributes:
@@ -142,13 +142,13 @@ class NumericFeedback(Typed):
         """Return value oriented so that higher is always better."""
         return self.metric.normalized_score
 
-    def to_score_str(self) -> str:
-        """Format the score for trajectory display.
+    def display_score(self) -> str:
+        """Format the score for display.
 
         Delegates to the Metric subclass which knows how to format its
         own values (e.g. Accuracy returns ``"70.8"``, LCE returns ``"0.342"``).
         """
-        return self.metric.to_score_str()
+        return self.metric.display_score()
 
 
 class TextualFeedback(Typed):
