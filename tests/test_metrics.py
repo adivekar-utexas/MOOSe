@@ -5,7 +5,7 @@ Tests cover:
 - Registry lookup (Metric.of) for every alias
 - ClassVar properties (optimization_direction, display_score_range)
 - Instance construction and serialization (model_dump)
-- display_score() formatting for every metric type
+- .display_score formatting for every metric type
 - normalized_score direction-awareness
 - compute() correctness, edge cases, and error handling
 - Integration with NumericFeedback delegation properties
@@ -177,7 +177,7 @@ class TestMetricConstruction:
         dumped = instance.model_dump()
         assert dumped["name"] == "accuracy"
         assert dumped["value"] == 0.75
-        assert set(dumped.keys()) == {"name", "value", "decimals"}
+        assert set(dumped.keys()) == {"name", "value", "display_decimals"}
 
     def test_model_dump_lce(self) -> None:
         instance = LCE(value=1.234, num_classes=5)
@@ -193,7 +193,7 @@ class TestMetricConstruction:
 
 
 # =====================================================================
-# display_score() Formatting
+# .display_score Formatting
 # =====================================================================
 
 
@@ -225,12 +225,12 @@ class TestToScoreStr:
         self, metric_cls: type, value: float, expected_str: str, extra_kwargs: dict
     ) -> None:
         instance = metric_cls(value=value, **extra_kwargs)
-        assert instance.display_score() == expected_str
+        assert instance.display_score == expected_str
 
     def test_base_metric_default_formatting(self) -> None:
-        """Base Metric.display_score uses 3-decimal rounding when decimals=3."""
-        instance = Metric(value=1.23456789, name="test", decimals=3)
-        assert instance.display_score() == "1.235"
+        """Base Metric.display_score uses 3-decimal rounding when display_decimals=3."""
+        instance = Metric(value=1.23456789, name="test", display_decimals=3)
+        assert instance.display_score == "1.235"
 
 
 # =====================================================================
@@ -464,7 +464,7 @@ class TestNumericFeedbackDelegation:
         assert fb.value == 0.8
         assert fb.optimization_direction == "maximize"
         assert fb.normalized_score == 0.8
-        assert fb.display_score() == "80.0"
+        assert fb.display_score == "80.0"
 
     def test_lce_delegation(self) -> None:
         fb = NumericFeedback(
@@ -476,7 +476,7 @@ class TestNumericFeedbackDelegation:
         assert fb.value == 1.5
         assert fb.optimization_direction == "minimize"
         assert fb.normalized_score == -1.5
-        assert fb.display_score() == "1.5"
+        assert fb.display_score == "1.5"
 
     def test_model_dump_nested_metric(self) -> None:
         fb = NumericFeedback(
@@ -499,7 +499,7 @@ class TestNumericFeedbackDelegation:
             aggregated_from_samples=["s1"],
         )
         assert fb.metric_name == "precision"
-        assert fb.display_score() == "45.6"
+        assert fb.display_score == "45.6"
 
     def test_recall_delegation(self) -> None:
         fb = NumericFeedback(
@@ -508,7 +508,7 @@ class TestNumericFeedbackDelegation:
             aggregated_from_samples=["s1"],
         )
         assert fb.metric_name == "recall"
-        assert fb.display_score() == "78.9"
+        assert fb.display_score == "78.9"
 
 
 # =====================================================================
@@ -523,18 +523,18 @@ class TestMetricBaseClass:
         with pytest.raises(NotImplementedError, match="Metric.compute"):
             Metric.compute(y_true=[1], y_pred=[1])
 
-    def test_base_to_score_str_uses_3_decimals(self) -> None:
-        m = Metric(value=3.14159, name="test", decimals=3)
-        assert m.display_score() == "3.142"
+    def test_base_to_score_str_uses_3_display_decimals(self) -> None:
+        m = Metric(value=3.14159, name="test", display_decimals=3)
+        assert m.display_score == "3.142"
 
     def test_negative_value_accuracy_to_score_str(self) -> None:
         """Negative accuracy values are nonsensical but should not crash."""
         m = Accuracy(value=-0.5)
-        assert m.display_score() == "-50.0"
+        assert m.display_score == "-50.0"
 
     def test_very_large_value(self) -> None:
         m = Accuracy(value=999.99)
-        assert m.display_score() == "99999.0"
+        assert m.display_score == "99999.0"
 
     def test_value_coercion_from_int(self) -> None:
         """Pydantic coerces int to float."""

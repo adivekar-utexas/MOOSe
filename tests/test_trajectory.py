@@ -40,14 +40,14 @@ class DummyTrajectoryElement(TrajectoryElement):
             lines.append(f"Prompt: {self.instructions}")
             for task_name, feedbacks in self.numeric_scores.items():
                 for fb in feedbacks:
-                    lines.append(f"Score: {fb.display_score()}")
+                    lines.append(f"Score: {fb.display_score}")
         else:
             for task_name, instruction_text in self.instructions.items():
                 lines.append(f"{task_name}:")
                 lines.append(f"- Prompt: {instruction_text}")
                 if task_name in self.numeric_scores:
                     for fb in self.numeric_scores[task_name]:
-                        lines.append(f"- Score: {fb.display_score()}")
+                        lines.append(f"- Score: {fb.display_score}")
         return "\n".join(lines)
 
 
@@ -98,34 +98,34 @@ class TestNormalizedScore:
 
 class TestToScoreStr:
     def test_accuracy_50_percent(self):
-        assert _fb(metric="accuracy", value=0.50).display_score() == "50.0"
+        assert _fb(metric="accuracy", value=0.50).display_score == "50.0"
 
     def test_accuracy_rounding_up(self):
-        assert _fb(metric="accuracy", value=0.7083).display_score() == "70.8"
+        assert _fb(metric="accuracy", value=0.7083).display_score == "70.8"
 
     def test_accuracy_rounding_down(self):
-        assert _fb(metric="accuracy", value=0.7049).display_score() == "70.5"
+        assert _fb(metric="accuracy", value=0.7049).display_score == "70.5"
 
     def test_accuracy_100(self):
-        assert _fb(metric="accuracy", value=1.0).display_score() == "100.0"
+        assert _fb(metric="accuracy", value=1.0).display_score == "100.0"
 
     def test_accuracy_0(self):
-        assert _fb(metric="accuracy", value=0.0).display_score() == "0.0"
+        assert _fb(metric="accuracy", value=0.0).display_score == "0.0"
 
     def test_f1(self):
-        assert _fb(metric="f1", value=0.333).display_score() == "33.3"
+        assert _fb(metric="f1", value=0.333).display_score == "33.3"
 
     def test_precision(self):
-        assert _fb(metric="precision", value=0.856).display_score() == "85.6"
+        assert _fb(metric="precision", value=0.856).display_score == "85.6"
 
     def test_recall(self):
-        assert _fb(metric="recall", value=0.125).display_score() == "12.5"
+        assert _fb(metric="recall", value=0.125).display_score == "12.5"
 
     def test_non_percentage_metric_rounds(self):
-        assert _fb(metric="lce", num_classes=5, value=2.7).display_score() == "2.7"
+        assert _fb(metric="lce", num_classes=5, value=2.7).display_score == "2.7"
 
     def test_acc_alias(self):
-        assert _fb(metric="acc", value=0.60).display_score() == "60.0"
+        assert _fb(metric="acc", value=0.60).display_score == "60.0"
 
 
 # =====================================================================

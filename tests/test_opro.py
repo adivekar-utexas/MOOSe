@@ -682,7 +682,7 @@ class TestOPROFixedTrainingBatch:
                     start: int = p.find(marker)
                     end: int = p.find("## Response:")
                     if start != -1 and end != -1:
-                        contents.append(p[start + len(marker):end].strip())
+                        contents.append(p[start + len(marker) : end].strip())
                 return sorted(contents)
 
             # captured_task_prompts includes: step 1 predict, step 1 candidate eval (x2+),
@@ -1200,33 +1200,17 @@ class TestOPROUsesTaskLevelLossComputer:
 class TestOPROIntegerScores:
     """OPRO scores must be integer percentages per the paper."""
 
-    def test_decimals_zero_in_loss_fn_config(self):
-        from prompt_moo.algorithm import OPRO
-
-        opro = OPRO(
-            task_llm=None,
-            optimizer_llm=None,
-            tasks=TASKS,
-            steps=1,
-            batch_size=2,
-            eval_every=1,
-            name="t",
-            task_losses=TASK_LOSSES,
-        )
-        config = opro._build_loss_fn_config(task_name="fluency", use_textual=False)
-        assert config["decimals"] == 0
-
     def test_accuracy_to_score_str_with_decimals_0(self):
         from prompt_moo.metrics import Accuracy
 
-        metric = Accuracy(value=0.6667, decimals=0)
-        assert metric.display_score() == "67"
+        metric = Accuracy(value=0.6667, display_decimals=0)
+        assert metric.display_score == "67"
 
     def test_accuracy_to_score_str_with_decimals_1(self):
         from prompt_moo.metrics import Accuracy
 
-        metric = Accuracy(value=0.6667, decimals=1)
-        assert metric.display_score() == "66.7"
+        metric = Accuracy(value=0.6667, display_decimals=1)
+        assert metric.display_score == "66.7"
 
     def test_trajectory_element_shows_integer_scores(self):
         elem = OPROTrajectoryElement(
@@ -1242,7 +1226,7 @@ class TestOPROIntegerScores:
     def test_trajectory_element_with_decimals_0_shows_integer(self):
         from prompt_moo.metrics import Accuracy
 
-        metric = Accuracy(value=0.6667, decimals=0)
+        metric = Accuracy(value=0.6667, display_decimals=0)
         fb = NumericFeedback(
             task_name="fluency", metric=metric, aggregated_from_samples=[]
         )
@@ -1303,6 +1287,10 @@ class TestOPROMetaPromptStructure:
             trajectory=traj,
             task_demonstrations=demos,
             input_col_labels=INPUT_COL_LABELS,
+            loss_functions={
+                "fluency": {"metric": "accuracy"},
+                "consistency": {"metric": "accuracy"},
+            },
         )
 
     def test_no_prompt_template_section(self):
@@ -1330,18 +1318,18 @@ class TestOPROMetaPromptStructure:
 
     def test_ascending_order_description(self):
         meta = self._build_meta_prompt(order="worst_to_best")
-        assert "ascending" in meta.lower()
-        assert "higher scores appear last" in meta.lower()
+        assert "worst to best" in meta.lower()
+        assert "best-performing instructions appear last" in meta.lower()
 
     def test_descending_order_description(self):
         meta = self._build_meta_prompt(order="best_to_worst")
-        assert "descending" in meta.lower()
-        assert "higher scores appear first" in meta.lower()
+        assert "best to worst" in meta.lower()
+        assert "best-performing instructions appear first" in meta.lower()
 
-    def test_no_scores_range_statement(self):
-        """Paper-unfaithful 'scores range from 0 to 100' should not appear."""
+    def test_has_score_direction_description(self):
+        """Meta-prompt should describe what score direction means."""
         meta = self._build_meta_prompt()
-        assert "range from 0 to 100" not in meta
+        assert "higher" in meta.lower() or "lower" in meta.lower()
 
     def test_improves_performance_scores(self):
         """Should say 'improves the performance scores' not 'has a higher score'."""

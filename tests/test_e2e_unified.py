@@ -188,7 +188,9 @@ def _build_markdown_report(
     lines.append(f"- **Batch size:** {BATCH_SIZE}")
     lines.append(f"- **LLM family:** {LLM_FAMILY}")
     if len(ALGO_PARAMS) > 0:
-        lines.append(f"- **Algo overrides (E2E_ALGO_PARAMS):** `{json.dumps(ALGO_PARAMS)}`")
+        lines.append(
+            f"- **Algo overrides (E2E_ALGO_PARAMS):** `{json.dumps(ALGO_PARAMS)}`"
+        )
     lines.append(f"- **Output dir:** `{output_dir}`")
     lines.append("")
 

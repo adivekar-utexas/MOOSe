@@ -1730,7 +1730,7 @@ Within a `Typed + Registry` subclass, declare members in the following order. Th
 1. **`aliases`** (if any) — immediately after the docstring, before all other attributes. This is the class's "identity card" in the Registry: a reader scanning the file sees what names resolve to this class before anything else.
 2. **Other `ClassVar` attributes** — class-level constants like `optimization_direction`, `mode`, feature flags. Separated from `aliases` by a blank line.
 3. **Instance fields** — separated from ClassVars by a blank line. Fields with defaults first, then mandatory fields (no default).
-4. **Methods** — `compute()`, `display_score()`, etc.
+4. **Methods** — `compute()`, `.display_score`, etc.
 
 ❌ Bad (mixed ordering):
 ```python

@@ -52,7 +52,7 @@ class GPOTrajectoryElement(TrajectoryElement):
             lines.append(f"Prompt: {self.instructions}")
             for task_name, feedbacks in self.numeric_scores.items():
                 for fb in feedbacks:
-                    lines.append(f"Score: {fb.display_score()}")
+                    lines.append(f"Score: {fb.display_score}")
         else:
             lines.append("Prompt:")
             for task_name, instruction_text in self.instructions.items():
@@ -60,7 +60,7 @@ class GPOTrajectoryElement(TrajectoryElement):
             score_parts: List[str] = []
             for task_name, feedbacks in self.numeric_scores.items():
                 for fb in feedbacks:
-                    score_parts.append(f"{task_name}={fb.display_score()}")
+                    score_parts.append(f"{task_name}={fb.display_score}")
             if len(score_parts) > 0:
                 lines.append(f"Scores: {', '.join(score_parts)}")
         return "\n".join(lines)
@@ -918,7 +918,7 @@ class GPOGradientComputer(GradientComputer):
         GPOOptimizer checks ``has_llm_gradients`` and omits the gradient
         section when all gradients have ``gradient_prompt is None``).
 
-        Score formatting uses ``NumericFeedback.display_score()`` which
+        Score formatting uses ``NumericFeedback.display_score`` which
         delegates to the ``Metric`` instance's ``decimals`` setting.  GPO
         injects ``decimals=0`` via ``_build_loss_fn_config``, producing
         integer-rounded 0-100 scores consistent with the trajectory.
@@ -928,7 +928,7 @@ class GPOGradientComputer(GradientComputer):
             scores: List[str] = []
             for fb in feedback_list:
                 if isinstance(fb, NumericFeedback):
-                    scores.append(f"{fb.metric_name}: {fb.display_score()}")
+                    scores.append(f"{fb.metric_name}: {fb.display_score}")
 
             if len(scores) > 0:
                 gradient: TextGradient = TextGradient(

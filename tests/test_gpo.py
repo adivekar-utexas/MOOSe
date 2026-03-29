@@ -998,8 +998,8 @@ class TestGPOOptimizerValidation:
                 final_step_size=5,
                 top_k_retrieve=7,
                 loss_functions={
-                    "fluency": {"metric": "accuracy", "use_textual": False, "decimals": 0},
-                    "consistency": {"metric": "accuracy", "use_textual": False, "decimals": 0},
+                    "fluency": {"metric": "accuracy", "use_textual": False},
+                    "consistency": {"metric": "accuracy", "use_textual": False},
                 },
             )
 
@@ -1021,8 +1021,8 @@ class TestGPOOptimizerValidation:
                 final_step_size=5,
                 top_k_retrieve=7,
                 loss_functions={
-                    "fluency": {"metric": "accuracy", "use_textual": False, "decimals": 0},
-                    "consistency": {"metric": "accuracy", "use_textual": False, "decimals": 0},
+                    "fluency": {"metric": "accuracy", "use_textual": False},
+                    "consistency": {"metric": "accuracy", "use_textual": False},
                 },
             )
 
@@ -1046,8 +1046,8 @@ class TestGPOOptimizerValidation:
                 top_k_retrieve=7,
                 use_textual_feedback=False,
                 loss_functions={
-                    "fluency": {"metric": "accuracy", "use_textual": False, "decimals": 0},
-                    "consistency": {"metric": "accuracy", "use_textual": False, "decimals": 0},
+                    "fluency": {"metric": "accuracy", "use_textual": False},
+                    "consistency": {"metric": "accuracy", "use_textual": False},
                 },
             )
 
