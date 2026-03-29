@@ -1300,6 +1300,73 @@ This keeps the output small (one test = one failure = manageable) while giving f
 - Use `@pytest.mark.parametrize` to cover multiple scenarios from a single test function
 - Never catch and suppress test failures — fix the code or the test
 
+#### Never Hardcode Typed Default Values in Tests (CRITICAL)
+
+**When testing a method that receives parameters from a `Typed` class's fields, use `ClassName.param_default_values` to supply defaults — never re-type the values manually.** `param_default_values` is a `@classproperty` on every Morphic `Typed` class that returns a `Dict[str, Any]` of all fields that have defaults, mapped to their default values.
+
+**Why this matters:**
+
+1. **Silent divergence.** When a class field default changes (e.g., `GPO.k` moves from `7` to `10`), every test that hardcodes `top_k_retrieve=7` is now testing against a stale value. The test still passes — it passes the old default explicitly — so nobody discovers that the new default is not exercised in tests. The test provides false confidence.
+
+2. **Redundant maintenance burden.** A `Typed` class with 8 defaulted fields produces 8 magic numbers that must be synchronized between the class definition and every test that calls the method. When a field is renamed (e.g., `k` → `trajectory_k`), every test must be updated manually. With `param_default_values`, the rename propagates automatically.
+
+3. **Tests that hardcode defaults test nothing.** If a test passes `warmup_steps=0` and the class default is `warmup_steps=0`, the test is not verifying that the class default is correct — it is bypassing the class default entirely and substituting its own value. The test would pass even if the class default were changed to `warmup_steps=100`, because the test never reads the class default. This is a test that appears to cover a code path but actually covers a hardcoded constant.
+
+**The pattern:**
+
+```python
+# ❌ Bad: hardcoded defaults that duplicate GPO class fields
+optimizer.create_meta_prompt(
+    gradients=gradients,
+    current_prompt=prompt,
+    tasks=TASKS,
+    warmup_steps=0,           # duplicates GPO.warmup_steps
+    initial_step_size=25,     # duplicates GPO.initial_step_size
+    final_step_size=5,        # duplicates GPO.final_step_size
+    top_k_retrieve=7,         # duplicates GPO.k
+    trajectory_strategy="relevance",  # duplicates GPO.trajectory_strategy
+    use_textual_feedback=False,       # duplicates GPO.use_textual_feedback
+    total_steps=100,
+    batch=batch,
+    trajectory=trajectory,
+)
+```
+
+```python
+# ✅ Good: splat the class defaults, override only what the test cares about
+from prompt_moo.algorithm.gpo import GPO
+
+optimizer.create_meta_prompt(
+    **GPO.param_default_values,  # all defaults from the Typed class
+    gradients=gradients,
+    current_prompt=prompt,
+    tasks=TASKS,
+    total_steps=100,      # test-specific: not a class default
+    batch=batch,          # test-specific: not a class default
+    trajectory=trajectory, # test-specific: not a class default
+)
+```
+
+**How `param_default_values` works:** It reads the Pydantic JSON schema and returns a dict of `{field_name: default_value}` for every field that has an explicit default. Fields without defaults (mandatory fields) are not included. This means `**GPO.param_default_values` supplies exactly the fields that would be auto-filled if you constructed a `GPO()` with no arguments — and nothing more.
+
+**When a test SHOULD hardcode a value:** When the test is specifically verifying behavior under a non-default value. For example, `test_hybrid_includes_gradient_section` should pass `use_textual_feedback=True` explicitly, because the test exists to verify hybrid mode. The explicit value overrides the splatted default:
+
+```python
+# ✅ Good: test-specific override on top of class defaults
+optimizer.create_meta_prompt(
+    **GPO.param_default_values,
+    use_textual_feedback=True,  # explicitly overrides the default (False)
+    total_steps=100,
+    batch=batch,
+    trajectory=trajectory,
+    gradients=gradients,
+    current_prompt=prompt,
+    tasks=TASKS,
+)
+```
+
+**When field names differ between the Typed class and the method parameter:** Some algorithms rename fields in `_get_algorithm_context` (e.g., `GPO.k` becomes `top_k_retrieve` in the context dict). In these cases, `param_default_values` provides `{"k": 7, ...}` but the method expects `top_k_retrieve`. You must map the field name explicitly for these cases. The mapping is an acceptable cost — it documents the name translation in one place instead of scattering magic numbers.
+
 ### Configuration System: Two Layers
 
 PromptMOO has **two distinct layers** of configuration. Never put a parameter in the wrong layer.

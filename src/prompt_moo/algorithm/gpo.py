@@ -491,14 +491,14 @@ class GPOOptimizer(PromptOptimizer):
         input_col_labels: Optional[Dict[str, str]] = None,
         predictions: Optional[List[PredictionResult]] = None,
         ground_truths: Optional[List[DatasetSample]] = None,
-        use_textual_feedback: bool = False,
+        use_textual_feedback: bool,
         optimizer_task_strategy: Optional[str] = None,
-        warmup_steps: int = 0,
+        warmup_steps: int,
         total_steps: int,
-        initial_step_size: int = 25,
-        final_step_size: int = 5,
-        top_k_retrieve: int = 7,
-        trajectory_strategy: str = "relevance",
+        initial_step_size: int,
+        final_step_size: int,
+        top_k_retrieve: int,
+        trajectory_strategy: str,
         embed_fn: Optional[Callable] = None,
         **kwargs: Any,
     ) -> str:
@@ -636,7 +636,7 @@ Preserve aspects that are working well, but remove or rewrite aspects that are c
         # --- JSON output format ---
         example_instruction: str = ",\n".join(
             [
-                f'    "{task.task_name}": "improved instruction for {task.task_name}"'
+                f'        "{task.task_name}": "improved instruction for {task.task_name}"'
                 for task in tasks
             ]
         )
@@ -666,7 +666,9 @@ Do not include any text outside the JSON.
 
 The JSON structure should be:
 {{
+  "instructions": {{
 {example_instruction}
+  }}
 }}""".strip()
 
         return meta_prompt

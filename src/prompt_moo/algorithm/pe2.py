@@ -255,10 +255,9 @@ class PE2Optimizer(PromptOptimizer):
         input_col_labels: Optional[Dict[str, str]] = None,
         predictions: Optional[List[PredictionResult]] = None,
         ground_truths: Optional[List[DatasetSample]] = None,
-        use_textual_feedback: bool = False,
         optimizer_task_strategy: Optional[str] = None,
         pe2_conversation: Optional[Dict[str, str]] = None,
-        max_prompt_tokens: Optional[int] = None,
+        max_prompt_tokens: int,
         step_size: Optional[int] = None,
         **kwargs: Any,
     ) -> str:
@@ -300,10 +299,6 @@ class PE2Optimizer(PromptOptimizer):
             else ""
         )
 
-        resolved_max_tokens: int = (
-            max_prompt_tokens if max_prompt_tokens is not None else 50
-        )
-
         current_prompt_text: str = current_prompt.render_instructions()
 
         step_size_line: str = ""
@@ -329,7 +324,7 @@ Now please carefully review your reasoning in Step 1 and help with Step 2: refin
 {current_prompt_text}
 
 ## Instructions
-{step_size_line}* The total length of each task instruction should be less than {resolved_max_tokens} words.
+{step_size_line}* The total length of each task instruction should be less than {max_prompt_tokens} words.
 * Please help edit the per-task instructions so that the updated prompt will not fail on these examples anymore.
 * Return ONLY a valid JSON object mapping each task name to its improved instruction.
 
@@ -450,7 +445,7 @@ class PE2GradientComputer(GradientComputer):
         input_col_labels: Optional[Dict[str, str]] = None,
         gradient_task_strategy: Optional[str] = None,
         pe2_conversation: Optional[Dict[str, str]] = None,
-        pe2_batch_size: Optional[int] = None,
+        pe2_batch_size: int,
         **kwargs: Any,
     ) -> Dict[Task, List[TextGradient]]:
         """Build the PE2 Step 1 prompt, call the gradient LLM, and store
@@ -497,7 +492,6 @@ class PE2GradientComputer(GradientComputer):
                 "Step 1 conversation state for the optimizer."
             )
 
-        resolved_batch_size: int = pe2_batch_size if pe2_batch_size is not None else 2
         resolved_col_labels: Dict[str, str] = (
             input_col_labels
             if input_col_labels is not None
@@ -510,7 +504,7 @@ class PE2GradientComputer(GradientComputer):
             tasks=tasks,
             prompt_template=prompt_template,
             full_template="{{prompt}}\n{{input}}",
-            batch_size_shown=resolved_batch_size,
+            batch_size_shown=pe2_batch_size,
             input_col_labels=resolved_col_labels,
         )
 

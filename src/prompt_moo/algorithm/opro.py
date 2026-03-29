@@ -342,7 +342,6 @@ class OPROOptimizer(PromptOptimizer):
         input_col_labels: Optional[Dict[str, str]] = None,
         predictions: Optional[List[PredictionResult]] = None,
         ground_truths: Optional[List[DatasetSample]] = None,
-        use_textual_feedback: bool = False,
         optimizer_task_strategy: Optional[str] = None,
         **kwargs: Any,
     ) -> str:

@@ -91,7 +91,6 @@ class PromptOptimizer(Typed, Registry, ABC):
         input_col_labels: Optional[Dict[str, str]] = None,
         predictions: Optional[List[PredictionResult]] = None,
         ground_truths: Optional[List[DatasetSample]] = None,
-        use_textual_feedback: bool = False,
         optimizer_task_strategy: Optional[str] = None,
         **kwargs: Any,
     ) -> str:
@@ -107,10 +106,9 @@ class PromptOptimizer(Typed, Registry, ABC):
             input_col_labels: Mapping from column names to display labels
             predictions: Forward-pass predictions for TextGrad context blocks
             ground_truths: Ground truth samples for TextGrad context blocks
-            use_textual_feedback: Whether to include LLM-generated textual gradients (GPO)
             optimizer_task_strategy: "combine_all_tasks" or "separate_tasks" (TextGrad)
-            **kwargs: Algorithm-specific context (e.g. GPO cosine-decay params,
-                PE2 conversation state)
+            **kwargs: Algorithm-specific context (e.g. GPO use_textual_feedback
+                and cosine-decay params, PE2 conversation state)
 
         Returns:
             Meta-prompt string for the LLM
@@ -151,7 +149,6 @@ class PromptOptimizer(Typed, Registry, ABC):
         input_col_labels: Optional[Dict[str, str]] = None,
         predictions: Optional[List[PredictionResult]] = None,
         ground_truths: Optional[List[DatasetSample]] = None,
-        use_textual_feedback: bool = False,
         optimizer_task_strategy: Optional[str] = None,
         **kwargs: Any,
     ) -> OptimizerResult:
@@ -175,9 +172,8 @@ class PromptOptimizer(Typed, Registry, ABC):
             input_col_labels: Mapping from column names to display labels
             predictions: Forward-pass predictions for TextGrad context blocks
             ground_truths: Ground truth samples for TextGrad context blocks
-            use_textual_feedback: Whether to include LLM-generated textual gradients (GPO)
             optimizer_task_strategy: "combine_all_tasks" or "separate_tasks" (TextGrad)
-            **kwargs: Algorithm-specific context
+            **kwargs: Algorithm-specific context (e.g. GPO use_textual_feedback)
 
         Returns:
             OptimizerResult containing new PromptTemplate, meta_prompt, and raw_response
@@ -193,7 +189,6 @@ class PromptOptimizer(Typed, Registry, ABC):
             input_col_labels=input_col_labels,
             predictions=predictions,
             ground_truths=ground_truths,
-            use_textual_feedback=use_textual_feedback,
             optimizer_task_strategy=optimizer_task_strategy,
             **kwargs,
         )
@@ -296,7 +291,6 @@ class LLMBasedOptimizer(PromptOptimizer):
         input_col_labels: Optional[Dict[str, str]] = None,
         predictions: Optional[List[PredictionResult]] = None,
         ground_truths: Optional[List[DatasetSample]] = None,
-        use_textual_feedback: bool = False,
         optimizer_task_strategy: Optional[str] = None,
         **kwargs: Any,
     ) -> str:
