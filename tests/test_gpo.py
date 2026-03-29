@@ -394,7 +394,7 @@ class TestGPOOptimizerMetaPrompt:
     def test_contains_trajectory(self):
         meta = self._build_meta_prompt(use_textual_feedback=False)
         assert "previous instructions with their scores" in meta
-        assert "Score: 50.0" in meta
+        assert "Scores:" in meta or "Score:" in meta
 
     def test_contains_edit_distance_word_count(self):
         meta = self._build_meta_prompt(use_textual_feedback=False)
@@ -404,6 +404,7 @@ class TestGPOOptimizerMetaPrompt:
     def test_contains_analyze_instruction(self):
         meta = self._build_meta_prompt(use_textual_feedback=False)
         assert "Carefully analyze the previous instructions" in meta
+        assert "<Instruction_" in meta
 
     def test_hybrid_includes_gradient_section(self):
         meta = self._build_meta_prompt(use_textual_feedback=True)
@@ -446,8 +447,8 @@ class TestGPOTrajectory:
         )
         s = str(elem)
         assert "Prompt:" in s
-        assert "Score:" in s
-        assert "fluency:" in s
+        assert "Score" in s
+        assert "fluency" in s
 
 
 # -----------------------------------------------------------------------
@@ -602,7 +603,7 @@ class TestGPOE2E:
         run_logs = ObservabilityManager.read_run_logs(output_dir)
         assert len(run_logs) == steps, f"Expected {steps} rows, got {len(run_logs)}"
 
-        for step_num in range(steps):
+        for step_num in range(1, steps + 1):
             row = run_logs[run_logs["step"] == step_num].iloc[0]
 
             # --- batch ---
@@ -668,12 +669,7 @@ class TestGPOE2E:
                     assert "accuracy" in g["gradient_text"].lower()
 
             # --- prompt_update: meta-prompt has trajectory, no gradient section ---
-            pu_data = (
-                json.loads(row["prompt_update"])
-                if isinstance(row["prompt_update"], str)
-                else row["prompt_update"]
-            )
-            meta_prompt = pu_data["meta_prompt"]
+            meta_prompt = row["meta_prompt"]
             assert meta_prompt is not None
             assert "previous instructions with their scores" in meta_prompt
             assert "Gradients / Improvement suggestions" not in meta_prompt, (
@@ -687,6 +683,11 @@ class TestGPOE2E:
                 "exemplar" in meta_prompt.lower() or "example" in meta_prompt.lower()
             ), f"Step {step_num}: GPO meta-prompt should contain task demonstrations"
 
+            pu_data = (
+                json.loads(row["prompt_update"])
+                if isinstance(row["prompt_update"], str)
+                else row["prompt_update"]
+            )
             new_instr = pu_data["new_instruction"]
             assert "fluency" in new_instr
             assert "consistency" in new_instr
@@ -705,24 +706,10 @@ class TestGPOE2E:
                 if isinstance(row["algorithm_state"], str)
                 else row["algorithm_state"]
             )
-            if step_num > 0:
+            if step_num > 1:
                 assert "trajectory" in state_data
                 traj_elements = state_data["trajectory"]
                 assert len(traj_elements) > 0
-
-        # --- Validate prompt files on disk ---
-        prompts_dir = os.path.join(output_dir, "prompts")
-        assert os.path.isdir(prompts_dir)
-        for step_num in range(steps):
-            for suffix in ["old.txt", "new.txt", "meta_prompt.txt"]:
-                fpath = os.path.join(prompts_dir, f"step_{step_num}_{suffix}")
-                assert os.path.exists(fpath), f"Missing: {fpath}"
-
-            meta_on_disk = Path(
-                os.path.join(prompts_dir, f"step_{step_num}_meta_prompt.txt")
-            ).read_text()
-            assert "previous instructions with their scores" in meta_on_disk
-            assert "Gradients / Improvement suggestions" not in meta_on_disk
 
         # --- Validate run_summary.json ---
         summary_path = os.path.join(output_dir, "run_summary.json")
@@ -762,15 +749,15 @@ class TestGPOE2E:
             )
 
         run_logs = ObservabilityManager.read_run_logs(output_dir)
-        step0 = json.loads(run_logs.iloc[0]["prompt_update"])
-        step1 = json.loads(run_logs.iloc[1]["prompt_update"])
+        step1_pu = json.loads(run_logs.iloc[0]["prompt_update"])
+        step2_pu = json.loads(run_logs.iloc[1]["prompt_update"])
 
         assert (
-            step0["new_instruction"]["fluency"]
+            step1_pu["new_instruction"]["fluency"]
             == "Improved fluency instruction from optimizer."
         )
         assert (
-            step1["old_instruction"]["fluency"]
+            step2_pu["old_instruction"]["fluency"]
             == "Improved fluency instruction from optimizer."
         )
 
@@ -1062,9 +1049,9 @@ class TestGPOTrajectoryElementEdgeCases:
             },
         )
         s = str(elem)
-        assert "coherence:" in s
-        assert "- Prompt: Rate coherence." in s
-        assert "- Score: 33.0" in s
+        assert "Prompt:" in s
+        assert "- coherence: Rate coherence." in s
+        assert "Scores: coherence=33.0" in s
 
     def test_single_string_instruction(self):
         elem = GPOTrajectoryElement(
@@ -1089,6 +1076,6 @@ class TestGPOTrajectoryElementEdgeCases:
             numeric_scores={},
         )
         s = str(elem)
-        assert "fluency:" in s
-        assert "- Prompt: Rate fluency." in s
+        assert "Prompt:" in s
+        assert "- fluency: Rate fluency." in s
         assert "Score" not in s

@@ -93,11 +93,11 @@ class OPRO(PromptAlgorithm):
         score enters the trajectory).
 
         The OPRO paper has exactly two LLM roles: a scorer (task LLM) and
-        an optimizer LLM.  There is no loss LLM (scoring is programmatic
-        exact-match accuracy) and no gradient LLM (the optimizer infers
-        improvement direction from the (prompt, score) trajectory, not from
-        natural-language critiques).  Force both to None so the runner does
-        not waste resources creating workers that will never be called.
+        an optimizer LLM.  There is no loss LLM (scoring is programmatic)
+        and no gradient LLM (the optimizer infers improvement direction from
+        the (prompt, score) trajectory, not from natural-language critiques).
+        Force both to None so the runner does not waste resources creating
+        workers that will never be called.
         """
         batch_size = data.get("batch_size")
         if batch_size is not None:
@@ -125,7 +125,7 @@ class OPRO(PromptAlgorithm):
     def post_initialize(self) -> None:
         """Validate that loss and gradient batch sizes equal the training batch size.
 
-        OPRO computes one aggregate accuracy score per instruction across the
+        OPRO computes one aggregate score per instruction across the
         entire training batch.  If loss_batch_size != batch_size, the loss
         computer would produce multiple NumericFeedback objects per task,
         resulting in multiple score lines per trajectory element instead of
@@ -136,7 +136,7 @@ class OPRO(PromptAlgorithm):
             raise ValueError(
                 f"OPRO requires loss_batch_size == batch_size "
                 f"(got loss_batch_size={self.loss_batch_size}, batch_size={self.batch_size}). "
-                f"The OPRO paper computes one aggregate accuracy per instruction "
+                f"The OPRO paper computes one aggregate score per instruction "
                 f"over the full training batch."
             )
         if self.gradient_batch_size != self.batch_size:

@@ -167,7 +167,7 @@ def _build_markdown_report(
         lines.append("```")
         lines.append("")
 
-    for step_num in range(num_steps):
+    for step_num in range(1, num_steps + 1):
         matching_rows = run_logs[run_logs["step"] == step_num]
         if len(matching_rows) == 0:
             lines.append(f"## Step {step_num} — MISSING FROM LOGS")
@@ -353,11 +353,10 @@ def _append_step_section(
 
     # --- Step 4: Prompt Update ---
     if "prompt_update" in row and row["prompt_update"] is not None:
-        pu_data = _parse_json_field(row["prompt_update"])
         lines.append("### Step 4: Optimizer / Prompt Update")
         lines.append("")
 
-        meta_prompt = pu_data.get("meta_prompt")
+        meta_prompt = row.get("meta_prompt")
         if meta_prompt is not None:
             lines.append("**Meta-prompt sent to Optimizer LLM:**")
             lines.append("")
@@ -366,11 +365,12 @@ def _append_step_section(
             lines.append("```")
             lines.append("")
 
-        optimizer_response = pu_data.get("optimizer_response")
+        optimizer_response = row.get("meta_prompt_response")
         if optimizer_response is not None:
             lines.append(f"**Optimizer LLM raw response:** `{optimizer_response}`")
             lines.append("")
 
+        pu_data = _parse_json_field(row["prompt_update"])
         old_instr = pu_data.get("old_instruction", {})
         new_instr = pu_data.get("new_instruction", {})
         lines.append("**Old instructions:**")
@@ -400,23 +400,6 @@ def _append_step_section(
             lines.append(
                 f"- Previous instructions: {json.dumps(state_data['previous_instructions'], default=str)}"
             )
-        lines.append("")
-
-    # --- Prompt files on disk ---
-    prompts_dir = os.path.join(output_dir, "prompts")
-    prompt_files = [
-        f"step_{step_num}_old.txt",
-        f"step_{step_num}_new.txt",
-        f"step_{step_num}_meta_prompt.txt",
-        f"step_{step_num}_optimizer_response.txt",
-    ]
-    existing_files = [
-        f for f in prompt_files if os.path.exists(os.path.join(prompts_dir, f))
-    ]
-    if len(existing_files) > 0:
-        lines.append("### Prompt Files on Disk")
-        lines.append("")
-        lines.append(f"- Files: {', '.join(existing_files)}")
         lines.append("")
 
     lines.append("")
@@ -618,7 +601,7 @@ def _validate_run_artifacts(
         f"Expected {num_steps} logged steps, got {len(run_logs)}"
     )
 
-    for step_num in range(num_steps):
+    for step_num in range(1, num_steps + 1):
         matching = run_logs[run_logs["step"] == step_num]
         assert len(matching) == 1, (
             f"Expected 1 row for step {step_num}, got {len(matching)}"
@@ -644,23 +627,19 @@ def _validate_run_artifacts(
         grad_data = _parse_json_field(row["gradients"])
         assert "gradients" in grad_data
 
+        assert "old_prompt_template" in row and row["old_prompt_template"] is not None
+        assert "meta_prompt" in row and row["meta_prompt"] is not None
+        assert "new_prompt_template" in row and row["new_prompt_template"] is not None
+
         pu_data = _parse_json_field(row["prompt_update"])
         assert "old_instruction" in pu_data
         assert "new_instruction" in pu_data
-        assert "meta_prompt" in pu_data
         new_instr = pu_data["new_instruction"]
         for tn in task_names:
             assert tn in new_instr, (
                 f"Step {step_num}: task '{tn}' missing from new_instruction. "
                 f"Keys: {list(new_instr.keys())}"
             )
-
-    prompts_dir = os.path.join(output_dir, "prompts")
-    assert os.path.isdir(prompts_dir)
-    for step_num in range(num_steps):
-        for suffix in ["old.txt", "new.txt", "meta_prompt.txt"]:
-            fpath = os.path.join(prompts_dir, f"step_{step_num}_{suffix}")
-            assert os.path.exists(fpath), f"Missing prompt file: {fpath}"
 
     summary_path = os.path.join(output_dir, "run_summary.json")
     assert os.path.exists(summary_path)

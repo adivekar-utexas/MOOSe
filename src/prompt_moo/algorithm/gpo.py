@@ -36,27 +36,33 @@ from ..types import extract_instructions_json
 class GPOTrajectoryElement(TrajectoryElement):
     """GPO trajectory element: ``Prompt: {text} / Score: {score}``.
 
-    Uses ``"Prompt"`` as the label, matching the GPO paper's Appendix F
-    format.  No textual gradients are stored — the paper found that
+    Matches the GPO paper's source code (``k_update.py``) format:
+    ``Prompt: {text}\\nScore: {score}`` with ``\\n\\n`` between entries.
+    Multi-task uses ``Prompt:\\n- task: text\\nScores: task=N, ...``.
+
+    No textual gradients are stored — the paper found that
     reflection in the trajectory hurts performance.
     """
 
     aliases = ["gpo"]
 
     def __str__(self) -> str:
-        lines = []
+        lines: List[str] = []
         if isinstance(self.instructions, str):
             lines.append(f"Prompt: {self.instructions}")
             for task_name, feedbacks in self.numeric_scores.items():
                 for fb in feedbacks:
                     lines.append(f"Score: {fb.display_score()}")
         else:
+            lines.append("Prompt:")
             for task_name, instruction_text in self.instructions.items():
-                lines.append(f"{task_name}:")
-                lines.append(f"- Prompt: {instruction_text}")
-                if task_name in self.numeric_scores:
-                    for fb in self.numeric_scores[task_name]:
-                        lines.append(f"- Score: {fb.display_score()}")
+                lines.append(f"- {task_name}: {instruction_text}")
+            score_parts: List[str] = []
+            for task_name, feedbacks in self.numeric_scores.items():
+                for fb in feedbacks:
+                    score_parts.append(f"{task_name}={fb.display_score()}")
+            if len(score_parts) > 0:
+                lines.append(f"Scores: {', '.join(score_parts)}")
         return "\n".join(lines)
 
 
@@ -96,7 +102,6 @@ class GPO(PromptAlgorithm):
     k: int = (
         7  # Paper: "best performance when setting the length of the trajectory to 7"
     )
-
 
     warmup_steps: int = 0
     initial_step_size: int = 25
@@ -157,7 +162,6 @@ class GPO(PromptAlgorithm):
                 metric_priority=metrics,
             )
         return self._trajectory
-
 
     @classmethod
     def pre_initialize(cls, data: dict) -> None:
@@ -498,21 +502,21 @@ class GPOOptimizer(PromptOptimizer):
         embed_fn: Optional[Callable] = None,
         **kwargs: Any,
     ) -> str:
-        """Build GPO meta-prompt following the paper's section order (Appendix F).
+        """Build GPO meta-prompt following the paper's source code structure.
 
-        Paper structure:
-        1. Opening instruction
-        2. Trajectory: previous (instruction, score) pairs with ``---`` separators
-        3. "The current instructions are:" section (explicit anchor)
-        4. Task exemplars with success criterion
-        5. [Hybrid mode only] Gradient/improvement suggestions
-        6. Generation instruction referencing the exemplars
-        7. Edit distance constraint
-        8. JSON output format
+        Adapted from ``RUCAIBox/GPO/src/optimization/utilize_gradient/
+        generate_without_gradient.py`` (the paper's winning configuration:
+        generation-based refinement without reflection gradients).
 
-        The score range description is derived dynamically from the
-        ``Metric`` class used for loss computation via ``display_score_range``
-        and ``display_direction``.
+        Structure (matches the paper's ``gen_util_gradient_text``):
+        1. Opening instruction: "write instructions to replace <Instruction_*>"
+        2. Trajectory: previous (instruction, score) pairs
+        3. "The current instructions are:" (matches paper's "The current prompt is:")
+        4. Template with ``<Instruction_*>`` placeholders showing WHERE instructions go
+        5. Task exemplars with expected output (compact — no skeleton repetition)
+        6. [Hybrid mode only] Gradient/improvement suggestions
+        7. Generation instruction + edit distance constraint
+        8. JSON output format (multi-task adaptation of paper's ``<START>/<END>``)
         """
         if batch is None:
             raise ValueError("[GPOOptimizer] Missing required 'batch'")
@@ -520,9 +524,10 @@ class GPOOptimizer(PromptOptimizer):
             raise ValueError("[GPOOptimizer] Missing required 'trajectory'")
 
         step: int = batch.step
+        step_0idx: int = step - 1
 
         max_word_changes: int = self._calculate_step_size(
-            step=step,
+            step=step_0idx,
             warmup_steps=warmup_steps,
             total_steps=total_steps,
             initial_step_size=initial_step_size,
@@ -553,7 +558,7 @@ class GPOOptimizer(PromptOptimizer):
                 f"Must be 'relevance' or 'importance'."
             )
 
-        top_k_text: str = "\n---\n".join([str(e) for e in top_k_elements])
+        top_k_text: str = "\n\n".join([str(e) for e in top_k_elements])
 
         # --- Dynamic score range from Metric ---
         if "loss_functions" not in kwargs:
@@ -567,19 +572,39 @@ class GPOOptimizer(PromptOptimizer):
             loss_functions=loss_fns,
         )
 
-        # --- Current instructions section ---
+        # --- Placeholder names for each task ---
+        task_names: List[str] = [t.task_name for t in tasks]
+        placeholders: List[str] = [f"<Instruction_{tn}>" for tn in task_names]
+        placeholders_str: str = ", ".join(placeholders)
+
+        # --- Current instructions section (matches paper's "The current prompt is:") ---
         current_instr_lines: List[str] = []
         for task in tasks:
             instr_text: str = current_prompt.instruction[task.task_name]
             current_instr_lines.append(f"- {task.task_name}: {instr_text}")
         current_instructions_text: str = "\n".join(current_instr_lines)
 
-        # --- Prompt template display (always shown, independent of exemplars) ---
+        # --- Template with <Instruction_*> placeholders (paper-faithful: shows
+        # WHERE the instruction goes, but uses placeholders instead of actual text) ---
+        placeholder_instr_lines: List[str] = [
+            f"- {tn}: <Instruction_{tn}>" for tn in task_names
+        ]
+        placeholder_instr_str: str = "\n".join(placeholder_instr_lines)
+        col_labels: Dict[str, str] = current_prompt.input_col_labels
+        sample_placeholder_lines: List[str] = [
+            f"{label}: ({label.lower()} will be inserted here)"
+            for label in col_labels.values()
+        ]
+        sample_placeholder_str: str = "\n".join(sample_placeholder_lines)
         template_section: str = (
-            "The current prompt template (with your instructions in the "
-            "## Instructions section) is:\n"
+            "The task LLM receives a prompt with this structure, where each "
+            f"{placeholders_str} is replaced with your instruction and the "
+            "sample data is filled in:\n"
             "---\n"
-            f"{current_prompt.render_for_optimizer().strip()}\n"
+            f"{current_prompt.skeleton.strip()}\n\n"
+            f"## Instructions:\n{placeholder_instr_str}\n\n"
+            f"## Sample:\n{sample_placeholder_str}\n\n"
+            "## Response:\n"
             "---\n"
         )
 
@@ -587,7 +612,6 @@ class GPOOptimizer(PromptOptimizer):
         task_demos: List[DatasetSample] = (
             task_demonstrations if task_demonstrations is not None else []
         )
-        col_labels: Dict[str, str] = current_prompt.input_col_labels
         demos_section: str = self._format_task_demonstrations(
             demonstrations=task_demos,
             tasks=tasks,
@@ -612,28 +636,22 @@ Preserve aspects that are working well, but remove or rewrite aspects that are c
         # --- JSON output format ---
         example_instruction: str = ",\n".join(
             [
-                f'        "{task.task_name}": "improved instruction for {task.task_name}"'
+                f'    "{task.task_name}": "improved instruction for {task.task_name}"'
                 for task in tasks
             ]
         )
 
-        # --- Generation instruction (conditional on exemplars) ---
-        has_exemplars: bool = len(demos_section) > 0
-        if has_exemplars:
-            generation_instruction: str = (
-                "Carefully analyze the previous instructions and their scores, "
-                "and write new improved instructions to replace the Instructions "
-                "section in the task examples above."
-            )
-        else:
-            generation_instruction: str = (
-                "Carefully analyze the previous instructions and their scores, "
-                "and write new improved instructions."
-            )
+        # --- Generation instruction ---
+        generation_instruction: str = (
+            "Carefully analyze the previous instructions and their scores, "
+            f"and write new improved instructions to replace each {placeholders_str} "
+            "in the ## Instructions section above."
+        )
 
-        meta_prompt: str = f"""Your task is to write improved instructions to replace the Instructions section in the prompt template.
+        meta_prompt: str = f"""Your task is to write instructions to replace {placeholders_str}.
 
 Below are the previous instructions with their scores. {score_range_desc}
+
 {top_k_text}
 
 The current instructions are:
@@ -641,16 +659,14 @@ The current instructions are:
 
 {template_section}
 {demos_section}{gradient_section}{generation_instruction}
-You are allowed to change up to {max_word_changes} words in the current instructions for each task.
+You are allowed to change up to {max_word_changes} words in each current instruction.
 
 Generate exactly ONE improved instruction set **as a single JSON dictionary only**.
 Do not include any text outside the JSON.
 
 The JSON structure should be:
 {{
-  "instructions": {{
 {example_instruction}
-  }}
 }}""".strip()
 
         return meta_prompt
@@ -682,7 +698,11 @@ The JSON structure should be:
         )
         for task in tasks:
             if task.task_name not in result:
-                result[task.task_name] = task.task_instruction
+                raise ValueError(
+                    f"GPO optimizer LLM did not produce instruction for task "
+                    f"{task.task_name!r}. Parsed keys: {list(result.keys())}. "
+                    f"Expected keys: {task_names}."
+                )
         return result
 
     def _format_gradients_for_meta_prompt(
@@ -737,7 +757,11 @@ The JSON structure should be:
             try:
                 metric_cls = Metric.get_subclass(metric_name)
             except (KeyError, ValueError):
-                metric_cls = Metric.get_subclass("accuracy")
+                raise ValueError(
+                    f"_build_score_range_description: unknown metric {metric_name!r} "
+                    f"for task {task.task_name!r}. Register it as a Metric subclass "
+                    f"in metrics.py."
+                )
             low, high = metric_cls.display_score_range
             direction = metric_cls.display_direction
             ranges.add((low, high))
@@ -765,7 +789,11 @@ The JSON structure should be:
             try:
                 metric_cls = Metric.get_subclass(metric_name)
             except (KeyError, ValueError):
-                metric_cls = Metric.get_subclass("accuracy")
+                raise ValueError(
+                    f"_build_score_range_description: unknown metric {metric_name!r} "
+                    f"for task {task.task_name!r}. Register it as a Metric subclass "
+                    f"in metrics.py."
+                )
             low, high = metric_cls.display_score_range
             direction = metric_cls.display_direction
             parts.append(
@@ -795,9 +823,10 @@ The JSON structure should be:
 
         lines: List[str] = [
             "The following exemplars show how the task LLM uses your "
-            "instructions. The task LLM receives the prompt template above "
-            "with input data filled in, and produces scores. The output is "
-            "correct if it matches the expected output.",
+            "instructions. You replace each <Instruction_*> in the prompt "
+            "template above with your new instruction, then the task LLM "
+            "reads the input and gives an output. The output is correct if "
+            "it matches the expected output.",
             "",
         ]
         for i, demo in enumerate(demonstrations, 1):
@@ -813,9 +842,15 @@ The JSON structure should be:
                 lines.append(f"    {label}: {val}")
             gt_parts: List[str] = []
             for task in tasks:
-                gt_val = demo.ground_truths.get(task.task_name)
-                if gt_val is not None:
-                    gt_parts.append(f"{task.task_name}: {gt_val}")
+                if task.task_name not in demo.ground_truths:
+                    raise ValueError(
+                        f"GPO._format_task_demonstrations: demo {demo.sample_id!r} "
+                        f"has no ground truth for task {task.task_name!r}. "
+                        f"Available ground truth keys: {list(demo.ground_truths.keys())}. "
+                        f"Expected keys for all tasks: {[t.task_name for t in tasks]}."
+                    )
+                gt_val = demo.ground_truths[task.task_name]
+                gt_parts.append(f"{task.task_name}: {gt_val}")
             lines.append(f"  Expected output: {', '.join(gt_parts)}")
             lines.append("")
 
