@@ -570,9 +570,7 @@ class GPOOptimizer(PromptOptimizer):
         # --- Current instructions section ---
         current_instr_lines: List[str] = []
         for task in tasks:
-            instr_text: str = current_prompt.instruction.get(
-                task.task_name, task.task_instruction
-            )
+            instr_text: str = current_prompt.instruction[task.task_name]
             current_instr_lines.append(f"- {task.task_name}: {instr_text}")
         current_instructions_text: str = "\n".join(current_instr_lines)
 

@@ -168,7 +168,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
         current_prompt: PromptTemplate = initial_prompt
         train_data: pd.DataFrame = dataset.train()
         self._input_col_labels = dataset.input_col_labels
-        self._num_classes = getattr(dataset, "num_classes", None)
+        self._num_classes = dataset.num_classes
 
         self._before_train(dataset=dataset, initial_prompt=initial_prompt)
 

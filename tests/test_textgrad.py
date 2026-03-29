@@ -362,8 +362,8 @@ class TestTextGradOptimizerPrompt:
         meta = self._build_meta_prompt()
         assert "The cat sat on the mat." in meta
         assert "Dogs are great pets" in meta
-        assert "Conversation 1/" in meta
-        assert "Conversation 2/" in meta
+        assert meta.count("<CONVERSATION>") == 2
+        assert meta.count("</CONVERSATION>") == 2
 
     def test_optimizer_gradients_are_newline_separated(self):
         """Per-instance gradients should be newline-separated (tg.sum analog),
@@ -990,3 +990,175 @@ class TestTextGradCombinedGradientCompute:
         assert TASKS[1] in gradients
         for task in TASKS:
             assert len(gradients[task]) > 0
+
+
+class TestTextGradMetaPromptStructure:
+    """Verify the optimizer meta-prompt matches the paper's TGD structure.
+
+    Paper reference: textgrad_operations.tex, lines 192-258.
+    The quintessential structure is:
+      <ROLE> → <VARIABLE> → <CONTEXT> containing conversations + <FEEDBACK> → instruction
+
+    These tests verify:
+    - No standalone template block before <VARIABLE> (Issue 1)
+    - <FEEDBACK> is inside <CONTEXT> (Issue 2)
+    - "noisy feedback" guidance is present (Issue 3)
+    - <CONVERSATION> wrapper tags are used (Issue 4)
+    - --- dividers between task groups in multi-task <FEEDBACK>
+    - Valid JSON in multi-task <VARIABLE>
+    """
+
+    def _build_multi_task_meta_prompt(self) -> str:
+        from prompt_moo.algorithm.textgrad import TextGradOptimizer
+
+        prompt_template = _make_prompt_template()
+        preds = _make_predictions()
+        gts = _make_samples()
+
+        gradients: Dict[Task, List[TextGradient]] = {}
+        for task in TASKS:
+            gradients[task] = [
+                TextGradient(
+                    task_name=task.task_name,
+                    gradient_text=f"Gradient for {task.task_name} instance 1.",
+                    based_on_feedbacks=["s0"],
+                    gradient_prompt=None,
+                ),
+                TextGradient(
+                    task_name=task.task_name,
+                    gradient_text=f"Gradient for {task.task_name} instance 2.",
+                    based_on_feedbacks=["s1"],
+                    gradient_prompt=None,
+                ),
+            ]
+
+        optimizer = TextGradOptimizer()
+        return optimizer.create_meta_prompt(
+            gradients=gradients,
+            current_prompt=prompt_template,
+            tasks=TASKS,
+            predictions=preds,
+            ground_truths=gts,
+            input_col_labels=INPUT_COL_LABELS,
+        )
+
+    def _build_single_task_meta_prompt(self) -> str:
+        from prompt_moo.algorithm.textgrad import TextGradOptimizer
+
+        prompt_template = _make_prompt_template()
+        preds = _make_predictions()
+        gts = _make_samples()
+
+        gradients_list: List[TextGradient] = [
+            TextGradient(
+                task_name="fluency",
+                gradient_text="Gradient for fluency instance 1.",
+                based_on_feedbacks=["s0"],
+                gradient_prompt=None,
+            ),
+            TextGradient(
+                task_name="fluency",
+                gradient_text="Gradient for fluency instance 2.",
+                based_on_feedbacks=["s1"],
+                gradient_prompt=None,
+            ),
+        ]
+
+        optimizer = TextGradOptimizer()
+        return optimizer._create_single_task_meta_prompt(
+            gradients=gradients_list,
+            task=TASKS[0],
+            current_prompt=prompt_template,
+            predictions=preds,
+            ground_truths=gts,
+            input_col_labels=INPUT_COL_LABELS,
+        )
+
+    def test_no_standalone_template_block(self):
+        """The paper shows the template only in <VARIABLE> and <CONTEXT>/<LM_SYSTEM_PROMPT>.
+        There should be no 'render_for_optimizer' block between <ROLE> and <VARIABLE>."""
+        meta: str = self._build_multi_task_meta_prompt()
+        assert "(input data will be inserted here)" not in meta, (
+            "The standalone template preview block (render_for_optimizer) must not appear. "
+            "The paper shows the template only inside <CONTEXT>/<LM_SYSTEM_PROMPT>."
+        )
+
+    def test_feedback_inside_context(self):
+        """Paper: <FEEDBACK> is inside <CONTEXT> (before </CONTEXT>).
+        The closing </CONTEXT> must come AFTER </FEEDBACK>."""
+        meta: str = self._build_multi_task_meta_prompt()
+        feedback_end: int = meta.index("</FEEDBACK>")
+        context_end: int = meta.index("</CONTEXT>")
+        assert feedback_end < context_end, (
+            "<FEEDBACK> must be inside <CONTEXT> per the paper. "
+            f"Found </FEEDBACK> at {feedback_end}, </CONTEXT> at {context_end}."
+        )
+
+    def test_noisy_feedback_guidance(self):
+        """Paper's system prompt (line 185): 'The feedback may be noisy,
+        identify what is important and what is correct.'"""
+        meta: str = self._build_multi_task_meta_prompt()
+        assert "feedback may be noisy" in meta, (
+            "The optimizer prompt must include the noisy-feedback guidance "
+            "from the paper's TGD system prompt."
+        )
+
+    def test_conversation_wrapper_tags(self):
+        """Paper uses <CONVERSATION>...</CONVERSATION> wrappers."""
+        meta: str = self._build_multi_task_meta_prompt()
+        assert "<CONVERSATION>" in meta
+        assert "</CONVERSATION>" in meta
+        assert meta.count("<CONVERSATION>") == 2, (
+            "With 2 samples, there should be 2 <CONVERSATION> blocks."
+        )
+
+    def test_multi_task_feedback_has_dividers(self):
+        """Multi-task <FEEDBACK> should use --- dividers between task groups."""
+        meta: str = self._build_multi_task_meta_prompt()
+        feedback_start: int = meta.index("<FEEDBACK>") + len("<FEEDBACK>")
+        feedback_end: int = meta.index("</FEEDBACK>")
+        feedback_content: str = meta[feedback_start:feedback_end]
+        assert "---" in feedback_content, (
+            "Multi-task feedback should have --- dividers between task groups."
+        )
+
+    def test_multi_task_variable_has_valid_json_commas(self):
+        """The <VARIABLE> block must have commas between JSON key-value pairs."""
+        meta: str = self._build_multi_task_meta_prompt()
+        variable_start: int = meta.index("<VARIABLE>") + len("<VARIABLE>")
+        variable_end: int = meta.index("</VARIABLE>")
+        variable_content: str = meta[variable_start:variable_end].strip()
+        assert '",\n' in variable_content, (
+            "JSON key-value pairs in <VARIABLE> must be comma-separated."
+        )
+
+    def test_bridging_sentence_before_feedback(self):
+        """Paper (line 233): 'Here is the feedback we got for ...' bridges
+        conversations to feedback inside <CONTEXT>."""
+        meta: str = self._build_multi_task_meta_prompt()
+        assert "feedback we got for" in meta, (
+            "Missing bridging sentence before <FEEDBACK> inside <CONTEXT>."
+        )
+
+    def test_single_task_no_standalone_template(self):
+        """Same Issue 1 check for separate_tasks mode."""
+        meta: str = self._build_single_task_meta_prompt()
+        assert "(input data will be inserted here)" not in meta
+
+    def test_single_task_feedback_inside_context(self):
+        """Same Issue 2 check for separate_tasks mode."""
+        meta: str = self._build_single_task_meta_prompt()
+        feedback_end: int = meta.index("</FEEDBACK>")
+        context_end: int = meta.index("</CONTEXT>")
+        assert feedback_end < context_end
+
+    def test_single_task_noisy_feedback(self):
+        """Same Issue 3 check for separate_tasks mode."""
+        meta: str = self._build_single_task_meta_prompt()
+        assert "feedback may be noisy" in meta
+
+    def test_single_task_conversation_tags(self):
+        """Same Issue 4 check for separate_tasks mode."""
+        meta: str = self._build_single_task_meta_prompt()
+        assert meta.count("<CONVERSATION>") == 2
+        assert meta.count("</CONVERSATION>") == 2
