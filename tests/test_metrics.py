@@ -3,9 +3,9 @@ Comprehensive tests for prompt_moo.metrics.
 
 Tests cover:
 - Registry lookup (Metric.of) for every alias
-- ClassVar properties (optimization_direction, _metric_name)
+- ClassVar properties (optimization_direction, display_score_range)
 - Instance construction and serialization (model_dump)
-- to_score_str() formatting for every metric type
+- display_score() formatting for every metric type
 - normalized_score direction-awareness
 - compute() correctness, edge cases, and error handling
 - Integration with NumericFeedback delegation properties
@@ -94,7 +94,7 @@ class TestMetricRegistryLookup:
 
 
 class TestMetricClassVars:
-    """Verify ClassVar declarations on each subclass."""
+    """Verify ClassVar and field defaults on each subclass."""
 
     @pytest.mark.parametrize(
         "metric_cls,expected_name,expected_direction",
@@ -112,8 +112,36 @@ class TestMetricClassVars:
         expected_name: str,
         expected_direction: str,
     ) -> None:
-        assert metric_cls._metric_name == expected_name
+        extra_kwargs = {"num_classes": 5} if metric_cls is LCE else {}
+        instance = metric_cls(value=0.5, **extra_kwargs)
+        assert instance.name == expected_name
         assert metric_cls.optimization_direction == expected_direction
+
+    @pytest.mark.parametrize(
+        "metric_cls,expected_range",
+        [
+            (Accuracy, (0, 100)),
+            (F1, (0, 100)),
+            (Precision, (0, 100)),
+            (Recall, (0, 100)),
+            (LCE, (0, float("inf"))),
+        ],
+    )
+    def test_display_score_range(self, metric_cls: type, expected_range: tuple) -> None:
+        assert metric_cls.display_score_range == expected_range
+
+    @pytest.mark.parametrize(
+        "metric_cls,expected_direction",
+        [
+            (Accuracy, "higher"),
+            (F1, "higher"),
+            (Precision, "higher"),
+            (Recall, "higher"),
+            (LCE, "lower"),
+        ],
+    )
+    def test_display_direction(self, metric_cls: type, expected_direction: str) -> None:
+        assert metric_cls.display_direction == expected_direction
 
 
 # =====================================================================
@@ -165,7 +193,7 @@ class TestMetricConstruction:
 
 
 # =====================================================================
-# to_score_str() Formatting
+# display_score() Formatting
 # =====================================================================
 
 
@@ -197,12 +225,12 @@ class TestToScoreStr:
         self, metric_cls: type, value: float, expected_str: str, extra_kwargs: dict
     ) -> None:
         instance = metric_cls(value=value, **extra_kwargs)
-        assert instance.to_score_str() == expected_str
+        assert instance.display_score() == expected_str
 
     def test_base_metric_default_formatting(self) -> None:
-        """Base Metric.to_score_str uses 3-decimal rounding."""
-        instance = Metric(value=1.23456789, name="test")
-        assert instance.to_score_str() == "1.235"
+        """Base Metric.display_score uses 3-decimal rounding when decimals=3."""
+        instance = Metric(value=1.23456789, name="test", decimals=3)
+        assert instance.display_score() == "1.235"
 
 
 # =====================================================================
@@ -436,7 +464,7 @@ class TestNumericFeedbackDelegation:
         assert fb.value == 0.8
         assert fb.optimization_direction == "maximize"
         assert fb.normalized_score == 0.8
-        assert fb.to_score_str() == "80.0"
+        assert fb.display_score() == "80.0"
 
     def test_lce_delegation(self) -> None:
         fb = NumericFeedback(
@@ -448,7 +476,7 @@ class TestNumericFeedbackDelegation:
         assert fb.value == 1.5
         assert fb.optimization_direction == "minimize"
         assert fb.normalized_score == -1.5
-        assert fb.to_score_str() == "1.5"
+        assert fb.display_score() == "1.5"
 
     def test_model_dump_nested_metric(self) -> None:
         fb = NumericFeedback(
@@ -471,7 +499,7 @@ class TestNumericFeedbackDelegation:
             aggregated_from_samples=["s1"],
         )
         assert fb.metric_name == "precision"
-        assert fb.to_score_str() == "45.6"
+        assert fb.display_score() == "45.6"
 
     def test_recall_delegation(self) -> None:
         fb = NumericFeedback(
@@ -480,7 +508,7 @@ class TestNumericFeedbackDelegation:
             aggregated_from_samples=["s1"],
         )
         assert fb.metric_name == "recall"
-        assert fb.to_score_str() == "78.9"
+        assert fb.display_score() == "78.9"
 
 
 # =====================================================================
@@ -496,17 +524,17 @@ class TestMetricBaseClass:
             Metric.compute(y_true=[1], y_pred=[1])
 
     def test_base_to_score_str_uses_3_decimals(self) -> None:
-        m = Metric(value=3.14159, name="test")
-        assert m.to_score_str() == "3.142"
+        m = Metric(value=3.14159, name="test", decimals=3)
+        assert m.display_score() == "3.142"
 
     def test_negative_value_accuracy_to_score_str(self) -> None:
         """Negative accuracy values are nonsensical but should not crash."""
         m = Accuracy(value=-0.5)
-        assert m.to_score_str() == "-50.0"
+        assert m.display_score() == "-50.0"
 
     def test_very_large_value(self) -> None:
         m = Accuracy(value=999.99)
-        assert m.to_score_str() == "99999.0"
+        assert m.display_score() == "99999.0"
 
     def test_value_coercion_from_int(self) -> None:
         """Pydantic coerces int to float."""

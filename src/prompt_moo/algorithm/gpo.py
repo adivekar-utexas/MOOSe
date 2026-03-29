@@ -21,6 +21,7 @@ from ..data_structures import (
 )
 from ..gradient_computer import GradientComputer
 from ..llm_utils import apply_prompt_suffix
+from ..metrics import Metric
 from ..prompt_algorithm import PromptAlgorithm
 from ..prompt_optimizer import PromptOptimizer
 from ..prompt_template import PromptTemplate
@@ -30,6 +31,33 @@ from ..prompt_trajectory import (
     _instructions_to_text,
 )
 from ..types import extract_instructions_json
+
+
+class GPOTrajectoryElement(TrajectoryElement):
+    """GPO trajectory element: ``Prompt: {text} / Score: {score}``.
+
+    Uses ``"Prompt"`` as the label, matching the GPO paper's Appendix F
+    format.  No textual gradients are stored — the paper found that
+    reflection in the trajectory hurts performance.
+    """
+
+    aliases = ["gpo"]
+
+    def __str__(self) -> str:
+        lines = []
+        if isinstance(self.instructions, str):
+            lines.append(f"Prompt: {self.instructions}")
+            for task_name, feedbacks in self.numeric_scores.items():
+                for fb in feedbacks:
+                    lines.append(f"Score: {fb.display_score()}")
+        else:
+            for task_name, instruction_text in self.instructions.items():
+                lines.append(f"{task_name}:")
+                lines.append(f"- Prompt: {instruction_text}")
+                if task_name in self.numeric_scores:
+                    for fb in self.numeric_scores[task_name]:
+                        lines.append(f"- Score: {fb.display_score()}")
+        return "\n".join(lines)
 
 
 class GPO(PromptAlgorithm):
@@ -305,17 +333,9 @@ class GPO(PromptAlgorithm):
             if len(task_fbs) > 0:
                 numeric_scores[task.task_name] = task_fbs
 
-        text_grads_list: List[str] = []
-        if self.use_textual_feedback:
-            for task, grad_list in gradients.items():
-                text_grads_list.extend([g.gradient_text for g in grad_list])
-
-        element = TrajectoryElement(
+        element = GPOTrajectoryElement(
             instructions=current_prompt.instruction,
             numeric_scores=numeric_scores,
-            text_gradients=text_grads_list,
-            instruction_label="Prompt",
-            include_text_gradients=self.use_textual_feedback,
         )
         embedding = (
             self._embed_instructions(instructions=current_prompt.instruction)
@@ -355,11 +375,9 @@ class GPO(PromptAlgorithm):
                 cand_ns: Dict[str, List[NumericFeedback]] = {
                     task.task_name: fbs for task, fbs in cand_scores.items()
                 }
-                cand_element = TrajectoryElement(
+                cand_element = GPOTrajectoryElement(
                     instructions=cand.instruction,
                     numeric_scores=cand_ns,
-                    text_gradients=[],
-                    instruction_label="Prompt",
                 )
                 cand_embedding = (
                     self._embed_instructions(instructions=cand.instruction)
@@ -480,14 +498,21 @@ class GPOOptimizer(PromptOptimizer):
         embed_fn: Optional[Callable] = None,
         **kwargs: Any,
     ) -> str:
-        """Build GPO meta-prompt with trajectory and step-size scheduling.
+        """Build GPO meta-prompt following the paper's section order (Appendix F).
 
-        Paper-faithful mode (use_textual_feedback=False): the meta-prompt
-        contains only trajectory (prompt, score) pairs + current prompt
-        template + edit distance constraint.  No "gradient" section.
+        Paper structure:
+        1. Opening instruction
+        2. Trajectory: previous (instruction, score) pairs with ``---`` separators
+        3. "The current instructions are:" section (explicit anchor)
+        4. Task exemplars with success criterion
+        5. [Hybrid mode only] Gradient/improvement suggestions
+        6. Generation instruction referencing the exemplars
+        7. Edit distance constraint
+        8. JSON output format
 
-        Hybrid mode (use_textual_feedback=True): additionally includes
-        LLM-generated improvement suggestions.
+        The score range description is derived dynamically from the
+        ``Metric`` class used for loss computation via ``display_score_range``
+        and ``display_direction``.
         """
         if batch is None:
             raise ValueError("[GPOOptimizer] Missing required 'batch'")
@@ -504,6 +529,7 @@ class GPOOptimizer(PromptOptimizer):
             final_step_size=final_step_size,
         )
 
+        # --- Retrieve trajectory elements ---
         if trajectory_strategy == "relevance":
             if embed_fn is None:
                 raise ValueError(
@@ -529,10 +555,51 @@ class GPOOptimizer(PromptOptimizer):
 
         top_k_text: str = "\n---\n".join([str(e) for e in top_k_elements])
 
+        # --- Dynamic score range from Metric ---
+        if "loss_functions" not in kwargs:
+            raise ValueError(
+                f"[GPOOptimizer.create_meta_prompt] 'loss_functions' must be provided in kwargs. "
+                f"Received kwargs keys: {list(kwargs.keys())}"
+            )
+        loss_fns: Dict[str, Dict[str, Any]] = kwargs["loss_functions"]
+        score_range_desc: str = self._build_score_range_description(
+            tasks=tasks,
+            loss_functions=loss_fns,
+        )
+
+        # --- Current instructions section ---
+        current_instr_lines: List[str] = []
+        for task in tasks:
+            instr_text: str = current_prompt.instruction.get(
+                task.task_name, task.task_instruction
+            )
+            current_instr_lines.append(f"- {task.task_name}: {instr_text}")
+        current_instructions_text: str = "\n".join(current_instr_lines)
+
+        # --- Prompt template display (always shown, independent of exemplars) ---
+        template_section: str = (
+            "The current prompt template (with your instructions in the "
+            "## Instructions section) is:\n"
+            "---\n"
+            f"{current_prompt.render_for_optimizer().strip()}\n"
+            "---\n"
+        )
+
+        # --- Task exemplars ---
+        task_demos: List[DatasetSample] = (
+            task_demonstrations if task_demonstrations is not None else []
+        )
+        col_labels: Dict[str, str] = current_prompt.input_col_labels
+        demos_section: str = self._format_task_demonstrations(
+            demonstrations=task_demos,
+            tasks=tasks,
+            input_col_labels=col_labels,
+        )
+
+        # --- Gradient section (hybrid mode only) ---
         has_gradients: bool = use_textual_feedback and any(
             len(grad_list) > 0 for grad_list in gradients.values()
         )
-
         gradient_section: str = ""
         if has_gradients:
             gradient_text: str = self._format_gradients_for_meta_prompt(gradients)
@@ -544,37 +611,41 @@ Your primary goal is to incorporate the improvement suggestions above. You may m
 Preserve aspects that are working well, but remove or rewrite aspects that are causing errors.
 """
 
-        task_demos: List[DatasetSample] = (
-            task_demonstrations if task_demonstrations is not None else []
-        )
-        col_labels: Dict[str, str] = current_prompt.input_col_labels
-        demos_section: str = self._format_task_demonstrations(
-            demonstrations=task_demos,
-            tasks=tasks,
-            input_col_labels=col_labels,
-        )
-
+        # --- JSON output format ---
         example_instruction: str = ",\n".join(
             [
-                f'        "{task.task_name}": "Improved instruction for {task.task_name} based on all the things provided to you in this prompt."'
+                f'        "{task.task_name}": "improved instruction for {task.task_name}"'
                 for task in tasks
             ]
         )
 
-        meta_prompt: str = f"""Your task is to write improved instructions to replace the current Instructions in the prompt template below.
+        # --- Generation instruction (conditional on exemplars) ---
+        has_exemplars: bool = len(demos_section) > 0
+        if has_exemplars:
+            generation_instruction: str = (
+                "Carefully analyze the previous instructions and their scores, "
+                "and write new improved instructions to replace the Instructions "
+                "section in the task examples above."
+            )
+        else:
+            generation_instruction: str = (
+                "Carefully analyze the previous instructions and their scores, "
+                "and write new improved instructions."
+            )
 
-The task LLM receives the following prompt template (the Instructions section is what you are optimizing):
----
-{current_prompt.render_for_optimizer()}
----
+        meta_prompt: str = f"""Your task is to write improved instructions to replace the Instructions section in the prompt template.
 
-Below are the previous instructions with their scores.
+Below are the previous instructions with their scores. {score_range_desc}
 {top_k_text}
-{demos_section}{gradient_section}
-Carefully analyze the previous instructions and their scores, and write new improved instructions.
+
+The current instructions are:
+{current_instructions_text}
+
+{template_section}
+{demos_section}{gradient_section}{generation_instruction}
 You are allowed to change up to {max_word_changes} words in the current instructions for each task.
 
-Generate exactly ONE improved instruction set **as a single JSON dictionary only**. 
+Generate exactly ONE improved instruction set **as a single JSON dictionary only**.
 Do not include any text outside the JSON.
 
 The JSON structure should be:
@@ -619,19 +690,91 @@ The JSON structure should be:
     def _format_gradients_for_meta_prompt(
         self, gradients: Dict[Task, List[TextGradient]]
     ) -> str:
-        """Format gradients into readable text for meta-prompt.
-
-        Args:
-            gradients: Dict mapping tasks to their gradients
-
-        Returns:
-            Formatted string of gradients
-        """
+        """Format gradients into readable text for meta-prompt."""
         formatted: List[str] = []
         for task, grad_list in gradients.items():
             gtext: str = " ".join(g.gradient_text for g in grad_list)
             formatted.append(f"Task {task.task_name}: {gtext}")
         return "\n".join(formatted)
+
+    @staticmethod
+    def _build_score_range_description(
+        *,
+        tasks: List[Task],
+        loss_functions: Dict[str, Dict[str, Any]],
+    ) -> str:
+        """Build a dynamic score range description from the Metric registry.
+
+        Looks up the metric name for each task from ``loss_functions``
+        (which maps task_name -> config dict with a ``"metric"`` key),
+        resolves the ``Metric`` subclass, and reads ``display_score_range``
+        and ``display_direction``.
+
+        When all tasks share the same range and direction, produces a
+        single sentence.  Otherwise, lists per-task ranges.
+
+        Args:
+            tasks: List of tasks.
+            loss_functions: Per-task loss config dicts from
+                ``_get_algorithm_context``.
+
+        Returns:
+            Human-readable sentence for the meta-prompt.
+        """
+        ranges = set()
+        directions = set()
+        for task in tasks:
+            if task.task_name not in loss_functions:
+                raise ValueError(
+                    f"_build_score_range_description: task {task.task_name!r} not found "
+                    f"in loss_functions. Available: {list(loss_functions.keys())}"
+                )
+            task_config: Dict[str, Any] = loss_functions[task.task_name]
+            if "metric" not in task_config:
+                raise ValueError(
+                    f"_build_score_range_description: loss_functions[{task.task_name!r}] "
+                    f"must contain 'metric' key, but only found keys: {list(task_config.keys())}"
+                )
+            metric_name: str = task_config["metric"]
+            try:
+                metric_cls = Metric.get_subclass(metric_name)
+            except (KeyError, ValueError):
+                metric_cls = Metric.get_subclass("accuracy")
+            low, high = metric_cls.display_score_range
+            direction = metric_cls.display_direction
+            ranges.add((low, high))
+            directions.add(direction)
+
+        def _format_bound(val: float) -> str:
+            if val == float("inf"):
+                return "∞"
+            if val == float(int(val)):
+                return str(int(val))
+            return str(val)
+
+        if len(ranges) == 1 and len(directions) == 1:
+            low, high = ranges.pop()
+            direction = directions.pop()
+            return (
+                f"The score ranges from {_format_bound(low)} to "
+                f"{_format_bound(high)}, and {direction} scores indicate "
+                f"better quality."
+            )
+        parts: List[str] = []
+        for task in tasks:
+            task_config_2: Dict[str, Any] = loss_functions[task.task_name]
+            metric_name = task_config_2["metric"]
+            try:
+                metric_cls = Metric.get_subclass(metric_name)
+            except (KeyError, ValueError):
+                metric_cls = Metric.get_subclass("accuracy")
+            low, high = metric_cls.display_score_range
+            direction = metric_cls.display_direction
+            parts.append(
+                f"{task.task_name}: {_format_bound(low)}-{_format_bound(high)} "
+                f"({direction} is better)"
+            )
+        return "Score ranges: " + "; ".join(parts) + "."
 
     @staticmethod
     def _format_task_demonstrations(
@@ -640,34 +783,42 @@ The JSON structure should be:
         tasks: List[Task],
         input_col_labels: Dict[str, str],
     ) -> str:
-        """Format task demonstrations for the meta-prompt.
+        """Format task exemplars following the GPO paper (Appendix F).
 
-        Follows the GPO paper's format: shows (input, expected output) pairs so
-        the optimizer LLM understands how the prompt is applied to real data.
+        The phrasing defines the success criterion: output matches
+        expected output.  The prompt template is shown separately
+        (in ``create_meta_prompt``) so it's always visible even when
+        there are no exemplars.
+
         Returns an empty string when no demonstrations are available.
         """
         if len(demonstrations) == 0:
             return ""
 
         lines: List[str] = [
-            "The following exemplars show how the prompt is applied to real data. "
-            "The input is what the task LLM receives (after the prompt), and the "
-            "output is the expected correct answer.",
+            "The following exemplars show how the task LLM uses your "
+            "instructions. The task LLM receives the prompt template above "
+            "with input data filled in, and produces scores. The output is "
+            "correct if it matches the expected output.",
             "",
         ]
         for i, demo in enumerate(demonstrations, 1):
-            lines.append(f"Example {i}:")
+            lines.append(f"Exemplar {i}:")
             lines.append("  Input:")
             for col, val in demo.inputs.items():
-                label: str = input_col_labels.get(col, col)
+                if col not in input_col_labels:
+                    raise ValueError(
+                        f"GPO._format_task_demonstrations: column {col!r} has no label in "
+                        f"input_col_labels. Available: {list(input_col_labels.keys())}."
+                    )
+                label: str = input_col_labels[col]
                 lines.append(f"    {label}: {val}")
-            lines.append("  Expected output:")
             gt_parts: List[str] = []
             for task in tasks:
                 gt_val = demo.ground_truths.get(task.task_name)
                 if gt_val is not None:
                     gt_parts.append(f"{task.task_name}: {gt_val}")
-            lines.append(f"    {', '.join(gt_parts)}")
+            lines.append(f"  Expected output: {', '.join(gt_parts)}")
             lines.append("")
 
         return "\n".join(lines) + "\n"
@@ -737,7 +888,7 @@ class GPOGradientComputer(GradientComputer):
         GPOOptimizer checks ``has_llm_gradients`` and omits the gradient
         section when all gradients have ``gradient_prompt is None``).
 
-        Score formatting uses ``NumericFeedback.to_score_str()`` which
+        Score formatting uses ``NumericFeedback.display_score()`` which
         delegates to the ``Metric`` instance's ``decimals`` setting.  GPO
         injects ``decimals=0`` via ``_build_loss_fn_config``, producing
         integer-rounded 0-100 scores consistent with the trajectory.
@@ -747,7 +898,7 @@ class GPOGradientComputer(GradientComputer):
             scores: List[str] = []
             for fb in feedback_list:
                 if isinstance(fb, NumericFeedback):
-                    scores.append(f"{fb.metric_name}: {fb.to_score_str()}")
+                    scores.append(f"{fb.metric_name}: {fb.display_score()}")
 
             if len(scores) > 0:
                 gradient: TextGradient = TextGradient(

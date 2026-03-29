@@ -524,7 +524,12 @@ class TextGradOptimizer(PromptOptimizer):
         all_new_instructions: Dict[str, str] = {}
 
         for task in tasks:
-            task_gradients: List[TextGradient] = gradients.get(task, [])
+            if task not in gradients:
+                raise ValueError(
+                    f"TextGrad.create_meta_prompt: task {task.task_name!r} not found in "
+                    f"gradients dict. Available: {[t.task_name for t in gradients.keys()]}."
+                )
+            task_gradients: List[TextGradient] = gradients[task]
             meta_prompt: str = self._create_single_task_meta_prompt(
                 gradients=task_gradients,
                 task=task,
@@ -596,9 +601,13 @@ class TextGradOptimizer(PromptOptimizer):
         only that task's gradients in <FEEDBACK>, and shows the full context.
         """
         current_instructions: Dict[str, str] = current_prompt.instruction
-        current_instr: str = current_instructions.get(
-            task.task_name, task.task_instruction
-        )
+        if task.task_name not in current_instructions:
+            raise ValueError(
+                f"TextGrad._create_single_task_meta_prompt: task {task.task_name!r} "
+                f"not found in current_prompt.instruction. "
+                f"Available: {list(current_instructions.keys())}."
+            )
+        current_instr: str = current_instructions[task.task_name]
 
         gradient_text: str = "\n".join(f"  - {g.gradient_text}" for g in gradients)
 
@@ -659,7 +668,7 @@ Output ONLY the improved instruction text for '{task.task_name}'. Do not include
         current_instructions: Dict[str, str] = current_prompt.instruction
         current_instructions_text: str = "\n".join(
             [
-                f'  "{task.task_name}": "{current_instructions.get(task.task_name, task.task_instruction)}"'
+                f'  "{task.task_name}": "{current_instructions[task.task_name]}"'
                 for task in tasks
             ]
         )
@@ -793,7 +802,7 @@ The JSON structure should be:
 
             lines.append("<LM_INPUT>")
             for col, val in gt.inputs.items():
-                label = input_col_labels.get(col, col)
+                label = input_col_labels[col]
                 text = str(val)
                 lines.append(f"{label}: {text}")
             lines.append("</LM_INPUT>")
@@ -801,7 +810,12 @@ The JSON structure should be:
 
             lines.append("<LM_OUTPUT>")
             if task_name_filter is not None:
-                val = pred.task_outputs.get(task_name_filter, "N/A")
+                if task_name_filter not in pred.task_outputs:
+                    raise ValueError(
+                        f"TextGrad: task_name_filter={task_name_filter!r} not found in "
+                        f"pred.task_outputs. Available: {list(pred.task_outputs.keys())}."
+                    )
+                val = pred.task_outputs[task_name_filter]
                 lines.append(f"{task_name_filter}: {val}")
             else:
                 for task_name, val in pred.task_outputs.items():
@@ -1127,13 +1141,13 @@ class TextGradGradientComputer(GradientComputer):
                 if gt_obj is not None:
                     prompt += "<LM_INPUT>\n"
                     for col, val in gt_obj.inputs.items():
-                        label = input_col_labels.get(col, col)
+                        label = input_col_labels[col]
                         text = str(val)
                         prompt += f"{label}: {text}\n"
                     prompt += "</LM_INPUT>\n\n"
 
                 if pred_obj is not None:
-                    pred_val = pred_obj.task_outputs.get(task.task_name, "N/A")
+                    pred_val = pred_obj.task_outputs[task.task_name]
                     prompt += (
                         f"<LM_OUTPUT>\n{task.task_name}: {pred_val}\n</LM_OUTPUT>\n\n"
                     )
@@ -1206,7 +1220,7 @@ class TextGradGradientComputer(GradientComputer):
                 if gt_obj is not None:
                     prompt += "<LM_INPUT>\n"
                     for col, val in gt_obj.inputs.items():
-                        label = input_col_labels.get(col, col)
+                        label = input_col_labels[col]
                         text = str(val)
                         prompt += f"{label}: {text}\n"
                     prompt += "</LM_INPUT>\n\n"
@@ -1498,12 +1512,12 @@ class TextGradLossComputer(LossComputer):
             prompt += "--- Instance ---\n"
 
             for col, val in gt.inputs.items():
-                label: str = input_col_labels.get(col, col)
+                label: str = input_col_labels[col]
                 text: str = str(val)
                 prompt += f"{label}: {text}\n"
 
-            pred_val: str = pred.task_outputs.get(task.task_name, "N/A")
-            gt_val: str = gt.ground_truths.get(task.task_name, "N/A")
+            pred_val: str = pred.task_outputs[task.task_name]
+            gt_val: str = gt.ground_truths[task.task_name]
             prompt += f"\nModel Prediction ({task.task_name}): {pred_val}\n"
             prompt += f"Ground Truth ({task.task_name}): {gt_val}\n"
             prompt += "---\n\n"
@@ -1543,18 +1557,18 @@ class TextGradLossComputer(LossComputer):
             prompt += "--- Instance ---\n"
 
             for col, val in gt.inputs.items():
-                label = input_col_labels.get(col, col)
+                label = input_col_labels[col]
                 text = str(val)
                 prompt += f"{label}: {text}\n"
 
             prompt += "\nModel Predictions:\n"
             for task in tasks:
-                pred_val = pred.task_outputs.get(task.task_name, "N/A")
+                pred_val = pred.task_outputs[task.task_name]
                 prompt += f"  {task.task_name}: {pred_val}\n"
 
             prompt += "\nGround Truths:\n"
             for task in tasks:
-                gt_val = gt.ground_truths.get(task.task_name, "N/A")
+                gt_val = gt.ground_truths[task.task_name]
                 prompt += f"  {task.task_name}: {gt_val}\n"
 
             prompt += "---\n\n"

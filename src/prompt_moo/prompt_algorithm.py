@@ -939,9 +939,12 @@ class PromptAlgorithm(Typed, Registry, ABC):
         )
 
         force_numeric_context: Dict[str, Any] = dict(algorithm_context)
-        loss_fns: Dict[str, Dict[str, Any]] = force_numeric_context.get(
-            "loss_functions", {}
-        )
+        if "loss_functions" not in force_numeric_context:
+            raise ValueError(
+                f"algorithm_context must contain 'loss_functions', "
+                f"but only found keys: {list(force_numeric_context.keys())}."
+            )
+        loss_fns: Dict[str, Dict[str, Any]] = force_numeric_context["loss_functions"]
         numeric_only_loss_fns: Dict[str, Dict[str, Any]] = {
             k: {**v, "use_textual": False} for k, v in loss_fns.items()
         }

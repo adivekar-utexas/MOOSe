@@ -16,67 +16,56 @@ Key Components:
 """
 
 # Base algorithm class
-from .prompt_algorithm import PromptAlgorithm
-
 # Concrete algorithm classes + their co-located components
 from .algorithm import (
     GPO,
     OPRO,
     PE2,
     TextGrad,
-    GPOGradientComputer,
-    GPOOptimizer,
-    OPROGradientComputer,
-    OPROOptimizer,
-    PE2GradientComputer,
-    PE2LossComputer,
-    PE2Optimizer,
-    TextGradGradientComputer,
-    TextGradLossComputer,
-    TextGradOptimizer,
 )
 
 # Configuration
 from .config import PromptMOOConfig, PromptMOODefaults, promptmoo_config, temp_config
 
+# Supporting modules
+from .data_input import Dataset
+
 # Data structures
 from .data_structures import (
+    AlgoMetricSeries,
     Batch,
     CombinedFeedback,
     DatasetSample,
+    ExptMetricReport,
     NumericFeedback,
     OptimizerResult,
     PredictionResult,
+    StepMetricResult,
     Task,
     TextGradient,
     TextualFeedback,
-    AlgoMetricSeries,
-    ExptMetricReport,
-    StepMetricResult,
-)
-
-# Pipeline base classes and shared implementations
-from .task_predictor import StandardTaskPredictor, TaskPredictor
-from .loss_computer import (
-    LossComputer,
-    TaskLevelLossComputer,
 )
 from .gradient_computer import (
     GradientComputer,
     StandardGradientComputer,
 )
+from .loss_computer import (
+    LossComputer,
+    TaskLevelLossComputer,
+)
+from .metrics import F1, LCE, Accuracy, Metric, Precision, Recall
+from .observability import ObservabilityManager
+from .prompt_algorithm import PromptAlgorithm
 from .prompt_optimizer import (
     LLMBasedOptimizer,
     PromptOptimizer,
 )
-
-# Supporting modules
-from .data_input import Dataset
-from .metrics import Accuracy, F1, LCE, Metric, Precision, Recall
 from .prompt_template import PromptTemplate
-from .task_output_spec import TaskOutputSpec
-from .observability import ObservabilityManager
 from .prompt_trajectory import PromptTrajectory, TrajectoryElement
+from .task_output_spec import TaskOutputSpec
+
+# Pipeline base classes and shared implementations
+from .task_predictor import StandardTaskPredictor, TaskPredictor
 
 __all__ = [
     # Algorithms
@@ -109,17 +98,6 @@ __all__ = [
     "StandardGradientComputer",
     "PromptOptimizer",
     "LLMBasedOptimizer",
-    # Algorithm-specific pipeline components
-    "OPROGradientComputer",
-    "OPROOptimizer",
-    "GPOGradientComputer",
-    "GPOOptimizer",
-    "TextGradLossComputer",
-    "TextGradGradientComputer",
-    "TextGradOptimizer",
-    "PE2LossComputer",
-    "PE2GradientComputer",
-    "PE2Optimizer",
     # Supporting
     "Dataset",
     "Metric",
@@ -132,6 +110,7 @@ __all__ = [
     "ObservabilityManager",
     "PromptTrajectory",
     "TrajectoryElement",
+    "TaskOutputSpec",
 ]
 
 # Resolve deferred forward references now that all types are defined.

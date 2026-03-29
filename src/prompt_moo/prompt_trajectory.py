@@ -1,11 +1,11 @@
 """
 Prompt Trajectory: Tracks optimization history for algorithms like OPRO and GPO.
 
-Each trajectory element stores the prompt instructions, the ``NumericFeedback``
-objects that scored them (carrying their own ``optimization_direction``), and
-optional LLM-generated textual gradients.  The ``PromptTrajectory`` container
-maintains a heap ranked by a direction-aware, optionally task-weighted metric
-derived from the stored feedbacks.
+Each trajectory element stores the prompt instructions and the
+``NumericFeedback`` objects that scored them (carrying their own
+``optimization_direction``).  The ``PromptTrajectory`` container
+maintains a heap ranked by a direction-aware, optionally task-weighted
+metric derived from the stored feedbacks.
 
 GPO's paper-faithful mode stores the **full** unbounded history (``k=None``)
 and retrieves the ``k`` most semantically similar entries at query time via
@@ -13,10 +13,11 @@ and retrieves the ``k`` most semantically similar entries at query time via
 """
 
 import heapq
-from typing import Any, Dict, List, Literal, Optional, Tuple, Union
+from abc import ABC, abstractmethod
+from typing import Any, Dict, List, Literal, Optional, Set, Tuple, Union
 
 import numpy as np
-from morphic import Typed, validate
+from morphic import Registry, Typed, validate
 from pydantic import PrivateAttr, conint
 
 from .data_structures import NumericFeedback
@@ -36,14 +37,13 @@ def _instructions_to_text(instructions: Union[str, Dict[str, str]]) -> str:
     )
 
 
-class TrajectoryElement(Typed):
+class TrajectoryElement(Typed, Registry, ABC):
     """A single point in the optimization trajectory.
 
-    Stores the prompt instructions, their numeric scores, and optional
-    textual gradients.  The ``instruction_label`` and
-    ``include_text_gradients`` fields control how ``__str__`` renders
-    the element for inclusion in optimizer meta-prompts, so algorithm-
-    specific subclasses are not needed.
+    Abstract base class — algorithm-specific subclasses
+    (``OPROTrajectoryElement``, ``GPOTrajectoryElement``) must implement
+    ``__str__`` to render the element in the format expected by their
+    optimizer's meta-prompt.
 
     Attributes:
         instructions: The prompt instructions used at this trajectory step.
@@ -51,23 +51,22 @@ class TrajectoryElement(Typed):
         numeric_scores: Per-task numeric feedback objects.  Each
             ``NumericFeedback`` carries its own ``optimization_direction``,
             so the trajectory never needs to guess which way is "better".
-        text_gradients: LLM-generated textual improvement suggestions.
-            Empty for algorithms that don't produce them (OPRO, paper-
-            faithful GPO).  Populated in GPO hybrid mode.
-        instruction_label: The word used before each instruction in the
-            ``__str__`` output.  OPRO uses ``"Instruction"`` (matching its
-            paper's ``text: .../score: N`` format); GPO uses ``"Prompt"``
-            (matching Appendix F).
-        include_text_gradients: Whether ``__str__`` renders the
-            ``text_gradients`` block.  ``False`` by default; set ``True``
-            for GPO hybrid mode.
     """
+
+    _allow_subclass_override = True
 
     instructions: Union[str, Dict[str, str]]
     numeric_scores: Dict[str, List[NumericFeedback]]
-    text_gradients: List[str]
-    instruction_label: str = "Instruction"
-    include_text_gradients: bool = False
+
+    @abstractmethod
+    def __str__(self) -> str:
+        """Render for inclusion in optimizer meta-prompts.
+
+        Subclasses must implement this to match their paper's trajectory
+        format (e.g. OPRO uses ``Instruction: .../Score: N``, GPO uses
+        ``Prompt: .../Score: N``).
+        """
+        pass
 
     @validate
     def ranking_key(
@@ -110,7 +109,14 @@ class TrajectoryElement(Typed):
         for metric_name in metric_priority:
             weighted_sum = 0.0
             for task_name, feedbacks in self.numeric_scores.items():
-                w = weights.get(task_name, 0.0)
+                if task_name not in weights:
+                    raise ValueError(
+                        f"PromptTrajectoryEntry.sort_key: task {task_name!r} is present in "
+                        f"numeric_scores but has no weight in task_weights. "
+                        f"Provided weights for: {list(weights.keys())}. "
+                        f"Tasks in numeric_scores: {list(self.numeric_scores.keys())}."
+                    )
+                w = weights[task_name]
                 matching = [fb for fb in feedbacks if fb.metric_name == metric_name]
                 if len(matching) > 0:
                     avg = sum(fb.normalized_score for fb in matching) / len(matching)
@@ -118,47 +124,6 @@ class TrajectoryElement(Typed):
             key_parts.append(weighted_sum)
 
         return tuple(key_parts)
-
-    def __str__(self) -> str:
-        """Render for inclusion in optimizer meta-prompts.
-
-        The format is controlled by ``instruction_label`` and
-        ``include_text_gradients``.  Single-task elements render as::
-
-            {label}: {instruction}
-            Score: {score}
-
-        Multi-task elements render as::
-
-            task1:
-            - {label}: {instruction}
-            - Score: {score}
-            task2:
-            - {label}: {instruction}
-            - Score: {score}
-        """
-        label = self.instruction_label
-        lines = []
-
-        if isinstance(self.instructions, str):
-            lines.append(f"{label}: {self.instructions}")
-            for task_name, feedbacks in self.numeric_scores.items():
-                for fb in feedbacks:
-                    lines.append(f"Score: {fb.to_score_str()}")
-        else:
-            for task_name, instruction_text in self.instructions.items():
-                lines.append(f"{task_name}:")
-                lines.append(f"- {label}: {instruction_text}")
-                if task_name in self.numeric_scores:
-                    for fb in self.numeric_scores[task_name]:
-                        lines.append(f"- Score: {fb.to_score_str()}")
-
-        if self.include_text_gradients and len(self.text_gradients) > 0:
-            lines.append(f"Textual Gradients ({len(self.text_gradients)}):")
-            for idx, grad in enumerate(self.text_gradients, 1):
-                lines.append(f"  {idx}. {grad}")
-
-        return "\n".join(lines)
 
     def __lt__(self, other: "TrajectoryElement") -> bool:
         raise NotImplementedError(
@@ -264,10 +229,10 @@ class PromptTrajectory(Typed):
                 to work.  When ``None``, similarity retrieval will skip
                 this element.
         """
-        found_metrics = {
+        found_metrics: Set = {
             fb.metric_name for fbs in element.numeric_scores.values() for fb in fbs
         }
-        missing = set(self.metric_priority) - found_metrics
+        missing: Set = set(self.metric_priority) - found_metrics
         if len(missing) > 0 and len(found_metrics) > 0:
             raise ValueError(
                 f"metric_priority references metrics {sorted(missing)} "
@@ -275,7 +240,7 @@ class PromptTrajectory(Typed):
                 f"Set metric_priority to match the metrics your loss computer produces."
             )
 
-        key = self._ranking_key(element)
+        key: Tuple[float, ...] = self._ranking_key(element)
         self._push_counter += 1
         push_id = self._push_counter
         heapq.heappush(self._heap, (key, push_id, element))
@@ -363,14 +328,16 @@ class PromptTrajectory(Typed):
         return len(self._heap)
 
     def to_serializable_list(
-        self, *, limit: Optional[int] = None
+        self,
+        *,
+        limit: Optional[int] = None,
     ) -> List[Dict[str, Any]]:
         """Serialize trajectory elements for observability logging.
 
         Each element is converted to a plain dict with ``instructions``,
-        ``numeric_scores`` (model_dumped), ``text_gradients``, and
-        ``ranking_key``.  The algorithm calls this and passes the result
-        to ``observer.record()`` — the observer never touches trajectory
+        ``numeric_scores`` (model_dumped), and ``ranking_key``.  The
+        algorithm calls this and passes the result to
+        ``observer.record()`` — the observer never touches trajectory
         internals.
 
         Args:
@@ -386,7 +353,6 @@ class PromptTrajectory(Typed):
                     task_name: [fb.model_dump() for fb in feedbacks]
                     for task_name, feedbacks in elem.numeric_scores.items()
                 },
-                "text_gradients": elem.text_gradients,
                 "ranking_key": list(self._ranking_key(elem)),
             }
             for elem in self.get_topk(limit=limit)

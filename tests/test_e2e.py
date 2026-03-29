@@ -375,7 +375,7 @@ class TestTaskPredictorE2E:
             samples = [
                 DatasetSample(
                     sample_id=f"e2e_s{i}",
-                    inputs={"summary": text, "source": "Test source document."},
+                    inputs={"machine_summary": text, "text": "Test source document."},
                     ground_truths={"fluency": gt},
                 )
                 for i, (text, gt) in enumerate(

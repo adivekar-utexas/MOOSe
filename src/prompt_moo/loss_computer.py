@@ -197,7 +197,7 @@ class TaskLevelLossComputer(LossComputer):
                     feedbacks.append(numeric)
 
             # Optionally compute textual feedback via LLM (batched)
-            if llm_pool is not None and loss_fn_config.get("use_textual", False):
+            if llm_pool is not None and loss_fn_config.get("use_textual") is True:
                 # Build all prompts first
                 prompts: List[str] = []
                 for pred_batch, gt_batch in task_batches:
@@ -270,7 +270,13 @@ class TaskLevelLossComputer(LossComputer):
         Returns:
             NumericFeedback object, or None if no valid pairs found.
         """
-        metric_name: str = loss_fn_config.get("metric", "accuracy")
+        if "metric" not in loss_fn_config:
+            raise ValueError(
+                f"{self.__class__.__name__}._compute_numeric_loss: "
+                f"loss_fn_config must contain 'metric' key, "
+                f"but only found keys: {list(loss_fn_config.keys())}."
+            )
+        metric_name: str = loss_fn_config["metric"]
 
         try:
             metric_cls: Type[Metric] = Metric.get_subclass(metric_name)
@@ -300,10 +306,7 @@ class TaskLevelLossComputer(LossComputer):
             value: float = metric_cls.compute(
                 y_true=y_true, y_pred=y_pred, **metric_kwargs
             )
-            constructor_kwargs: Dict[str, Any] = {
-                k: v for k, v in metric_kwargs.items() if k in metric_cls.model_fields
-            }
-            metric_instance: Metric = metric_cls(value=value, **constructor_kwargs)
+            metric_instance: Metric = metric_cls(value=value, **metric_kwargs)
             sample_ids: List[str] = [p.sample_id for p in predictions]
             return NumericFeedback(
                 task_name=task.task_name,
