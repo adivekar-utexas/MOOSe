@@ -500,6 +500,7 @@ class GPOOptimizer(PromptOptimizer):
         top_k_retrieve: int,
         trajectory_strategy: str,
         embed_fn: Optional[Callable] = None,
+        loss_functions: Dict[str, Dict[str, Any]],
         **kwargs: Any,
     ) -> str:
         """Build GPO meta-prompt following the paper's source code structure.
@@ -561,15 +562,9 @@ class GPOOptimizer(PromptOptimizer):
         top_k_text: str = "\n\n".join([str(e) for e in top_k_elements])
 
         # --- Dynamic score range from Metric ---
-        if "loss_functions" not in kwargs:
-            raise ValueError(
-                f"[GPOOptimizer.create_meta_prompt] 'loss_functions' must be provided in kwargs. "
-                f"Received kwargs keys: {list(kwargs.keys())}"
-            )
-        loss_fns: Dict[str, Dict[str, Any]] = kwargs["loss_functions"]
         score_range_desc: str = self._build_score_range_description(
             tasks=tasks,
-            loss_functions=loss_fns,
+            loss_functions=loss_functions,
         )
 
         # --- Placeholder names for each task ---
@@ -885,7 +880,7 @@ class GPOGradientComputer(GradientComputer):
         gradient_batch_size: int,
         verbosity: int = 1,
         *,
-        use_textual_feedback: bool = False,
+        use_textual_feedback: bool,
         predictions: Optional[List[PredictionResult]] = None,
         ground_truths: Optional[List[DatasetSample]] = None,
         input_col_labels: Optional[Dict[str, str]] = None,

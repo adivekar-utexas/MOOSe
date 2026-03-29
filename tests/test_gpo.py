@@ -997,6 +997,10 @@ class TestGPOOptimizerValidation:
                 initial_step_size=25,
                 final_step_size=5,
                 top_k_retrieve=7,
+                loss_functions={
+                    "fluency": {"metric": "accuracy", "use_textual": False, "decimals": 0},
+                    "consistency": {"metric": "accuracy", "use_textual": False, "decimals": 0},
+                },
             )
 
     def test_missing_trajectory_raises(self):
@@ -1016,6 +1020,10 @@ class TestGPOOptimizerValidation:
                 initial_step_size=25,
                 final_step_size=5,
                 top_k_retrieve=7,
+                loss_functions={
+                    "fluency": {"metric": "accuracy", "use_textual": False, "decimals": 0},
+                    "consistency": {"metric": "accuracy", "use_textual": False, "decimals": 0},
+                },
             )
 
     def test_invalid_trajectory_strategy_raises(self):
@@ -1037,6 +1045,10 @@ class TestGPOOptimizerValidation:
                 final_step_size=5,
                 top_k_retrieve=7,
                 use_textual_feedback=False,
+                loss_functions={
+                    "fluency": {"metric": "accuracy", "use_textual": False, "decimals": 0},
+                    "consistency": {"metric": "accuracy", "use_textual": False, "decimals": 0},
+                },
             )
 
 
