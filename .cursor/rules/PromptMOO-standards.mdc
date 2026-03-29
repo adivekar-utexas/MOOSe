@@ -30,9 +30,11 @@ LLMs trained on public codebases reflexively produce backward-compatibility scaf
 
 LLM coding assistants are the primary source of silent-default code. They are trained on web application code where `.get(key, default)` is a reasonable defensive pattern — web apps must not crash on a single bad request. In a research/optimization codebase, the opposite is true: **the system MUST crash on bad configuration** so the developer fixes it before results are generated.
 
-#### The `.get(key, default)` Anti-Pattern
+#### The `.get(key, default)` Anti-Pattern (HIGH SEVERITY ISSUE — Not a Style Issue)
 
 **Never use `dict.get(key, hardcoded_default)` when the key is expected to exist.** This is the most common form of silent default. It tells the reader "this key might be absent, and that's fine." If the key *should* be present, its absence is a bug — and `.get()` with a fallback hides that bug.
+
+**Severity: HIGH.** LLM coding assistants systematically underrate the severity of `.get()` violations, categorizing them as "cosmetic" or "low priority." They are not. In a prompt optimization pipeline, a `.get()` that silently substitutes a wrong value corrupts the meta-prompt, the trajectory, or the evaluation metric — all of which directly degrade optimization results. **Every `.get(key, default)` where the key is expected to exist is a potential silent-corruption bug and must be treated as HIGH priority, not low.** The same applies to `getattr(obj, attr, default)`, `hasattr()` + branch, and `try/except: return fallback` — see the Silent-Default Family table below.
 
 **The decision rule:** ask "if this key is missing, is that a valid state or a bug?"
 - **Valid state** (sparse data where absence is meaningful) → `.get(key)` returning `None`, with explicit handling of the `None` case
@@ -116,6 +118,7 @@ if task_name not in loss_functions:
 - **`@validate`** is the automated version: Pydantic produces feedback-driven `ValidationError` messages.
 - **Exhaustive dispatch with raising `else`** catches unhandled values at dispatch time.
 - **Never Hide Known Parameters in `**kwargs`** prevents silent `None` from `.get()`.
+- **Never Duplicate Caller-Supplied Values as Parameter Defaults** prevents dead-code defaults from masking broken call chains.
 - **Morphic `Typed` fields** replace `dict` access with validated attribute access — `.get()` is impossible on a Typed instance.
 
 #### The Silent-Default Family (All Variants)
@@ -130,6 +133,8 @@ if task_name not in loss_functions:
 | `os.environ.get(key, default)` | Missing env var → silently substituted | `os.environ[key]` (KeyError) or check-and-raise with feedback |
 | `try: ... except (KeyError, AttributeError): return fallback` | Missing key/attr → silently swallowed and replaced | Let the exception propagate; catch only at application boundaries |
 | `kwargs.get("name", default)` | Known parameter hidden in `**kwargs` → silently `None` | Promote to explicit kwarg (see **Never Hide Known Parameters** below) |
+| `def f(x: int = 25)` when caller always passes `x` | Redundant default masks broken call chain → silently uses wrong value | Remove the default; make the parameter mandatory (see **Never Duplicate Caller-Supplied Values** below) |
+| `x if x is not None else 50` (inline magic number) | Inline fallback duplicates a class default → silently diverges when class changes | Make the parameter mandatory; no inline fallback needed |
 
 **`getattr(obj, attr, default)` — the attribute version of `.get()`:**
 
@@ -909,6 +914,120 @@ def compute(
 **The rule is simple:** if you are writing `kwargs.get("some_name")` and `some_name` is a string literal you typed yourself, that parameter MUST be promoted to an explicit function parameter. `**kwargs` is for truly unknown, pass-through parameters (e.g., forwarding to a parent class or a third-party library). It is never a substitute for declaring your interface.
 
 **Corollary — `**kwargs` in an abstract method signature:** When a base class defines `def compute(self, ..., **kwargs)` and every subclass does `kwargs.get("predictions")`, the base class signature is wrong. Add `predictions: Optional[List[PredictionResult]] = None` to the base class and all subclasses. The `**kwargs` should only carry genuinely algorithm-specific extensions that differ across subclasses and cannot be enumerated on the base.
+
+### Never Duplicate Caller-Supplied Values as Parameter Defaults (CRITICAL)
+
+**When a parameter is always supplied by the caller, it MUST NOT have a default value on the receiving function.** A default on a parameter that the caller always passes is dead code that silently masks a broken call chain. If the caller stops passing the value (due to a refactoring bug, a missing context key, or a dict-splatting error), the function falls back to the hard-coded default instead of crashing. The developer never learns that the value they configured on the class is not reaching the function.
+
+**This is the function-signature equivalent of `.get(key, default)`.** The `.get()` anti-pattern invents a fallback value when a dict key is missing. A redundant parameter default invents a fallback value when a caller forgets to pass an argument. Both hide the same bug: a value that should be present is absent, and the program continues with wrong data instead of crashing.
+
+**Why LLMs produce this pattern:** LLM coding assistants generate parameter defaults reflexively because they cannot see the call chain. When an LLM writes `def create_meta_prompt(self, *, warmup_steps: int = 0, ...)`, it does not know that `warmup_steps` is always passed from `_get_algorithm_context()`. The LLM adds a default "just in case," which is exactly the defensive-coding instinct that produces `.get(key, default)` in dicts. The result is the same: a silent fallback that masks bugs.
+
+**The decision rule:** ask **"Does every caller always pass this argument?"**
+- **Yes** (the value comes from a class field, a context dict, or an explicit call site) → **no default**. Remove it. If the caller ever fails to pass it, the function must crash with `TypeError: missing required keyword argument`.
+- **No** (some callers genuinely omit the argument, and `None`/a sentinel is a valid state) → a default is appropriate.
+
+**Three forms of this anti-pattern:**
+
+#### Form 1: Parameter default duplicates a class field (most dangerous)
+
+The algorithm class declares the value as a field. A context-building method reads the field and passes it to a component method. The component method also has a hard-coded default that duplicates the class field's default. If the context-builder is refactored and stops passing the key, the component silently uses its own default instead of crashing.
+
+❌ Bad (component method has redundant defaults that duplicate class fields):
+```python
+class GPO(PromptAlgorithm):
+    warmup_steps: int = 0
+    initial_step_size: int = 25
+    k: int = 7
+
+    def _get_algorithm_context(self, step: int, ...) -> Dict[str, Any]:
+        return {
+            "warmup_steps": self.warmup_steps,
+            "initial_step_size": self.initial_step_size,
+            "top_k_retrieve": self.k,
+            ...
+        }
+
+class GPOOptimizer(PromptOptimizer):
+    def create_meta_prompt(
+        self,
+        *,
+        warmup_steps: int = 0,          # ❌ Duplicates GPO.warmup_steps
+        initial_step_size: int = 25,     # ❌ Duplicates GPO.initial_step_size
+        top_k_retrieve: int = 7,         # ❌ Duplicates GPO.k
+        ...
+    ) -> str:
+        ...
+```
+
+**Why this is dangerous:** If someone refactors `_get_algorithm_context` and accidentally removes `warmup_steps` from the dict, `create_meta_prompt` silently uses `warmup_steps=0` instead of crashing. The researcher runs an experiment with `GPO(warmup_steps=10)`, the value never reaches the meta-prompt, and the results are wrong. No error, no warning, no crash. Days of debugging later, someone discovers the context dict was missing a key.
+
+✅ Good (no defaults on always-supplied parameters — crash immediately if missing):
+```python
+class GPOOptimizer(PromptOptimizer):
+    def create_meta_prompt(
+        self,
+        *,
+        warmup_steps: int,          # No default — caller MUST pass it
+        initial_step_size: int,     # No default — caller MUST pass it
+        top_k_retrieve: int,        # No default — caller MUST pass it
+        ...
+    ) -> str:
+        ...
+```
+
+Now if `_get_algorithm_context` stops passing `warmup_steps`, the call fails immediately with `TypeError: create_meta_prompt() missing required keyword argument: 'warmup_steps'`. The developer sees the exact parameter name, fixes the context dict, and moves on. Thirty seconds, not thirty hours.
+
+#### Form 2: Inline magic number duplicates a class default (silent divergence)
+
+A method body contains a hard-coded fallback that duplicates a class-level default. If the class default changes, the inline fallback silently diverges.
+
+❌ Bad (inline magic number duplicates class default):
+```python
+class PE2(PromptAlgorithm):
+    max_prompt_tokens: int = 50
+
+class PE2Optimizer(PromptOptimizer):
+    def create_meta_prompt(self, *, max_prompt_tokens: Optional[int] = None, ...) -> str:
+        resolved: int = max_prompt_tokens if max_prompt_tokens is not None else 50  # ❌ Magic 50
+```
+
+**Why this is dangerous:** If `PE2.max_prompt_tokens` changes to `100`, the inline `50` does not update. The parameter arrives as `100` from the context dict in the training loop, so the bug is invisible there. But if a test calls `create_meta_prompt()` without passing `max_prompt_tokens`, it silently uses `50` instead of `100`. Two different behaviors depending on how the function is called, with no error in either case.
+
+✅ Good (make the parameter mandatory — no fallback needed):
+```python
+class PE2Optimizer(PromptOptimizer):
+    def create_meta_prompt(self, *, max_prompt_tokens: int, ...) -> str:
+        # No fallback. Caller must pass the value.
+```
+
+#### Form 3: Base class default propagated to all subclasses (interface-level silent default)
+
+A base class abstract method declares a parameter with a default. Every subclass inherits the default. The training loop always passes the value. The default exists only because the base class was written before the call chain was finalized, and nobody removed it.
+
+❌ Bad (base class default propagates to every subclass):
+```python
+class GradientComputer(Typed, Registry, ABC):
+    @abstractmethod
+    def compute(self, ..., use_textual_feedback: bool = False, ...) -> ...: ...
+
+class GPOGradientComputer(GradientComputer):
+    def compute(self, ..., use_textual_feedback: bool = False, ...) -> ...:  # ❌ Inherited default
+        ...
+```
+
+✅ Good (mandatory on base, no default on subclass):
+```python
+class GradientComputer(Typed, Registry, ABC):
+    @abstractmethod
+    def compute(self, ..., use_textual_feedback: bool, ...) -> ...: ...
+
+class GPOGradientComputer(GradientComputer):
+    def compute(self, ..., use_textual_feedback: bool, ...) -> ...:
+        ...
+```
+
+**The test for this pattern in code review:** For every parameter with a default value, ask: "Is there a code path where this default actually activates in production?" If the answer is "no, the caller always passes it," remove the default. If the answer is "only in tests," that is still "no" — fix the tests to pass the value explicitly. Tests that rely on silent defaults are tests that do not test the real call chain.
 
 ### LLM Integration
 - Use `retry_until` validators for LLM calls that require parsing
