@@ -109,7 +109,7 @@ class TextGrad(PromptAlgorithm):
     # not regress.  This prevents the cascading-failure mode where a bad
     # update compounds across steps (TextGrad has no trajectory safety net).
     validation_gate_samples: conint(ge=1) = 100
-    validation_metric: str# Metric registry name, e.g. "accuracy", "f1", "lce"
+    validation_metric: str  # Metric registry name, e.g. "accuracy", "f1", "lce"
 
     _validation_metric_cls: Optional[Type[Metric]] = PrivateAttr(default=None)
     _current_validation_score: Optional[float] = PrivateAttr(default=None)
@@ -289,10 +289,13 @@ class TextGrad(PromptAlgorithm):
         """
         train_data: pd.DataFrame = dataset.train()
         shuffled: pd.DataFrame = train_data.sample(
-            frac=1, random_state=42,
+            frac=1,
+            random_state=42,
         ).reset_index(drop=True)
         n_validation: int = min(self.validation_gate_samples, len(shuffled))
-        validation_rows: pd.DataFrame = shuffled.tail(n_validation).reset_index(drop=True)
+        validation_rows: pd.DataFrame = shuffled.tail(n_validation).reset_index(
+            drop=True
+        )
 
         full_batch: Batch = self._sample_batch(
             data=validation_rows,
@@ -1187,9 +1190,7 @@ class TextGradGradientComputer(GradientComputer):
                 prompt += "</LM_INPUT>\n\n"
 
                 pred_val: str = str(pred_obj.task_outputs[task.task_name])
-                prompt += (
-                    f"<LM_OUTPUT>\n{task.task_name}: {pred_val}\n</LM_OUTPUT>\n\n"
-                )
+                prompt += f"<LM_OUTPUT>\n{task.task_name}: {pred_val}\n</LM_OUTPUT>\n\n"
 
             prompt += (
                 f"<OBJECTIVE_FUNCTION>\n{fb.feedback_text}\n</OBJECTIVE_FUNCTION>\n\n"

@@ -15,7 +15,7 @@ import pandas as pd
 from concurry import ProgressBar
 from morphic import Registry, Typed, validate
 from morphic.typed import format_exception_msg
-from pydantic import Field, PrivateAttr
+from pydantic import Field, PrivateAttr, conint
 
 from .config import promptmoo_config
 from .data_input import Dataset
@@ -36,6 +36,54 @@ from .prompt_template import PromptTemplate
 from .task_predictor import TaskPredictor
 
 
+@validate
+def should_evaluate_at_step(
+    *,
+    step: conint(ge=0),
+    total_steps: conint(ge=1),
+    eval_every: conint(ge=1),
+    eval_initial_prompt: bool = True,
+    eval_first_step: bool = True,
+    eval_last_step: bool = True,
+) -> bool:
+    """Determine whether to run evaluation at the given step.
+
+    Step 0 is the baseline (initial prompt, before any optimization).
+    Steps 1..total_steps are optimization steps.
+
+    The ``eval_every`` parameter controls periodic evaluation: every
+    ``eval_every`` steps starting from step ``eval_every``.  The three
+    boolean flags control mandatory evaluation at the boundary steps.
+    ``eval_every`` overrides the boolean flags: if a step is a multiple
+    of ``eval_every``, it is always evaluated regardless of the flags.
+
+    Args:
+        step: Current step number (0 = baseline, 1..total_steps = optimization).
+            Must be >= 0.  Enforced by ``@validate`` + ``conint(ge=0)``.
+        total_steps: Total number of optimization steps (the ``steps`` param).
+            Must be >= 1.
+        eval_every: Evaluate every N optimization steps.  Must be >= 1.
+        eval_initial_prompt: If True, always evaluate at step 0 (baseline).
+        eval_first_step: If True, always evaluate at step 1 (first optimized prompt).
+        eval_last_step: If True, always evaluate at step ``total_steps`` (final prompt).
+
+    Returns:
+        True if evaluation should run at this step.
+
+    Raises:
+        ValidationError: If step < 0, total_steps < 1, or eval_every < 1.
+    """
+    if step == 0:
+        return eval_initial_prompt
+    if step == 1 and eval_first_step:
+        return True
+    if step == total_steps and eval_last_step:
+        return True
+    if step >= 1 and step % eval_every == 0:
+        return True
+    return False
+
+
 class PromptAlgorithm(Typed, Registry, ABC):
     """Base class for prompt optimization algorithms.
 
@@ -44,6 +92,11 @@ class PromptAlgorithm(Typed, Registry, ABC):
     2. Compute Losses: Calculate feedback from predictions
     3. Compute Gradients: Generate improvement suggestions
     4. Optimize: Update prompt based on gradients
+
+    Step numbering convention:
+        Step 0: Baseline evaluation of the initial prompt (no optimization).
+        Steps 1..steps: Optimization steps.  Each step runs predict, loss,
+        gradient, optimize, and (optionally) evaluation.
     """
 
     _allow_subclass_override = True
@@ -78,6 +131,9 @@ class PromptAlgorithm(Typed, Registry, ABC):
     loss_batch_size: Optional[int] = None
     gradient_batch_size: Optional[int] = None
     eval_every: int
+    eval_initial_prompt: bool = True
+    eval_first_step: bool = True
+    eval_last_step: bool = True
     name: str
     verbosity: int = (
         1  # 0=silent, 1=default (progress bar), 2=detailed, 3=debug (with LLM I/O)
@@ -111,15 +167,21 @@ class PromptAlgorithm(Typed, Registry, ABC):
         dataset: Dataset,
         initial_prompt: PromptTemplate,
         output_dir: Optional[str] = None,
-        start_step: int = 0,
+        start_step: int = 1,
     ) -> Dict[str, Any]:
         """Main training loop. Subclasses customize via hooks, never by overriding.
+
+        Step numbering:
+            Step 0: Baseline evaluation of ``initial_prompt`` (no optimization).
+            Steps 1..steps: Optimization steps.
 
         Args:
             dataset: Dataset object with train/test data
             initial_prompt: Initial prompt template
             output_dir: Optional output directory (auto-generated if None)
-            start_step: Step to start/resume training from (default: 0)
+            start_step: Optimization step to start/resume from (default: 1).
+                Step 0 (baseline eval) always runs when ``eval_initial_prompt``
+                is True, regardless of ``start_step``.
 
         Returns:
             Dict with final_prompt, output_dir, and run_id
@@ -172,18 +234,46 @@ class PromptAlgorithm(Typed, Registry, ABC):
 
         self._before_train(dataset=dataset, initial_prompt=initial_prompt)
 
+        # Initialize task demonstrations to empty for the baseline eval.
+        # The per-step loop re-samples demonstrations at each step.
+        self._task_demonstrations = []
+
+        # --- Step 0: Baseline evaluation (initial prompt, no optimization) ---
+        if should_evaluate_at_step(
+            step=0,
+            total_steps=self.steps,
+            eval_every=self.eval_every,
+            eval_initial_prompt=self.eval_initial_prompt,
+            eval_first_step=self.eval_first_step,
+            eval_last_step=self.eval_last_step,
+        ):
+            if self.verbosity >= 2:
+                print("\n===== Step 0 (Baseline Evaluation) =====")
+            eval_results_0: Dict[str, Any] = self.evaluate(
+                dataset=dataset,
+                prompt=current_prompt,
+                step=0,
+            )
+            self._record_evaluation(observer=observer, step=0, results=eval_results_0)
+            if self.verbosity >= 2:
+                print(
+                    f"  Baseline evaluation complete on "
+                    f"{len(eval_results_0['prompt_predictions'])} predictions"
+                )
+
+        # --- Optimization loop: Steps 1..steps ---
         current_step: int = start_step
         try:
             for step in ProgressBar(
-                list(range(start_step, self.steps)),
+                list(range(start_step, self.steps + 1)),
                 desc="Algorithm Progress",
                 disable=self.verbosity == 0,
                 style="notebook",
             ):
                 current_step = step
-                step_prefix: str = f"[Step {step + 1}/{self.steps}]"
+                step_prefix: str = f"[Step {step}/{self.steps}]"
                 if self.verbosity >= 2:
-                    print(f"\n===== Step {step + 1}/{self.steps} =====")
+                    print(f"\n===== Step {step}/{self.steps} =====")
                 observer.log_step_start(step)
 
                 batch: Batch = self._sample_batch(
@@ -290,7 +380,6 @@ class PromptAlgorithm(Typed, Registry, ABC):
                 )
                 self._record_prompt_update(
                     observer=observer,
-                    step=step,
                     old_prompt=current_prompt,
                     new_prompt=new_prompt,
                     meta_prompt=best_meta_prompt,
@@ -332,7 +421,14 @@ class PromptAlgorithm(Typed, Registry, ABC):
                     print(current_prompt.render_instructions())
                     print("=" * 80)
 
-                if step % self.eval_every == 0 or step == self.steps - 1:
+                if should_evaluate_at_step(
+                    step=step,
+                    total_steps=self.steps,
+                    eval_every=self.eval_every,
+                    eval_initial_prompt=self.eval_initial_prompt,
+                    eval_first_step=self.eval_first_step,
+                    eval_last_step=self.eval_last_step,
+                ):
                     if self.verbosity >= 2:
                         print(f"\n{step_prefix} Evaluating...")
                     eval_results: Dict[str, Any] = self.evaluate(
@@ -637,7 +733,6 @@ class PromptAlgorithm(Typed, Registry, ABC):
     def _record_prompt_update(
         *,
         observer: ObservabilityManager,
-        step: int,
         old_prompt: PromptTemplate,
         new_prompt: PromptTemplate,
         meta_prompt: Optional[str],
@@ -646,24 +741,16 @@ class PromptAlgorithm(Typed, Registry, ABC):
         num_candidates_succeeded: int,
         candidate_scores: Optional[List[Dict[Task, List[NumericFeedback]]]] = None,
     ) -> None:
-        observer.write_file(
-            relative_path=f"prompts/step_{step}_old.txt",
-            content=old_prompt.render_instructions(),
+        observer.record(
+            key="old_prompt_template",
+            value=old_prompt.render_instructions(),
         )
-        observer.write_file(
-            relative_path=f"prompts/step_{step}_new.txt",
-            content=new_prompt.render_instructions(),
+        observer.record(key="meta_prompt", value=meta_prompt)
+        observer.record(key="meta_prompt_response", value=optimizer_response)
+        observer.record(
+            key="new_prompt_template",
+            value=new_prompt.render_instructions(),
         )
-        if meta_prompt is not None:
-            observer.write_file(
-                relative_path=f"prompts/step_{step}_meta_prompt.txt",
-                content=meta_prompt,
-            )
-        if optimizer_response is not None:
-            observer.write_file(
-                relative_path=f"prompts/step_{step}_optimizer_response.txt",
-                content=optimizer_response,
-            )
 
         serialized_candidate_scores = None
         if candidate_scores is not None:
@@ -678,18 +765,8 @@ class PromptAlgorithm(Typed, Registry, ABC):
         observer.record(
             key="prompt_update",
             value={
-                "old_prompt_file": f"prompts/step_{step}_old.txt",
-                "new_prompt_file": f"prompts/step_{step}_new.txt",
                 "old_instruction": old_prompt.instruction,
                 "new_instruction": new_prompt.instruction,
-                "meta_prompt": meta_prompt,
-                "optimizer_response": optimizer_response,
-                "meta_prompt_file": f"prompts/step_{step}_meta_prompt.txt"
-                if meta_prompt is not None
-                else None,
-                "optimizer_response_file": f"prompts/step_{step}_optimizer_response.txt"
-                if optimizer_response is not None
-                else None,
                 "num_candidates_attempted": num_candidates_attempted,
                 "num_candidates_succeeded": num_candidates_succeeded,
                 "candidate_scores": serialized_candidate_scores,

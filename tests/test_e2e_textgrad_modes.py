@@ -97,7 +97,7 @@ def _extract_prompts_from_run(*, output_dir: str, num_steps: int) -> str:
     run_logs = ObservabilityManager.read_run_logs(output_dir)
     lines: List[str] = []
 
-    for step_num in range(num_steps):
+    for step_num in range(1, num_steps + 1):
         matching = run_logs[run_logs["step"] == step_num]
         if len(matching) == 0:
             lines.append(f"## Step {step_num} — MISSING")
@@ -171,14 +171,8 @@ def _extract_prompts_from_run(*, output_dir: str, num_steps: int) -> str:
                         lines.append(f"**Response:** {g['gradient_text']}")
                         lines.append("")
 
-        # Optimizer LLM prompt
-        if "prompt_update" in row and row["prompt_update"] is not None:
-            pu_data = (
-                json.loads(row["prompt_update"])
-                if isinstance(row["prompt_update"], str)
-                else row["prompt_update"]
-            )
-            meta_prompt = pu_data.get("meta_prompt")
+        if "meta_prompt" in row and row["meta_prompt"] is not None:
+            meta_prompt = row["meta_prompt"]
             if meta_prompt is not None:
                 lines.append("### Optimizer LLM (Step 4: Optimize Prompt)")
                 lines.append("")

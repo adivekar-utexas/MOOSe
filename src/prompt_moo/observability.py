@@ -18,20 +18,23 @@ algorithms, trajectories, prompts, or tasks. It provides three primitives:
 The algorithm classes are responsible for serializing their own domain objects
 before calling ``record()``.
 
-File layout per run:
+Step numbering convention:
+    Step 0: Baseline evaluation only (no optimization, no run_logs entry).
+    Steps 1..N: Optimization steps (each gets a run_logs entry).
+
+File layout per run::
+
     output_dir/
         run_summary.json          — config + finalized step summary
         steps_summary.jsonl       — append-only step index (crash-safe)
-        run_logs/                  — one parquet per step (O(1) per step)
-            step_0000.parquet
-            step_0001.parquet
+        run_logs/                  — one parquet per optimization step
+            step_0001.parquet     — Step 1 (first optimization)
+            step_0002.parquet
             ...
-        eval_step_0.parquet        — evaluation results
-        eval_step_5.parquet
+        eval_step_0.parquet       — baseline (initial prompt, before optimization)
+        eval_step_1.parquet       — after Step 1
+        eval_step_5.parquet       — after Step 5 (if eval_every=5)
         ...
-        prompts/                   — written via write_file()
-            step_0_old.txt
-            ...
 """
 
 import glob

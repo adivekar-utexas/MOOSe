@@ -53,7 +53,10 @@ class SingleRunContext(Typed, Registry):
                     )
                 summary_config = summary["config"]
 
-                if "algo_name" not in summary_config and "algorithm" not in summary_config:
+                if (
+                    "algo_name" not in summary_config
+                    and "algorithm" not in summary_config
+                ):
                     raise ValueError(
                         f"Run summary config at {summary_path} is missing both 'algo_name' "
                         f"and 'algorithm' keys. Available keys: {list(summary_config.keys())}."

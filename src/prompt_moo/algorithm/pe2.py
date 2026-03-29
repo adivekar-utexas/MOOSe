@@ -289,8 +289,16 @@ class PE2Optimizer(PromptOptimizer):
         Raises:
             ValueError: If ``pe2_conversation`` is None or missing required keys.
         """
-        step1_prompt: str = pe2_conversation.get("step1_prompt", "") if pe2_conversation is not None else ""
-        step1_reasoning: str = pe2_conversation.get("step1_reasoning", "") if pe2_conversation is not None else ""
+        step1_prompt: str = (
+            pe2_conversation.get("step1_prompt", "")
+            if pe2_conversation is not None
+            else ""
+        )
+        step1_reasoning: str = (
+            pe2_conversation.get("step1_reasoning", "")
+            if pe2_conversation is not None
+            else ""
+        )
 
         resolved_max_tokens: int = (
             max_prompt_tokens if max_prompt_tokens is not None else 50
@@ -709,7 +717,7 @@ class PE2LossComputer(TaskLevelLossComputer):
 
     PE2 does not use a separate loss LLM.  Instead, the proposal model
     sees raw predictions and ground truths directly in the gradient step.
-    This loss computer computes numeric metrics (accuracy) purely for
+    This loss computer computes numeric metric purely for
     trajectory tracking and observability; the actual "feedback" consumed
     by PE2's gradient step is the raw prediction data, not these numbers.
 

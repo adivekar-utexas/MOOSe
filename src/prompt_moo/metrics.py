@@ -151,7 +151,6 @@ class Accuracy(Metric):
     name: str = "accuracy"
     decimals: int = 1
 
-
     @classmethod
     @validate
     def compute(cls, *, y_true: List[Any], y_pred: List[Any], **kwargs: Any) -> float:
@@ -196,7 +195,6 @@ class F1(Metric):
     name: str = "f1"
     decimals: int = 1
 
-
     @classmethod
     @validate
     def compute(cls, *, y_true: List[Any], y_pred: List[Any], **kwargs: Any) -> float:
@@ -240,7 +238,6 @@ class Precision(Metric):
 
     name: str = "precision"
     decimals: int = 1
-
 
     @classmethod
     @validate
