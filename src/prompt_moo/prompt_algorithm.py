@@ -156,10 +156,21 @@ class PromptAlgorithm(Typed, Registry, ABC):
     # OPRO paper default: 8.  Other algorithms default to 1.
     num_candidates: int = 1
 
+    # When True, the same training batch (sampled once at step 1) is reused
+    # across all optimization steps.  This matches the OPRO paper (exp.tex L84):
+    # "The same subset is used throughout optimization, so that the task
+    # accuracies computed at intermediate optimization steps are approximations
+    # of the training accuracy."  Without this, scores in the trajectory are
+    # computed on different random subsets and are not comparable.
+    # Algorithms that want per-step diversity (e.g., TextGrad, PE2) leave this
+    # as False (the default).
+    use_fixed_training_batch: bool = False
+
     # --- Mutable per-run state (set at the start of train()) ---
     _input_col_labels: Optional[Dict[str, str]] = PrivateAttr(default=None)
     _task_demonstrations: Optional[List[DatasetSample]] = PrivateAttr(default=None)
     _num_classes: Optional[Dict[str, int]] = PrivateAttr(default=None)
+    _fixed_batch: Optional[Batch] = PrivateAttr(default=None)
 
     @validate
     def train(
@@ -897,12 +908,10 @@ class PromptAlgorithm(Typed, Registry, ABC):
                 f"All {n_candidates} candidate generations failed at step {step}."
             )
 
-        if len(candidate_prompts) == 1:
-            best_idx = 0
-        else:
+        if self.num_candidates > 1:
             if self.verbosity >= 2:
                 print(
-                    f"  Evaluating {len(candidate_prompts)} candidates on "
+                    f"  Evaluating {len(candidate_prompts)} candidate(s) on "
                     f"{len(batch.samples)} batch samples..."
                 )
             for cand in candidate_prompts:
@@ -920,6 +929,8 @@ class PromptAlgorithm(Typed, Registry, ABC):
                     f"  Candidate scores: [{', '.join(ranking_strs)}] "
                     f"-> best = #{best_idx + 1}"
                 )
+        else:
+            best_idx = 0
 
         if self.verbosity >= 2:
             print(f"  Selected candidate #{best_idx + 1} of {len(candidate_prompts)}")
@@ -928,8 +939,8 @@ class PromptAlgorithm(Typed, Registry, ABC):
             candidate_prompts[best_idx],
             candidate_meta_prompts[best_idx],
             candidate_raw_responses[best_idx],
-            candidate_prompts if len(candidate_scores) > 0 else None,
-            candidate_scores if len(candidate_scores) > 0 else None,
+            candidate_prompts if self.num_candidates > 1 else None,
+            candidate_scores if self.num_candidates > 1 else None,
         )
 
     def _require_input_col_labels(self) -> Dict[str, str]:
@@ -1088,18 +1099,40 @@ class PromptAlgorithm(Typed, Registry, ABC):
     ) -> Batch:
         """Sample batch from dataset.
 
+        When ``use_fixed_training_batch`` is True, the first call (step 1)
+        samples a batch and caches it.  All subsequent calls return the
+        same cached batch (with ``step`` updated).  This matches the OPRO
+        paper (exp.tex L84): "The same subset is used throughout
+        optimization."  ``full=True`` calls (evaluation) always sample
+        fresh because evaluation uses the full test set.
+
+        When ``use_fixed_training_batch`` is False (default), each step
+        samples a different batch using ``step`` as the random seed.
+
         Args:
             data: Full dataset DataFrame
             dataset: Dataset object (for column info)
-            step: Step number (used as random seed)
+            step: Step number (used as random seed when not fixed)
+            full: If True, use all data (for evaluation).
 
         Returns:
             Batch object with samples
         """
-        # Shuffle with step as seed for reproducibility
+        if not full and self.use_fixed_training_batch:
+            if self._fixed_batch is not None:
+                cached_samples: List[DatasetSample] = [
+                    DatasetSample(
+                        sample_id=f"step{step}_sample{i}",
+                        inputs=s.inputs,
+                        ground_truths=s.ground_truths,
+                    )
+                    for i, s in enumerate(self._fixed_batch.samples)
+                ]
+                return Batch(step=step, samples=cached_samples)
+
         shuffled: pd.DataFrame = data.sample(
             frac=1,
-            random_state=abs(int(step)),
+            random_state=0 if self.use_fixed_training_batch else abs(int(step)),
         ).reset_index(drop=True)
         batch_data: pd.DataFrame = shuffled if full else shuffled.head(self.batch_size)
 
@@ -1126,7 +1159,10 @@ class PromptAlgorithm(Typed, Registry, ABC):
                 )
             )
 
-        return Batch(step=step, samples=samples)
+        batch: Batch = Batch(step=step, samples=samples)
+        if not full and self.use_fixed_training_batch and self._fixed_batch is None:
+            self._fixed_batch = batch
+        return batch
 
     def _sample_task_demonstrations(
         self,
