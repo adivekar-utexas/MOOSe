@@ -99,6 +99,10 @@ class TextGrad(PromptAlgorithm):
     gradient_llm_temperature: Optional[float] = Field(default=0.7, ge=0.0, le=2.0)
     loss_llm_temperature: Optional[float] = Field(default=0.7, ge=0.0, le=2.0)
 
+    # Per-task metric names for numeric loss computation.
+    # Maps task_name -> metric registry key (e.g. "accuracy", "f1", "lce").
+    task_losses: Dict[str, str] = Field(default_factory=dict)
+
     # --- Validation gate (TextGrad paper Section 3.3) ---
     # After each optimization step, evaluate the new prompt on a held-out
     # validation batch.  Accept the update only if the validation score does
@@ -112,8 +116,8 @@ class TextGrad(PromptAlgorithm):
     _validation_batch: Optional[Batch] = PrivateAttr(default=None)
 
     _previous_instructions: Optional[Dict[str, str]] = PrivateAttr(default=None)
-    _last_predictions: Optional[list] = PrivateAttr(default=None)
-    _last_ground_truths: Optional[list] = PrivateAttr(default=None)
+    _last_predictions: Optional[List[PredictionResult]] = PrivateAttr(default=None)
+    _last_ground_truths: Optional[List[DatasetSample]] = PrivateAttr(default=None)
 
     @classmethod
     def pre_initialize(cls, data: dict) -> None:
@@ -167,9 +171,12 @@ class TextGrad(PromptAlgorithm):
     def _get_algorithm_context(
         self, step: int, batch: Optional[Batch] = None
     ) -> Dict[str, Any]:
-        loss_functions: Dict[str, Dict[str, bool]] = {}
+        loss_functions: Dict[str, Dict[str, Any]] = {}
         for task in self.tasks:
-            loss_functions[task.task_name] = {"use_textual": True}
+            loss_fn_config: Dict[str, Any] = {"use_textual": True}
+            if task.task_name in self.task_losses:
+                loss_fn_config["metric"] = self.task_losses[task.task_name]
+            loss_functions[task.task_name] = loss_fn_config
 
         context: Dict[str, Any] = {
             "algorithm": "textgrad",
@@ -196,7 +203,7 @@ class TextGrad(PromptAlgorithm):
         dataset: Dataset,
         initial_prompt: PromptTemplate,
     ) -> None:
-        """Set up the fixed validation batch from the test set."""
+        """Set up the fixed validation batch from the training set."""
         self._setup_validation_batch(dataset=dataset)
 
     def _after_predict(
@@ -262,24 +269,38 @@ class TextGrad(PromptAlgorithm):
         *,
         dataset: Dataset,
     ) -> None:
-        """Sample a fixed validation batch from the test set once before training.
+        """Sample a fixed validation batch from the training set once before training.
 
-        Called at the start of ``train()`` via ``_before_train``.  The batch is
-        held constant across all steps so the gate signal is stable.
+        The paper (Section 3.3) runs "a validation loop with the validation
+        set."  Since PromptMOO datasets only have train/test splits (no
+        dedicated validation file), we carve the validation batch from the
+        **tail** of the shuffled training data — rows that come after the
+        ``train_size`` window the optimization loop samples from.  This
+        ensures the validation gate never sees the test set and the
+        validation samples are disjoint from training batches in practice
+        (the training loop samples ``batch_size`` rows from the head of a
+        per-step shuffle, while validation rows come from the tail region).
+
+        The batch is held constant across all steps so the gate signal is
+        stable.
 
         Args:
-            dataset: Dataset instance providing ``test()`` and column info.
+            dataset: Dataset instance providing ``train()`` and column info.
         """
-        test_data: pd.DataFrame = dataset.test()
+        train_data: pd.DataFrame = dataset.train()
+        shuffled: pd.DataFrame = train_data.sample(
+            frac=1, random_state=42,
+        ).reset_index(drop=True)
+        n_validation: int = min(self.validation_gate_samples, len(shuffled))
+        validation_rows: pd.DataFrame = shuffled.tail(n_validation).reset_index(drop=True)
+
         full_batch: Batch = self._sample_batch(
-            data=test_data,
+            data=validation_rows,
             dataset=dataset,
             step=-1,
+            full=True,
         )
-        capped_samples: List[DatasetSample] = full_batch.samples[
-            : self.validation_gate_samples
-        ]
-        self._validation_batch = Batch(step=-1, samples=capped_samples)
+        self._validation_batch = Batch(step=-1, samples=full_batch.samples)
         self._current_validation_score = None
 
     def _compute_validation_score(
@@ -451,11 +472,12 @@ class TextGradOptimizer(PromptOptimizer):
         **kwargs: Any,
     ) -> OptimizerResult:
         """Override to support separate_tasks mode with K independent calls."""
-        strategy: str = (
-            optimizer_task_strategy
-            if optimizer_task_strategy is not None
-            else COMBINE_ALL_TASKS
-        )
+        if optimizer_task_strategy is None:
+            raise ValueError(
+                "TextGradOptimizer.optimize: optimizer_task_strategy must be "
+                "provided explicitly. Pass it from TextGrad._get_algorithm_context."
+            )
+        strategy: str = optimizer_task_strategy
         if strategy not in (SEPARATE_TASKS, COMBINE_ALL_TASKS):
             raise ValueError(
                 f"TextGradOptimizer: unknown optimizer_task_strategy={strategy!r}. "
@@ -617,25 +639,20 @@ class TextGradOptimizer(PromptOptimizer):
             prompt_template=current_prompt,
             input_col_labels=current_prompt.input_col_labels,
             task_name_filter=task.task_name,
+            feedback_text=gradient_text,
         )
 
-        return f"""You are part of an optimization system that improves text. You will receive feedback and use it to improve the variable. Pay attention to the role description and context.
+        return f"""You are part of an optimization system that improves text (i.e., the variable). You will receive some feedback, and use the feedback to improve the variable. The feedback may be noisy — identify what is important and what is correct. Pay attention to the role description of the variable, and the context in which it is used.
 
+Here is the role of the variable you will improve:
 <ROLE>instruction for the '{task.task_name}' task in the system prompt to a language model</ROLE>
 
-The task LLM receives the following prompt template (the instruction section is what you are optimizing):
----
-{current_prompt.render_for_optimizer()}
----
-
-**Current Instruction (the <VARIABLE> to improve):**
+The variable is the text within the following span:
 <VARIABLE>{current_instr}</VARIABLE>
 
-{context_block}
+Here is the context and feedback we got for the variable:
 
-<FEEDBACK>
-{gradient_text}
-</FEEDBACK>
+{context_block}
 
 Improve the instruction using the feedback provided in <FEEDBACK> tags.
 Output ONLY the improved instruction text for '{task.task_name}'. Do not include JSON, quotes, or any other formatting.
@@ -666,7 +683,7 @@ Output ONLY the improved instruction text for '{task.task_name}'. Do not include
         gradient_text: str = self._format_gradients_for_meta_prompt(gradients)
 
         current_instructions: Dict[str, str] = current_prompt.instruction
-        current_instructions_text: str = "\n".join(
+        current_instructions_text: str = ",\n".join(
             [
                 f'  "{task.task_name}": "{current_instructions[task.task_name]}"'
                 for task in tasks
@@ -678,6 +695,7 @@ Output ONLY the improved instruction text for '{task.task_name}'. Do not include
             ground_truths=gts,
             prompt_template=current_prompt,
             input_col_labels=col_labels,
+            feedback_text=gradient_text,
         )
 
         example_instruction: str = ",\n".join(
@@ -687,27 +705,21 @@ Output ONLY the improved instruction text for '{task.task_name}'. Do not include
             ]
         )
 
-        meta_prompt: str = f"""You are part of an optimization system that improves text. You will receive feedback and use it to improve the variable. Pay attention to the role description and context.
+        meta_prompt: str = f"""You are part of an optimization system that improves text (i.e., the variable). You will receive some feedback, and use the feedback to improve the variable. The feedback may be noisy — identify what is important and what is correct. Pay attention to the role description of the variable, and the context in which it is used.
 
+Here is the role of the variable you will improve:
 <ROLE>task instructions in the system prompt to a language model</ROLE>
 
-The task LLM receives the following prompt template (the instruction section is what you are optimizing):
----
-{current_prompt.render_for_optimizer()}
----
-
-**Current Instructions (the <VARIABLE> to improve):**
+The variable is the text within the following span:
 <VARIABLE>
 {{
 {current_instructions_text}
 }}
 </VARIABLE>
 
-{context_block}
+Here is the context and feedback we got for the variable:
 
-<FEEDBACK>
-{gradient_text}
-</FEEDBACK>
+{context_block}
 
 Improve the instructions using the feedback provided in <FEEDBACK> tags.
 
@@ -744,13 +756,18 @@ The JSON structure should be:
     def _format_gradients_for_meta_prompt(
         gradients: Dict[Task, List[TextGradient]],
     ) -> str:
-        """Concatenate per-instance gradients with newlines (tg.sum analog)."""
+        """Concatenate per-instance gradients with newlines (tg.sum analog).
+
+        Per the paper (Appendix, Batch Optimization): "gradients propagating
+        from multiple instances are concatenated together."  Task groups are
+        separated by ``---`` dividers for readability in the multi-task case.
+        """
         formatted: List[str] = []
         for task, grad_list in gradients.items():
             task_header: str = f"Feedback for task '{task.task_name}':"
             per_instance: List[str] = [f"  - {g.gradient_text}" for g in grad_list]
             formatted.append(task_header + "\n" + "\n".join(per_instance))
-        return "\n\n".join(formatted)
+        return "\n\n---\n\n".join(formatted)
 
     @staticmethod
     def _build_context_block(
@@ -760,29 +777,36 @@ The JSON structure should be:
         prompt_template: PromptTemplate,
         input_col_labels: Dict[str, str],
         task_name_filter: Optional[str] = None,
+        feedback_text: Optional[str] = None,
     ) -> str:
-        """Build a <CONTEXT> block showing forward-pass conversations.
+        """Build a ``<CONTEXT>`` block with conversations and feedback.
 
-        The paper's TGD optimizer prompt includes the full conversation
-        (<LM_SYSTEM_PROMPT>, <LM_INPUT>, <LM_OUTPUT>) so the optimizer can
-        see how the prompt was actually used.  We show the system prompt
-        once, then every (input, output) pair so the optimizer can ground
-        each piece of per-instance feedback in the corresponding data.
+        Matches the paper's TGD optimizer prompt structure (Appendix,
+        textgrad_operations.tex lines 200-250): ``<CONTEXT>`` wraps both
+        the forward-pass conversations AND the ``<FEEDBACK>`` block.
+        The system prompt is shown once before the conversations (token-
+        efficient adaptation; the paper repeats it per-conversation).
 
         Args:
             predictions: PredictionResult objects to include.
             ground_truths: DatasetSample objects to include.
-            prompt_template: Current prompt template (for <LM_SYSTEM_PROMPT>).
+            prompt_template: Current prompt template (for ``<LM_SYSTEM_PROMPT>``).
             input_col_labels: Column name -> display label mapping.
-            task_name_filter: When provided, <LM_OUTPUT> renders only this
-                task's prediction value instead of all tasks.  Used in
-                ``separate_tasks`` optimizer mode to avoid leaking other
-                tasks' outputs into a per-task optimizer call.
-                When ``None``, all task outputs are rendered (used in
-                ``combine_all_tasks`` mode).
+            task_name_filter: When provided, ``<LM_OUTPUT>`` renders only this
+                task's prediction value.  Used in ``separate_tasks`` mode.
+                When ``None``, all task outputs are rendered.
+            feedback_text: Pre-formatted gradient text (``tg.sum`` concatenation).
+                Embedded inside ``<FEEDBACK>`` tags within ``<CONTEXT>``.
+                When ``None``, no ``<FEEDBACK>`` block is added.
         """
         if len(predictions) == 0 or len(ground_truths) == 0:
             return ""
+
+        role_description: str = (
+            f"the '{task_name_filter}' instruction"
+            if task_name_filter is not None
+            else "the task instructions"
+        )
 
         lines: List[str] = ["<CONTEXT>", ""]
 
@@ -796,14 +820,11 @@ The JSON structure should be:
             pred: PredictionResult = predictions[idx]
             gt: DatasetSample = ground_truths[idx]
 
-            if num_examples > 1:
-                lines.append(f"--- Conversation {idx + 1}/{num_examples} ---")
-                lines.append("")
-
+            lines.append("<CONVERSATION>")
             lines.append("<LM_INPUT>")
             for col, val in gt.inputs.items():
-                label = input_col_labels[col]
-                text = str(val)
+                label: str = input_col_labels[col]
+                text: str = str(val)
                 lines.append(f"{label}: {text}")
             lines.append("</LM_INPUT>")
             lines.append("")
@@ -821,6 +842,17 @@ The JSON structure should be:
                 for task_name, val in pred.task_outputs.items():
                     lines.append(f"{task_name}: {val}")
             lines.append("</LM_OUTPUT>")
+            lines.append("</CONVERSATION>")
+            lines.append("")
+
+        if feedback_text is not None:
+            lines.append(
+                f"Here is the feedback we got for {role_description} in the conversations:"
+            )
+            lines.append("")
+            lines.append("<FEEDBACK>")
+            lines.append(feedback_text)
+            lines.append("</FEEDBACK>")
             lines.append("")
 
         lines.append("</CONTEXT>")
@@ -891,12 +923,13 @@ class TextGradGradientComputer(GradientComputer):
         for g in ground_truths:
             gt_by_sample[g.sample_id] = g
 
+        if gradient_task_strategy is None:
+            raise ValueError(
+                "TextGradGradientComputer.compute: gradient_task_strategy must be "
+                "provided explicitly. Pass it from TextGrad._get_algorithm_context."
+            )
         resolved_input_col_labels: Dict[str, str] = prompt_template.input_col_labels
-        strategy: str = (
-            gradient_task_strategy
-            if gradient_task_strategy is not None
-            else SEPARATE_TASKS
-        )
+        strategy: str = gradient_task_strategy
         if strategy not in (SEPARATE_TASKS, COMBINE_ALL_TASKS):
             raise ValueError(
                 f"TextGradGradientComputer: unknown gradient_task_strategy={strategy!r}. "
@@ -1111,9 +1144,7 @@ class TextGradGradientComputer(GradientComputer):
         ``<LM_OUTPUT>`` shows only this task's prediction value.
         ``<VARIABLE>`` shows only this task's instruction.
         """
-        current_instruction: str = prompt_template.instruction.get(
-            task.task_name, task.task_instruction
-        )
+        current_instruction: str = prompt_template.instruction[task.task_name]
 
         prompt: str = (
             "You are the gradient (feedback) engine in an optimization system. "
@@ -1132,25 +1163,33 @@ class TextGradGradientComputer(GradientComputer):
 
             sample_ids: List[str] = fb.aggregated_from_samples
             for sid in sample_ids:
-                pred_obj: Optional[PredictionResult] = pred_by_sample.get(sid)
-                gt_obj: Optional[DatasetSample] = gt_by_sample.get(sid)
+                if sid not in pred_by_sample:
+                    raise ValueError(
+                        f"TextGradGradientComputer: sample_id {sid!r} not found in "
+                        f"pred_by_sample. Available: {list(pred_by_sample.keys())}."
+                    )
+                if sid not in gt_by_sample:
+                    raise ValueError(
+                        f"TextGradGradientComputer: sample_id {sid!r} not found in "
+                        f"gt_by_sample. Available: {list(gt_by_sample.keys())}."
+                    )
+                pred_obj: PredictionResult = pred_by_sample[sid]
+                gt_obj: DatasetSample = gt_by_sample[sid]
 
                 prompt += "Here is a conversation with the task LLM:\n\n"
                 prompt += f"<LM_SYSTEM_PROMPT>\n{prompt_template.render_instructions()}\n</LM_SYSTEM_PROMPT>\n\n"
 
-                if gt_obj is not None:
-                    prompt += "<LM_INPUT>\n"
-                    for col, val in gt_obj.inputs.items():
-                        label = input_col_labels[col]
-                        text = str(val)
-                        prompt += f"{label}: {text}\n"
-                    prompt += "</LM_INPUT>\n\n"
+                prompt += "<LM_INPUT>\n"
+                for col, val in gt_obj.inputs.items():
+                    label: str = input_col_labels[col]
+                    text: str = str(val)
+                    prompt += f"{label}: {text}\n"
+                prompt += "</LM_INPUT>\n\n"
 
-                if pred_obj is not None:
-                    pred_val = pred_obj.task_outputs[task.task_name]
-                    prompt += (
-                        f"<LM_OUTPUT>\n{task.task_name}: {pred_val}\n</LM_OUTPUT>\n\n"
-                    )
+                pred_val: str = str(pred_obj.task_outputs[task.task_name])
+                prompt += (
+                    f"<LM_OUTPUT>\n{task.task_name}: {pred_val}\n</LM_OUTPUT>\n\n"
+                )
 
             prompt += (
                 f"<OBJECTIVE_FUNCTION>\n{fb.feedback_text}\n</OBJECTIVE_FUNCTION>\n\n"
@@ -1211,25 +1250,23 @@ class TextGradGradientComputer(GradientComputer):
                     continue
                 seen_samples.add(sid)
 
-                pred_obj: Optional[PredictionResult] = pred_by_sample.get(sid)
-                gt_obj: Optional[DatasetSample] = gt_by_sample.get(sid)
+                pred_obj: PredictionResult = pred_by_sample[sid]
+                gt_obj: DatasetSample = gt_by_sample[sid]
 
                 prompt += "Here is a conversation with the task LLM:\n\n"
                 prompt += f"<LM_SYSTEM_PROMPT>\n{prompt_template.render_instructions()}\n</LM_SYSTEM_PROMPT>\n\n"
 
-                if gt_obj is not None:
-                    prompt += "<LM_INPUT>\n"
-                    for col, val in gt_obj.inputs.items():
-                        label = input_col_labels[col]
-                        text = str(val)
-                        prompt += f"{label}: {text}\n"
-                    prompt += "</LM_INPUT>\n\n"
+                prompt += "<LM_INPUT>\n"
+                for col, val in gt_obj.inputs.items():
+                    label: str = input_col_labels[col]
+                    text: str = str(val)
+                    prompt += f"{label}: {text}\n"
+                prompt += "</LM_INPUT>\n\n"
 
-                if pred_obj is not None:
-                    prompt += "<LM_OUTPUT>\n"
-                    for task_name, val in pred_obj.task_outputs.items():
-                        prompt += f"{task_name}: {val}\n"
-                    prompt += "</LM_OUTPUT>\n\n"
+                prompt += "<LM_OUTPUT>\n"
+                for task_name, val in pred_obj.task_outputs.items():
+                    prompt += f"{task_name}: {val}\n"
+                prompt += "</LM_OUTPUT>\n\n"
 
         for fb in feedbacks:
             if isinstance(fb, TextualFeedback):
@@ -1305,9 +1342,12 @@ class TextGradLossComputer(LossComputer):
             )
 
         resolved_input_col_labels: Dict[str, str] = prompt_template.input_col_labels
-        strategy: str = (
-            loss_task_strategy if loss_task_strategy is not None else SEPARATE_TASKS
-        )
+        if loss_task_strategy is None:
+            raise ValueError(
+                "TextGradLossComputer.compute: loss_task_strategy must be "
+                "provided explicitly. Pass it from TextGrad._get_algorithm_context."
+            )
+        strategy: str = loss_task_strategy
         if strategy not in (SEPARATE_TASKS, COMBINE_ALL_TASKS):
             raise ValueError(
                 f"TextGradLossComputer: unknown loss_task_strategy={strategy!r}. "
@@ -1368,6 +1408,19 @@ class TextGradLossComputer(LossComputer):
                 batch_size=loss_batch_size,
             )
 
+            feedbacks: List[Union[NumericFeedback, TextualFeedback]] = []
+
+            loss_fn_config: Dict[str, Any] = loss_functions[task_name]
+            for pred_batch, gt_batch in task_batches:
+                numeric: Optional[NumericFeedback] = self._compute_numeric_loss(
+                    predictions=pred_batch,
+                    ground_truths=gt_batch,
+                    task=task,
+                    loss_fn_config=loss_fn_config,
+                )
+                if numeric is not None:
+                    feedbacks.append(numeric)
+
             prompts: List[str] = []
             for pred_batch, gt_batch in task_batches:
                 feedback_prompt: str = self._build_textgrad_feedback_prompt(
@@ -1378,7 +1431,6 @@ class TextGradLossComputer(LossComputer):
                 )
                 prompts.append(feedback_prompt)
 
-            feedbacks: List[Union[NumericFeedback, TextualFeedback]] = []
             if len(prompts) > 0:
                 try:
                     prompts = apply_prompt_suffix(prompts, llm_pool)
@@ -1471,7 +1523,18 @@ class TextGradLossComputer(LossComputer):
 
         result: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]] = {}
         for task in active_tasks:
-            result[task] = [
+            task_numeric: List[Union[NumericFeedback, TextualFeedback]] = []
+            loss_fn_config: Dict[str, Any] = loss_functions[task.task_name]
+            for pred_batch, gt_batch in task_batches:
+                numeric: Optional[NumericFeedback] = self._compute_numeric_loss(
+                    predictions=pred_batch,
+                    ground_truths=gt_batch,
+                    task=task,
+                    loss_fn_config=loss_fn_config,
+                )
+                if numeric is not None:
+                    task_numeric.append(numeric)
+            task_numeric.extend(
                 TextualFeedback(
                     task_name=task.task_name,
                     feedback_text=fb.feedback_text,
@@ -1479,7 +1542,8 @@ class TextGradLossComputer(LossComputer):
                     feedback_prompt=fb.feedback_prompt,
                 )
                 for fb in combined_feedbacks
-            ]
+            )
+            result[task] = task_numeric
 
         return result
 

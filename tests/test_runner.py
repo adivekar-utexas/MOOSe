@@ -59,7 +59,7 @@ class TestPromptSkeleton:
             tasks=[FLUENCY_TASK],
         )
         assert isinstance(prompt, PromptTemplate)
-        prompt_str = prompt.to_str()
+        prompt_str = prompt.render_instructions()
         assert "fluency" in prompt_str
 
     def test_unknown_task_raises(self):

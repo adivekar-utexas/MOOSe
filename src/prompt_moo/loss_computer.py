@@ -119,6 +119,109 @@ class LossComputer(Typed, Registry, ABC):
             batches.append((pred_batch, gt_batch))
         return batches
 
+    def _compute_numeric_loss(
+        self,
+        *,
+        predictions: List[PredictionResult],
+        ground_truths: List[DatasetSample],
+        task: Task,
+        loss_fn_config: dict,
+    ) -> Optional[NumericFeedback]:
+        """Compute numeric loss for a batch using the Metric registry.
+
+        Resolves the metric name from ``loss_fn_config["metric"]`` to a
+        ``Metric`` subclass via ``Metric.get_subclass()``, extracts
+        y_true/y_pred arrays, computes the value, and wraps the result in
+        a ``NumericFeedback`` containing the ``Metric`` instance.
+
+        Metric-specific kwargs (e.g. ``num_classes`` for LCE) are extracted
+        from ``loss_fn_config`` and forwarded to both ``compute()`` and
+        the ``Metric`` constructor.
+
+        Args:
+            predictions: Batch of predictions.
+            ground_truths: Batch of ground truths.
+            task: Task to compute loss for.
+            loss_fn_config: Must contain ``"metric"`` key (e.g. ``"accuracy"``).
+                May contain additional metric-specific keys (e.g. ``"num_classes"``
+                for LCE).
+
+        Returns:
+            NumericFeedback object, or None if no valid pairs found.
+        """
+        if "metric" not in loss_fn_config:
+            return None
+        metric_name: str = loss_fn_config["metric"]
+
+        try:
+            metric_cls: Type[Metric] = Metric.get_subclass(metric_name)
+        except (KeyError, ValueError) as e:
+            raise ValueError(
+                f"{self.__class__.__name__}: unknown metric {metric_name!r}. "
+                f"Register it as a Metric subclass in metrics.py."
+            ) from e
+
+        metric_kwargs: Dict[str, Any] = {
+            k: v
+            for k, v in loss_fn_config.items()
+            if k not in ("metric", "use_textual")
+        }
+
+        y_true: List[Any]
+        y_pred: List[Any]
+        y_true, y_pred = self._extract_task_arrays(
+            predictions=predictions,
+            ground_truths=ground_truths,
+            task_name=task.task_name,
+        )
+        if len(y_true) == 0:
+            return None
+
+        try:
+            value: float = metric_cls.compute(
+                y_true=y_true, y_pred=y_pred, **metric_kwargs
+            )
+            metric_instance: Metric = metric_cls(value=value, **metric_kwargs)
+            sample_ids: List[str] = [p.sample_id for p in predictions]
+            return NumericFeedback(
+                task_name=task.task_name,
+                metric=metric_instance,
+                aggregated_from_samples=sample_ids,
+            )
+        except (KeyError, ValueError, ZeroDivisionError) as e:
+            raise RuntimeError(
+                f"{self.__class__.__name__}: numeric loss computation "
+                f"failed for task {task.task_name} ({metric_name}):\n{format_exception_msg(e)}"
+            ) from e
+
+    @staticmethod
+    def _extract_task_arrays(
+        *,
+        predictions: List[PredictionResult],
+        ground_truths: List[DatasetSample],
+        task_name: str,
+    ) -> Tuple[List[Any], List[Any]]:
+        """Extract aligned (y_true, y_pred) lists for a single task.
+
+        Skips samples where either the prediction or the ground truth is
+        missing for the given task.
+
+        Args:
+            predictions: Batch of prediction results.
+            ground_truths: Batch of ground truth samples.
+            task_name: Task to extract values for.
+
+        Returns:
+            Tuple of (y_true, y_pred) lists with matching lengths.
+        """
+        y_true: List[Any] = []
+        y_pred: List[Any] = []
+        for pred, gt in zip(predictions, ground_truths):
+            if task_name in pred.task_outputs and task_name in gt.ground_truths:
+                y_true.append(gt.ground_truths[task_name])
+                y_pred.append(pred.task_outputs[task_name])
+        return y_true, y_pred
+
 
 class TaskLevelLossComputer(LossComputer):
     """Compute losses independently per task."""
@@ -240,113 +343,6 @@ class TaskLevelLossComputer(LossComputer):
 
         return result
 
-    def _compute_numeric_loss(
-        self,
-        *,
-        predictions: List[PredictionResult],
-        ground_truths: List[DatasetSample],
-        task: Task,
-        loss_fn_config: dict,
-    ) -> Optional[NumericFeedback]:
-        """Compute numeric loss for a batch using the Metric registry.
-
-        Resolves the metric name from ``loss_fn_config["metric"]`` to a
-        ``Metric`` subclass via ``Metric.get_subclass()``, extracts
-        y_true/y_pred arrays, computes the value, and wraps the result in
-        a ``NumericFeedback`` containing the ``Metric`` instance.
-
-        Metric-specific kwargs (e.g. ``num_classes`` for LCE) are extracted
-        from ``loss_fn_config`` and forwarded to both ``compute()`` and
-        the ``Metric`` constructor.
-
-        Args:
-            predictions: Batch of predictions.
-            ground_truths: Batch of ground truths.
-            task: Task to compute loss for.
-            loss_fn_config: Must contain ``"metric"`` key (e.g. ``"accuracy"``).
-                May contain additional metric-specific keys (e.g. ``"num_classes"``
-                for LCE).
-
-        Returns:
-            NumericFeedback object, or None if no valid pairs found.
-        """
-        if "metric" not in loss_fn_config:
-            raise ValueError(
-                f"{self.__class__.__name__}._compute_numeric_loss: "
-                f"loss_fn_config must contain 'metric' key, "
-                f"but only found keys: {list(loss_fn_config.keys())}."
-            )
-        metric_name: str = loss_fn_config["metric"]
-
-        try:
-            metric_cls: Type[Metric] = Metric.get_subclass(metric_name)
-        except (KeyError, ValueError) as e:
-            raise ValueError(
-                f"{self.__class__.__name__}: unknown metric {metric_name!r}. "
-                f"Register it as a Metric subclass in metrics.py."
-            ) from e
-
-        metric_kwargs: Dict[str, Any] = {
-            k: v
-            for k, v in loss_fn_config.items()
-            if k not in ("metric", "use_textual")
-        }
-
-        y_true: List[Any]
-        y_pred: List[Any]
-        y_true, y_pred = self._extract_task_arrays(
-            predictions=predictions,
-            ground_truths=ground_truths,
-            task_name=task.task_name,
-        )
-        if len(y_true) == 0:
-            return None
-
-        try:
-            value: float = metric_cls.compute(
-                y_true=y_true, y_pred=y_pred, **metric_kwargs
-            )
-            metric_instance: Metric = metric_cls(value=value, **metric_kwargs)
-            sample_ids: List[str] = [p.sample_id for p in predictions]
-            return NumericFeedback(
-                task_name=task.task_name,
-                metric=metric_instance,
-                aggregated_from_samples=sample_ids,
-            )
-        except (KeyError, ValueError, ZeroDivisionError) as e:
-            raise RuntimeError(
-                f"{self.__class__.__name__}: numeric loss computation "
-                f"failed for task {task.task_name} ({metric_name}):\n{format_exception_msg(e)}"
-            ) from e
-
-    @staticmethod
-    def _extract_task_arrays(
-        *,
-        predictions: List[PredictionResult],
-        ground_truths: List[DatasetSample],
-        task_name: str,
-    ) -> Tuple[List[Any], List[Any]]:
-        """Extract aligned (y_true, y_pred) lists for a single task.
-
-        Skips samples where either the prediction or the ground truth is
-        missing for the given task.
-
-        Args:
-            predictions: Batch of prediction results.
-            ground_truths: Batch of ground truth samples.
-            task_name: Task to extract values for.
-
-        Returns:
-            Tuple of (y_true, y_pred) lists with matching lengths.
-        """
-        y_true: List[Any] = []
-        y_pred: List[Any] = []
-        for pred, gt in zip(predictions, ground_truths):
-            if task_name in pred.task_outputs and task_name in gt.ground_truths:
-                y_true.append(gt.ground_truths[task_name])
-                y_pred.append(pred.task_outputs[task_name])
-        return y_true, y_pred
-
     def _build_feedback_prompt(
         self,
         *,
@@ -391,7 +387,8 @@ Analyze the following predictions and ground truths, and provide feedback on wha
     ) -> str:
         """Return the current optimized instruction for *task*.
 
-        Reads from the prompt template's ``instruction`` dict, falling back
-        to ``task.task_instruction`` when the task key is missing.
+        Reads from the prompt template's ``instruction`` dict.  Raises
+        ``KeyError`` if the task is missing — this indicates a broken
+        prompt template, not a condition to fall back from.
         """
-        return prompt_template.instruction.get(task.task_name, task.task_instruction)
+        return prompt_template.instruction[task.task_name]

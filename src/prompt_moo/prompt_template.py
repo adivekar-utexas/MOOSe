@@ -120,13 +120,3 @@ class PromptTemplate(Typed):
             f"(input data will be inserted here)\n"
             f"\n## Response:\n"
         )
-
-    def to_str(self) -> str:
-        """Alias for ``render_instructions()``.
-
-        .. deprecated::
-            Use ``render_instructions()`` directly.  This alias exists only
-            to avoid breaking call sites during the transition period and
-            will be removed.
-        """
-        return self.render_instructions()
