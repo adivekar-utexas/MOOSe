@@ -46,9 +46,6 @@ class Dataset(Typed, Registry, ABC):
     # Maps task_name -> loss metric name (e.g., "accuracy", "f1").
     task_losses: ClassVar[Dict[str, str]] = {}
 
-    # Maps task_name -> number of ordinal classes for that task.
-    num_classes: ClassVar[Dict[str, int]] = {}
-
     # Legacy alias for evaluation_directive.
     prompt_prefix: ClassVar[str] = ""
 

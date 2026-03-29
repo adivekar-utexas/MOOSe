@@ -16,6 +16,7 @@ from ..data_structures import (
     TextualFeedback,
 )
 from ..gradient_computer import GradientComputer
+from ..metrics import Metric
 from ..prompt_algorithm import PromptAlgorithm
 from ..prompt_optimizer import PromptOptimizer
 from ..prompt_template import PromptTemplate
@@ -41,14 +42,14 @@ class OPROTrajectoryElement(TrajectoryElement):
             lines.append(f"Instruction: {self.instructions}")
             for task_name, feedbacks in self.numeric_scores.items():
                 for fb in feedbacks:
-                    lines.append(f"Score: {fb.display_score()}")
+                    lines.append(f"Score: {fb.display_score}")
         else:
             for task_name, instruction_text in self.instructions.items():
                 lines.append(f"{task_name}:")
                 lines.append(f"- Instruction: {instruction_text}")
                 if task_name in self.numeric_scores:
                     for fb in self.numeric_scores[task_name]:
-                        lines.append(f"- Score: {fb.display_score()}")
+                        lines.append(f"- Score: {fb.display_score}")
         return "\n".join(lines)
 
 
@@ -188,24 +189,6 @@ class OPRO(PromptAlgorithm):
             "task_demonstrations": self._require_task_demonstrations(),
         }
 
-    def _build_loss_fn_config(
-        self,
-        *,
-        task_name: str,
-        use_textual: bool,
-    ) -> Dict[str, Any]:
-        """OPRO override: inject ``decimals=0`` for integer-rounded scores.
-
-        The OPRO paper (exp.tex L286) rounds accuracy to integers (100
-        buckets), which the ablation showed outperforms coarser bucketing.
-        """
-        config = super()._build_loss_fn_config(
-            task_name=task_name,
-            use_textual=use_textual,
-        )
-        config["decimals"] = 0
-        return config
-
     def _before_optimize(
         self,
         *,
@@ -338,6 +321,7 @@ class OPROOptimizer(PromptOptimizer):
         current_prompt: PromptTemplate,
         tasks: List[Task],
         trajectory: PromptTrajectory,
+        loss_functions: Dict[str, Dict[str, Any]],
         batch: Optional[Batch] = None,
         task_demonstrations: List[DatasetSample],
         input_col_labels: Optional[Dict[str, str]] = None,
@@ -363,6 +347,9 @@ class OPROOptimizer(PromptOptimizer):
             tasks: List of tasks to generate instructions for.
             trajectory: PromptTrajectory containing past (instruction, score)
                 pairs.
+            loss_functions: Mapping of task_name -> loss config dict with
+                a ``"metric"`` key (e.g. ``{"metric": "accuracy"}``).
+                Used to build the score direction description.
             task_demonstrations: List of DatasetSample exemplars.
             input_col_labels: Mapping of column names to display labels.
             **kwargs: Absorbed for interface compatibility.
@@ -386,15 +373,19 @@ class OPROOptimizer(PromptOptimizer):
             evaluation_directive=evaluation_directive,
         )
 
+        score_direction_description: str = self._build_score_direction_description(
+            loss_functions=loss_functions,
+        )
+
         if trajectory.order == "worst_to_best":
             order_description: str = (
-                "The instructions are arranged in ascending order based on "
-                "their scores, where instructions with higher scores appear last."
+                "The instructions are arranged from worst to best, "
+                "where the best-performing instructions appear last."
             )
         elif trajectory.order == "best_to_worst":
             order_description: str = (
-                "The instructions are arranged in descending order based on "
-                "their scores, where instructions with higher scores appear first."
+                "The instructions are arranged from best to worst, "
+                "where the best-performing instructions appear first."
             )
         else:
             raise ValueError(
@@ -407,7 +398,7 @@ class OPROOptimizer(PromptOptimizer):
         )
 
         meta_prompt: str = f"""Your task is to generate improved instructions for each task listed below. Below are some previous instruction sets with their scores. {order_description}
-
+{score_direction_description}
 {top_k_str}
 ---
 {demos_section}
@@ -496,12 +487,80 @@ DO NOT include any explanations or text outside the JSON.
                 lines.append(f"    {tn}: <INS_{tn}>")
             gt_parts: List[str] = []
             for task in tasks:
-                gt_val = demo.ground_truths.get(task.task_name)
-                if gt_val is not None:
-                    gt_parts.append(f"{task.task_name}: {gt_val}")
+                if task.task_name not in demo.ground_truths:
+                    raise ValueError(
+                        f"OPROOptimizer._format_task_exemplars: demonstration "
+                        f"sample {demo.sample_id!r} has no ground truth for "
+                        f"task {task.task_name!r}. "
+                        f"Available ground truth keys: {list(demo.ground_truths.keys())}. "
+                        f"The OPRO paper requires exemplars to show the expected "
+                        f"output for every task (application.tex Fig 2)."
+                    )
+                gt_val: Any = demo.ground_truths[task.task_name]
+                gt_parts.append(f"{task.task_name}: {gt_val}")
             lines.append(f"  Expected output: {', '.join(gt_parts)}")
             lines.append("")
         return "\n".join(lines)
+
+    @staticmethod
+    def _build_score_direction_description(
+        *,
+        loss_functions: Dict[str, Dict[str, Any]],
+    ) -> str:
+        """Build a description of what each score means (higher/lower is better).
+
+        Looks up each task's metric from the Metric registry to determine
+        the optimization direction, then produces a human-readable summary.
+        When all tasks use the same direction and range, produces a single
+        sentence.  When mixed, lists each task's direction individually.
+
+        Args:
+            loss_functions: Mapping of task_name -> loss config dict with
+                a ``"metric"`` key (e.g. ``{"metric": "accuracy"}``).
+
+        Returns:
+            Description string (may be empty if no loss_functions provided).
+        """
+        if len(loss_functions) == 0:
+            return ""
+
+        directions: Dict[str, str] = {}
+        ranges: Dict[str, str] = {}
+        for task_name, config in loss_functions.items():
+            metric_name: str = config["metric"]
+            metric_cls = Metric.get_subclass(metric_name)
+            direction: str = metric_cls.display_direction
+            directions[task_name] = direction
+            low, high = metric_cls.display_score_range
+            nc: Optional[int] = config.get("num_classes")
+            if nc is not None and nc > 0 and high == float("inf"):
+                high = float(nc - 1)
+            high_str: str = (
+                str(int(high))
+                if high != float("inf") and high == float(int(high))
+                else ("∞" if high == float("inf") else str(high))
+            )
+            low_str: str = str(int(low)) if low == float(int(low)) else str(low)
+            ranges[task_name] = f"{low_str} to {high_str}"
+
+        unique_directions = set(directions.values())
+        unique_ranges = set(ranges.values())
+
+        if len(unique_directions) == 1 and len(unique_ranges) == 1:
+            direction = next(iter(unique_directions))
+            score_range = next(iter(unique_ranges))
+            return (
+                f"Scores range from {score_range}; "
+                f"{direction} scores indicate better performance."
+            )
+
+        parts: List[str] = []
+        for task_name in loss_functions:
+            parts.append(
+                f"  - {task_name}: {ranges[task_name]}, "
+                f"{directions[task_name]} is better"
+            )
+        return "Score interpretation:\n" + "\n".join(parts)
 
 
 class OPROGradientComputer(GradientComputer):

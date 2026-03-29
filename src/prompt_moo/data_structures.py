@@ -142,13 +142,14 @@ class NumericFeedback(Typed):
         """Return value oriented so that higher is always better."""
         return self.metric.normalized_score
 
+    @property
     def display_score(self) -> str:
         """Format the score for display.
 
         Delegates to the Metric subclass which knows how to format its
         own values (e.g. Accuracy returns ``"70.8"``, LCE returns ``"0.342"``).
         """
-        return self.metric.display_score()
+        return self.metric.display_score
 
 
 class TextualFeedback(Typed):

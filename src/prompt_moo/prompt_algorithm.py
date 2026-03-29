@@ -169,7 +169,9 @@ class PromptAlgorithm(Typed, Registry, ABC):
     # --- Mutable per-run state (set at the start of train()) ---
     _input_col_labels: Optional[Dict[str, str]] = PrivateAttr(default=None)
     _task_demonstrations: Optional[List[DatasetSample]] = PrivateAttr(default=None)
-    _num_classes: Optional[Dict[str, int]] = PrivateAttr(default=None)
+    _task_output_specs: Optional[Dict[str, Any]] = PrivateAttr(
+        default=None
+    )  # Dict[str, TaskOutputSpec]
     _fixed_batch: Optional[Batch] = PrivateAttr(default=None)
 
     @validate
@@ -241,7 +243,11 @@ class PromptAlgorithm(Typed, Registry, ABC):
         current_prompt: PromptTemplate = initial_prompt
         train_data: pd.DataFrame = dataset.train()
         self._input_col_labels = dataset.input_col_labels
-        self._num_classes = dataset.num_classes
+        self._task_output_specs = {
+            task.task_name: dataset.task_output_specs[task.task_name]
+            for task in self.tasks
+            if task.task_name in dataset.task_output_specs
+        }
 
         self._before_train(dataset=dataset, initial_prompt=initial_prompt)
 
@@ -790,18 +796,25 @@ class PromptAlgorithm(Typed, Registry, ABC):
             value=self._serialize_algorithm_state(),
         )
 
-    @staticmethod
     def _record_evaluation(
+        self,
         *,
         observer: ObservabilityManager,
         step: int,
         results: Dict[str, Any],
     ) -> None:
-        """Flatten evaluation results into a DataFrame and write to parquet.
+        """Flatten evaluation results into a DataFrame, compute all metrics, and write to parquet.
+
+        Computes every registered Metric subclass on each task's (y_true, y_pred)
+        arrays.  Metrics that require extra kwargs (e.g. ``num_classes`` for LCE)
+        receive them from ``self._num_classes``.  Metrics that fail on a particular
+        task (e.g. Spearman on constant predictions) are recorded as None.
 
         This lives on the algorithm (not the observer) because it knows the
         shape of PredictionResult and DatasetSample.
         """
+        from .metrics import Metric
+
         preds: List[PredictionResult] = results["prompt_predictions"]
         inputs: List[DatasetSample] = results["dataset_inputs"]
 
@@ -839,6 +852,42 @@ class PromptAlgorithm(Typed, Registry, ABC):
             relative_path=f"eval_step_{step}.parquet",
             dataframe=dataframe,
         )
+
+        all_metric_classes: List[type] = Metric.subclasses()
+        task_metrics: Dict[str, Dict[str, Optional[float]]] = {}
+
+        for task in self.tasks:
+            task_name: str = task.task_name
+            gt_col: str = f"gt_{task_name}"
+            pred_col: str = f"pred_{task_name}"
+            if gt_col not in dataframe.columns or pred_col not in dataframe.columns:
+                continue
+
+            valid_mask = dataframe[gt_col].notna() & dataframe[pred_col].notna()
+            y_true: List[Any] = dataframe.loc[valid_mask, gt_col].tolist()
+            y_pred: List[Any] = dataframe.loc[valid_mask, pred_col].tolist()
+
+            task_metric_results: Dict[str, Optional[float]] = {}
+            metric_kwargs: Dict[str, Any] = {}
+            if (
+                self._task_output_specs is not None
+                and task_name in self._task_output_specs
+            ):
+                nc: int = self._task_output_specs[task_name].num_classes
+                if nc > 0:
+                    metric_kwargs["num_classes"] = nc
+
+            for metric_cls in all_metric_classes:
+                try:
+                    value: float = metric_cls.compute(
+                        y_true=y_true, y_pred=y_pred, **metric_kwargs
+                    )
+                    task_metric_results[metric_cls.__name__] = value
+                except (TypeError, ValueError, ZeroDivisionError):
+                    task_metric_results[metric_cls.__name__] = None
+
+            task_metrics[task_name] = task_metric_results
+
         observer.record(
             key="evaluation",
             value={
@@ -846,6 +895,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
                 "num_samples": len(flattened),
                 "num_parse_failures": num_parse_failures,
                 "results_file": output_path,
+                "task_metrics": task_metrics,
             },
         )
 
@@ -973,8 +1023,9 @@ class PromptAlgorithm(Typed, Registry, ABC):
     ) -> Dict[str, Any]:
         """Build per-task loss function config dict with metric-specific kwargs.
 
-        Injects ``num_classes`` from ``self._num_classes`` when the dataset
-        provides it for this task (required by metrics like LCE).
+        Injects ``num_classes`` from the task's ``TaskOutputSpec`` when
+        available and > 0 (discrete tasks).  Continuous tasks
+        (``num_classes == 0``) do not receive ``num_classes``.
 
         Args:
             task_name: Name of the task.
@@ -987,9 +1038,10 @@ class PromptAlgorithm(Typed, Registry, ABC):
             "metric": self.task_losses[task_name],
             "use_textual": use_textual,
         }
-        num_classes = (self._num_classes or {}).get(task_name)
-        if num_classes is not None:
-            config["num_classes"] = num_classes
+        if self._task_output_specs is not None and task_name in self._task_output_specs:
+            nc: int = self._task_output_specs[task_name].num_classes
+            if nc > 0:
+                config["num_classes"] = nc
         return config
 
     def _evaluate_candidate_prompt(
