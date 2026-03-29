@@ -77,6 +77,7 @@ class OPRO(PromptAlgorithm):
     num_task_demonstrations: int = 3
     num_candidates: int = 8  # Paper: 8 candidates per step
     trajectory_order: Literal["worst_to_best", "best_to_worst"] = "worst_to_best"
+    use_fixed_training_batch: bool = True  # Paper: same subset across all steps
 
     # Paper (exp.tex L33-34): scorer LLM uses temperature 0 for greedy
     # decoding; optimizer LLM uses temperature 1.0 for diverse candidate
@@ -336,9 +337,9 @@ class OPROOptimizer(PromptOptimizer):
         gradients: Dict[Task, List[TextGradient]],
         current_prompt: PromptTemplate,
         tasks: List[Task],
-        trajectory: Optional[PromptTrajectory] = None,
+        trajectory: PromptTrajectory,
         batch: Optional[Batch] = None,
-        task_demonstrations: Optional[List[DatasetSample]] = None,
+        task_demonstrations: List[DatasetSample],
         input_col_labels: Optional[Dict[str, str]] = None,
         predictions: Optional[List[PredictionResult]] = None,
         ground_truths: Optional[List[DatasetSample]] = None,
@@ -361,34 +362,25 @@ class OPROOptimizer(PromptOptimizer):
                 evaluation directive for exemplar formatting).
             tasks: List of tasks to generate instructions for.
             trajectory: PromptTrajectory containing past (instruction, score)
-                pairs.  Required.
+                pairs.
             task_demonstrations: List of DatasetSample exemplars.
             input_col_labels: Mapping of column names to display labels.
             **kwargs: Absorbed for interface compatibility.
 
         Returns:
             The complete meta-prompt string.
-
-        Raises:
-            ValueError: If trajectory is None.
         """
-        if trajectory is None:
-            raise ValueError("[OPROOptimizer] Missing required 'trajectory'")
-
         top_k_str: str = ""
         if len(trajectory) > 0:
             top_k_str = trajectory.get_top_k_str()
 
         task_names: List[str] = [t.task_name for t in tasks]
 
-        task_demos: List[DatasetSample] = (
-            task_demonstrations if task_demonstrations is not None else []
-        )
         col_labels: Dict[str, str] = current_prompt.input_col_labels
 
         evaluation_directive: str = current_prompt.skeleton.split("\n")[0].rstrip(".")
         demos_section: str = self._format_task_exemplars(
-            demonstrations=task_demos,
+            demonstrations=task_demonstrations,
             tasks=tasks,
             input_col_labels=col_labels,
             evaluation_directive=evaluation_directive,
