@@ -548,6 +548,195 @@ class TestOPROE2E:
 
 
 # -----------------------------------------------------------------------
+# 8b. Fixed training batch (OPRO paper: exp.tex L84)
+# -----------------------------------------------------------------------
+
+
+class _PromptCapturingMockLLM:
+    """Mock LLM that records prompts sent to it for later inspection.
+
+    Task-prediction calls (validator=None) store each prompt in
+    ``captured_task_prompts``.  Optimizer calls (validator is not None)
+    return a fixed instruction set.
+    """
+
+    _prompt_suffix = ""
+
+    def __init__(self, *, optimizer_response: str):
+        self._optimizer_response = optimizer_response
+        self.captured_task_prompts: List[List[str]] = []
+
+    def call_llm_batch(self, *, prompts, verbosity=1, validator=None, **kw):
+        if validator is not None:
+            results = [validator(self._optimizer_response) for _ in prompts]
+        else:
+            self.captured_task_prompts.append(list(prompts))
+            results = ['{"fluency": 3, "consistency": 4}'] * len(prompts)
+        return _MockFuture(results)
+
+
+class TestOPROFixedTrainingBatch:
+    """Verify that OPRO uses the same training batch across all steps.
+
+    The OPRO paper (exp.tex L84) states: "The same subset is used
+    throughout optimization, so that the task accuracies computed at
+    intermediate optimization steps are approximations of the training
+    accuracy."
+
+    Without ``use_fixed_training_batch=True``, each step samples a
+    different batch using the step number as the random seed, making
+    trajectory scores non-comparable.
+    """
+
+    def _make_dataset(self, tmp_dir):
+        from prompt_moo.data_input import Dataset
+
+        train = {
+            "machine_summary": [f"Summary {i}." for i in range(20)],
+            "text": [f"Source {i}." for i in range(20)],
+            "fluency": list(range(1, 6)) * 4,
+            "consistency": list(range(1, 6)) * 4,
+        }
+        test = {
+            "machine_summary": ["T1.", "T2."],
+            "text": ["S1.", "S2."],
+            "fluency": [4, 3],
+            "consistency": [5, 2],
+        }
+        os.makedirs(os.path.join(tmp_dir, "DS"), exist_ok=True)
+        pd.DataFrame(train).to_parquet(os.path.join(tmp_dir, "DS", "DS-train.parquet"))
+        pd.DataFrame(test).to_parquet(os.path.join(tmp_dir, "DS", "DS-test.parquet"))
+
+        class DS(Dataset):
+            dataset_name = "DS"
+            train_size = 20
+            test_size = 2
+            input_cols = ["machine_summary", "text"]
+            gt_cols = ["fluency", "consistency"]
+            input_col_labels = INPUT_COL_LABELS
+            prompt_prefix = "Evaluate."
+            task_output_formats = {"fluency": "1|2|3|4|5", "consistency": "1|2|3|4|5"}
+            task_losses = TASK_LOSSES
+            tasks: ClassVar[List[Task]] = TASKS
+
+            @classmethod
+            def setup(cls, base_dir):
+                pass
+
+        return DS(data_dir=tmp_dir)
+
+    def test_same_samples_across_steps(self):
+        """The training batch content must be identical at every step.
+
+        Runs OPRO for 3 steps with batch_size=4 from a pool of 20
+        training samples.  The task LLM's prompts are captured and the
+        sample content extracted.  All three steps must use the same
+        4 samples (though sample_id strings differ per step).
+
+        Steps:
+        1. Create dataset with 20 distinct training samples.
+        2. Run OPRO for 3 steps with use_fixed_training_batch=True.
+        3. Extract the sample content from each step's task LLM prompts.
+        4. Assert that steps 1, 2, and 3 used identical sample content.
+        """
+        from prompt_moo.algorithm import OPRO
+        from prompt_moo.config import temp_config
+
+        optimizer_resp = json.dumps(
+            {"instructions": {"fluency": "new f", "consistency": "new c"}}
+        )
+
+        tmp = tempfile.mkdtemp()
+        try:
+            ds = self._make_dataset(tmp)
+            initial_prompt = _make_prompt()
+            task_mock = _PromptCapturingMockLLM(optimizer_response=optimizer_resp)
+
+            with temp_config(substep_delay=0.0, batch_invocation_timeout=10.0):
+                opro = OPRO(
+                    task_llm=task_mock,
+                    optimizer_llm=_MockLLM([optimizer_resp] * 20),
+                    tasks=TASKS,
+                    steps=3,
+                    batch_size=4,
+                    loss_batch_size=4,
+                    gradient_batch_size=4,
+                    eval_every=99,
+                    name="fixed_batch",
+                    task_losses=TASK_LOSSES,
+                    k=5,
+                    num_candidates=1,
+                    num_task_demonstrations=0,
+                    verbosity=0,
+                )
+                out = os.path.join(tmp, "out")
+                opro.train(dataset=ds, initial_prompt=initial_prompt, output_dir=out)
+
+            assert opro.use_fixed_training_batch is True
+
+            def _extract_sample_content(prompts: List[str]) -> List[str]:
+                """Extract the ## Sample: section from each prompt."""
+                contents: List[str] = []
+                for p in prompts:
+                    marker: str = "## Sample:\n"
+                    start: int = p.find(marker)
+                    end: int = p.find("## Response:")
+                    if start != -1 and end != -1:
+                        contents.append(p[start + len(marker):end].strip())
+                return sorted(contents)
+
+            # captured_task_prompts includes: step 1 predict, step 1 candidate eval (x2+),
+            # step 2 predict, step 2 candidate eval (x2+), step 3 predict, step 3 candidate eval (x2+),
+            # plus baseline eval (step 0) and final eval (step 3 last_step).
+            # With num_candidates=1, no candidate eval calls happen.
+            # With eval_every=99 and eval_last_step=True, eval runs at step 0 and step 3.
+            # Task LLM calls: step 0 eval (full test), step 1 predict (batch),
+            # step 2 predict (batch), step 3 predict (batch), step 3 eval (full test).
+            # The predict calls (indices 1, 2, 3) are the ones with batch_size=4.
+            # But eval calls have different sizes (test set = 2 samples).
+            batch_calls: List[List[str]] = [
+                call for call in task_mock.captured_task_prompts if len(call) == 4
+            ]
+            assert len(batch_calls) >= 3, (
+                f"Expected at least 3 batch-size-4 predict calls (one per step), "
+                f"got {len(batch_calls)}"
+            )
+
+            step1_content: List[str] = _extract_sample_content(batch_calls[0])
+            step2_content: List[str] = _extract_sample_content(batch_calls[1])
+            step3_content: List[str] = _extract_sample_content(batch_calls[2])
+
+            assert step1_content == step2_content, (
+                f"Step 1 and Step 2 must use the same training samples.\n"
+                f"Step 1 samples: {step1_content[:2]}...\n"
+                f"Step 2 samples: {step2_content[:2]}..."
+            )
+            assert step2_content == step3_content, (
+                f"Step 2 and Step 3 must use the same training samples.\n"
+                f"Step 2 samples: {step2_content[:2]}...\n"
+                f"Step 3 samples: {step3_content[:2]}..."
+            )
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_use_fixed_training_batch_defaults_true(self):
+        """OPRO must default use_fixed_training_batch=True per the paper."""
+        from prompt_moo.algorithm import OPRO
+
+        opro = OPRO(
+            task_llm=None,
+            optimizer_llm=None,
+            tasks=TASKS,
+            steps=1,
+            batch_size=2,
+            eval_every=1,
+            name="t",
+            task_losses=TASK_LOSSES,
+        )
+        assert opro.use_fixed_training_batch is True
+
+
+# -----------------------------------------------------------------------
 # 6. Multi-candidate E2E (OPRO-specific)
 #
 # NOTE: TestCandidateRankingScore and TestMultiCandidateDefaults have

@@ -210,7 +210,7 @@ class TextGrad(PromptAlgorithm):
         self,
         *,
         step: int,
-        predictions: List,
+        predictions: List[PredictionResult],
         batch: Batch,
     ) -> None:
         self._last_predictions = predictions
@@ -510,7 +510,6 @@ class TextGradOptimizer(PromptOptimizer):
             input_col_labels=input_col_labels,
             predictions=predictions,
             ground_truths=ground_truths,
-            use_textual_feedback=use_textual_feedback,
             optimizer_task_strategy=optimizer_task_strategy,
             **kwargs,
         )
@@ -1620,18 +1619,18 @@ class TextGradLossComputer(LossComputer):
             prompt += "--- Instance ---\n"
 
             for col, val in gt.inputs.items():
-                label = input_col_labels[col]
-                text = str(val)
+                label: str = input_col_labels[col]
+                text: str = str(val)
                 prompt += f"{label}: {text}\n"
 
             prompt += "\nModel Predictions:\n"
             for task in tasks:
-                pred_val = pred.task_outputs[task.task_name]
+                pred_val: str = pred.task_outputs[task.task_name]
                 prompt += f"  {task.task_name}: {pred_val}\n"
 
             prompt += "\nGround Truths:\n"
             for task in tasks:
-                gt_val = gt.ground_truths[task.task_name]
+                gt_val: str = gt.ground_truths[task.task_name]
                 prompt += f"  {task.task_name}: {gt_val}\n"
 
             prompt += "---\n\n"
