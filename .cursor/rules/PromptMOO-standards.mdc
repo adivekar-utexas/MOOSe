@@ -1,4 +1,5 @@
 ---
+description: Rules for editing code and writing tests in PromptMOO library.
 alwaysApply: true
 ---
 
@@ -18,6 +19,187 @@ This project has a small number of developers/consumers. Backward compatibility 
 - **Do NOT rename old functions** to `_legacy_*` or `_compat_*` — delete them outright
 
 LLMs trained on public codebases reflexively produce backward-compatibility scaffolding (deprecation decorators, `warnings.warn(...)`, adapter classes). This is the correct pattern for libraries with thousands of consumers; it is pure noise here.
+
+### Loud Failures Over Silent Defaults (CRITICAL — Read This First)
+
+**A program that crashes on misconfiguration is infinitely better than a program that silently produces wrong output.** This is the single most important principle in this codebase. Every other rule — fail-fast, strict typing, `@validate`, exhaustive dispatch, the `Any` ban — is a corollary of this principle.
+
+**Why this is non-negotiable:** In a research codebase and a prompt optimization pipeline, a silent wrong output destroys trust. If an experiment runs to completion but produces garbage results because a config value was silently defaulted, nobody knows until someone manually inspects the output — if they ever do. The researcher's time is wasted, the results cannot be trusted, and the credibility of the codebase is damaged. A crash at startup with a clear error message costs thirty seconds to fix. A silent wrong result can cost days.
+
+**The test is simple:** when you write code that handles a missing or unexpected value, ask: **"If this value is wrong, would I rather crash immediately or produce an incorrect result that looks correct?"** The answer is always crash. No one pushes code to production without testing. A crash during testing is a gift — it tells you exactly what to fix. A silent default that corrupts output is a bomb with a delayed fuse.
+
+LLM coding assistants are the primary source of silent-default code. They are trained on web application code where `.get(key, default)` is a reasonable defensive pattern — web apps must not crash on a single bad request. In a research/optimization codebase, the opposite is true: **the system MUST crash on bad configuration** so the developer fixes it before results are generated.
+
+#### The `.get(key, default)` Anti-Pattern
+
+**Never use `dict.get(key, hardcoded_default)` when the key is expected to exist.** This is the most common form of silent default. It tells the reader "this key might be absent, and that's fine." If the key *should* be present, its absence is a bug — and `.get()` with a fallback hides that bug.
+
+**The decision rule:** ask "if this key is missing, is that a valid state or a bug?"
+- **Valid state** (sparse data where absence is meaningful) → `.get(key)` returning `None`, with explicit handling of the `None` case
+- **Bug** (the key should always be present given the program's logic) → use bracket access `dict[key]`, or check-and-raise with feedback
+
+❌ Bad (silent default hides missing key — corrupts prompt text silently):
+```python
+val = pred.task_outputs.get(task_name, "N/A")
+lines.append(f"{task_name}: {val}")
+```
+
+❌ Bad (identity fallback hides missing label — silently degrades prompt quality):
+```python
+label = input_col_labels.get(col, col)
+```
+
+✅ Good (check, raise with feedback data, then access):
+```python
+if task_name not in pred.task_outputs:
+    raise ValueError(
+        f"Expected task {task_name!r} in pred.task_outputs, "
+        f"but only found keys: {list(pred.task_outputs.keys())}"
+    )
+val = pred.task_outputs[task_name]
+lines.append(f"{task_name}: {val}")
+```
+
+✅ Good (bracket access — crashes immediately with a `KeyError` that names the missing key):
+```python
+val = pred.task_outputs[task_name]
+```
+
+✅ Good (explicit check with feedback for label mapping):
+```python
+if col not in input_col_labels:
+    raise ValueError(
+        f"Column {col!r} has no label in input_col_labels. "
+        f"Available labels: {list(input_col_labels.keys())}. "
+        f"Either add a label for this column to the PromptTemplate, "
+        f"or check why the dataset contains an unexpected column."
+    )
+label = input_col_labels[col]
+```
+
+#### Feedback-Driven Exceptions
+
+When raising an exception, **include the actual data** that caused the failure. The error message is feedback to the developer — it should contain enough information to diagnose and fix the problem without a debugger.
+
+The pattern: **state what was expected, state what was received, and show the available options.**
+
+❌ Bad (error message gives no feedback):
+```python
+raise ValueError("Invalid task name")
+```
+
+❌ Bad (bare KeyError gives the key but not the context):
+```python
+val = config["metric"]  # KeyError: 'metric' — but what keys DID it have?
+```
+
+✅ Good (expected + received + available):
+```python
+if task_name not in loss_functions:
+    raise ValueError(
+        f"No loss function configured for task {task_name!r}. "
+        f"Configured tasks: {list(loss_functions.keys())}."
+    )
+```
+
+✅ Good (Pydantic/Typed already does this — leverage it):
+```python
+# Pydantic's ValidationError automatically includes:
+# - Which field failed
+# - What value was provided
+# - What type/constraint was expected
+# This is WHY we use @validate and Typed — they produce feedback-driven errors for free.
+```
+
+**This pattern connects to every other rule in this document:**
+- **Fail Fast** (below) is the timing corollary: crash at the earliest possible point.
+- **`@validate`** is the automated version: Pydantic produces feedback-driven `ValidationError` messages.
+- **Exhaustive dispatch with raising `else`** catches unhandled values at dispatch time.
+- **Never Hide Known Parameters in `**kwargs`** prevents silent `None` from `.get()`.
+- **Morphic `Typed` fields** replace `dict` access with validated attribute access — `.get()` is impossible on a Typed instance.
+
+#### The Silent-Default Family (All Variants)
+
+`.get(key, default)` is the most common silent-default pattern, but it belongs to a family of related patterns that all share the same flaw: **they invent data when data is missing, instead of surfacing the absence as an error.** LLMs produce all of these reflexively. When you see any of them, apply the same decision test: "is the absence a valid state, or a bug?"
+
+| Silent-Default Pattern | What it hides | Loud alternative |
+|---|---|---|
+| `dict.get(key, default)` | Missing dict key → silently substituted | `dict[key]` (KeyError) or check-and-raise |
+| `getattr(obj, attr, default)` | Missing attribute → silently substituted | `obj.attr` (AttributeError) or check-and-raise |
+| `hasattr(obj, attr)` + branch | Missing attribute → silently takes the else path | `obj.attr` — if the attribute should exist, access it directly and let `AttributeError` surface |
+| `os.environ.get(key, default)` | Missing env var → silently substituted | `os.environ[key]` (KeyError) or check-and-raise with feedback |
+| `try: ... except (KeyError, AttributeError): return fallback` | Missing key/attr → silently swallowed and replaced | Let the exception propagate; catch only at application boundaries |
+| `kwargs.get("name", default)` | Known parameter hidden in `**kwargs` → silently `None` | Promote to explicit kwarg (see **Never Hide Known Parameters** below) |
+
+**`getattr(obj, attr, default)` — the attribute version of `.get()`:**
+
+The same decision rule applies. If the object *should* have the attribute (because you control its class, or it was passed with a type annotation that guarantees the attribute), then `getattr` with a fallback is hiding a bug.
+
+❌ Bad (the attribute should exist — silently invents a fallback):
+```python
+num_classes = getattr(dataset, "num_classes", None)
+model_name = getattr(worker, "model_name", type(worker).__name__)
+```
+
+✅ Good (direct access — crashes immediately if the attribute is missing):
+```python
+num_classes = dataset.num_classes
+model_name = worker.model_name
+```
+
+✅ Good (check-and-raise with feedback if you genuinely need to handle absence):
+```python
+if not hasattr(dataset, "num_classes"):
+    raise AttributeError(
+        f"{type(dataset).__name__} has no 'num_classes' attribute. "
+        f"Available attributes: {list(vars(dataset).keys())}. "
+        f"Use a dataset class that provides 'num_classes' for this metric."
+    )
+num_classes = dataset.num_classes
+```
+
+**When `getattr` with a fallback IS acceptable:**
+- **Introspection/reflection** where you are genuinely probing an unknown object's capabilities (e.g., framework code that checks whether a plugin implements an optional method). This is rare in application code.
+- **`PrivateAttr` access** where Pydantic's `__getattr__` may not expose the attribute via normal attribute access in all contexts (e.g., `getattr(self, "_lock", None)` during `__getstate__` serialization). These are framework-level edge cases, not application logic.
+
+**`hasattr()` — the check-without-consequence pattern:**
+
+`hasattr(obj, attr)` is just `try: getattr(obj, attr); return True; except AttributeError: return False`. It silently swallows the `AttributeError`. When used to branch on whether an attribute exists, it creates two code paths — one where the attribute is present and one where it is not — without raising an error on the "not present" path. If the attribute *should* be present, this is a silent failure.
+
+❌ Bad (silently takes an alternate code path instead of catching the bug):
+```python
+if hasattr(config, "metric_name"):
+    metric = config.metric_name
+else:
+    metric = "accuracy"  # ← silent default, same as .get(key, default)
+```
+
+✅ Good (the attribute is expected — access it directly):
+```python
+metric = config.metric_name  # AttributeError if missing → developer sees the bug immediately
+```
+
+**`os.environ.get()` — environment variable silent defaults:**
+
+❌ Bad:
+```python
+api_key = os.environ.get("OPENAI_API_KEY", "")  # Silently uses empty string → cryptic 401 later
+```
+
+✅ Good:
+```python
+api_key = os.environ["OPENAI_API_KEY"]  # KeyError at startup → developer knows immediately
+```
+
+✅ Good (with feedback):
+```python
+if "OPENAI_API_KEY" not in os.environ:
+    raise EnvironmentError(
+        "OPENAI_API_KEY not set. Export it before running: "
+        "export OPENAI_API_KEY='sk-...'"
+    )
+api_key = os.environ["OPENAI_API_KEY"]
+```
 
 ### Kwargs-Only Functions
 - **All functions with 3+ parameters MUST use kwargs-only syntax**
@@ -165,6 +347,69 @@ class OptimizerResult(Typed):
 ```
 
 **If adding the import creates a circular dependency, that is a bug in the module structure.** Fix the structure (extract the shared type into a leaf module) instead of papering over it with `Any`.
+
+#### Scrutinize Every `Optional` and `Union` (CRITICAL)
+
+**`Optional` is the second most common way LLMs degrade your type system, after `Any`.** When an LLM declares a value as `Optional[X]`, it is saying "this can be `None`." That claim must be justified. LLMs add `Optional` reflexively as a defensive measure — it silences type errors by broadening the type instead of fixing the root cause. The result is an `Optional` cascade: once a function returns `Optional[X]`, every caller must handle `None`, which means either (a) cluttering every call site with `if result is None` guards, or (b) ignoring the `None` case, which blows up at runtime.
+
+**The rule is simple:** when you see `Optional[X]`, ask: **"Can this genuinely be `None` at runtime, and why?"** If the answer is "no" or "only during initialization before a lifecycle hook sets it," remove the `Optional` and fix the initialization so the value is always present after construction.
+
+**Never let the LLM broaden a type signature to fix a bug.** When debugging, LLMs frequently propose changing `X` to `Optional[X]` or `Union[X, Y]` to make a type error go away. This hides the bug instead of fixing it. The correct response is to trace *why* the value is `None` and fix the code path that produces it.
+
+**Use `@overload` with `Literal` when return type depends on input values.** When a function's return type varies based on a parameter (e.g., a `mode` string, a boolean flag), define `@overload` signatures so the type checker can narrow the return type at each call site. This eliminates unnecessary `Union` return types and removes the need for `isinstance` checks or `cast()` at call sites.
+
+##### Anti-Pattern: `ClassVar` Default + `Optional` Field + `pre_initialize` Fallback
+
+A particularly insidious form of unnecessary `Optional` occurs with `Typed + Registry` hierarchies: a base class declares a `ClassVar` with a default, an `Optional` instance field, and a `pre_initialize` hook that copies the `ClassVar` into the field when it is `None`. This makes the field `Optional` for no reason — the value is *always* set after construction, but the type system does not know that. Every consumer of the field must handle `None` even though `None` is impossible after initialization.
+
+The fix: make the instance field **mandatory (no default)** on the base class. Subclasses override it with their own default. This forces every concrete subclass to declare a value, and the type checker knows the field is never `None`.
+
+❌ Bad (ClassVar default + Optional field + pre_initialize fallback):
+```python
+class Metric(Typed, Registry):
+    _default_decimals: ClassVar[int] = 3                   # ClassVar: invisible to Pydantic
+    decimals: Optional[int] = None                         # Optional: pollutes every consumer
+
+    @classmethod
+    def pre_initialize(cls, data: Dict[str, Any]) -> None:
+        if data.get("decimals") is None:
+            data["decimals"] = cls._default_decimals       # Fallback: makes Optional "work"
+
+class Accuracy(Metric):
+    _default_decimals: ClassVar[int] = 1                   # Overrides ClassVar, but still Optional
+```
+
+**Why this is bad:**
+
+1. `decimals` is typed `Optional[int]`, so every method that uses `self.decimals` must handle `None` — even though `pre_initialize` guarantees it is never `None` after construction. The type system does not see `pre_initialize`; it sees `Optional[int]`.
+2. The `ClassVar` `_default_decimals` is invisible to Pydantic serialization (`model_dump()` excludes ClassVars) and to IDE autocomplete on instances. It exists only to service the `pre_initialize` fallback — a layer of indirection that adds complexity for zero benefit.
+3. A new `Metric` subclass that forgets to set `_default_decimals` silently inherits `3` from the base class. There is no error, no warning — just a silent default that may be wrong for that metric.
+
+✅ Good (mandatory field on base, subclass defaults):
+```python
+class Metric(Typed, Registry):
+    decimals: int                                          # Mandatory: no default on base
+
+class Accuracy(Metric):
+    decimals: int = 1                                      # Subclass provides its default
+
+class LogCrossEntropy(Metric):
+    decimals: int = 3                                      # Different subclass, different default
+
+class SomeNewMetric(Metric):
+    decimals: int                                          # No default → caller MUST pass it
+    # SomeNewMetric(value=0.5)  → ValidationError: decimals is required
+    # SomeNewMetric(value=0.5, decimals=2)  → works
+```
+
+**Why this is better:**
+
+1. `decimals` is typed `int`, not `Optional[int]`. Every consumer knows it is always present. No `None` guards needed.
+2. No `ClassVar`, no `pre_initialize` fallback, no hidden indirection.
+3. A new subclass that forgets to set `decimals` **fails at construction time** — Pydantic raises `ValidationError: decimals is required`. This early failure is exactly what fail-fast demands: the developer discovers the omission immediately, not after a silent wrong-default bug in production.
+4. A subclass that intentionally has no default (like `SomeNewMetric`) forces the caller to pass `decimals` explicitly. This is the correct behavior when the right value depends on context.
+
+**General principle:** When a `Typed + Registry` hierarchy has a field where different subclasses need different defaults, make the field **mandatory on the base class** and **override the default on each subclass**. Do NOT use `ClassVar` + `Optional` + `pre_initialize` — that pattern exists only to avoid making the field mandatory, and the cost is `Optional` pollution across the entire codebase.
 
 #### Type-Annotate All Intermediate Variables (CRITICAL)
 
@@ -435,7 +680,7 @@ LLM coding assistants reflexively insert truncation guards like `text[:200] + ".
 ❌ Bad (truncation in prompt construction):
 ```python
 for col, val in demo.inputs.items():
-    label = input_col_labels.get(col, col)
+    label = input_col_labels[col]
     text = str(val)
     if len(text) > 200:
         text = text[:200] + "..."  # ❌ Silently corrupts the prompt
@@ -445,7 +690,7 @@ for col, val in demo.inputs.items():
 ✅ Good (full content, always):
 ```python
 for col, val in demo.inputs.items():
-    label = input_col_labels.get(col, col)
+    label = input_col_labels[col]
     lines.append(f"    {label}: {val}")
 ```
 
@@ -560,8 +805,8 @@ with optional_dependency("sentence_transformers", error="raise"):
 - **Raise low, catch high**: let lower-level functions raise; catch at application boundaries (the training loop, the `AlgorithmRunner`)
 - **Never silently swallow exceptions**: `except: pass` hides bugs. If you must catch broadly, at minimum log the exception
 - **Use custom exception classes** for domain-specific errors (`PromptParsingError`, `LLMBatchError`) — callers can then catch precisely what they need
-- **Include context in error messages**: the message should contain enough information to diagnose the problem without a debugger
-- **Never fail silently** — always raise exceptions for error conditions
+- **Include context in error messages**: the message should contain enough information to diagnose the problem without a debugger. Follow the feedback-driven exception pattern from **Loud Failures Over Silent Defaults**: state what was expected, what was received, and what the available options are (e.g., `f"Expected task {task_name!r} in task_outputs, but only found keys: {list(task_outputs.keys())}"`).
+- **Never fail silently** — always raise exceptions for error conditions. `.get(key, default)` on a dict when the key is expected to exist is a silent failure. Use bracket access `dict[key]` or check-and-raise with feedback.
 - Don't return empty strings or None as error indicators
 
 ❌ Bad:
@@ -589,7 +834,7 @@ except ValueError as e:
 
 ### Fail Fast
 
-Detect invalid state at the earliest possible point. Invalid inputs should raise exceptions at the function boundary where they enter, not deep inside nested calls where the traceback is useless.
+This is the timing corollary of the **Loud Failures Over Silent Defaults** principle above: detect invalid state at the *earliest possible point*. Invalid inputs should raise exceptions at the function boundary where they enter, not deep inside nested calls where the traceback is useless. A `.get(key, default)` that silently invents a value is the opposite of fail-fast — it lets the invalid state propagate silently until it corrupts output.
 
 - Validate arguments at the top of public methods before any work is done
 - Raise specific, descriptive exceptions immediately when preconditions are violated
@@ -836,6 +1081,97 @@ with open(self.summary_path, "w") as f:
 ```
 
 ### Testing
+
+**Standard pytest command format:**
+
+```bash
+pytest --tb=short -rf <multiple-test-dirs-or-multiple-files-or-multiple-test-names>
+```
+
+**What is `<multiple-test-dirs-or-multiple-files-or-multiple-test-names>`?**
+
+This is the pytest target specifying what to test. It can be:
+
+- **A directory**: `tests/` — Run all tests
+- **A specific file**: `tests/test_gpo.py` — Run all tests in the file
+- **A specific test class**: `tests/test_gpo.py::TestGPOGradientComputer` — Run all tests in the class
+- **A specific test method**: `tests/test_gpo.py::TestGPOGradientComputer::test_no_llm_call_needed` — Run a single test
+
+**What do the flags mean?**:
+- `--tb=short`: Short traceback — shows file:line, code context, and exception for each frame, but strips internal pytest/pydantic/pluggy runner frames. Produces **74x smaller output** than `--full-trace` with the same actionable information. This is the **default** for all test runs.
+- `-rf`: Report extra summary for failed tests (r = report, f = failed)
+
+**When to use `--full-trace` instead of `--tb=short`:** Only when debugging a **hang** (test is stuck, need to Ctrl+C and see where it's blocked) or when `--tb=short` does not show enough context for a mysterious failure. Never use `--full-trace` as the default — it produces 50K-100K+ line output files that are unusable without extraction.
+
+**CRITICAL — NEVER DO THIS:**
+- ❌ `pytest -q` — Suppresses output, makes debugging impossible
+- ❌ `pytest --tb=line` — Only shows one line per failure, hides context
+- ❌ `pytest --tb=no` — Hides tracebacks entirely
+- ❌ `pytest -qq` — Ultra-quiet mode, completely useless for debugging
+- ❌ `pytest ... 2>&1 | tail` — Hides progress and real-time output, discards failure details
+- ❌ `pytest ... 2>&1 | grep` — Same problem: discards the tracebacks you need to debug
+- ❌ `pytest ... | head` — Truncates output, loses the summary
+
+#### Running Tests and Reading Results (Step-by-Step Protocol)
+
+**Step 1: Run.** Run pytest directly. Set `block_until_ms` to the expected runtime + 50% buffer. The Cursor Shell tool captures all output (stdout and stderr) automatically — no file redirection needed.
+
+```bash
+pytest --tb=short -rf tests/test_gpo.py tests/test_opro.py
+```
+
+If the command completes within `block_until_ms`, the output appears directly in the tool response. If it is backgrounded (takes longer than `block_until_ms`), the output streams to a terminal file that can be read with the Read tool.
+
+**Step 2: Read the final summary.** If the command was backgrounded, read the last ~5 lines of the terminal file to get the pass/fail counts:
+
+```
+Read tool: path=<terminal file>, offset=-5
+```
+
+If all passed, you are done. If failures exist, proceed to Step 3.
+
+**Step 3: Read the short test summary.** Search for `"short test summary info"` and read all content after it, to find the one-line-per-failure triage section. Each line has the format `FAILED tests/file.py::TestClass::test_method - ExceptionType: message`. This tells you (a) how many failures, (b) which tests, (c) the exception type and message.
+
+**Step 4: Read individual failure tracebacks.** Each failure's traceback starts with a `_____` delimiter line containing the test name and ends at the next `_____` delimiter. Use Grep to find the line numbers of all failure headers:
+
+```
+Grep tool: path=<terminal file or tool output>, pattern="^_{5,}"
+```
+
+This returns lines like:
+```
+44:_____________ TestGPOOptimizerMetaPrompt.test_contains_trajectory ______________
+140:_______________________ TestGPOE2E.test_e2e_default_mode _______________________
+```
+
+Then use the Read tool with `offset` and `limit` to read a specific failure. For example, to read the failure starting at line 44 that ends before line 140:
+
+```
+Read tool: path=<terminal file>, offset=44, limit=96
+```
+
+With `--tb=short`, each failure is typically **30-50 lines**. Read a few representative failures from each distinct error pattern — you do NOT need to read all 73 failures when 50 of them have the same `KeyError: 'machine_summary'`.
+
+**Step 5 (rare): Full trace for a specific test.** If `--tb=short` does not show enough context for a specific failure, re-run ONLY that test with `--full-trace`:
+
+```bash
+pytest --full-trace -rf tests/test_gpo.py::TestGPOE2E::test_e2e_default_mode
+```
+
+This keeps the output small (one test = one failure = manageable) while giving full stack depth.
+
+#### Pytest Output File Structure Reference
+
+| Section | Delimiter pattern | What it contains |
+|---|---|---|
+| Session header | `===== test session starts =====` | Python version, plugins, timeout config |
+| Progress | (no delimiter) | Dots/letters for pass/fail/skip per test |
+| **FAILURES** | `===== FAILURES =====` | Start of all failure tracebacks |
+| Individual failure | `_____ TestClass.test_method _____` | Traceback for one test (10-20 lines with `--tb=short`) |
+| **Short summary** | `===== short test summary info =====` | One line per failure: `FAILED path::Class::method - Error: msg` |
+| Final line | `===== N failed, M passed in Xs =====` | Overall counts and runtime |
+
+**General testing rules:**
 - Write comprehensive test coverage for all features
 - Update tests immediately when making breaking changes
 - Test both success and failure cases (use `pytest.raises` for expected exceptions)
@@ -1063,6 +1399,38 @@ This works because each subclass registers itself via `aliases = ["opro"]` (or i
 
 **Note:** PromptMOO's training loop already uses this pattern correctly (`TaskPredictor.of(...)`, `LossComputer.of(...)`, etc.). The anti-pattern appears in ad-hoc code or new contributions that bypass the registry.
 
+#### `Base.of()` vs `Base.get_subclass()` — Instantiation vs Class Lookup
+
+The Registry provides two distinct lookup methods. Using the wrong one is a common and expensive mistake:
+
+| Method | Returns | Use when |
+|---|---|---|
+| `Base.of("key", **kwargs)` | An **instance** of the resolved subclass | You need a constructed object ready to use |
+| `Base.get_subclass("key")` | The **class itself** (not an instance) | You need the class to call classmethods, read ClassVars, or construct later with specific arguments |
+
+**The anti-pattern:** instantiating a subclass just to get its class reference. This is wasteful (construction may be expensive or require mandatory fields) and semantically wrong (the instance is immediately discarded).
+
+❌ Bad (instantiate then discard — wasteful and may fail):
+```python
+metric_cls = Metric.of(metric_name).__class__       # ❌ Constructs a throwaway instance
+metric_cls = type(Metric.of(metric_name))            # ❌ Same problem, different syntax
+```
+
+These fail outright if the subclass has mandatory fields with no defaults (e.g., `LCE` requires `num_classes`).
+
+✅ Good (direct class lookup — no instantiation):
+```python
+metric_cls: Type[Metric] = Metric.get_subclass(metric_name)
+
+low, high = metric_cls.display_score_range
+direction = metric_cls.display_direction
+value: float = metric_cls.compute(y_true=y_true, y_pred=y_pred)
+```
+
+**Decision rule:** Ask **"Do I need an instance, or do I need the class?"**
+- Need to call instance methods or access instance fields → `Base.of("key", field=value)`
+- Need to call classmethods, read ClassVars, or construct later → `Base.get_subclass("key")`
+
 ### Anti-Pattern 5: Ignoring Typed's Validation for Constructor Inputs
 
 `Typed` automatically coerces compatible types (e.g., `"25"` → `int(25)`, `dict` → nested `Typed` subclass). Never add manual type-conversion code before constructing a Typed object.
@@ -1125,7 +1493,7 @@ loss_functions[task.task_name] = LossFunctionConfig(
 
 ### Anti-Pattern 7: Not Using `aliases` for Registry Subclasses
 
-Every `Registry` subclass is automatically registered under its class name. If you want additional lookup keys (e.g., `"opro"` for `OPROLossComputer`), use `aliases` instead of relying on call sites to know the full class name.
+Every `Registry` subclass is automatically registered under its class name (case-insensitive). If you want additional lookup keys (e.g., `"opro"` for `OPROLossComputer`), use `aliases` instead of relying on call sites to know the full class name.
 
 ❌ Bad (no aliases — call sites must know full class name):
 ```python
@@ -1145,7 +1513,148 @@ class OPROLossComputer(LossComputer):
 loss_comp = LossComputer.of("opro")
 ```
 
-### Anti-Pattern 8: Plain Classes Where Typed Would Add Value
+#### `aliases` Style Rules
+
+**Do not include the lowercase class name in `aliases`.** The Registry automatically registers every subclass under a case-insensitive version of its class name. Including it in `aliases` is redundant noise that a reader must mentally deduplicate.
+
+❌ Bad (redundant lowercase class name):
+```python
+class Accuracy(Metric):
+    aliases: ClassVar[List[str]] = ["accuracy", "acc"]   # "accuracy" is already auto-registered
+```
+
+✅ Good (only genuinely new aliases):
+```python
+class Accuracy(Metric):
+    aliases: ClassVar[List[str]] = ["acc"]                # Only the shorthand
+```
+
+If the class has no aliases beyond its own name, omit `aliases` entirely:
+
+```python
+class F1(Metric):
+    # No aliases needed — "f1" and "F1" are auto-registered from the class name
+    optimization_direction: ClassVar[Literal["maximize", "minimize"]] = "maximize"
+```
+
+#### Registry Subclass Body Ordering
+
+Within a `Typed + Registry` subclass, declare members in the following order. This makes the class scannable: identity first, then class-level constants, then per-instance fields, then methods.
+
+1. **`aliases`** (if any) — immediately after the docstring, before all other attributes. This is the class's "identity card" in the Registry: a reader scanning the file sees what names resolve to this class before anything else.
+2. **Other `ClassVar` attributes** — class-level constants like `optimization_direction`, `mode`, feature flags. Separated from `aliases` by a blank line.
+3. **Instance fields** — separated from ClassVars by a blank line. Fields with defaults first, then mandatory fields (no default).
+4. **Methods** — `compute()`, `display_score()`, etc.
+
+❌ Bad (mixed ordering):
+```python
+class Accuracy(Metric):
+    """Exact-match accuracy."""
+    name: str = "accuracy"                                          # Instance field first
+    optimization_direction: ClassVar[...] = "maximize"              # ClassVar after instance field
+    aliases: ClassVar[List[str]] = ["accuracy", "acc"]              # aliases buried
+    decimals: int = 1                                               # Instance field after ClassVar
+```
+
+✅ Good (correct ordering):
+```python
+class Accuracy(Metric):
+    """Exact-match accuracy."""
+    aliases: ClassVar[List[str]] = ["acc"]                          # 1. aliases first
+
+    optimization_direction: ClassVar[...] = "maximize"              # 2. Other ClassVars
+
+    name: str = "accuracy"                                          # 3. Instance fields
+    decimals: int = 1
+```
+
+### Anti-Pattern 8: `@classmethod` Returning a Fixed Constant
+
+A `@classmethod` that takes no arguments (other than `cls`) and always returns the same fixed value is a `ClassVar` in disguise. The method-call syntax (`cls.display_score_range()`) hides the fact that the value is static and forces every call site to use parentheses for no reason.
+
+**Code smell:** a base class `@classmethod` with `raise NotImplementedError()` and subclasses that return a literal. This is a fixed constant, not a computation.
+
+❌ Bad (classmethod returning a constant):
+```python
+class Metric(Typed, Registry):
+    @classmethod
+    @abstractmethod
+    def display_score_range(cls) -> Tuple[float, float]:
+        raise NotImplementedError()
+
+class Accuracy(Metric):
+    @classmethod
+    def display_score_range(cls) -> Tuple[float, float]:
+        return (0, 100)
+
+# Call site — parentheses required:
+low, high = metric_cls.display_score_range()
+```
+
+✅ Good (ClassVar — value accessed like an attribute):
+```python
+class Metric(Typed, Registry):
+    display_score_range: ClassVar[Tuple[float, float]]  # No default → subclass must set it
+
+class Accuracy(Metric):
+    display_score_range: ClassVar[Tuple[float, float]] = (0, 100)
+
+# Call site — no parentheses, same access pattern as any ClassVar:
+low, high = metric_cls.display_score_range
+```
+
+**The migration path matters.** When a value starts as a `ClassVar` but later needs to become computed (dynamic), the correct migration is to `@classproperty` (from `morphic`), NOT to `@classmethod`. This is because `@classproperty` preserves the attribute-access syntax — **calling code does not change**.
+
+#### `@classproperty` for Computed Class-Level Attributes
+
+`morphic.classproperty` is the class-level equivalent of `@property`. It is accessed as `cls.attribute` (no parentheses), but runs a function under the hood. This makes it the ideal migration target when a `ClassVar` needs to become dynamic:
+
+**Migration: `ClassVar` → `@classproperty` (no call-site changes):**
+```python
+# BEFORE: ClassVar — all call sites use metric_cls.display_direction
+class Metric(Typed, Registry):
+    display_direction: ClassVar[str]
+
+class Accuracy(Metric):
+    display_direction: ClassVar[str] = "higher"
+
+# AFTER: @classproperty — all call sites STILL use metric_cls.display_direction
+from morphic import classproperty
+
+class Metric(Typed, Registry):
+    @classproperty
+    def display_direction(cls) -> str:
+        if cls.optimization_direction == "minimize":
+            return "lower"
+        return "higher"
+
+# Call sites unchanged:
+direction = metric_cls.display_direction  # ← No parentheses, same as before
+```
+
+**If you had used `@classmethod` instead, every call site would break:**
+```python
+# BAD: @classmethod forces parentheses on all call sites
+class Metric(Typed, Registry):
+    @classmethod
+    def display_direction(cls) -> str:  # ← Breaking change
+        ...
+
+# This is bad because every call site must change:
+direction = metric_cls.display_direction()  # ← Needs to add () everywhere
+```
+
+**When to use each:**
+
+| Pattern | When to use | Access syntax |
+|---|---|---|
+| `ClassVar` | Fixed constant, same for all instances of a subclass, never computed | `cls.value` |
+| `@classproperty` | Computed from other ClassVars or class-level state, may vary by subclass | `cls.value` (same as ClassVar) |
+| `@classmethod` | True method that takes arguments, performs side effects, or returns different values based on arguments | `cls.method(args)` |
+
+**Decision rule:** If the method takes no arguments beyond `cls` and always returns the same value for a given subclass, it is NOT a `@classmethod`. Use `ClassVar` if the value is a literal, or `@classproperty` if it is computed from other class-level attributes.
+
+### Anti-Pattern 9: Plain Classes Where Typed Would Add Value
 
 `ObservabilityManager` is currently a plain Python class with a manual `__init__`. If it stored its configuration as Typed fields, it would get free validation, serialization, and immutability of config-level attributes.
 
