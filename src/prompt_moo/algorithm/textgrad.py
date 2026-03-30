@@ -35,6 +35,39 @@ from ..types import (
     strip_smart_quotes,
 )
 
+BACKWARD_SYSTEM_PROMPT: str = (
+    "You are part of an optimization system that improves a given text "
+    "(i.e. the variable). You are the gradient (feedback) engine. "
+    "Your only responsibility is to give intelligent and creative feedback "
+    "and constructive criticism to variables, given an objective specified "
+    "in <OBJECTIVE_FUNCTION> </OBJECTIVE_FUNCTION> tags. "
+    "The variables may be solutions to problems, prompts to language models, "
+    "code, or any other text-based variable. "
+    "Pay attention to the role description of the variable, and the context "
+    "in which it is used. You should assume that the variable will be used "
+    "in a similar context in the future. "
+    "Only provide strategies, explanations, and methods to change in the "
+    "variable. DO NOT propose a new version of the variable, that will be "
+    "the job of the optimizer. Your only job is to send feedback and "
+    "criticism (compute 'gradients'). "
+    "For instance, feedback can be in the form of "
+    "'Since language models have the X failure mode...', "
+    "'Adding X can fix this error because...', "
+    "'Removing X can improve the objective function because...', "
+    "'Changing X to Y would fix the mistake ...', "
+    "that gets at the downstream objective.\n"
+    "If a variable is already working well (e.g. the objective function is "
+    "perfect, an evaluation shows the response is accurate), you should not "
+    "give feedback.\n\n"
+    "### Glossary of tags that will be sent to you:\n"
+    "# - <LM_SYSTEM_PROMPT>: The system prompt for the language model.\n"
+    "# - <LM_INPUT>: The input to the language model.\n"
+    "# - <LM_OUTPUT>: The output of the language model.\n"
+    "# - <OBJECTIVE_FUNCTION>: The objective of the optimization task.\n"
+    "# - <VARIABLE>: Specifies the span of the variable.\n"
+    "# - <ROLE>: The role description of the variable."
+)
+
 
 class TextGrad(PromptAlgorithm):
     """TextGrad algorithm implementation (Yuksekgonul et al., 2024).
@@ -1147,16 +1180,14 @@ class TextGradGradientComputer(GradientComputer):
         """
         current_instruction: str = prompt_template.instruction[task.task_name]
 
-        prompt: str = (
-            "You are the gradient (feedback) engine in an optimization system. "
-            "Your job is to give constructive criticism to a prompt variable, "
-            "given how it was used and the downstream evaluation.\n"
-            "DO NOT propose a new version of the variable; only describe "
-            "what should change and why.\n\n"
-        )
+        prompt: str = BACKWARD_SYSTEM_PROMPT + "\n\n"
 
-        prompt += "You will give feedback to a variable with the following role: "
-        prompt += f"<ROLE>instruction for the '{task.task_name}' task in the system prompt</ROLE>\n\n"
+        prompt += (
+            "You will give feedback to a variable with the following role: "
+            f"<ROLE> instruction for the '{task.task_name}' task in the system prompt "
+            f"to a language model </ROLE>. "
+            "Here is a conversation with a language model (LM):\n\n"
+        )
 
         for fb in feedbacks:
             if not isinstance(fb, TextualFeedback):
@@ -1177,7 +1208,6 @@ class TextGradGradientComputer(GradientComputer):
                 pred_obj: PredictionResult = pred_by_sample[sid]
                 gt_obj: DatasetSample = gt_by_sample[sid]
 
-                prompt += "Here is a conversation with the task LLM:\n\n"
                 prompt += f"<LM_SYSTEM_PROMPT>\n{prompt_template.render_instructions(task_filter=task.task_name)}\n</LM_SYSTEM_PROMPT>\n\n"
 
                 prompt += "<LM_INPUT>\n"
@@ -1190,17 +1220,23 @@ class TextGradGradientComputer(GradientComputer):
                 prompt += f"<LM_OUTPUT>\n{pred_obj.raw_response}\n</LM_OUTPUT>\n\n"
 
             prompt += (
-                f"<OBJECTIVE_FUNCTION>\n{fb.feedback_text}\n</OBJECTIVE_FUNCTION>\n\n"
+                "This conversation is part of a larger system. "
+                "The <LM_OUTPUT> was later used as prediction from the language model.\n\n"
+                "<OBJECTIVE_FUNCTION>Your goal is to give feedback to the variable "
+                "to address the following feedback on the LM_OUTPUT: "
+                f"{fb.feedback_text} </OBJECTIVE_FUNCTION>\n\n"
             )
 
         prompt += (
-            f"We are interested in giving feedback to the instruction for '{task.task_name}'. "
-            f"Specifically, give feedback to the following span:\n\n"
-            f"<VARIABLE>{current_instruction}</VARIABLE>\n\n"
-            f"Given the conversation above and the objective function feedback, "
-            f"describe how this instruction could be improved. "
-            f"Be specific: reference the input data and the model's output to explain "
-            f"what the instruction should say differently."
+            f"We are interested in giving feedback to the instruction for the "
+            f"'{task.task_name}' task in the system prompt to a language model "
+            f"for this conversation. Specifically, give feedback to the following "
+            f"span of text:\n\n"
+            f"<VARIABLE> {current_instruction} </VARIABLE>\n\n"
+            f"Given the above history, describe how the instruction for the "
+            f"'{task.task_name}' task in the system prompt to a language model "
+            f"could be improved to improve the <OBJECTIVE_FUNCTION>. "
+            f"Be very creative, critical, and intelligent."
         )
 
         return prompt
@@ -1227,16 +1263,14 @@ class TextGradGradientComputer(GradientComputer):
 
         task_names_str: str = ", ".join(t.task_name for t in tasks)
 
-        prompt: str = (
-            "You are the gradient (feedback) engine in an optimization system. "
-            "Your job is to give constructive criticism to prompt variables, "
-            "given how they were used and the downstream evaluation.\n"
-            "DO NOT propose new versions of the variables; only describe "
-            "what should change and why.\n\n"
-        )
+        prompt: str = BACKWARD_SYSTEM_PROMPT + "\n\n"
 
-        prompt += "You will give feedback to variables with the following role: "
-        prompt += f"<ROLE>instructions for tasks ({task_names_str}) in the system prompt</ROLE>\n\n"
+        prompt += (
+            "You will give feedback to variables with the following role: "
+            f"<ROLE> instructions for tasks ({task_names_str}) in the system prompt "
+            f"to a language model </ROLE>. "
+            "Here is a conversation with a language model (LM):\n\n"
+        )
 
         seen_samples: Set[str] = set()
         for fb in feedbacks:
@@ -1251,7 +1285,6 @@ class TextGradGradientComputer(GradientComputer):
                 pred_obj: PredictionResult = pred_by_sample[sid]
                 gt_obj: DatasetSample = gt_by_sample[sid]
 
-                prompt += "Here is a conversation with the task LLM:\n\n"
                 prompt += f"<LM_SYSTEM_PROMPT>\n{prompt_template.render_instructions()}\n</LM_SYSTEM_PROMPT>\n\n"
 
                 prompt += "<LM_INPUT>\n"
@@ -1266,23 +1299,30 @@ class TextGradGradientComputer(GradientComputer):
                     prompt += f"{task_name}: {val}\n"
                 prompt += "</LM_OUTPUT>\n\n"
 
+        prompt += (
+            "This conversation is part of a larger system. "
+            "The <LM_OUTPUT> was later used as predictions from the language model.\n\n"
+        )
+
         for fb in feedbacks:
             if isinstance(fb, TextualFeedback):
-                task_label = fb.task_name
+                task_label: str = fb.task_name
                 prompt += (
-                    f'<OBJECTIVE_FUNCTION task="{task_label}">\n'
-                    f"{fb.feedback_text}\n"
+                    f'<OBJECTIVE_FUNCTION task="{task_label}">Your goal is to '
+                    f"give feedback to the variable to address the following "
+                    f"feedback on the LM_OUTPUT: {fb.feedback_text} "
                     f"</OBJECTIVE_FUNCTION>\n\n"
                 )
 
         prompt += (
-            f"We are interested in giving feedback to the instructions for all tasks. "
-            f"Specifically, give feedback to the following:\n\n"
+            f"We are interested in giving feedback to the instructions for tasks "
+            f"({task_names_str}) in the system prompt to a language model "
+            f"for this conversation. Specifically, give feedback to the following:\n\n"
             f"<VARIABLE>\n{all_instructions}\n</VARIABLE>\n\n"
-            f"Given the conversations above and the objective function feedback, "
-            f"describe how each task's instruction could be improved. "
-            f"Be specific: reference the input data and the model's outputs to explain "
-            f"what each instruction should say differently."
+            f"Given the above history, describe how the instructions for tasks "
+            f"({task_names_str}) in the system prompt to a language model "
+            f"could be improved to improve the <OBJECTIVE_FUNCTION>. "
+            f"Be very creative, critical, and intelligent."
         )
 
         return prompt
@@ -1553,43 +1593,73 @@ class TextGradLossComputer(LossComputer):
         task: Task,
         input_col_labels: Dict[str, str],
     ) -> str:
-        """Build a per-instance, per-task loss prompt (separate_tasks mode).
+        """Build a per-instance, per-task loss backward prompt (separate_tasks mode).
 
-        The paper's evaluator sees the question, the prediction, and the ground
-        truth but NOT the prompt template or instruction text.  This is a
-        deliberate design: the loss should judge output quality, not instruction
-        wording.  Showing the instruction to the evaluator would leak the
-        optimization variable into the loss signal.
+        Follows the paper's ``StringBasedFunction._backward_through_string_fn_base``
+        structure: the loss backward receives the prediction, ground truth, and
+        deterministic comparison result, then gives feedback to the prediction
+        variable about how to improve.
 
-        The evaluator identifies which dimension of quality to judge from
-        ``task_name`` alone.  Users can make ``task_name`` descriptive
-        (e.g. ``"fluency_and_readability"``) since it is independent of
-        ``gt_col``.
+        The loss backward does NOT see:
+        - The original input data (summary, source text) — only pred + GT
+        - The prompt template or task instruction — avoids leaking the
+          optimization variable into the loss signal
+
+        The output of this prompt (the loss LLM's response) flows into the
+        gradient prompt's ``<OBJECTIVE_FUNCTION>`` as ``∂L/∂Answer``.
         """
-        prompt: str = f"You are evaluating a language model's output for the task: {task.task_name}\n\n"
+        task_name: str = task.task_name
 
-        for pred, gt in zip(predictions, ground_truths):
-            prompt += "--- Instance ---\n"
-
-            for col, val in gt.inputs.items():
-                label: str = input_col_labels[col]
-                text: str = str(val)
-                prompt += f"{label}: {text}\n"
-
-            pred_val: str = pred.task_outputs[task.task_name]
-            gt_val: str = gt.ground_truths[task.task_name]
-            prompt += f"\nModel Prediction ({task.task_name}): {pred_val}\n"
-            prompt += f"Ground Truth ({task.task_name}): {gt_val}\n"
-            prompt += "---\n\n"
+        prompt: str = BACKWARD_SYSTEM_PROMPT + "\n\n"
 
         prompt += (
-            "Evaluate the model's prediction against the ground truth. "
-            "If the prediction is wrong, analyze the likely cause of the error "
-            "given the input data. "
-            "If the prediction is correct, note what the model did well and any "
-            "remaining weaknesses in how it handles this type of input. "
-            "Provide 2-3 sentences of specific, actionable feedback:"
+            f"You will give feedback to a variable with the following role: "
+            f"<ROLE> prediction from the language model for the task: {task_name} </ROLE>. "
+            f"Here is an evaluation of the variable using a comparison function:\n\n"
         )
+
+        for pred, gt in zip(predictions, ground_truths):
+            pred_val: str = str(pred.task_outputs[task_name])
+            gt_val: str = str(gt.ground_truths[task_name])
+            is_correct: bool = pred_val == gt_val
+            if is_correct:
+                result_str: str = "CORRECT"
+            else:
+                try:
+                    difference: float = abs(float(pred_val) - float(gt_val))
+                    result_str = f"INCORRECT (difference: {difference:.2f})"
+                except (ValueError, TypeError):
+                    result_str = "INCORRECT"
+
+            prompt += (
+                f"Function purpose: Check if the model's prediction matches "
+                f"the ground truth for {task_name}.\n\n"
+                f"<INPUTS_TO_FUNCTION>\n"
+                f"**Model prediction ({task_name})**: {pred_val}\n"
+                f"**Ground truth ({task_name})**: {gt_val}\n"
+                f"</INPUTS_TO_FUNCTION>\n\n"
+                f"<OUTPUT_OF_FUNCTION> {result_str} </OUTPUT_OF_FUNCTION>\n\n"
+            )
+
+        prompt += (
+            "<OBJECTIVE_FUNCTION>Your goal is to give feedback and criticism "
+            "to the variable given the above evaluation output. "
+            "Our only goal is to improve the above metric, and nothing else. "
+            "</OBJECTIVE_FUNCTION>\n\n"
+        )
+
+        pred_values_str: str = str(predictions[0].task_outputs[task_name])
+        prompt += (
+            f"We are interested in giving feedback to the prediction from the "
+            f"language model for the task: {task_name} for this conversation. "
+            f"Specifically, give feedback to the following span of text:\n\n"
+            f"<VARIABLE> {pred_values_str} </VARIABLE>\n\n"
+            f"Given the above history, describe how the prediction from the "
+            f"language model for the task: {task_name} could be improved to "
+            f"improve the <OBJECTIVE_FUNCTION>. Be very creative, critical, "
+            f"and intelligent."
+        )
+
         return prompt
 
     @staticmethod
@@ -1600,40 +1670,80 @@ class TextGradLossComputer(LossComputer):
         tasks: List[Task],
         input_col_labels: Dict[str, str],
     ) -> str:
-        """Build a per-instance, all-tasks loss prompt (combine_all_tasks mode).
+        """Build a per-instance, all-tasks loss backward prompt (combine_all_tasks mode).
 
-        Like the single-task variant, the evaluator sees the question,
-        predictions, and ground truths for ALL tasks at once, but still does
-        NOT see the prompt template or mutable instructions.
+        Same ``StringBasedFunction`` backward structure as the single-task
+        variant, but bundles all tasks' predictions and ground truths into
+        one ``<INPUTS_TO_FUNCTION>`` block and one ``<OUTPUT_OF_FUNCTION>``
+        block with per-task CORRECT/INCORRECT results.
         """
-        task_list: str = ", ".join(t.task_name for t in tasks)
-        prompt: str = f"You are evaluating a language model's output across {len(tasks)} tasks: {task_list}\n\n"
+        task_names_str: str = ", ".join(t.task_name for t in tasks)
 
-        for pred, gt in zip(predictions, ground_truths):
-            prompt += "--- Instance ---\n"
-
-            for col, val in gt.inputs.items():
-                label: str = input_col_labels[col]
-                text: str = str(val)
-                prompt += f"{label}: {text}\n"
-
-            prompt += "\nModel Predictions:\n"
-            for task in tasks:
-                pred_val: str = pred.task_outputs[task.task_name]
-                prompt += f"  {task.task_name}: {pred_val}\n"
-
-            prompt += "\nGround Truths:\n"
-            for task in tasks:
-                gt_val: str = gt.ground_truths[task.task_name]
-                prompt += f"  {task.task_name}: {gt_val}\n"
-
-            prompt += "---\n\n"
+        prompt: str = BACKWARD_SYSTEM_PROMPT + "\n\n"
 
         prompt += (
-            "For each task, evaluate the model's prediction against the ground truth. "
-            "If a prediction is wrong, analyze the likely cause of the error "
-            "given the input data. "
-            "If a prediction is correct, note what the model did well. "
-            "Provide specific, actionable feedback covering all tasks:"
+            f"You will give feedback to a variable with the following role: "
+            f"<ROLE> predictions from the language model for tasks: {task_names_str} </ROLE>. "
+            f"Here is an evaluation of the variable using a comparison function:\n\n"
         )
+
+        for pred, gt in zip(predictions, ground_truths):
+            prompt += (
+                f"Function purpose: Check if the model's predictions match "
+                f"the ground truth for each task.\n\n"
+            )
+
+            prompt += "<INPUTS_TO_FUNCTION>\n"
+            prompt += "**Model predictions**:\n"
+            for task in tasks:
+                pred_val: str = str(pred.task_outputs[task.task_name])
+                prompt += f"  {task.task_name}: {pred_val}\n"
+            prompt += "\n**Ground truths**:\n"
+            for task in tasks:
+                gt_val: str = str(gt.ground_truths[task.task_name])
+                prompt += f"  {task.task_name}: {gt_val}\n"
+            prompt += "</INPUTS_TO_FUNCTION>\n\n"
+
+            prompt += "<OUTPUT_OF_FUNCTION>\n"
+            num_correct: int = 0
+            for task in tasks:
+                p_val: str = str(pred.task_outputs[task.task_name])
+                g_val: str = str(gt.ground_truths[task.task_name])
+                is_correct: bool = p_val == g_val
+                if is_correct:
+                    prompt += f"  {task.task_name}: CORRECT\n"
+                    num_correct += 1
+                else:
+                    try:
+                        difference: float = abs(float(p_val) - float(g_val))
+                        prompt += f"  {task.task_name}: INCORRECT (difference: {difference:.2f})\n"
+                    except (ValueError, TypeError):
+                        prompt += f"  {task.task_name}: INCORRECT\n"
+            prompt += f"  Overall: {num_correct} of {len(tasks)} correct.\n"
+            prompt += "</OUTPUT_OF_FUNCTION>\n\n"
+
+        prompt += (
+            "<OBJECTIVE_FUNCTION>Your goal is to give feedback and criticism "
+            "to the variable given the above evaluation output. "
+            "Our only goal is to improve the above metric, and nothing else. "
+            "</OBJECTIVE_FUNCTION>\n\n"
+        )
+
+        pred_values: List[str] = []
+        for task in tasks:
+            pred_values.append(
+                f"  {task.task_name}: {predictions[0].task_outputs[task.task_name]}"
+            )
+        pred_values_str: str = "\n".join(pred_values)
+        prompt += (
+            f"We are interested in giving feedback to the predictions from the "
+            f"language model for tasks: {task_names_str} for this conversation. "
+            f"Specifically, give feedback to the following span of text:\n\n"
+            f"<VARIABLE>\n{pred_values_str}\n</VARIABLE>\n\n"
+            f"Given the above history, describe how the predictions from the "
+            f"language model for tasks: {task_names_str} could be improved to "
+            f"improve the <OBJECTIVE_FUNCTION>. Be very creative, critical, "
+            f"and intelligent."
+        )
+
         return prompt
