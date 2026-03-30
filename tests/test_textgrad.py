@@ -50,6 +50,11 @@ SKELETON = (
     "Do NOT include reasoning or explanations."
 )
 
+TASK_OUTPUT_FORMATS: Dict[str, str] = {
+    "fluency": "1|2|3|4|5",
+    "consistency": "1|2|3|4|5",
+}
+
 INPUT_COL_LABELS = {
     "machine_summary": "Summary",
     "text": "Source Text",
@@ -62,6 +67,7 @@ def _make_prompt_template() -> PromptTemplate:
         instruction={t.task_name: t.task_instruction for t in TASKS},
         tasks=TASKS,
         input_col_labels=INPUT_COL_LABELS,
+        task_output_formats=TASK_OUTPUT_FORMATS,
     )
 
 
@@ -396,6 +402,24 @@ class TestTextGradGradientPrompt:
         prompt = self._build_gradient_prompt()
         assert "You are part of an optimization system" in prompt
         assert "gradient (feedback) engine" in prompt
+
+    def test_gradient_prompt_lm_system_prompt_output_format_filtered(self):
+        """In separate_tasks mode with task_output_formats populated, the
+        <LM_SYSTEM_PROMPT> output format section must show ONLY the
+        filtered task's entry, not all tasks.  Cross-task leakage in the
+        output format violates the separate_tasks contract: the gradient
+        LLM for fluency should not know about consistency's output format."""
+        prompt: str = self._build_gradient_prompt(task_idx=0)
+        sys_start: int = prompt.index("<LM_SYSTEM_PROMPT>")
+        sys_end: int = prompt.index("</LM_SYSTEM_PROMPT>")
+        sys_content: str = prompt[sys_start:sys_end]
+        assert '"fluency"' in sys_content or "fluency" in sys_content, (
+            "<LM_SYSTEM_PROMPT> output format must include the target task"
+        )
+        assert '"consistency"' not in sys_content, (
+            "<LM_SYSTEM_PROMPT> output format in separate_tasks mode must NOT "
+            "include other tasks' format entries — this is cross-task leakage"
+        )
 
 
 class TestTextGradOptimizerPrompt:
@@ -849,9 +873,9 @@ class TestTextGradCombinedGradientPrompt:
         """The combined gradient prompt's <LM_OUTPUT> should show raw_response
         (full JSON), not reformatted task_name: value lines."""
         prompt: str = self._build_combined_gradient_prompt()
-        assert '{"fluency": 3, "consistency": 5}' in prompt or '"fluency": 3' in prompt, (
-            "Combined gradient <LM_OUTPUT> must show raw_response JSON"
-        )
+        assert (
+            '{"fluency": 3, "consistency": 5}' in prompt or '"fluency": 3' in prompt
+        ), "Combined gradient <LM_OUTPUT> must show raw_response JSON"
 
     def test_combined_gradient_deduplicates_identical_objective_functions(self):
         """When combined loss produces identical feedback copied to each task
@@ -899,6 +923,62 @@ class TestTextGradCombinedGradientPrompt:
             f"<OBJECTIVE_FUNCTION> block, not duplicated. "
             f"Found {objective_count} occurrences."
         )
+
+    def test_combined_gradient_separate_loss_single_objective_block(self):
+        """In SCC mode (separate loss → combined gradient), multiple distinct
+        per-task loss feedbacks should be concatenated into a SINGLE
+        <OBJECTIVE_FUNCTION> block with task labels, not emitted as separate
+        <OBJECTIVE_FUNCTION> tags.  The paper uses one <OBJECTIVE_FUNCTION>
+        with all gradients concatenated via get_gradient_text()."""
+        from prompt_moo.algorithm.textgrad import TextGradGradientComputer
+
+        prompt_template: PromptTemplate = _make_prompt_template()
+        preds: List[PredictionResult] = _make_predictions()
+        gts: List[DatasetSample] = _make_samples()
+
+        pred_by_sample: Dict[str, PredictionResult] = {p.sample_id: p for p in preds}
+        gt_by_sample: Dict[str, DatasetSample] = {g.sample_id: g for g in gts}
+
+        feedbacks: List[TextualFeedback] = [
+            TextualFeedback(
+                task_name="fluency",
+                feedback_text="Fluency prediction was correct, no issues.",
+                aggregated_from_samples=["s0"],
+                feedback_prompt=None,
+            ),
+            TextualFeedback(
+                task_name="consistency",
+                feedback_text="Consistency prediction was off by 2.",
+                aggregated_from_samples=["s0"],
+                feedback_prompt=None,
+            ),
+        ]
+
+        prompt: str = TextGradGradientComputer._build_textgrad_combined_gradient_prompt(
+            feedbacks=feedbacks,
+            tasks=TASKS,
+            prompt_template=prompt_template,
+            pred_by_sample=pred_by_sample,
+            gt_by_sample=gt_by_sample,
+            input_col_labels=INPUT_COL_LABELS,
+        )
+
+        closing_tags: int = prompt.count("</OBJECTIVE_FUNCTION>")
+        framing_refs: int = (
+            1  # BACKWARD_SYSTEM_PROMPT contains one </OBJECTIVE_FUNCTION>
+        )
+        actual_blocks: int = closing_tags - framing_refs
+        assert actual_blocks == 1, (
+            f"Combined gradient prompt must have exactly ONE <OBJECTIVE_FUNCTION> "
+            f"block (found {actual_blocks} after subtracting {framing_refs} "
+            f"framing references). Per the paper, multiple loss feedbacks are "
+            f"concatenated inside a single block."
+        )
+
+        assert "Fluency prediction was correct" in prompt
+        assert "Consistency prediction was off by 2" in prompt
+        assert "Feedback for fluency" in prompt
+        assert "Feedback for consistency" in prompt
 
     def test_combined_gradient_prompt_deduplicates_samples(self):
         """When feedbacks from different tasks reference the same sample,
