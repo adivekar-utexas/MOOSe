@@ -511,22 +511,27 @@ def build_prompt_skeleton(
     change during optimization.  It contains:
     1. The evaluation directive (what to evaluate)
     2. General output constraints (no reasoning)
-    3. The JSON output format example (derived from task_output_specs)
 
-    The mutable per-task instructions are NOT part of the skeleton; they
-    are appended by ``PromptTemplate.render_instructions()``.
+    The per-task ``## Output format`` section is NOT part of the skeleton.
+    It lives in ``task_output_formats`` on ``PromptTemplate`` and is rendered
+    dynamically by ``render_instructions()``, which supports per-task
+    filtering via ``task_filter`` to prevent cross-task leakage in
+    TextGrad's ``separate_tasks`` mode.
+
+    The mutable per-task instructions are also NOT part of the skeleton;
+    they are appended by ``PromptTemplate.render_instructions()``.
 
     Args:
         dataset: Dataset instance.
         tasks: List of tasks to include (order is preserved).
 
     Returns:
-        Prompt skeleton string.
+        Prompt skeleton string (without ``## Output format`` section).
     """
     from prompt_moo.task_output_spec import collective_output_noun
 
-    task_output_specs = dataset.task_output_specs
-    evaluation_directive = dataset.evaluation_directive
+    task_output_specs: Dict[str, Any] = dataset.task_output_specs
+    evaluation_directive: str = dataset.evaluation_directive
 
     if len(evaluation_directive) == 0:
         if len(dataset.prompt_prefix) > 0:
@@ -538,55 +543,84 @@ def build_prompt_skeleton(
             )
 
     if len(task_output_specs) == 0:
-        task_output_formats = dataset.task_output_formats
+        task_output_formats: Dict[str, str] = dataset.task_output_formats
         if len(task_output_formats) == 0:
             raise ValueError(
                 f"Dataset {dataset.dataset_name!r} has empty task_output_specs "
                 f"and task_output_formats. Define task_output_specs."
             )
-        json_lines = []
         for task in tasks:
             if task.task_name not in task_output_formats:
                 raise ValueError(
                     f"Task '{task.task_name}' not found in task_output_formats "
                     f"for dataset '{dataset.dataset_name}'"
                 )
-            json_lines.append(
-                f'  "{task.task_name}": {task_output_formats[task.task_name]}'
-            )
-        json_format = "{\n" + ",\n".join(json_lines) + "\n}"
-        output_noun_plural = "values"
+        output_noun_plural: str = "values"
     else:
-        active_specs = {}
         for task in tasks:
             if task.task_name not in task_output_specs:
                 raise ValueError(
                     f"Task '{task.task_name}' not found in task_output_specs "
                     f"for dataset '{dataset.dataset_name}'"
                 )
-            active_specs[task.task_name] = task_output_specs[task.task_name]
+        output_noun_plural = collective_output_noun(
+            {t.task_name: task_output_specs[t.task_name] for t in tasks}
+        )
 
-        json_lines = []
-        for task in tasks:
-            spec = active_specs[task.task_name]
-            json_lines.append(f'  "{task.task_name}": {spec.format_str}')
-        json_format = "{\n" + ",\n".join(json_lines) + "\n}"
-        output_noun_plural = collective_output_noun(active_specs)
-
-    task_names = [task.task_name for task in tasks]
-    task_list = ", ".join(task_names)
-
-    skeleton = (
+    skeleton: str = (
         f"{evaluation_directive.strip()}"
         f"\nUse the Instructions below to perform your evaluation. "
         f"Output a JSON with the requested {output_noun_plural}. "
         f"Do NOT include reasoning or explanations.\n"
-        f"\n"
-        f"## Output format (follow this EXACTLY):\n"
-        f"{json_format}\n"
     )
 
     return skeleton
+
+
+def _build_task_output_formats(
+    *,
+    dataset: Dataset,
+    tasks: List[Task],
+) -> Dict[str, str]:
+    """Build per-task output format specs for ``PromptTemplate.task_output_formats``.
+
+    Reads from ``dataset.task_output_specs`` (preferred) or falls back to
+    ``dataset.task_output_formats`` (a plain string dict).
+
+    Args:
+        dataset: Dataset instance.
+        tasks: List of tasks to include (order is preserved).
+
+    Returns:
+        Dict mapping task_name to its format string (e.g. ``"1|2|3|4|5"``).
+    """
+    task_output_specs: Dict[str, Any] = dataset.task_output_specs
+    if len(task_output_specs) > 0:
+        result: Dict[str, str] = {}
+        for task in tasks:
+            if task.task_name not in task_output_specs:
+                raise ValueError(
+                    f"Task '{task.task_name}' not found in task_output_specs "
+                    f"for dataset '{dataset.dataset_name}'"
+                )
+            result[task.task_name] = task_output_specs[task.task_name].format_str
+        return result
+
+    task_output_formats: Dict[str, str] = dataset.task_output_formats
+    if len(task_output_formats) == 0:
+        raise ValueError(
+            f"Dataset {dataset.dataset_name!r} has empty task_output_specs "
+            f"and task_output_formats. Define task_output_specs."
+        )
+    result = {}
+    for task in tasks:
+        if task.task_name not in task_output_formats:
+            raise ValueError(
+                f"Task '{task.task_name}' not found in task_output_formats "
+                f"for dataset '{dataset.dataset_name}'"
+            )
+        result[task.task_name] = task_output_formats[task.task_name]
+    return result
 
 
 @validate
@@ -602,9 +636,14 @@ def get_initial_prompt(
         tasks: List of tasks to include in the prompt.
 
     Returns:
-        PromptTemplate configured for the specified tasks.
+        PromptTemplate configured for the specified tasks, with
+        ``task_output_formats`` populated for per-task filtering support.
     """
-    skeleton = build_prompt_skeleton(
+    skeleton: str = build_prompt_skeleton(
+        dataset=dataset,
+        tasks=tasks,
+    )
+    task_output_formats: Dict[str, str] = _build_task_output_formats(
         dataset=dataset,
         tasks=tasks,
     )
@@ -613,6 +652,7 @@ def get_initial_prompt(
         instruction={t.task_name: t.task_instruction for t in tasks},
         tasks=tasks,
         input_col_labels=dataset.input_col_labels,
+        task_output_formats=task_output_formats,
     )
 
 

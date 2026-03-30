@@ -820,18 +820,27 @@ The JSON structure should be:
         The system prompt is shown once before the conversations (token-
         efficient adaptation; the paper repeats it per-conversation).
 
-        ``<LM_OUTPUT>`` always shows the full ``raw_response`` from the
-        task LLM (the complete JSON), matching the paper's design where
-        the backward engine sees the actual model output.
+        When ``task_name_filter`` is set (separate_tasks mode), both
+        ``<LM_SYSTEM_PROMPT>`` and ``<LM_OUTPUT>`` are filtered to show
+        only the target task.  This prevents cross-task leakage: in
+        separate_tasks mode, the optimizer LLM for fluency must not see
+        consistency's output format, instruction, or prediction.
+
+        When ``task_name_filter`` is ``None`` (combine_all_tasks mode),
+        ``<LM_SYSTEM_PROMPT>`` shows the full prompt and ``<LM_OUTPUT>``
+        shows the task LLM's ``raw_response`` (full JSON).
 
         Args:
             predictions: PredictionResult objects to include.
             ground_truths: DatasetSample objects to include.
             prompt_template: Current prompt template (for ``<LM_SYSTEM_PROMPT>``).
             input_col_labels: Column name -> display label mapping.
-            task_name_filter: When provided, scopes the role description text
-                to this task.  Does not affect ``<LM_OUTPUT>`` rendering
-                (which always shows ``raw_response``).
+            task_name_filter: When provided, filters ``<LM_SYSTEM_PROMPT>``
+                (via ``render_instructions(task_filter=...)``) and ``<LM_OUTPUT>``
+                (shows only that task's prediction from ``task_outputs``) to the
+                target task.  Used in ``separate_tasks`` mode.
+                When ``None``, ``<LM_SYSTEM_PROMPT>`` shows all tasks and
+                ``<LM_OUTPUT>`` shows ``raw_response``.
             feedback_text: Pre-formatted gradient text (``tg.sum`` concatenation).
                 Embedded inside ``<FEEDBACK>`` tags within ``<CONTEXT>``.
                 When ``None``, no ``<FEEDBACK>`` block is added.
@@ -848,7 +857,7 @@ The JSON structure should be:
         lines: List[str] = ["<CONTEXT>", ""]
 
         lines.append(
-            f"<LM_SYSTEM_PROMPT>\n{prompt_template.render_instructions()}\n</LM_SYSTEM_PROMPT>"
+            f"<LM_SYSTEM_PROMPT>\n{prompt_template.render_instructions(task_filter=task_name_filter)}\n</LM_SYSTEM_PROMPT>"
         )
         lines.append("")
 
@@ -867,7 +876,18 @@ The JSON structure should be:
             lines.append("")
 
             lines.append("<LM_OUTPUT>")
-            lines.append(pred.raw_response)
+            if task_name_filter is not None:
+                if task_name_filter not in pred.task_outputs:
+                    raise ValueError(
+                        f"TextGradOptimizer._build_context_block: "
+                        f"task_name_filter={task_name_filter!r} not found in "
+                        f"pred.task_outputs. "
+                        f"Available: {list(pred.task_outputs.keys())}."
+                    )
+                filtered_val: str = str(pred.task_outputs[task_name_filter])
+                lines.append(f"{task_name_filter}: {filtered_val}")
+            else:
+                lines.append(pred.raw_response)
             lines.append("</LM_OUTPUT>")
             lines.append("</CONVERSATION>")
             lines.append("")
@@ -1211,7 +1231,8 @@ class TextGradGradientComputer(GradientComputer):
                     prompt += f"{label}: {text}\n"
                 prompt += "</LM_INPUT>\n\n"
 
-                prompt += f"<LM_OUTPUT>\n{pred_obj.raw_response}\n</LM_OUTPUT>\n\n"
+                pred_val: str = str(pred_obj.task_outputs[task.task_name])
+                prompt += f"<LM_OUTPUT>\n{task.task_name}: {pred_val}\n</LM_OUTPUT>\n\n"
 
             prompt += (
                 "This conversation is part of a larger system. "
