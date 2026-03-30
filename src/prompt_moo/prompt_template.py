@@ -45,22 +45,29 @@ class PromptTemplate(Typed):
     tasks: List[Task]
     instruction: Dict[str, str]
     input_col_labels: Dict[str, str] = Field(default_factory=dict)
+    task_output_formats: Dict[str, str] = Field(default_factory=dict)
 
     def render_instructions(self, *, task_filter: Optional[str] = None) -> str:
-        """Render skeleton + per-task instructions (no sample data).
+        """Render skeleton + output format + per-task instructions (no sample data).
 
         Used for: observability logging, prompt-to-prompt diffs, gradient/loss
         prompts where the caller adds its own context, debug printing.
 
+        When ``task_output_formats`` is populated, the ``## Output format``
+        section is generated dynamically from this dict (filtered by
+        ``task_filter``).  When empty, the skeleton is passed through as-is
+        (backward compat for callers that bake the format into the skeleton).
+
         Args:
-            task_filter: When provided, render only the instruction for this
-                task name.  Used by the TextGrad gradient prompt in
-                ``separate_tasks`` mode so the gradient LLM sees a consistent
-                single-task view of the forward pass.  When ``None`` (default),
-                all tasks are rendered.
+            task_filter: When provided, render only the instruction AND output
+                format for this task name.  Used by the TextGrad gradient
+                prompt in ``separate_tasks`` mode so the gradient LLM sees a
+                consistent single-task view of the forward pass (no cross-task
+                leakage).  When ``None`` (default), all tasks are rendered.
 
         Returns:
-            Formatted string: skeleton + ``## Instructions:`` + per-task lines.
+            Formatted string: skeleton + ``## Output format:`` (if applicable)
+            + ``## Instructions:`` + per-task lines.
         """
         if task_filter is not None:
             if task_filter not in self.instruction:
@@ -76,7 +83,32 @@ class PromptTemplate(Typed):
                 instr_text: str = self.instruction[task.task_name]
                 instr_lines.append(f"- {task.task_name}: {instr_text}")
             instr_str = "\n".join(instr_lines)
-        return f"{self.skeleton.strip()}\n\n## Instructions:\n{instr_str}\n"
+
+        parts: List[str] = [self.skeleton.strip()]
+
+        if len(self.task_output_formats) > 0:
+            if task_filter is not None:
+                if task_filter not in self.task_output_formats:
+                    raise ValueError(
+                        f"PromptTemplate.render_instructions: task_filter={task_filter!r} "
+                        f"not found in task_output_formats. "
+                        f"Available: {list(self.task_output_formats.keys())}."
+                    )
+                json_lines: List[str] = [
+                    f'  "{task_filter}": {self.task_output_formats[task_filter]}'
+                ]
+            else:
+                json_lines = [
+                    f'  "{t.task_name}": {self.task_output_formats[t.task_name]}'
+                    for t in self.tasks
+                    if t.task_name in self.task_output_formats
+                ]
+            json_format: str = "{\n" + ",\n".join(json_lines) + "\n}"
+            parts.append(f"\n## Output format (follow this EXACTLY):\n{json_format}")
+
+        parts.append(f"\n## Instructions:\n{instr_str}\n")
+
+        return "\n".join(parts)
 
     @validate
     def render_sample(self, *, sample: DatasetSample) -> str:

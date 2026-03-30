@@ -332,3 +332,82 @@ class TestDatasetInputColLabels:
                 f"Label for '{col}' is just the raw column name. "
                 f"Use a human-readable label instead."
             )
+
+
+class TestPromptTemplateOutputFormatFiltering:
+    """Verify that task_output_formats are filtered by task_filter in render_instructions."""
+
+    def _make_multi_task_template(self):
+        from prompt_moo.data_structures import Task
+        from prompt_moo.prompt_template import PromptTemplate
+
+        tasks = [
+            Task(
+                task_name="fluency",
+                task_description="desc",
+                task_instruction="Rate fluency.",
+                gt_col="fluency",
+            ),
+            Task(
+                task_name="consistency",
+                task_description="desc",
+                task_instruction="Rate consistency.",
+                gt_col="consistency",
+            ),
+        ]
+        return PromptTemplate(
+            skeleton="Evaluate the summary. Output JSON.",
+            tasks=tasks,
+            instruction={t.task_name: t.task_instruction for t in tasks},
+            input_col_labels={},
+            task_output_formats={"fluency": "1|2|3|4|5", "consistency": "1|2|3|4|5"},
+        )
+
+    def test_render_all_tasks_shows_full_output_format(self):
+        """Without task_filter, render_instructions shows all tasks in output format."""
+        pt = self._make_multi_task_template()
+        rendered: str = pt.render_instructions()
+        assert '"fluency"' in rendered
+        assert '"consistency"' in rendered
+        assert "## Output format" in rendered
+
+    def test_render_filtered_shows_only_target_task_format(self):
+        """With task_filter, render_instructions shows only the target task in output format."""
+        pt = self._make_multi_task_template()
+        rendered: str = pt.render_instructions(task_filter="fluency")
+        assert '"fluency"' in rendered
+        assert '"consistency"' not in rendered
+
+    def test_render_filtered_still_has_output_format_section(self):
+        """Even with task_filter, the ## Output format section should be present."""
+        pt = self._make_multi_task_template()
+        rendered: str = pt.render_instructions(task_filter="fluency")
+        assert "## Output format" in rendered
+
+    def test_render_no_output_formats_uses_skeleton_verbatim(self):
+        """When task_output_formats is empty, skeleton is passed through as-is
+        (backward compatibility with tests that bake the format into the skeleton)."""
+        from prompt_moo.data_structures import Task
+        from prompt_moo.prompt_template import PromptTemplate
+
+        tasks = [
+            Task(
+                task_name="fluency",
+                task_description="desc",
+                task_instruction="Rate fluency.",
+                gt_col="fluency",
+            ),
+        ]
+        skeleton_with_format: str = (
+            "Evaluate the summary.\n\n"
+            "## Output format (follow this EXACTLY):\n"
+            '{\n  "fluency": 1|2|3|4|5\n}'
+        )
+        pt = PromptTemplate(
+            skeleton=skeleton_with_format,
+            tasks=tasks,
+            instruction={"fluency": "Rate fluency."},
+            input_col_labels={},
+        )
+        rendered: str = pt.render_instructions()
+        assert '"fluency": 1|2|3|4|5' in rendered

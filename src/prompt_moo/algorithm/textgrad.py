@@ -1296,16 +1296,22 @@ class TextGradGradientComputer(GradientComputer):
         )
 
         seen_feedback_texts: Set[str] = set()
+        feedback_parts: List[str] = []
         for fb in feedbacks:
             if not isinstance(fb, TextualFeedback):
                 continue
             if fb.feedback_text in seen_feedback_texts:
                 continue
             seen_feedback_texts.add(fb.feedback_text)
+            feedback_parts.append(f"Feedback for {fb.task_name}:\n{fb.feedback_text}")
+
+        if len(feedback_parts) > 0:
+            concatenated_feedback: str = "\n\n".join(feedback_parts)
             prompt += (
                 f"<OBJECTIVE_FUNCTION>Your goal is to "
                 f"give feedback to the variable to address the following "
-                f"feedback on the LM_OUTPUT: {fb.feedback_text} "
+                f"feedback on the LM_OUTPUT:\n\n"
+                f"{concatenated_feedback} "
                 f"</OBJECTIVE_FUNCTION>\n\n"
             )
 
