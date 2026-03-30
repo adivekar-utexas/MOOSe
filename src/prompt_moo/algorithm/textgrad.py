@@ -820,14 +820,18 @@ The JSON structure should be:
         The system prompt is shown once before the conversations (token-
         efficient adaptation; the paper repeats it per-conversation).
 
+        ``<LM_OUTPUT>`` always shows the full ``raw_response`` from the
+        task LLM (the complete JSON), matching the paper's design where
+        the backward engine sees the actual model output.
+
         Args:
             predictions: PredictionResult objects to include.
             ground_truths: DatasetSample objects to include.
             prompt_template: Current prompt template (for ``<LM_SYSTEM_PROMPT>``).
             input_col_labels: Column name -> display label mapping.
-            task_name_filter: When provided, ``<LM_OUTPUT>`` renders only this
-                task's prediction value.  Used in ``separate_tasks`` mode.
-                When ``None``, all task outputs are rendered.
+            task_name_filter: When provided, scopes the role description text
+                to this task.  Does not affect ``<LM_OUTPUT>`` rendering
+                (which always shows ``raw_response``).
             feedback_text: Pre-formatted gradient text (``tg.sum`` concatenation).
                 Embedded inside ``<FEEDBACK>`` tags within ``<CONTEXT>``.
                 When ``None``, no ``<FEEDBACK>`` block is added.
@@ -863,17 +867,7 @@ The JSON structure should be:
             lines.append("")
 
             lines.append("<LM_OUTPUT>")
-            if task_name_filter is not None:
-                if task_name_filter not in pred.task_outputs:
-                    raise ValueError(
-                        f"TextGrad: task_name_filter={task_name_filter!r} not found in "
-                        f"pred.task_outputs. Available: {list(pred.task_outputs.keys())}."
-                    )
-                val = pred.task_outputs[task_name_filter]
-                lines.append(f"{task_name_filter}: {val}")
-            else:
-                for task_name, val in pred.task_outputs.items():
-                    lines.append(f"{task_name}: {val}")
+            lines.append(pred.raw_response)
             lines.append("</LM_OUTPUT>")
             lines.append("</CONVERSATION>")
             lines.append("")
@@ -1294,25 +1288,26 @@ class TextGradGradientComputer(GradientComputer):
                     prompt += f"{label}: {text}\n"
                 prompt += "</LM_INPUT>\n\n"
 
-                prompt += "<LM_OUTPUT>\n"
-                for task_name, val in pred_obj.task_outputs.items():
-                    prompt += f"{task_name}: {val}\n"
-                prompt += "</LM_OUTPUT>\n\n"
+                prompt += f"<LM_OUTPUT>\n{pred_obj.raw_response}\n</LM_OUTPUT>\n\n"
 
         prompt += (
             "This conversation is part of a larger system. "
             "The <LM_OUTPUT> was later used as predictions from the language model.\n\n"
         )
 
+        seen_feedback_texts: Set[str] = set()
         for fb in feedbacks:
-            if isinstance(fb, TextualFeedback):
-                task_label: str = fb.task_name
-                prompt += (
-                    f'<OBJECTIVE_FUNCTION task="{task_label}">Your goal is to '
-                    f"give feedback to the variable to address the following "
-                    f"feedback on the LM_OUTPUT: {fb.feedback_text} "
-                    f"</OBJECTIVE_FUNCTION>\n\n"
-                )
+            if not isinstance(fb, TextualFeedback):
+                continue
+            if fb.feedback_text in seen_feedback_texts:
+                continue
+            seen_feedback_texts.add(fb.feedback_text)
+            prompt += (
+                f"<OBJECTIVE_FUNCTION>Your goal is to "
+                f"give feedback to the variable to address the following "
+                f"feedback on the LM_OUTPUT: {fb.feedback_text} "
+                f"</OBJECTIVE_FUNCTION>\n\n"
+            )
 
         prompt += (
             f"We are interested in giving feedback to the instructions for tasks "

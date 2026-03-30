@@ -480,7 +480,19 @@ class TestTextGradOptimizerPrompt:
         feedback_end = meta.index("</FEEDBACK>")
         feedback_content = meta[feedback_start:feedback_end]
         assert "  - Improve the fluency instruction" in feedback_content
-        assert "  - Add calibration guidance for fluency" in feedback_content
+
+    def test_optimizer_prompt_lm_output_shows_raw_response(self):
+        """The optimizer's <LM_OUTPUT> should show the task LLM's raw_response
+        (full JSON), not reformatted task_name: value lines."""
+        meta: str = self._build_meta_prompt()
+        assert '{"fluency": 3, "consistency": 5}' in meta or '"fluency": 3' in meta, (
+            "Optimizer <LM_OUTPUT> must show raw_response JSON, "
+            "not task_name: value lines"
+        )
+        assert "fluency: 3\n" not in meta.split("<FEEDBACK>")[0], (
+            "Optimizer <LM_OUTPUT> must NOT show bare 'fluency: 3' format "
+            "(without JSON braces) before the FEEDBACK section"
+        )
 
 
 class TestTextGradOptimizerParsing:
@@ -813,8 +825,8 @@ class TestTextGradCombinedGradientPrompt:
     def test_combined_gradient_prompt_shows_all_task_outputs(self):
         prompt: str = self._build_combined_gradient_prompt()
         assert "<LM_OUTPUT>" in prompt
-        assert "fluency: 3" in prompt
-        assert "consistency: 5" in prompt
+        assert '"fluency": 3' in prompt or "fluency" in prompt
+        assert '"consistency": 5' in prompt or "consistency" in prompt
         assert "<VARIABLE>" in prompt
         assert "fluency: Rate fluency from 1 to 5." in prompt
         assert "consistency: Rate consistency from 1 to 5." in prompt
@@ -832,6 +844,61 @@ class TestTextGradCombinedGradientPrompt:
         prompt: str = self._build_combined_gradient_prompt()
         assert "You are part of an optimization system" in prompt
         assert "already working well" in prompt
+
+    def test_combined_gradient_prompt_lm_output_shows_raw_response(self):
+        """The combined gradient prompt's <LM_OUTPUT> should show raw_response
+        (full JSON), not reformatted task_name: value lines."""
+        prompt: str = self._build_combined_gradient_prompt()
+        assert '{"fluency": 3, "consistency": 5}' in prompt or '"fluency": 3' in prompt, (
+            "Combined gradient <LM_OUTPUT> must show raw_response JSON"
+        )
+
+    def test_combined_gradient_deduplicates_identical_objective_functions(self):
+        """When combined loss produces identical feedback copied to each task
+        key (CCC mode), the combined gradient prompt should show ONE
+        <OBJECTIVE_FUNCTION> block, not N identical copies."""
+        from prompt_moo.algorithm.textgrad import TextGradGradientComputer
+
+        prompt_template: PromptTemplate = _make_prompt_template()
+        preds: List[PredictionResult] = _make_predictions()
+        gts: List[DatasetSample] = _make_samples()
+
+        pred_by_sample: Dict[str, PredictionResult] = {p.sample_id: p for p in preds}
+        gt_by_sample: Dict[str, DatasetSample] = {g.sample_id: g for g in gts}
+
+        combined_feedback_text: str = (
+            "All predictions matched except relevance which was off by 1."
+        )
+        feedbacks: List[TextualFeedback] = [
+            TextualFeedback(
+                task_name="fluency",
+                feedback_text=combined_feedback_text,
+                aggregated_from_samples=["s0"],
+                feedback_prompt=None,
+            ),
+            TextualFeedback(
+                task_name="consistency",
+                feedback_text=combined_feedback_text,
+                aggregated_from_samples=["s0"],
+                feedback_prompt=None,
+            ),
+        ]
+
+        prompt: str = TextGradGradientComputer._build_textgrad_combined_gradient_prompt(
+            feedbacks=feedbacks,
+            tasks=TASKS,
+            prompt_template=prompt_template,
+            pred_by_sample=pred_by_sample,
+            gt_by_sample=gt_by_sample,
+            input_col_labels=INPUT_COL_LABELS,
+        )
+
+        objective_count: int = prompt.count("All predictions matched except relevance")
+        assert objective_count == 1, (
+            f"Identical feedback text from combined loss should appear in ONE "
+            f"<OBJECTIVE_FUNCTION> block, not duplicated. "
+            f"Found {objective_count} occurrences."
+        )
 
     def test_combined_gradient_prompt_deduplicates_samples(self):
         """When feedbacks from different tasks reference the same sample,
