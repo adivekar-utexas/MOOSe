@@ -6,7 +6,7 @@ pipeline (task LLM, optimizer LLM, gradient/loss LLM, observability logs)
 so that callers never need to manually assemble prompt sections.
 """
 
-from typing import Dict, List
+from typing import Dict, List, Optional
 
 from morphic import Typed, validate
 from pydantic import Field
@@ -46,20 +46,36 @@ class PromptTemplate(Typed):
     instruction: Dict[str, str]
     input_col_labels: Dict[str, str] = Field(default_factory=dict)
 
-    def render_instructions(self) -> str:
+    def render_instructions(self, *, task_filter: Optional[str] = None) -> str:
         """Render skeleton + per-task instructions (no sample data).
 
         Used for: observability logging, prompt-to-prompt diffs, gradient/loss
         prompts where the caller adds its own context, debug printing.
 
+        Args:
+            task_filter: When provided, render only the instruction for this
+                task name.  Used by the TextGrad gradient prompt in
+                ``separate_tasks`` mode so the gradient LLM sees a consistent
+                single-task view of the forward pass.  When ``None`` (default),
+                all tasks are rendered.
+
         Returns:
             Formatted string: skeleton + ``## Instructions:`` + per-task lines.
         """
-        instr_lines = []
-        for task in self.tasks:
-            instr_text = self.instruction[task.task_name]
-            instr_lines.append(f"- {task.task_name}: {instr_text}")
-        instr_str = "\n".join(instr_lines)
+        if task_filter is not None:
+            if task_filter not in self.instruction:
+                raise ValueError(
+                    f"PromptTemplate.render_instructions: task_filter={task_filter!r} "
+                    f"not found in instruction dict. "
+                    f"Available: {list(self.instruction.keys())}."
+                )
+            instr_str: str = f"- {task_filter}: {self.instruction[task_filter]}"
+        else:
+            instr_lines: List[str] = []
+            for task in self.tasks:
+                instr_text: str = self.instruction[task.task_name]
+                instr_lines.append(f"- {task.task_name}: {instr_text}")
+            instr_str = "\n".join(instr_lines)
         return f"{self.skeleton.strip()}\n\n## Instructions:\n{instr_str}\n"
 
     @validate
@@ -75,9 +91,9 @@ class PromptTemplate(Typed):
         Returns:
             Multi-line string with one ``{label}: {value}`` per input column.
         """
-        lines = []
+        lines: List[str] = []
         for col, val in sample.inputs.items():
-            label = self.input_col_labels[col]
+            label: str = self.input_col_labels[col]
             lines.append(f"{label}: {val}")
         return "\n".join(lines)
 
@@ -95,7 +111,7 @@ class PromptTemplate(Typed):
         Returns:
             Complete prompt string ready for the task LLM.
         """
-        sample_text = self.render_sample(sample=sample)
+        sample_text: str = self.render_sample(sample=sample)
         return (
             f"{self.render_instructions()}\n\n"
             f"## Sample:\n"

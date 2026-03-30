@@ -193,12 +193,12 @@ class TestTextGradLossPrompt:
         assert "3" in prompt, "Prediction value (3) must be in prompt"
         assert "4" in prompt, "Ground truth value (4) must be in prompt"
 
-    def test_loss_prompt_contains_task_description_not_instruction(self):
-        """The loss prompt should include the frozen task_description (so the
-        evaluator knows which quality dimension to judge) but must NOT include
-        the mutable task_instruction (the optimization variable).  Leaking the
-        instruction into the loss would let the loss signal depend on the
-        variable being optimized."""
+    def test_loss_prompt_omits_task_description_and_instruction(self):
+        """The loss prompt should include only the task_name (so the evaluator
+        knows which quality dimension to judge) but must NOT include the
+        mutable task_instruction (the optimization variable) or the hardcoded
+        task_description.  Per the paper, the evaluator infers task semantics
+        from the task_name, the input data, and the prediction/ground-truth pair."""
         from prompt_moo.algorithm.textgrad import TextGradLossComputer
 
         prompt_template = _make_prompt_template()
@@ -212,8 +212,13 @@ class TestTextGradLossPrompt:
             input_col_labels=INPUT_COL_LABELS,
         )
 
-        assert "Evaluate the fluency and readability" in prompt, (
-            "Loss prompt must include the frozen task_description"
+        assert "fluency" in prompt, "Loss prompt must include the task_name"
+        assert "Task Description:" not in prompt, (
+            "Loss prompt must NOT include a Task Description line — "
+            "the evaluator infers task semantics from task_name + data"
+        )
+        assert "Evaluate the fluency and readability" not in prompt, (
+            "Loss prompt must NOT include the hardcoded task_description"
         )
         assert "Rate fluency from 1 to 5." not in prompt, (
             "Loss prompt must NOT include the mutable task_instruction — "
@@ -267,7 +272,10 @@ class TestTextGradGradientPrompt:
         prompt = self._build_gradient_prompt()
         assert "<LM_OUTPUT>" in prompt
         assert "</LM_OUTPUT>" in prompt
-        assert "fluency: 3" in prompt
+        assert '{"fluency": 3, "consistency": 5}' in prompt, (
+            "Gradient prompt <LM_OUTPUT> should show the raw_response (full JSON), "
+            "not parsed task_name: value"
+        )
 
     def test_gradient_prompt_contains_objective_function(self):
         prompt = self._build_gradient_prompt()
@@ -289,6 +297,33 @@ class TestTextGradGradientPrompt:
     def test_gradient_prompt_says_not_to_propose_new_version(self):
         prompt = self._build_gradient_prompt()
         assert "DO NOT propose a new version" in prompt
+
+    def test_gradient_prompt_lm_system_prompt_filters_to_single_task(self):
+        """In separate_tasks mode, <LM_SYSTEM_PROMPT> should show only
+        the target task's instruction, not all tasks."""
+        prompt = self._build_gradient_prompt(task_idx=0)
+        sys_start: int = prompt.index("<LM_SYSTEM_PROMPT>")
+        sys_end: int = prompt.index("</LM_SYSTEM_PROMPT>")
+        sys_content: str = prompt[sys_start:sys_end]
+        assert "fluency" in sys_content, (
+            "<LM_SYSTEM_PROMPT> must include the target task"
+        )
+        assert "consistency" not in sys_content, (
+            "<LM_SYSTEM_PROMPT> in separate_tasks mode must NOT include "
+            "other tasks' instructions"
+        )
+
+    def test_gradient_prompt_lm_output_shows_raw_response(self):
+        """<LM_OUTPUT> should show the raw_response (full JSON from the task LLM),
+        not a parsed task_name: value line."""
+        prompt = self._build_gradient_prompt(task_idx=0)
+        output_start: int = prompt.index("<LM_OUTPUT>") + len("<LM_OUTPUT>")
+        output_end: int = prompt.index("</LM_OUTPUT>")
+        output_content: str = prompt[output_start:output_end].strip()
+        assert "fluency" in output_content
+        assert "consistency" in output_content, (
+            "<LM_OUTPUT> should show the full raw JSON response including all tasks"
+        )
 
 
 class TestTextGradOptimizerPrompt:
@@ -653,6 +688,29 @@ class TestTextGradCombinedLossPrompt:
 
         assert "Rate fluency from 1 to 5." not in prompt
         assert "Rate consistency from 1 to 5." not in prompt
+
+    def test_combined_loss_prompt_omits_task_description(self):
+        """The combined loss prompt should NOT include task_description strings.
+        The evaluator infers task semantics from task_name + data."""
+        from prompt_moo.algorithm.textgrad import TextGradLossComputer
+
+        prompt_template = _make_prompt_template()
+        preds = _make_predictions()[:1]
+        gts = _make_samples()[:1]
+
+        prompt = TextGradLossComputer._build_textgrad_combined_feedback_prompt(
+            predictions=preds,
+            ground_truths=gts,
+            tasks=TASKS,
+            input_col_labels=INPUT_COL_LABELS,
+        )
+
+        assert "Evaluate the fluency and readability" not in prompt, (
+            "Combined loss prompt must NOT include task_description"
+        )
+        assert "Evaluate factual consistency" not in prompt, (
+            "Combined loss prompt must NOT include task_description"
+        )
 
 
 class TestTextGradCombinedGradientPrompt:
