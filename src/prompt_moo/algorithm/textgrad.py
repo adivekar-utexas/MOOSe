@@ -1141,8 +1141,9 @@ class TextGradGradientComputer(GradientComputer):
     ) -> str:
         """Build a per-task backward-pass prompt (separate_tasks mode).
 
-        ``<LM_OUTPUT>`` shows only this task's prediction value.
-        ``<VARIABLE>`` shows only this task's instruction.
+        Both ``<LM_SYSTEM_PROMPT>`` and ``<LM_OUTPUT>`` are filtered to the
+        single task so the gradient LLM sees a consistent, single-task view
+        of the forward pass.  ``<VARIABLE>`` shows only this task's instruction.
         """
         current_instruction: str = prompt_template.instruction[task.task_name]
 
@@ -1177,7 +1178,7 @@ class TextGradGradientComputer(GradientComputer):
                 gt_obj: DatasetSample = gt_by_sample[sid]
 
                 prompt += "Here is a conversation with the task LLM:\n\n"
-                prompt += f"<LM_SYSTEM_PROMPT>\n{prompt_template.render_instructions()}\n</LM_SYSTEM_PROMPT>\n\n"
+                prompt += f"<LM_SYSTEM_PROMPT>\n{prompt_template.render_instructions(task_filter=task.task_name)}\n</LM_SYSTEM_PROMPT>\n\n"
 
                 prompt += "<LM_INPUT>\n"
                 for col, val in gt_obj.inputs.items():
@@ -1186,8 +1187,7 @@ class TextGradGradientComputer(GradientComputer):
                     prompt += f"{label}: {text}\n"
                 prompt += "</LM_INPUT>\n\n"
 
-                pred_val: str = str(pred_obj.task_outputs[task.task_name])
-                prompt += f"<LM_OUTPUT>\n{task.task_name}: {pred_val}\n</LM_OUTPUT>\n\n"
+                prompt += f"<LM_OUTPUT>\n{pred_obj.raw_response}\n</LM_OUTPUT>\n\n"
 
             prompt += (
                 f"<OBJECTIVE_FUNCTION>\n{fb.feedback_text}\n</OBJECTIVE_FUNCTION>\n\n"
@@ -1561,14 +1561,12 @@ class TextGradLossComputer(LossComputer):
         wording.  Showing the instruction to the evaluator would leak the
         optimization variable into the loss signal.
 
-        We include the task name and description so the loss LLM knows which
-        dimension of quality it is judging (necessary for multi-task), but we
-        omit the mutable instruction text.
+        The evaluator identifies which dimension of quality to judge from
+        ``task_name`` alone.  Users can make ``task_name`` descriptive
+        (e.g. ``"fluency_and_readability"``) since it is independent of
+        ``gt_col``.
         """
-        prompt: str = (
-            f"You are evaluating a language model's output for the task: {task.task_name}\n\n"
-            f"Task Description: {task.task_description}\n\n"
-        )
+        prompt: str = f"You are evaluating a language model's output for the task: {task.task_name}\n\n"
 
         for pred, gt in zip(predictions, ground_truths):
             prompt += "--- Instance ---\n"
@@ -1610,10 +1608,6 @@ class TextGradLossComputer(LossComputer):
         """
         task_list: str = ", ".join(t.task_name for t in tasks)
         prompt: str = f"You are evaluating a language model's output across {len(tasks)} tasks: {task_list}\n\n"
-
-        for task in tasks:
-            prompt += f"- {task.task_name}: {task.task_description}\n"
-        prompt += "\n"
 
         for pred, gt in zip(predictions, ground_truths):
             prompt += "--- Instance ---\n"
