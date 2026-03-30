@@ -148,82 +148,124 @@ class TestTextGradBatchSizeValidation:
 
 
 class TestTextGradLossPrompt:
-    """Verify the loss LLM prompt includes input data, prediction, and ground truth."""
+    """Verify the loss LLM prompt follows the paper's StringBasedFunction backward
+    structure for classification tasks (GSM8k/Object Counting style).
 
-    def test_loss_prompt_contains_input_data(self):
+    The loss prompt must:
+    - Use the BACKWARD_SYSTEM_PROMPT framing (gradient engine role)
+    - Show prediction and ground truth in <INPUTS_TO_FUNCTION> tags
+    - Show CORRECT/INCORRECT result in <OUTPUT_OF_FUNCTION> tags
+    - Target the prediction in <VARIABLE> tags (NOT the instruction)
+    - Include the generic <OBJECTIVE_FUNCTION> ("improve the above metric")
+    - NOT include input data (summary, source text) — the loss sees only
+      predictions and ground truth, not the original input
+    - NOT include task_instruction or task_description
+    """
+
+    def _build_loss_prompt(self, *, task_idx: int = 0, sample_idx: int = 0) -> str:
         from prompt_moo.algorithm.textgrad import TextGradLossComputer
 
-        prompt_template = _make_prompt_template()
-        preds = _make_predictions()[:1]
-        gts = _make_samples()[:1]
+        preds = _make_predictions()
+        gts = _make_samples()
 
-        prompt = TextGradLossComputer._build_textgrad_feedback_prompt(
-            predictions=preds,
-            ground_truths=gts,
-            task=TASKS[0],
+        return TextGradLossComputer._build_textgrad_feedback_prompt(
+            predictions=[preds[sample_idx]],
+            ground_truths=[gts[sample_idx]],
+            task=TASKS[task_idx],
             input_col_labels=INPUT_COL_LABELS,
         )
 
-        assert "The cat sat on the mat." in prompt, (
-            "Loss prompt must include the summary text"
+    def test_loss_prompt_has_backward_system_framing(self):
+        prompt: str = self._build_loss_prompt()
+        assert "You are part of an optimization system" in prompt
+        assert "gradient (feedback) engine" in prompt
+        assert "DO NOT propose a new version of the variable" in prompt
+
+    def test_loss_prompt_has_inputs_to_function_tags(self):
+        prompt: str = self._build_loss_prompt()
+        assert "<INPUTS_TO_FUNCTION>" in prompt
+        assert "</INPUTS_TO_FUNCTION>" in prompt
+
+    def test_loss_prompt_has_output_of_function_tags(self):
+        prompt: str = self._build_loss_prompt()
+        assert "<OUTPUT_OF_FUNCTION>" in prompt
+        assert "</OUTPUT_OF_FUNCTION>" in prompt
+
+    def test_loss_prompt_shows_incorrect_for_wrong_prediction(self):
+        """Sample s0: pred fluency=3, gt fluency=4 → INCORRECT."""
+        prompt: str = self._build_loss_prompt(task_idx=0, sample_idx=0)
+        output_start: int = prompt.index("<OUTPUT_OF_FUNCTION>")
+        output_end: int = prompt.index("</OUTPUT_OF_FUNCTION>")
+        output_content: str = prompt[output_start:output_end]
+        assert "INCORRECT" in output_content
+
+    def test_loss_prompt_shows_correct_for_matching_prediction(self):
+        """Sample s0: pred consistency=5, gt consistency=5 → CORRECT."""
+        prompt: str = self._build_loss_prompt(task_idx=1, sample_idx=0)
+        output_start: int = prompt.index("<OUTPUT_OF_FUNCTION>")
+        output_end: int = prompt.index("</OUTPUT_OF_FUNCTION>")
+        output_content: str = prompt[output_start:output_end]
+        assert "CORRECT" in output_content
+
+    def test_loss_prompt_inputs_contain_prediction_and_gt(self):
+        prompt: str = self._build_loss_prompt(task_idx=0, sample_idx=0)
+        inputs_start: int = prompt.index("<INPUTS_TO_FUNCTION>")
+        inputs_end: int = prompt.index("</INPUTS_TO_FUNCTION>")
+        inputs_content: str = prompt[inputs_start:inputs_end]
+        assert "3" in inputs_content, (
+            "Prediction value (3) must be in INPUTS_TO_FUNCTION"
         )
-        assert "Source Text:" in prompt or "text:" in prompt, (
-            "Loss prompt must include input labels"
-        )
-        assert "A story about a cat" in prompt, (
-            "Loss prompt must include the source text"
-        )
-
-    def test_loss_prompt_contains_prediction_and_ground_truth(self):
-        from prompt_moo.algorithm.textgrad import TextGradLossComputer
-
-        prompt_template = _make_prompt_template()
-        preds = _make_predictions()[:1]
-        gts = _make_samples()[:1]
-
-        prompt = TextGradLossComputer._build_textgrad_feedback_prompt(
-            predictions=preds,
-            ground_truths=gts,
-            task=TASKS[0],
-            input_col_labels=INPUT_COL_LABELS,
-        )
-
-        assert "Model Prediction" in prompt
-        assert "Ground Truth" in prompt
-        assert "3" in prompt, "Prediction value (3) must be in prompt"
-        assert "4" in prompt, "Ground truth value (4) must be in prompt"
-
-    def test_loss_prompt_omits_task_description_and_instruction(self):
-        """The loss prompt should include only the task_name (so the evaluator
-        knows which quality dimension to judge) but must NOT include the
-        mutable task_instruction (the optimization variable) or the hardcoded
-        task_description.  Per the paper, the evaluator infers task semantics
-        from the task_name, the input data, and the prediction/ground-truth pair."""
-        from prompt_moo.algorithm.textgrad import TextGradLossComputer
-
-        prompt_template = _make_prompt_template()
-        preds = _make_predictions()[:1]
-        gts = _make_samples()[:1]
-
-        prompt = TextGradLossComputer._build_textgrad_feedback_prompt(
-            predictions=preds,
-            ground_truths=gts,
-            task=TASKS[0],
-            input_col_labels=INPUT_COL_LABELS,
+        assert "4" in inputs_content, (
+            "Ground truth value (4) must be in INPUTS_TO_FUNCTION"
         )
 
-        assert "fluency" in prompt, "Loss prompt must include the task_name"
-        assert "Task Description:" not in prompt, (
-            "Loss prompt must NOT include a Task Description line — "
-            "the evaluator infers task semantics from task_name + data"
+    def test_loss_prompt_variable_targets_prediction(self):
+        """<VARIABLE> must contain the prediction value, NOT the task instruction."""
+        prompt: str = self._build_loss_prompt(task_idx=0, sample_idx=0)
+        var_start: int = prompt.index("<VARIABLE>")
+        var_end: int = prompt.index("</VARIABLE>")
+        var_content: str = prompt[var_start:var_end]
+        assert "3" in var_content, "<VARIABLE> must contain the prediction value"
+        assert "Rate fluency" not in var_content, (
+            "<VARIABLE> must NOT contain the task instruction"
         )
-        assert "Evaluate the fluency and readability" not in prompt, (
-            "Loss prompt must NOT include the hardcoded task_description"
+
+    def test_loss_prompt_has_objective_function(self):
+        prompt: str = self._build_loss_prompt()
+        assert "<OBJECTIVE_FUNCTION>" in prompt
+        assert "improve the above metric" in prompt
+
+    def test_loss_prompt_has_role_tag(self):
+        prompt: str = self._build_loss_prompt()
+        assert "<ROLE>" in prompt
+        assert "fluency" in prompt
+
+    def test_loss_prompt_omits_input_data(self):
+        """The loss prompt must NOT contain the original input data (summary,
+        source text).  Per the paper, the string-based function backward sees
+        only the prediction and ground truth, not the input question."""
+        prompt: str = self._build_loss_prompt()
+        assert "The cat sat on the mat." not in prompt, (
+            "Loss prompt must NOT include input data — the loss backward "
+            "sees only prediction and ground truth"
         )
+        assert "A story about a cat" not in prompt
+
+    def test_loss_prompt_omits_task_instruction(self):
+        prompt: str = self._build_loss_prompt()
         assert "Rate fluency from 1 to 5." not in prompt, (
-            "Loss prompt must NOT include the mutable task_instruction — "
-            "this would leak the optimization variable into the loss signal"
+            "Loss prompt must NOT include the mutable task_instruction"
         )
+
+    def test_loss_prompt_omits_task_description(self):
+        prompt: str = self._build_loss_prompt()
+        assert "Evaluate the fluency and readability" not in prompt
+
+    def test_loss_prompt_has_adaptive_stop(self):
+        """Paper line 96: 'If a variable is already working well... you should
+        not give feedback.'"""
+        prompt: str = self._build_loss_prompt()
+        assert "already working well" in prompt
 
 
 class TestTextGradGradientPrompt:
@@ -324,6 +366,36 @@ class TestTextGradGradientPrompt:
         assert "consistency" in output_content, (
             "<LM_OUTPUT> should show the full raw JSON response including all tasks"
         )
+
+    def test_gradient_prompt_objective_has_wrapper_sentence(self):
+        """Per the library's LLMCall._backward_through_llm_chain, the
+        <OBJECTIVE_FUNCTION> must wrap the loss output with: 'Your goal is
+        to give feedback to the variable to address the following feedback
+        on the LM_OUTPUT: {loss_output}'."""
+        prompt = self._build_gradient_prompt()
+        assert "address the following feedback on the LM_OUTPUT" in prompt, (
+            "Gradient prompt must contain the paper's wrapper sentence "
+            "that frames the loss output as feedback on the LM_OUTPUT"
+        )
+
+    def test_gradient_prompt_has_bridge_sentence(self):
+        """Per the paper's LLMCall backward template: 'This conversation is
+        part of a larger system. The <LM_OUTPUT> was later used as...'"""
+        prompt = self._build_gradient_prompt()
+        assert "part of a larger system" in prompt
+
+    def test_gradient_prompt_has_adaptive_stop(self):
+        """Paper line 96: 'If a variable is already working well... you should
+        not give feedback.'"""
+        prompt = self._build_gradient_prompt()
+        assert "already working well" in prompt
+
+    def test_gradient_prompt_has_backward_system_framing(self):
+        """The gradient prompt must use the paper's BACKWARD_SYSTEM_PROMPT
+        framing, not a custom short version."""
+        prompt = self._build_gradient_prompt()
+        assert "You are part of an optimization system" in prompt
+        assert "gradient (feedback) engine" in prompt
 
 
 class TestTextGradOptimizerPrompt:
@@ -462,8 +534,10 @@ class TestTextGradE2EPromptFlow:
             loss_prompts.append(lp)
 
         assert len(loss_prompts) == 2
-        assert "The cat sat on the mat." in loss_prompts[0]
-        assert "Dogs are great pets" in loss_prompts[1]
+        assert "<INPUTS_TO_FUNCTION>" in loss_prompts[0]
+        assert "<OUTPUT_OF_FUNCTION>" in loss_prompts[0]
+        assert "3" in loss_prompts[0]  # pred fluency=3
+        assert "4" in loss_prompts[0]  # gt fluency=4
 
         # Simulate loss LLM responses
         loss_responses = [
@@ -648,92 +722,86 @@ class TestTextGradMultiTaskStrategyValidation:
 
 
 class TestTextGradCombinedLossPrompt:
-    """Verify combine_all_tasks loss prompt includes all tasks' predictions."""
+    """Verify combine_all_tasks loss prompt follows paper structure."""
 
-    def test_combined_loss_prompt_shows_all_tasks(self):
+    def _build_combined_loss_prompt(self) -> str:
         from prompt_moo.algorithm.textgrad import TextGradLossComputer
 
-        prompt_template = _make_prompt_template()
         preds = _make_predictions()[:1]
         gts = _make_samples()[:1]
 
-        prompt = TextGradLossComputer._build_textgrad_combined_feedback_prompt(
+        return TextGradLossComputer._build_textgrad_combined_feedback_prompt(
             predictions=preds,
             ground_truths=gts,
             tasks=TASKS,
             input_col_labels=INPUT_COL_LABELS,
         )
 
-        assert "fluency" in prompt
-        assert "consistency" in prompt
-        assert "Model Predictions:" in prompt
-        assert "Ground Truths:" in prompt
-        assert "3" in prompt  # fluency prediction
-        assert "5" in prompt  # consistency prediction
-        assert "4" in prompt  # fluency GT
+    def test_combined_loss_prompt_has_backward_system_framing(self):
+        prompt: str = self._build_combined_loss_prompt()
+        assert "You are part of an optimization system" in prompt
+        assert "gradient (feedback) engine" in prompt
+
+    def test_combined_loss_prompt_has_inputs_to_function(self):
+        prompt: str = self._build_combined_loss_prompt()
+        assert "<INPUTS_TO_FUNCTION>" in prompt
+        assert "</INPUTS_TO_FUNCTION>" in prompt
+
+    def test_combined_loss_prompt_shows_all_tasks_predictions(self):
+        prompt: str = self._build_combined_loss_prompt()
+        inputs_start: int = prompt.index("<INPUTS_TO_FUNCTION>")
+        inputs_end: int = prompt.index("</INPUTS_TO_FUNCTION>")
+        inputs_content: str = prompt[inputs_start:inputs_end]
+        assert "fluency" in inputs_content
+        assert "consistency" in inputs_content
+
+    def test_combined_loss_prompt_output_shows_per_task_results(self):
+        prompt: str = self._build_combined_loss_prompt()
+        output_start: int = prompt.index("<OUTPUT_OF_FUNCTION>")
+        output_end: int = prompt.index("</OUTPUT_OF_FUNCTION>")
+        output_content: str = prompt[output_start:output_end]
+        assert "fluency" in output_content
+        assert "consistency" in output_content
+        assert "INCORRECT" in output_content
+        assert "CORRECT" in output_content
 
     def test_combined_loss_prompt_omits_mutable_instruction(self):
-        from prompt_moo.algorithm.textgrad import TextGradLossComputer
-
-        prompt_template = _make_prompt_template()
-        preds = _make_predictions()[:1]
-        gts = _make_samples()[:1]
-
-        prompt = TextGradLossComputer._build_textgrad_combined_feedback_prompt(
-            predictions=preds,
-            ground_truths=gts,
-            tasks=TASKS,
-            input_col_labels=INPUT_COL_LABELS,
-        )
-
+        prompt: str = self._build_combined_loss_prompt()
         assert "Rate fluency from 1 to 5." not in prompt
         assert "Rate consistency from 1 to 5." not in prompt
 
     def test_combined_loss_prompt_omits_task_description(self):
-        """The combined loss prompt should NOT include task_description strings.
-        The evaluator infers task semantics from task_name + data."""
-        from prompt_moo.algorithm.textgrad import TextGradLossComputer
+        prompt: str = self._build_combined_loss_prompt()
+        assert "Evaluate the fluency and readability" not in prompt
+        assert "Evaluate factual consistency" not in prompt
 
-        prompt_template = _make_prompt_template()
-        preds = _make_predictions()[:1]
-        gts = _make_samples()[:1]
-
-        prompt = TextGradLossComputer._build_textgrad_combined_feedback_prompt(
-            predictions=preds,
-            ground_truths=gts,
-            tasks=TASKS,
-            input_col_labels=INPUT_COL_LABELS,
-        )
-
-        assert "Evaluate the fluency and readability" not in prompt, (
-            "Combined loss prompt must NOT include task_description"
-        )
-        assert "Evaluate factual consistency" not in prompt, (
-            "Combined loss prompt must NOT include task_description"
-        )
+    def test_combined_loss_prompt_omits_input_data(self):
+        prompt: str = self._build_combined_loss_prompt()
+        assert "The cat sat on the mat." not in prompt
+        assert "A story about a cat" not in prompt
 
 
 class TestTextGradCombinedGradientPrompt:
     """Verify combine_all_tasks gradient prompt shows full output."""
 
-    def test_combined_gradient_prompt_shows_all_task_outputs(self):
+    def _build_combined_gradient_prompt(self) -> str:
         from prompt_moo.algorithm.textgrad import TextGradGradientComputer
 
         prompt_template = _make_prompt_template()
         preds = _make_predictions()
         gts = _make_samples()
 
-        pred_by_sample = {p.sample_id: p for p in preds}
-        gt_by_sample = {g.sample_id: g for g in gts}
+        pred_by_sample: Dict[str, PredictionResult] = {p.sample_id: p for p in preds}
+        gt_by_sample: Dict[str, DatasetSample] = {g.sample_id: g for g in gts}
 
-        fb = TextualFeedback(
+        fb: TextualFeedback = TextualFeedback(
             task_name="fluency",
             feedback_text="The model overpredicted fluency.",
             aggregated_from_samples=["s0"],
             feedback_prompt=None,
         )
 
-        prompt = TextGradGradientComputer._build_textgrad_combined_gradient_prompt(
+        return TextGradGradientComputer._build_textgrad_combined_gradient_prompt(
             feedbacks=[fb],
             tasks=TASKS,
             prompt_template=prompt_template,
@@ -742,12 +810,28 @@ class TestTextGradCombinedGradientPrompt:
             input_col_labels=INPUT_COL_LABELS,
         )
 
+    def test_combined_gradient_prompt_shows_all_task_outputs(self):
+        prompt: str = self._build_combined_gradient_prompt()
         assert "<LM_OUTPUT>" in prompt
         assert "fluency: 3" in prompt
         assert "consistency: 5" in prompt
         assert "<VARIABLE>" in prompt
         assert "fluency: Rate fluency from 1 to 5." in prompt
         assert "consistency: Rate consistency from 1 to 5." in prompt
+
+    def test_combined_gradient_prompt_objective_has_wrapper(self):
+        """The <OBJECTIVE_FUNCTION> must wrap the loss output per the paper."""
+        prompt: str = self._build_combined_gradient_prompt()
+        assert "address the following feedback on the LM_OUTPUT" in prompt
+
+    def test_combined_gradient_prompt_has_bridge_sentence(self):
+        prompt: str = self._build_combined_gradient_prompt()
+        assert "part of a larger system" in prompt
+
+    def test_combined_gradient_prompt_has_backward_system_framing(self):
+        prompt: str = self._build_combined_gradient_prompt()
+        assert "You are part of an optimization system" in prompt
+        assert "already working well" in prompt
 
     def test_combined_gradient_prompt_deduplicates_samples(self):
         """When feedbacks from different tasks reference the same sample,
@@ -783,7 +867,7 @@ class TestTextGradCombinedGradientPrompt:
             input_col_labels=INPUT_COL_LABELS,
         )
 
-        assert prompt.count("<LM_INPUT>") == 1, (
+        assert prompt.count("</LM_INPUT>") == 1, (
             "Same sample referenced by two tasks should produce one conversation"
         )
 
