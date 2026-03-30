@@ -320,9 +320,11 @@ class TestTextGradGradientPrompt:
         prompt = self._build_gradient_prompt()
         assert "<LM_OUTPUT>" in prompt
         assert "</LM_OUTPUT>" in prompt
-        assert '{"fluency": 3, "consistency": 5}' in prompt, (
-            "Gradient prompt <LM_OUTPUT> should show the raw_response (full JSON), "
-            "not parsed task_name: value"
+        output_start: int = prompt.index("<LM_OUTPUT>") + len("<LM_OUTPUT>")
+        output_end: int = prompt.index("</LM_OUTPUT>")
+        output_content: str = prompt[output_start:output_end].strip()
+        assert "fluency" in output_content, (
+            "Gradient prompt <LM_OUTPUT> should show the target task"
         )
 
     def test_gradient_prompt_contains_objective_function(self):
@@ -361,16 +363,24 @@ class TestTextGradGradientPrompt:
             "other tasks' instructions"
         )
 
-    def test_gradient_prompt_lm_output_shows_raw_response(self):
-        """<LM_OUTPUT> should show the raw_response (full JSON from the task LLM),
-        not a parsed task_name: value line."""
-        prompt = self._build_gradient_prompt(task_idx=0)
+    def test_gradient_prompt_lm_output_shows_only_target_task(self):
+        """In separate_tasks mode, <LM_OUTPUT> must show ONLY the target task's
+        prediction value — not the raw_response JSON with all tasks.  Cross-task
+        leakage in <LM_OUTPUT> violates the separate_tasks contract: the gradient
+        LLM for fluency should not see consistency's prediction."""
+        prompt: str = self._build_gradient_prompt(task_idx=0)
         output_start: int = prompt.index("<LM_OUTPUT>") + len("<LM_OUTPUT>")
         output_end: int = prompt.index("</LM_OUTPUT>")
         output_content: str = prompt[output_start:output_end].strip()
-        assert "fluency" in output_content
-        assert "consistency" in output_content, (
-            "<LM_OUTPUT> should show the full raw JSON response including all tasks"
+        assert "fluency" in output_content, (
+            "<LM_OUTPUT> must contain the target task name"
+        )
+        assert "3" in output_content, (
+            "<LM_OUTPUT> must contain the target task's prediction value"
+        )
+        assert "consistency" not in output_content, (
+            "<LM_OUTPUT> in separate_tasks mode must NOT contain other tasks' "
+            "predictions — this is cross-task leakage"
         )
 
     def test_gradient_prompt_objective_has_wrapper_sentence(self):
@@ -1061,6 +1071,84 @@ class TestTextGradSeparateOptimizer:
         assert "<FEEDBACK>" in meta
         assert "Improve fluency instruction" in meta
         assert "Output ONLY the improved instruction text" in meta
+
+    def test_separate_optimizer_context_lm_system_prompt_filtered(self):
+        """In separate_tasks optimizer mode, the <CONTEXT> block's
+        <LM_SYSTEM_PROMPT> must show only the target task's output format
+        and instruction — not all tasks.  Cross-task leakage in the
+        optimizer's context block violates the separate_tasks contract."""
+        from prompt_moo.algorithm.textgrad import TextGradOptimizer
+
+        prompt_template: PromptTemplate = _make_prompt_template()
+        preds: List[PredictionResult] = _make_predictions()
+        gts: List[DatasetSample] = _make_samples()
+
+        gradients: List[TextGradient] = [
+            TextGradient(
+                task_name="fluency",
+                gradient_text="Improve fluency instruction.",
+                based_on_feedbacks=["s0"],
+                gradient_prompt=None,
+            ),
+        ]
+
+        optimizer: TextGradOptimizer = TextGradOptimizer()
+        meta: str = optimizer._create_single_task_meta_prompt(
+            gradients=gradients,
+            task=TASKS[0],
+            current_prompt=prompt_template,
+            predictions=preds,
+            ground_truths=gts,
+            input_col_labels=INPUT_COL_LABELS,
+        )
+
+        sys_start: int = meta.index("<LM_SYSTEM_PROMPT>")
+        sys_end: int = meta.index("</LM_SYSTEM_PROMPT>")
+        sys_content: str = meta[sys_start:sys_end]
+        assert "fluency" in sys_content
+        assert "consistency" not in sys_content, (
+            "Separate-tasks optimizer <LM_SYSTEM_PROMPT> must NOT show "
+            "other tasks' instructions or output format entries"
+        )
+
+    def test_separate_optimizer_context_lm_output_filtered(self):
+        """In separate_tasks optimizer mode, the <CONTEXT> block's
+        <LM_OUTPUT> must show only the target task's prediction value,
+        not all tasks' predictions.  Cross-task leakage here means the
+        optimizer LLM for fluency sees consistency's score."""
+        from prompt_moo.algorithm.textgrad import TextGradOptimizer
+
+        prompt_template: PromptTemplate = _make_prompt_template()
+        preds: List[PredictionResult] = _make_predictions()
+        gts: List[DatasetSample] = _make_samples()
+
+        gradients: List[TextGradient] = [
+            TextGradient(
+                task_name="fluency",
+                gradient_text="Improve fluency instruction.",
+                based_on_feedbacks=["s0"],
+                gradient_prompt=None,
+            ),
+        ]
+
+        optimizer: TextGradOptimizer = TextGradOptimizer()
+        meta: str = optimizer._create_single_task_meta_prompt(
+            gradients=gradients,
+            task=TASKS[0],
+            current_prompt=prompt_template,
+            predictions=preds,
+            ground_truths=gts,
+            input_col_labels=INPUT_COL_LABELS,
+        )
+
+        output_start: int = meta.index("<LM_OUTPUT>") + len("<LM_OUTPUT>")
+        output_end: int = meta.index("</LM_OUTPUT>")
+        output_content: str = meta[output_start:output_end].strip()
+        assert "fluency" in output_content, "<LM_OUTPUT> must contain the target task"
+        assert "consistency" not in output_content, (
+            "Separate-tasks optimizer <LM_OUTPUT> must NOT show other "
+            "tasks' predictions — this is cross-task leakage"
+        )
 
 
 # -----------------------------------------------------------------------

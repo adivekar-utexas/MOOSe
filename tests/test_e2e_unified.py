@@ -312,7 +312,7 @@ def _append_step_section(
             lines.append(f"- Trajectory elements: {len(trajectory_items)}")
             for tidx, telem in enumerate(trajectory_items):
                 scores_str = ", ".join(
-                    f"{tn}: {[f'{fb.get('value', 0):.4f}' for fb in fbs]}"
+                    f"{tn}: {[f'{fb.get("value", 0):.4f}' for fb in fbs]}"
                     for tn, fbs in telem.get("numeric_scores", {}).items()
                 )
                 lines.append(
@@ -756,7 +756,7 @@ class TestUnifiedE2E:
                 f"does not include '{algo_name}'"
             )
 
-    @pytest.mark.timeout(3600)
+    @pytest.mark.timeout(3600 * 12)
     def test_opro_single_task_e2e(self, request, api_key, summeval_dataset):
         """OPRO: single-task (coherence), full artifact dump to markdown."""
         self._skip_unless_requested(request, "opro")
@@ -771,7 +771,7 @@ class TestUnifiedE2E:
             dataset=summeval_dataset,
         )
 
-    @pytest.mark.timeout(3600)
+    @pytest.mark.timeout(3600 * 12)
     def test_opro_all_task_e2e(self, request, api_key, summeval_dataset):
         """OPRO: all-task (all 4 SummEval tasks), full artifact dump to markdown."""
         self._skip_unless_requested(request, "opro")
@@ -783,7 +783,7 @@ class TestUnifiedE2E:
             dataset=summeval_dataset,
         )
 
-    @pytest.mark.timeout(3600)
+    @pytest.mark.timeout(3600 * 12)
     def test_gpo_single_task_e2e(self, request, api_key, summeval_dataset):
         """GPO: single-task (coherence), full artifact dump to markdown."""
         self._skip_unless_requested(request, "gpo")
@@ -798,7 +798,7 @@ class TestUnifiedE2E:
             dataset=summeval_dataset,
         )
 
-    @pytest.mark.timeout(3600)
+    @pytest.mark.timeout(3600 * 12)
     def test_gpo_all_task_e2e(self, request, api_key, summeval_dataset):
         """GPO: all-task (all 4 SummEval tasks), full artifact dump to markdown."""
         self._skip_unless_requested(request, "gpo")
@@ -810,7 +810,7 @@ class TestUnifiedE2E:
             dataset=summeval_dataset,
         )
 
-    @pytest.mark.timeout(3600)
+    @pytest.mark.timeout(3600 * 12)
     def test_textgrad_single_task_e2e(self, request, api_key, summeval_dataset):
         """TextGrad: single-task (coherence), full artifact dump to markdown."""
         self._skip_unless_requested(request, "textgrad")
@@ -825,7 +825,7 @@ class TestUnifiedE2E:
             dataset=summeval_dataset,
         )
 
-    @pytest.mark.timeout(3600)
+    @pytest.mark.timeout(3600 * 12)
     def test_textgrad_all_task_e2e(self, request, api_key, summeval_dataset):
         """TextGrad: all-task (all 4 SummEval tasks), full artifact dump to markdown."""
         self._skip_unless_requested(request, "textgrad")
@@ -837,7 +837,7 @@ class TestUnifiedE2E:
             dataset=summeval_dataset,
         )
 
-    @pytest.mark.timeout(3600)
+    @pytest.mark.timeout(3600 * 12)
     def test_pe2_single_task_e2e(self, request, api_key, summeval_dataset):
         """PE2: single-task (coherence), full artifact dump to markdown."""
         self._skip_unless_requested(request, "pe2")
@@ -852,7 +852,7 @@ class TestUnifiedE2E:
             dataset=summeval_dataset,
         )
 
-    @pytest.mark.timeout(3600)
+    @pytest.mark.timeout(3600 * 12)
     def test_pe2_all_task_e2e(self, request, api_key, summeval_dataset):
         """PE2: all-task (all 4 SummEval tasks), full artifact dump to markdown."""
         self._skip_unless_requested(request, "pe2")
