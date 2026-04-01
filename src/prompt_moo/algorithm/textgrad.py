@@ -57,8 +57,10 @@ BACKWARD_SYSTEM_PROMPT: str = (
     "'Changing X to Y would fix the mistake ...', "
     "that gets at the downstream objective.\n"
     "If a variable is already working well (e.g. the objective function is "
-    "perfect, an evaluation shows the response is accurate), you should not "
-    "give feedback.\n\n"
+    "perfect, an evaluation shows the response is accurate), describe what "
+    "aspects of the variable are working and why they lead to correct "
+    "results. This positive feedback is essential for the optimizer to know "
+    "what to preserve.\n\n"
     "### Glossary of tags that will be sent to you:\n"
     "# - <LM_SYSTEM_PROMPT>: The system prompt for the language model.\n"
     "# - <LM_INPUT>: The input to the language model.\n"
@@ -1251,7 +1253,10 @@ class TextGradGradientComputer(GradientComputer):
             f"Given the above history, describe how the instruction for the "
             f"'{task.task_name}' task in the system prompt to a language model "
             f"could be improved to improve the <OBJECTIVE_FUNCTION>. "
-            f"Be very creative, critical, and intelligent."
+            f"Write exactly 3 paragraphs:\n"
+            f"Paragraph 1: What is working well in the current instruction and should be preserved.\n"
+            f"Paragraph 2: What specific problems in the instruction led to incorrect predictions.\n"
+            f"Paragraph 3: Concrete strategies to improve the instruction while preserving what works."
         )
 
         return prompt
@@ -1344,7 +1349,10 @@ class TextGradGradientComputer(GradientComputer):
             f"Given the above history, describe how the instructions for tasks "
             f"({task_names_str}) in the system prompt to a language model "
             f"could be improved to improve the <OBJECTIVE_FUNCTION>. "
-            f"Be very creative, critical, and intelligent."
+            f"Write exactly 3 paragraphs:\n"
+            f"Paragraph 1: What is working well in the current instructions and should be preserved.\n"
+            f"Paragraph 2: What specific problems in the instructions led to incorrect predictions.\n"
+            f"Paragraph 3: Concrete strategies to improve the instructions while preserving what works."
         )
 
         return prompt
@@ -1676,10 +1684,12 @@ class TextGradLossComputer(LossComputer):
             f"language model for the task: {task_name} for this conversation. "
             f"Specifically, give feedback to the following span of text:\n\n"
             f"<VARIABLE> {pred_values_str} </VARIABLE>\n\n"
-            f"Given the above history, describe how the prediction from the "
+            f"Given the above evaluation, describe how the prediction from the "
             f"language model for the task: {task_name} could be improved to "
-            f"improve the <OBJECTIVE_FUNCTION>. Be very creative, critical, "
-            f"and intelligent."
+            f"improve the <OBJECTIVE_FUNCTION>. "
+            f"If the prediction is correct, describe why it is correct. "
+            f"If incorrect, describe specifically what went wrong and what the "
+            f"correct prediction should look like. Be concise."
         )
 
         return prompt
@@ -1762,10 +1772,12 @@ class TextGradLossComputer(LossComputer):
             f"language model for tasks: {task_names_str} for this conversation. "
             f"Specifically, give feedback to the following span of text:\n\n"
             f"<VARIABLE>\n{pred_values_str}\n</VARIABLE>\n\n"
-            f"Given the above history, describe how the predictions from the "
+            f"Given the above evaluation, describe how the predictions from the "
             f"language model for tasks: {task_names_str} could be improved to "
-            f"improve the <OBJECTIVE_FUNCTION>. Be very creative, critical, "
-            f"and intelligent."
+            f"improve the <OBJECTIVE_FUNCTION>. "
+            f"For each task, if the prediction is correct, describe why it is correct. "
+            f"If incorrect, describe specifically what went wrong and what the "
+            f"correct prediction should look like. Be concise."
         )
 
         return prompt
