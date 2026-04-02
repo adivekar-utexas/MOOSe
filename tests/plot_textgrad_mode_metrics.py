@@ -125,7 +125,7 @@ DATASETS: List[Dict] = [
 ]
 
 MODE_ORDER: List[str] = ["SSS", "SSC", "SCC", "CCC"]
-VAL_ORDER: List[str] = ["ob1", "mae", "spearman"]
+VAL_ORDER: List[str] = ["ob1", "mae", "spearman", "none"]
 CONFIGS: List[Tuple[str, str]] = []
 for val in VAL_ORDER:
     for mode in MODE_ORDER:
@@ -134,11 +134,13 @@ for val in VAL_ORDER:
 BOKEH_FONT: str = "system-ui, -apple-system, Segoe UI, Roboto, sans-serif"
 CSS_FONT: str = "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
 PLOT_W: int = 370
-PLOT_H: int = 275
+PLOT_H: int = 220
 GRID_COL_GAP: int = 20
 GRID_ROW_GAP: int = 20
-GRID_W: int = PLOT_W * 4 + 3 * GRID_COL_GAP
-GRID_H: int = PLOT_H * 2 + GRID_ROW_GAP
+GRID_COLS: int = 4
+GRID_ROWS: int = len(VAL_ORDER)
+GRID_W: int = PLOT_W * GRID_COLS + (GRID_COLS - 1) * GRID_COL_GAP
+GRID_H: int = PLOT_H * GRID_ROWS + (GRID_ROWS - 1) * GRID_ROW_GAP
 YLABEL_W: int = 35
 XLABEL_H: int = 50
 LEGEND_H: int = 50
@@ -370,17 +372,16 @@ def build_subplot(
         if len(task_df) == 0:
             continue
 
-        best_opt: pd.DataFrame = task_df[task_df["step"] > 0]
         best_step: Optional[int] = None
         best_val: Optional[float] = None
-        if len(best_opt) > 0:
+        if len(task_df) > 0:
             best_idx = (
-                best_opt[metric_name].idxmin()
+                task_df[metric_name].idxmin()
                 if is_lower_better
-                else best_opt[metric_name].idxmax()
+                else task_df[metric_name].idxmax()
             )
-            best_step = best_opt.loc[best_idx, "step"]
-            best_val = best_opt.loc[best_idx, metric_name]
+            best_step = task_df.loc[best_idx, "step"]
+            best_val = task_df.loc[best_idx, metric_name]
 
         line = task_df.hvplot.line(
             x="step",
