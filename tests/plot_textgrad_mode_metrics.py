@@ -1,12 +1,12 @@
 """Plot per-task metric progression for TextGrad mode x validation_metric experiments.
 
-Creates interactive HTML dashboards (one per dataset) with hvplot (bokeh backend):
-- 4-column grid: one subplot per config (mode x val_metric)
-- Each subplot shows all tasks as separate line+scatter traces
-- ★ marks best optimization step per task
-- Dashed horizontal line = Step 0 baseline per task
-- Thick black line = Hypervolume Indicator (HV) across tasks, rescaled to plot y-axis
-- Separate dashboard per metric
+Creates interactive HTML dashboards (one per dataset per metric) using Panel + HoloViews:
+- pn.Row/Column nesting: tight shared axis labels via HTML panes
+- 4-column GridSpec: one subplot per config (mode x val_metric)
+- Each subplot: per-task line+scatter, HV indicator, star best step, dashed baseline
+- Single shared legend bar at bottom, horizontally centered
+- No toolbars, no per-subplot legends, no per-subplot axis labels
+- ggplot2-style font (system-ui / San Francisco / Segoe UI)
 """
 
 import os
@@ -20,9 +20,13 @@ import numpy as np
 import pandas as pd
 import holoviews as hv
 import hvplot.pandas  # noqa: F401
+import panel as pn
 from pymoo.indicators.hv import HV as HVIndicator
+import moocore
+from bokeh.models import Range1d, NumeralTickFormatter, BasicTicker
 
 hv.extension("bokeh")
+pn.extension()
 
 from prompt_moo.metrics import Metric
 
@@ -52,49 +56,179 @@ THEORETICAL_WORST: Dict[str, float] = {
     "OffByTwo": 0.0,
     "OffByThree": 0.0,
 }
+DATASET_MAE_WORST: Dict[str, float] = {"SummEval": 4.0, "BRIGHTER": 3.0}
 
-DATASET_MAE_WORST: Dict[str, float] = {
-    "SummEval": 4.0,
-    "BRIGHTER": 3.0,
-}
-
-DATASETS: List[Dict] = [
-    {
-        "name": "SummEval",
-        "prefix": "TextGrad-SummEval-01Apr2026",
-        "tasks": ["fluency", "relevance", "coherence", "consistency"],
-        "task_colors": {
+COLOR_PALETTES: Dict[str, Dict[str, Dict[str, str]]] = {
+    "alternating_light": {
+        "SummEval": {
+            "fluency": "#8fd7d7",
+            "relevance": "#ff8ca1",
+            "coherence": "#bdd373",
+            "consistency": "#ffcd8e",
+        },
+        "BRIGHTER": {
+            "anger": "#ff8ca1",
+            "fear": "#8fd7d7",
+            "joy": "#bdd373",
+            "sadness": "#c4b7ea",
+            "surprise": "#ffcd8e",
+        },
+    },
+    "tableau_medium": {
+        "SummEval": {
+            "fluency": "#729ece",
+            "relevance": "#ff9e4a",
+            "coherence": "#67bf5c",
+            "consistency": "#ed665d",
+        },
+        "BRIGHTER": {
+            "anger": "#ed665d",
+            "fear": "#729ece",
+            "joy": "#ff9e4a",
+            "sadness": "#ad8bc9",
+            "surprise": "#67bf5c",
+        },
+    },
+    "material_design": {
+        "SummEval": {
             "fluency": "#2196F3",
             "relevance": "#FF9800",
             "coherence": "#4CAF50",
             "consistency": "#E91E63",
         },
-        "max_step": 8,
-    },
-    {
-        "name": "BRIGHTER",
-        "prefix": "TextGrad-BRIGHTER-01Apr2026",
-        "tasks": ["anger", "fear", "joy", "sadness", "surprise"],
-        "task_colors": {
+        "BRIGHTER": {
             "anger": "#E91E63",
             "fear": "#9C27B0",
             "joy": "#FF9800",
             "sadness": "#2196F3",
             "surprise": "#4CAF50",
         },
-        "max_step": 8,
+    },
+}
+SELECTED_PALETTE: str = "alternating_light"
+
+DATASETS: List[Dict] = [
+    {
+        "name": "SummEval",
+        "prefix": "TextGrad-SummEval-02Apr2026",
+        "tasks": ["fluency", "relevance", "coherence", "consistency"],
+        "task_colors": COLOR_PALETTES[SELECTED_PALETTE]["SummEval"],
+        "max_step": 12,
+    },
+    {
+        "name": "BRIGHTER",
+        "prefix": "TextGrad-BRIGHTER-02Apr2026",
+        "tasks": ["anger", "fear", "joy", "sadness", "surprise"],
+        "task_colors": COLOR_PALETTES[SELECTED_PALETTE]["BRIGHTER"],
+        "max_step": 12,
     },
 ]
 
 MODE_ORDER: List[str] = ["SSS", "SSC", "SCC", "CCC"]
-VAL_ORDER: List[str] = ["ob1", "mae"]
-
+VAL_ORDER: List[str] = ["ob1", "mae", "spearman"]
 CONFIGS: List[Tuple[str, str]] = []
 for val in VAL_ORDER:
     for mode in MODE_ORDER:
-        short_label: str = f"{mode} val={val}"
-        dir_suffix: str = f"{mode}-val={val}-run_1"
-        CONFIGS.append((short_label, dir_suffix))
+        CONFIGS.append((f"{mode} val={val}", f"{mode}-val={val}-run_1"))
+
+BOKEH_FONT: str = "system-ui, -apple-system, Segoe UI, Roboto, sans-serif"
+CSS_FONT: str = "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
+PLOT_W: int = 370
+PLOT_H: int = 275
+GRID_COL_GAP: int = 20
+GRID_ROW_GAP: int = 20
+GRID_W: int = PLOT_W * 4 + 3 * GRID_COL_GAP
+GRID_H: int = PLOT_H * 2 + GRID_ROW_GAP
+YLABEL_W: int = 35
+XLABEL_H: int = 50
+LEGEND_H: int = 50
+X_PAD: float = 0.4
+
+
+def make_style_hook(
+    *,
+    hv_range_min: Optional[float] = None,
+    hv_range_max: Optional[float] = None,
+    hv_tick_format: str = "0.0",
+):
+    """Return a bokeh hook that styles the subplot and fixes the secondary y-axis.
+
+    When ``hv_range_min`` / ``hv_range_max`` are provided the hook pins the
+    ``extra_y_ranges['HV']`` to a fixed ``Range1d`` so all subplots in a grid
+    share the same Hypervolume Indicator scale.  The hook also hides the y-grid
+    (horizontal gridlines create visual confusion when two y-axes have different
+    scales) while keeping the x-grid (vertical lines) for readability.
+    ``hv_tick_format`` is a Numeral.js format string applied to the right y-axis
+    so that tick labels have a uniform number of decimal places.
+    """
+
+    def _hook(plot, element) -> None:
+        p = plot.state
+        for legend in p.legend:
+            legend.visible = False
+        p.toolbar_location = None
+        p.title.text_font = BOKEH_FONT
+        p.title.text_font_size = "18px"
+        p.title.text_font_style = "normal"
+
+        stray_keys: list = [k for k in p.extra_y_ranges if k != "HV"]
+        for k in stray_keys:
+            del p.extra_y_ranges[k]
+        p.right = [
+            ax for ax in p.right
+            if getattr(ax, "y_range_name", None) == "HV"
+            or not hasattr(ax, "y_range_name")
+        ]
+
+        if hv_range_min is not None and hv_range_max is not None:
+            if "HV" in p.extra_y_ranges:
+                p.extra_y_ranges["HV"] = Range1d(
+                    start=hv_range_min, end=hv_range_max
+                )
+
+        for g in p.grid:
+            if g.dimension == 1:
+                g.visible = False
+
+        for axis in p.xaxis + p.yaxis:
+            axis.major_label_text_font = BOKEH_FONT
+            axis.major_label_text_font_size = "11pt"
+            axis.axis_label_text_font = BOKEH_FONT
+            axis.axis_label_text_font_size = "13pt"
+            axis.axis_label = ""
+
+        for ax in p.yaxis:
+            if ax.y_range_name == "HV":
+                ax.formatter = NumeralTickFormatter(format=hv_tick_format)
+                ax.ticker = BasicTicker(desired_num_ticks=5)
+            elif ax.y_range_name == "default":
+                ax.formatter = NumeralTickFormatter(format="0.0")
+
+    return _hook
+
+
+def legend_hook(plot, element) -> None:
+    p = plot.state
+    for attr in (
+        "min_border_top",
+        "min_border_bottom",
+        "min_border_left",
+        "min_border_right",
+    ):
+        setattr(p, attr, 0)
+    p.outline_line_alpha = 0
+    p.background_fill_alpha = 0
+    p.border_fill_alpha = 0
+    for legend in p.legend:
+        legend.label_text_font = BOKEH_FONT
+        legend.label_text_font_size = "12pt"
+        legend.orientation = "horizontal"
+        legend.location = "center"
+        legend.glyph_width = 20
+        legend.glyph_height = 20
+        legend.spacing = 15
+        legend.padding = 5
+        legend.margin = 0
 
 
 def compute_all_per_task_metrics(
@@ -146,218 +280,351 @@ def compute_hypervolume_per_step(
     is_lower_better: bool,
     dataset_name: str,
 ) -> pd.DataFrame:
-    """Compute the hypervolume indicator across tasks at each step.
+    """Compute accumulated Pareto-set hypervolume indicator at each step.
 
-    Each step produces one point in |tasks|-dimensional objective space.
-    The reference point is set to the theoretical worst-case per metric:
-    - Spearman/Kendall: -1 per task (worst possible correlation)
-    - Accuracy/F1/OB1/OB2/OB3: 0 per task
-    - MAE: max_scale_range per task (4 for SummEval 1-5 scale, 3 for BRIGHTER 0-3 scale)
+    At each optimization step, the per-task metric vector is added to an
+    archive.  The archive is filtered to its non-dominated subset, and the
+    hypervolume of that subset is computed against the theoretical worst-case
+    reference point.  Because adding a point can only grow or maintain the
+    non-dominated region, the resulting HV series is monotonically
+    non-decreasing — upward movement means progress, flat means stagnation.
 
-    pymoo's HV assumes minimization, so for "higher is better" metrics
-    we negate both the points and the reference point.
-
-    The raw HV is then rescaled to [y_min, y_max] of the metric values
-    so it can be overlaid on the same y-axis as the per-task lines.
+    Uses ``moocore.filter_dominated`` + ``moocore.hypervolume`` with the
+    ``maximise`` flag so no manual negation is needed.
     """
     steps_sorted: List[int] = sorted(cfg_df["step"].unique())
     if len(steps_sorted) == 0:
-        return pd.DataFrame(columns=["step", "HV_raw", "HV_scaled"])
+        return pd.DataFrame(columns=["step", "HV"])
 
     if metric_name == "MAE":
-        worst_per_task: float = DATASET_MAE_WORST[dataset_name]
+        worst: float = DATASET_MAE_WORST[dataset_name]
     elif metric_name in THEORETICAL_WORST:
-        worst_per_task = THEORETICAL_WORST[metric_name]
+        worst = THEORETICAL_WORST[metric_name]
     else:
-        worst_per_task = 0.0
+        worst = 0.0
 
     num_tasks: int = len(tasks)
-    ref_point: np.ndarray = np.full(num_tasks, worst_per_task)
+    ref_point: np.ndarray = np.full(num_tasks, worst)
+    maximise: bool = not is_lower_better
 
     step_vectors: Dict[int, np.ndarray] = {}
     for step in steps_sorted:
         step_df: pd.DataFrame = cfg_df[cfg_df["step"] == step]
         vals: List[float] = []
         for task in tasks:
-            task_row: pd.DataFrame = step_df[step_df["task"] == task]
-            if len(task_row) > 0 and task_row[metric_name].notna().any():
-                vals.append(float(task_row[metric_name].iloc[0]))
+            tr: pd.DataFrame = step_df[step_df["task"] == task]
+            if len(tr) > 0 and tr[metric_name].notna().any():
+                vals.append(float(tr[metric_name].iloc[0]))
             else:
                 vals.append(np.nan)
         if not any(np.isnan(v) for v in vals):
             step_vectors[step] = np.array(vals)
 
     if len(step_vectors) < 2:
-        return pd.DataFrame(columns=["step", "HV_raw", "HV_scaled"])
+        return pd.DataFrame(columns=["step", "HV"])
 
+    archive: List[np.ndarray] = []
     hv_rows: List[Dict] = []
     for step in steps_sorted:
         if step not in step_vectors:
             continue
-        point: np.ndarray = step_vectors[step].reshape(1, -1)
-        if is_lower_better:
-            hv_obj: HVIndicator = HVIndicator(ref_point=ref_point)
-            hv_val: float = float(hv_obj(point))
-        else:
-            negated: np.ndarray = -point
-            neg_ref: np.ndarray = -ref_point
-            hv_obj = HVIndicator(ref_point=neg_ref)
-            hv_val = float(hv_obj(negated))
-        hv_rows.append({"step": step, "HV_raw": hv_val})
+        archive.append(step_vectors[step])
+        points: np.ndarray = np.array(archive)
+        nd: np.ndarray = moocore.filter_dominated(points, maximise=maximise)
+        hv_val: float = float(
+            moocore.hypervolume(nd, ref=ref_point, maximise=maximise)
+        )
+        hv_rows.append({"step": step, "HV": hv_val})
 
-    hv_df: pd.DataFrame = pd.DataFrame(hv_rows)
-    if len(hv_df) == 0:
-        return pd.DataFrame(columns=["step", "HV_raw", "HV_scaled"])
-
-    metric_min: float = float(cfg_df[metric_name].min())
-    metric_max: float = float(cfg_df[metric_name].max())
-    hv_min: float = float(hv_df["HV_raw"].min())
-    hv_max: float = float(hv_df["HV_raw"].max())
-
-    if hv_max - hv_min > 1e-12:
-        hv_df["HV_scaled"] = metric_min + (hv_df["HV_raw"] - hv_min) / (hv_max - hv_min) * (metric_max - metric_min)
-    else:
-        hv_df["HV_scaled"] = (metric_min + metric_max) / 2.0
-
-    return hv_df
+    return pd.DataFrame(hv_rows)
 
 
-def make_metric_dashboard(
+def build_subplot(
+    *,
+    cfg_df: pd.DataFrame,
+    cfg_label: str,
+    metric_name: str,
+    tasks: List[str],
+    task_colors: Dict[str, str],
+    is_lower_better: bool,
+    dataset_name: str,
+    max_step: int,
+    hv_range_min: Optional[float] = None,
+    hv_range_max: Optional[float] = None,
+    hv_tick_format: str = "0.0",
+) -> Optional[hv.Overlay]:
+    if len(cfg_df) == 0:
+        return None
+
+    baseline_vals: Dict[str, float] = {}
+    for task in tasks:
+        s0: pd.DataFrame = cfg_df[(cfg_df["task"] == task) & (cfg_df["step"] == 0)]
+        if len(s0) > 0 and s0[metric_name].notna().any():
+            baseline_vals[task] = s0[metric_name].iloc[0]
+
+    overlay = None
+    for task in tasks:
+        task_df: pd.DataFrame = (
+            cfg_df[cfg_df["task"] == task]
+            .dropna(subset=[metric_name])
+            .copy()
+            .sort_values("step")
+        )
+        if len(task_df) == 0:
+            continue
+
+        best_opt: pd.DataFrame = task_df[task_df["step"] > 0]
+        best_step: Optional[int] = None
+        best_val: Optional[float] = None
+        if len(best_opt) > 0:
+            best_idx = (
+                best_opt[metric_name].idxmin()
+                if is_lower_better
+                else best_opt[metric_name].idxmax()
+            )
+            best_step = best_opt.loc[best_idx, "step"]
+            best_val = best_opt.loc[best_idx, metric_name]
+
+        line = task_df.hvplot.line(
+            x="step",
+            y=metric_name,
+            label=task,
+            color=task_colors[task],
+            line_width=2.5,
+            width=PLOT_W,
+            height=PLOT_H,
+        )
+        scatter = task_df.hvplot.scatter(
+            x="step",
+            y=metric_name,
+            color=task_colors[task],
+            size=70,
+        )
+        combined = line * scatter
+
+        if best_step is not None:
+            star = pd.DataFrame(
+                [{"step": best_step, metric_name: best_val}]
+            ).hvplot.scatter(
+                x="step",
+                y=metric_name,
+                color=task_colors[task],
+                size=200,
+                marker="star",
+            )
+            combined = combined * star
+
+        if task in baseline_vals:
+            combined = combined * hv.HLine(baseline_vals[task]).opts(
+                color=task_colors[task], line_dash="dashed", line_width=1.5, alpha=0.5
+            )
+
+        overlay = combined if overlay is None else overlay * combined
+
+    if overlay is None:
+        return None
+
+    hv_df: pd.DataFrame = compute_hypervolume_per_step(
+        cfg_df=cfg_df,
+        metric_name=metric_name,
+        tasks=tasks,
+        is_lower_better=is_lower_better,
+        dataset_name=dataset_name,
+    )
+    if len(hv_df) > 1:
+        overlay = overlay * hv_df.hvplot.line(
+            x="step", y="HV", label="HV indicator", color="black", line_width=3.5,
+            ylabel="Hypervolume",
+        )
+        overlay = overlay * hv_df.hvplot.scatter(
+            x="step", y="HV", color="black", size=130, marker="diamond"
+        )
+
+    overlay = overlay.opts(
+        title=cfg_label,
+        xlabel="",
+        ylabel="",
+        xlim=(-X_PAD, max_step + X_PAD),
+        show_grid=True,
+        multi_y=True,
+        fontsize={"title": 18, "ticks": 11},
+        hooks=[make_style_hook(
+            hv_range_min=hv_range_min,
+            hv_range_max=hv_range_max,
+            hv_tick_format=hv_tick_format,
+        )],
+    )
+    return overlay
+
+
+def make_legend_panel(*, tasks: List[str], task_colors: Dict[str, str]) -> hv.Overlay:
+    legend_overlay = None
+    for task in tasks:
+        c = pd.DataFrame({"x": [np.nan], "y": [np.nan]}).hvplot.scatter(
+            x="x", y="y", label=task, color=task_colors[task], size=90
+        )
+        legend_overlay = c if legend_overlay is None else legend_overlay * c
+    hv_entry = pd.DataFrame({"x": [np.nan], "y": [np.nan]}).hvplot.scatter(
+        x="x", y="y", label="HV indicator", color="black", size=130, marker="diamond"
+    )
+    star = pd.DataFrame({"x": [np.nan], "y": [np.nan]}).hvplot.scatter(
+        x="x", y="y", label="best step", color="gray", size=140, marker="star"
+    )
+    dash = pd.DataFrame({"x": [np.nan], "y": [np.nan]}).hvplot.line(
+        x="x",
+        y="y",
+        label="baseline (Step 0)",
+        color="gray",
+        line_width=1.5,
+        line_dash="dashed",
+    )
+    legend_overlay = legend_overlay * hv_entry * star * dash
+    return legend_overlay.opts(
+        height=LEGEND_H,
+        width=GRID_W,
+        xaxis=None,
+        yaxis=None,
+        show_grid=False,
+        toolbar=None,
+        legend_position="top",
+        legend_cols=9,
+        title="",
+        hooks=[legend_hook],
+    )
+
+
+def _hv_tick_format(hv_min: float, hv_max: float) -> str:
+    """Choose a Numeral.js format string that gives uniform decimal places."""
+    span: float = hv_max - hv_min
+    if span <= 0:
+        return "0.00"
+    if span < 0.05:
+        return "0.000"
+    if span < 0.5:
+        return "0.00"
+    return "0.0"
+
+
+def make_dashboard(
     *,
     all_df: pd.DataFrame,
     metric_name: str,
     tasks: List[str],
     task_colors: Dict[str, str],
     dataset_name: str,
-) -> Optional[hv.Layout]:
+    max_step: int,
+) -> Optional[pn.Row]:
     is_lower_better: bool = metric_name in LOWER_IS_BETTER
-    direction_label: str = "lower=better" if is_lower_better else "higher=better"
 
-    plots: List = []
+    all_hv_values: List[float] = []
     for cfg_label, _ in CONFIGS:
         cfg_df: pd.DataFrame = all_df[all_df["config"] == cfg_label].copy()
-        if len(cfg_df) == 0:
-            continue
+        hv_df: pd.DataFrame = compute_hypervolume_per_step(
+            cfg_df=cfg_df,
+            metric_name=metric_name,
+            tasks=tasks,
+            is_lower_better=is_lower_better,
+            dataset_name=dataset_name,
+        )
+        if len(hv_df) > 0:
+            all_hv_values.extend(hv_df["HV"].tolist())
 
-        baseline_vals: Dict[str, float] = {}
-        for task in tasks:
-            s0: pd.DataFrame = cfg_df[(cfg_df["task"] == task) & (cfg_df["step"] == 0)]
-            if len(s0) > 0 and s0[metric_name].notna().any():
-                baseline_vals[task] = s0[metric_name].iloc[0]
+    hv_range_min: Optional[float] = None
+    hv_range_max: Optional[float] = None
+    hv_fmt: str = "0.00"
+    if len(all_hv_values) > 0:
+        hv_raw_min: float = float(np.min(all_hv_values))
+        hv_raw_max: float = float(np.max(all_hv_values))
+        hv_padding: float = (hv_raw_max - hv_raw_min) * 0.05 if hv_raw_max > hv_raw_min else 0.1
+        hv_range_min = hv_raw_min - hv_padding
+        hv_range_max = hv_raw_max + hv_padding
+        hv_fmt = _hv_tick_format(hv_range_min, hv_range_max)
 
-        overlay = None
-        for task in tasks:
-            task_df: pd.DataFrame = cfg_df[cfg_df["task"] == task].dropna(
-                subset=[metric_name]
-            ).copy()
-            if len(task_df) == 0:
-                continue
-            task_df = task_df.sort_values("step")
+    subplots: List[hv.Overlay] = []
+    for cfg_label, _ in CONFIGS:
+        sp: Optional[hv.Overlay] = build_subplot(
+            cfg_df=all_df[all_df["config"] == cfg_label].copy(),
+            cfg_label=cfg_label,
+            metric_name=metric_name,
+            tasks=tasks,
+            task_colors=task_colors,
+            is_lower_better=is_lower_better,
+            dataset_name=dataset_name,
+            max_step=max_step,
+            hv_range_min=hv_range_min,
+            hv_range_max=hv_range_max,
+            hv_tick_format=hv_fmt,
+        )
+        if sp is not None:
+            subplots.append(sp)
 
-            best_opt: pd.DataFrame = task_df[task_df["step"] > 0]
-            best_step: Optional[int] = None
-            best_val: Optional[float] = None
-            if len(best_opt) > 0:
-                if is_lower_better:
-                    best_idx = best_opt[metric_name].idxmin()
-                else:
-                    best_idx = best_opt[metric_name].idxmax()
-                best_step = best_opt.loc[best_idx, "step"]
-                best_val = best_opt.loc[best_idx, metric_name]
-
-            line = task_df.hvplot.line(
-                x="step",
-                y=metric_name,
-                label=task,
-                color=task_colors[task],
-                line_width=2,
-                width=380,
-                height=280,
-            )
-            scatter = task_df.hvplot.scatter(
-                x="step",
-                y=metric_name,
-                color=task_colors[task],
-                size=50,
-            )
-
-            combined = line * scatter
-
-            if best_step is not None:
-                best_df: pd.DataFrame = pd.DataFrame(
-                    [{"step": best_step, metric_name: best_val}]
-                )
-                star = best_df.hvplot.scatter(
-                    x="step",
-                    y=metric_name,
-                    color=task_colors[task],
-                    size=160,
-                    marker="star",
-                )
-                combined = combined * star
-
-            if task in baseline_vals:
-                bl_val: float = baseline_vals[task]
-                hline = hv.HLine(bl_val).opts(
-                    color=task_colors[task],
-                    line_dash="dashed",
-                    line_width=1,
-                    alpha=0.4,
-                )
-                combined = combined * hline
-
-            overlay = combined if overlay is None else overlay * combined
-
-        if overlay is not None:
-            hv_df: pd.DataFrame = compute_hypervolume_per_step(
-                cfg_df=cfg_df,
-                metric_name=metric_name,
-                tasks=tasks,
-                is_lower_better=is_lower_better,
-                dataset_name=dataset_name,
-            )
-            if len(hv_df) > 1:
-                hv_line = hv_df.hvplot.line(
-                    x="step",
-                    y="HV_scaled",
-                    label="HV indicator",
-                    color="black",
-                    line_width=3,
-                    line_dash="solid",
-                )
-                hv_scatter = hv_df.hvplot.scatter(
-                    x="step",
-                    y="HV_scaled",
-                    color="black",
-                    size=40,
-                    marker="diamond",
-                )
-                overlay = overlay * hv_line * hv_scatter
-
-            overlay = overlay.opts(
-                title=cfg_label,
-                xlabel="Step",
-                ylabel=metric_name,
-                show_grid=True,
-                legend_position="bottom_right" if not is_lower_better else "top_right",
-                fontsize={"title": 10, "labels": 9, "ticks": 8, "legend": 7},
-            )
-            plots.append(overlay)
-
-    if len(plots) == 0:
+    if len(subplots) == 0:
         return None
 
-    layout: hv.Layout = hv.Layout(plots).cols(4)
-    layout = layout.opts(
-        hv.opts.Layout(
-            title=(
-                f"{dataset_name} — {metric_name} per task ({direction_label})"
-                f" — ★ = best optim step, dashed = Step 0 baseline"
-                f", ◆ black = Hypervolume Indicator"
-            ),
-        )
+    plot_grid: pn.GridSpec = pn.GridSpec(
+        width=GRID_W,
+        height=GRID_H,
+        sizing_mode="fixed",
+        styles={"column-gap": f"{GRID_COL_GAP}px", "row-gap": f"{GRID_ROW_GAP}px"},
     )
-    return layout
+    for i, sp in enumerate(subplots):
+        r0: int = (i // 4) * 4
+        plot_grid[r0 : r0 + 4, i % 4] = pn.pane.HoloViews(sp)
+
+    ylabel_pane: pn.pane.HTML = pn.pane.HTML(
+        f'<div style="writing-mode: vertical-rl; transform: rotate(180deg); '
+        f"font-family: {CSS_FONT}; font-size: 20px; font-weight: normal; "
+        f"text-align: center; display: flex; align-items: center; "
+        f'justify-content: center; height: 100%; margin: 0; padding: 0;">'
+        f"{metric_name}</div>",
+        width=YLABEL_W,
+        height=GRID_H,
+        sizing_mode="fixed",
+        margin=(0, -10, 0, 0),
+    )
+    hv_ylabel_pane: pn.pane.HTML = pn.pane.HTML(
+        f'<div style="writing-mode: vertical-rl; '
+        f"font-family: {CSS_FONT}; font-size: 20px; font-weight: normal; "
+        f"text-align: center; display: flex; align-items: center; "
+        f'justify-content: center; height: 100%; margin: 0; padding: 0;">'
+        f"Hypervolume Indicator</div>",
+        width=YLABEL_W,
+        height=GRID_H,
+        sizing_mode="fixed",
+        margin=(0, 0, 0, 30),
+    )
+    xlabel_pane: pn.pane.HTML = pn.pane.HTML(
+        f'<div style="text-align: center; font-family: {CSS_FONT}; '
+        f'font-size: 20px; font-weight: normal; margin: 0; padding: 16px 0 12px 0;">'
+        f"Optimization Step</div>",
+        width=GRID_W,
+        height=XLABEL_H,
+        sizing_mode="fixed",
+        margin=(10, 0, 0, 0),
+    )
+    legend_pane: pn.pane.HoloViews = pn.pane.HoloViews(
+        make_legend_panel(tasks=tasks, task_colors=task_colors),
+        width=GRID_W,
+        height=LEGEND_H,
+        sizing_mode="fixed",
+        margin=(0, 0, 0, 0),
+    )
+
+    center_col: pn.Column = pn.Column(
+        plot_grid,
+        xlabel_pane,
+        legend_pane,
+        width=GRID_W,
+        sizing_mode="fixed",
+        margin=(0, 0, 0, 0),
+    )
+    return pn.Row(
+        ylabel_pane,
+        center_col,
+        hv_ylabel_pane,
+        sizing_mode="fixed",
+        margin=(0, 0, 0, 0),
+    )
 
 
 for ds in DATASETS:
@@ -370,7 +637,7 @@ for ds in DATASETS:
     print(f"\n{'=' * 70}")
     print(f"Dataset: {ds_name}")
     print(f"{'=' * 70}")
-    print(f"Computing per-task metrics from parquet files...")
+    print("Computing per-task metrics from parquet files...")
 
     all_df: pd.DataFrame = compute_all_per_task_metrics(
         prefix=prefix,
@@ -382,23 +649,28 @@ for ds in DATASETS:
 
     for metric_name in METRIC_NAMES:
         print(f"  Building dashboard for {metric_name}...")
-        layout = make_metric_dashboard(
+        dashboard: Optional[pn.Row] = make_dashboard(
             all_df=all_df,
             metric_name=metric_name,
             tasks=tasks,
             task_colors=task_colors,
             dataset_name=ds_name,
+            max_step=max_step,
         )
-        if layout is None:
+        if dashboard is None:
             print(f"    SKIP {metric_name}: no data")
             continue
 
-        out_path: str = os.path.join(
-            OUT_DIR, f"textgrad_{ds_name.lower()}_{metric_name.lower()}"
+        direction: str = (
+            "lower=better" if metric_name in LOWER_IS_BETTER else "higher=better"
         )
-        renderer = hv.renderer("bokeh")
-        renderer.save(layout, out_path)
-        print(f"    Saved: {out_path}.html")
+        title: str = f"{ds_name} — {metric_name} ({direction})"
+
+        out_path: str = os.path.join(
+            OUT_DIR, f"textgrad_{ds_name.lower()}_{metric_name.lower()}.html"
+        )
+        dashboard.save(out_path, title=title)
+        print(f"    Saved: {out_path}")
 
     csv_path: str = os.path.join(OUT_DIR, f"textgrad_{ds_name.lower()}_all_metrics.csv")
     all_df.to_csv(csv_path, index=False)
