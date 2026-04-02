@@ -7,7 +7,7 @@ from morphic.typed import format_exception_msg
 import pandas as pd
 from pydantic import Field, PrivateAttr, conint
 
-from ..config import PromptMOODefaults, promptmoo_config
+from ..config import promptmoo_config
 from ..data_input import Dataset
 from ..data_structures import (
     Batch,
@@ -514,14 +514,13 @@ class TextGradOptimizer(PromptOptimizer):
                 "TextGradOptimizer.optimize: optimizer_task_strategy must be "
                 "provided explicitly. Pass it from TextGrad._get_algorithm_context."
             )
-        strategy: str = optimizer_task_strategy
-        if strategy not in (SEPARATE_TASKS, COMBINE_ALL_TASKS):
+        if optimizer_task_strategy not in (SEPARATE_TASKS, COMBINE_ALL_TASKS):
             raise ValueError(
-                f"TextGradOptimizer: unknown optimizer_task_strategy={strategy!r}. "
+                f"TextGradOptimizer: unknown optimizer_task_strategy={optimizer_task_strategy!r}. "
                 f"Must be {SEPARATE_TASKS!r} or {COMBINE_ALL_TASKS!r}."
             )
 
-        if strategy == SEPARATE_TASKS:
+        if optimizer_task_strategy == SEPARATE_TASKS:
             return self._optimize_separate(
                 gradients=gradients,
                 current_prompt=current_prompt,
@@ -587,23 +586,22 @@ class TextGradOptimizer(PromptOptimizer):
                     f"TextGrad.create_meta_prompt: task {task.task_name!r} not found in "
                     f"gradients dict. Available: {[t.task_name for t in gradients.keys()]}."
                 )
-            task_gradients: List[TextGradient] = gradients[task]
-            meta_prompt: str = self._create_single_task_meta_prompt(
-                gradients=task_gradients,
-                task=task,
-                current_prompt=current_prompt,
-                predictions=predictions,
-                ground_truths=ground_truths,
-                input_col_labels=current_prompt.input_col_labels,
+            all_meta_prompts.append(
+                self._create_single_task_meta_prompt(
+                    gradients=gradients[task],
+                    task=task,
+                    current_prompt=current_prompt,
+                    predictions=predictions,
+                    ground_truths=ground_truths,
+                    input_col_labels=current_prompt.input_col_labels,
+                )
             )
-            all_meta_prompts.append(meta_prompt)
 
-        cfg: PromptMOODefaults = promptmoo_config.defaults
         prompts_to_send: List[str] = apply_prompt_suffix(all_meta_prompts, llm_pool)
         responses: List[str] = llm_pool.call_llm_batch(
             prompts=prompts_to_send,
             verbosity=verbosity,
-        ).result(timeout=cfg.batch_invocation_timeout)
+        ).result(timeout=promptmoo_config.defaults.batch_invocation_timeout)
 
         if len(responses) != len(tasks):
             raise ValueError(
@@ -658,14 +656,12 @@ class TextGradOptimizer(PromptOptimizer):
         The prompt targets one task's instruction as the <VARIABLE>, includes
         only that task's gradients in <FEEDBACK>, and shows the full context.
         """
-        current_instructions: Dict[str, str] = current_prompt.instruction
-        if task.task_name not in current_instructions:
+        if task.task_name not in current_prompt.instruction:
             raise ValueError(
                 f"TextGrad._create_single_task_meta_prompt: task {task.task_name!r} "
                 f"not found in current_prompt.instruction. "
-                f"Available: {list(current_instructions.keys())}."
+                f"Available: {list(current_prompt.instruction.keys())}."
             )
-        current_instr: str = current_instructions[task.task_name]
 
         gradient_text: str = "\n".join(f"  - {g.gradient_text}" for g in gradients)
 
@@ -684,7 +680,7 @@ Here is the role of the variable you will improve:
 <ROLE>instruction for the '{task.task_name}' task in the system prompt to a language model</ROLE>
 
 The variable is the text within the following span:
-<VARIABLE>{current_instr}</VARIABLE>
+<VARIABLE>{current_prompt.instruction[task.task_name]}</VARIABLE>
 
 Here is the context and feedback we got for the variable:
 
@@ -711,25 +707,27 @@ Output ONLY the improved instruction text for '{task.task_name}'. Do not include
         **kwargs: Any,
     ) -> str:
         """Build the combine_all_tasks meta-prompt (default mode)."""
-        preds: List[PredictionResult] = predictions if predictions is not None else []
-        gts: List[DatasetSample] = ground_truths if ground_truths is not None else []
-        col_labels: Dict[str, str] = current_prompt.input_col_labels
+        resolved_predictions: List[PredictionResult] = (
+            predictions if predictions is not None else []
+        )
+        resolved_ground_truths: List[DatasetSample] = (
+            ground_truths if ground_truths is not None else []
+        )
 
         gradient_text: str = self._format_gradients_for_meta_prompt(gradients)
 
-        current_instructions: Dict[str, str] = current_prompt.instruction
         current_instructions_text: str = ",\n".join(
             [
-                f'  "{task.task_name}": "{current_instructions[task.task_name]}"'
+                f'  "{task.task_name}": "{current_prompt.instruction[task.task_name]}"'
                 for task in tasks
             ]
         )
 
         context_block: str = self._build_context_block(
-            predictions=preds,
-            ground_truths=gts,
+            predictions=resolved_predictions,
+            ground_truths=resolved_ground_truths,
             prompt_template=current_prompt,
-            input_col_labels=col_labels,
+            input_col_labels=current_prompt.input_col_labels,
             feedback_text=gradient_text,
         )
 
@@ -977,15 +975,13 @@ class TextGradGradientComputer(GradientComputer):
                 "TextGradGradientComputer.compute: gradient_task_strategy must be "
                 "provided explicitly. Pass it from TextGrad._get_algorithm_context."
             )
-        resolved_input_col_labels: Dict[str, str] = prompt_template.input_col_labels
-        strategy: str = gradient_task_strategy
-        if strategy not in (SEPARATE_TASKS, COMBINE_ALL_TASKS):
+        if gradient_task_strategy not in (SEPARATE_TASKS, COMBINE_ALL_TASKS):
             raise ValueError(
-                f"TextGradGradientComputer: unknown gradient_task_strategy={strategy!r}. "
+                f"TextGradGradientComputer: unknown gradient_task_strategy={gradient_task_strategy!r}. "
                 f"Must be {SEPARATE_TASKS!r} or {COMBINE_ALL_TASKS!r}."
             )
 
-        if strategy == COMBINE_ALL_TASKS:
+        if gradient_task_strategy == COMBINE_ALL_TASKS:
             return self._compute_combined(
                 feedbacks=feedbacks,
                 prompt_template=prompt_template,
@@ -994,7 +990,7 @@ class TextGradGradientComputer(GradientComputer):
                 gradient_batch_size=gradient_batch_size,
                 pred_by_sample=pred_by_sample,
                 gt_by_sample=gt_by_sample,
-                input_col_labels=resolved_input_col_labels,
+                input_col_labels=prompt_template.input_col_labels,
                 verbosity=verbosity,
             )
         return self._compute_separate(
@@ -1005,7 +1001,7 @@ class TextGradGradientComputer(GradientComputer):
             gradient_batch_size=gradient_batch_size,
             pred_by_sample=pred_by_sample,
             gt_by_sample=gt_by_sample,
-            input_col_labels=resolved_input_col_labels,
+            input_col_labels=prompt_template.input_col_labels,
             verbosity=verbosity,
         )
 
@@ -1409,20 +1405,18 @@ class TextGradLossComputer(LossComputer):
                 f"{self.__class__.__name__}.compute() requires 'loss_functions'"
             )
 
-        resolved_input_col_labels: Dict[str, str] = prompt_template.input_col_labels
         if loss_task_strategy is None:
             raise ValueError(
                 "TextGradLossComputer.compute: loss_task_strategy must be "
                 "provided explicitly. Pass it from TextGrad._get_algorithm_context."
             )
-        strategy: str = loss_task_strategy
-        if strategy not in (SEPARATE_TASKS, COMBINE_ALL_TASKS):
+        if loss_task_strategy not in (SEPARATE_TASKS, COMBINE_ALL_TASKS):
             raise ValueError(
-                f"TextGradLossComputer: unknown loss_task_strategy={strategy!r}. "
+                f"TextGradLossComputer: unknown loss_task_strategy={loss_task_strategy!r}. "
                 f"Must be {SEPARATE_TASKS!r} or {COMBINE_ALL_TASKS!r}."
             )
 
-        if strategy == COMBINE_ALL_TASKS:
+        if loss_task_strategy == COMBINE_ALL_TASKS:
             return self._compute_combined(
                 predictions=predictions,
                 ground_truths=ground_truths,
@@ -1431,7 +1425,7 @@ class TextGradLossComputer(LossComputer):
                 llm_pool=llm_pool,
                 loss_batch_size=loss_batch_size,
                 loss_functions=loss_functions,
-                input_col_labels=resolved_input_col_labels,
+                input_col_labels=prompt_template.input_col_labels,
                 verbosity=verbosity,
             )
         return self._compute_separate(
@@ -1442,7 +1436,7 @@ class TextGradLossComputer(LossComputer):
             llm_pool=llm_pool,
             loss_batch_size=loss_batch_size,
             loss_functions=loss_functions,
-            input_col_labels=resolved_input_col_labels,
+            input_col_labels=prompt_template.input_col_labels,
             verbosity=verbosity,
         )
 
@@ -1502,10 +1496,9 @@ class TextGradLossComputer(LossComputer):
             if len(prompts) > 0:
                 try:
                     prompts = apply_prompt_suffix(prompts, llm_pool)
-                    cfg: PromptMOODefaults = promptmoo_config.defaults
                     responses: List[str] = llm_pool.call_llm_batch(
                         prompts=prompts, verbosity=verbosity
-                    ).result(timeout=cfg.batch_invocation_timeout)
+                    ).result(timeout=promptmoo_config.defaults.batch_invocation_timeout)
 
                     for (pred_batch, _gt_batch), prompt, response in zip(
                         task_batches, prompts, responses
@@ -1567,10 +1560,9 @@ class TextGradLossComputer(LossComputer):
         if len(prompts) > 0:
             try:
                 prompts = apply_prompt_suffix(prompts, llm_pool)
-                cfg: PromptMOODefaults = promptmoo_config.defaults
                 responses: List[str] = llm_pool.call_llm_batch(
                     prompts=prompts, verbosity=verbosity
-                ).result(timeout=cfg.batch_invocation_timeout)
+                ).result(timeout=promptmoo_config.defaults.batch_invocation_timeout)
 
                 for (pred_batch, _gt_batch), prompt, response in zip(
                     task_batches, prompts, responses

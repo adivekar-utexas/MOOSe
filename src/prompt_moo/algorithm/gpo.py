@@ -585,10 +585,9 @@ class GPOOptimizer(PromptOptimizer):
             f"- {tn}: <Instruction_{tn}>" for tn in task_names
         ]
         placeholder_instr_str: str = "\n".join(placeholder_instr_lines)
-        col_labels: Dict[str, str] = current_prompt.input_col_labels
         sample_placeholder_lines: List[str] = [
             f"{label}: ({label.lower()} will be inserted here)"
-            for label in col_labels.values()
+            for label in current_prompt.input_col_labels.values()
         ]
         sample_placeholder_str: str = "\n".join(sample_placeholder_lines)
         template_section: str = (
@@ -610,7 +609,7 @@ class GPOOptimizer(PromptOptimizer):
         demos_section: str = self._format_task_demonstrations(
             demonstrations=task_demos,
             tasks=tasks,
-            input_col_labels=col_labels,
+            input_col_labels=current_prompt.input_col_labels,
         )
 
         # --- Gradient section (hybrid mode only) ---

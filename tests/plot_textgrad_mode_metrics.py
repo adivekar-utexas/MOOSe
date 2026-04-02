@@ -175,16 +175,15 @@ def make_style_hook(
         for k in stray_keys:
             del p.extra_y_ranges[k]
         p.right = [
-            ax for ax in p.right
+            ax
+            for ax in p.right
             if getattr(ax, "y_range_name", None) == "HV"
             or not hasattr(ax, "y_range_name")
         ]
 
         if hv_range_min is not None and hv_range_max is not None:
             if "HV" in p.extra_y_ranges:
-                p.extra_y_ranges["HV"] = Range1d(
-                    start=hv_range_min, end=hv_range_max
-                )
+                p.extra_y_ranges["HV"] = Range1d(start=hv_range_min, end=hv_range_max)
 
         for g in p.grid:
             if g.dimension == 1:
@@ -331,9 +330,7 @@ def compute_hypervolume_per_step(
         archive.append(step_vectors[step])
         points: np.ndarray = np.array(archive)
         nd: np.ndarray = moocore.filter_dominated(points, maximise=maximise)
-        hv_val: float = float(
-            moocore.hypervolume(nd, ref=ref_point, maximise=maximise)
-        )
+        hv_val: float = float(moocore.hypervolume(nd, ref=ref_point, maximise=maximise))
         hv_rows.append({"step": step, "HV": hv_val})
 
     return pd.DataFrame(hv_rows)
@@ -433,7 +430,11 @@ def build_subplot(
     )
     if len(hv_df) > 1:
         overlay = overlay * hv_df.hvplot.line(
-            x="step", y="HV", label="HV indicator", color="black", line_width=3.5,
+            x="step",
+            y="HV",
+            label="HV indicator",
+            color="black",
+            line_width=3.5,
             ylabel="Hypervolume",
         )
         overlay = overlay * hv_df.hvplot.scatter(
@@ -448,11 +449,13 @@ def build_subplot(
         show_grid=True,
         multi_y=True,
         fontsize={"title": 18, "ticks": 11},
-        hooks=[make_style_hook(
-            hv_range_min=hv_range_min,
-            hv_range_max=hv_range_max,
-            hv_tick_format=hv_tick_format,
-        )],
+        hooks=[
+            make_style_hook(
+                hv_range_min=hv_range_min,
+                hv_range_max=hv_range_max,
+                hv_tick_format=hv_tick_format,
+            )
+        ],
     )
     return overlay
 
@@ -535,7 +538,9 @@ def make_dashboard(
     if len(all_hv_values) > 0:
         hv_raw_min: float = float(np.min(all_hv_values))
         hv_raw_max: float = float(np.max(all_hv_values))
-        hv_padding: float = (hv_raw_max - hv_raw_min) * 0.05 if hv_raw_max > hv_raw_min else 0.1
+        hv_padding: float = (
+            (hv_raw_max - hv_raw_min) * 0.05 if hv_raw_max > hv_raw_min else 0.1
+        )
         hv_range_min = hv_raw_min - hv_padding
         hv_range_max = hv_raw_max + hv_padding
         hv_fmt = _hv_tick_format(hv_range_min, hv_range_max)

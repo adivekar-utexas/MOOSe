@@ -223,13 +223,12 @@ class PromptOptimizer(Typed, Registry, ABC):
                 )
             return parsed
 
-        cfg = promptmoo_config.defaults
         prompts_to_send: List[str] = apply_prompt_suffix([meta_prompt], llm_pool)
         responses: List[Any] = llm_pool.call_llm_batch(
             prompts=prompts_to_send,
             verbosity=verbosity,
             validator=_optimizer_validator,
-        ).result(timeout=cfg.batch_invocation_timeout)
+        ).result(timeout=promptmoo_config.defaults.batch_invocation_timeout)
         if len(responses) == 0:
             raise ValueError(f"{self.__class__.__name__}: No responses from LLM")
         new_instructions: Dict[str, str] = responses[0]
