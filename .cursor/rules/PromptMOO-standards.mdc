@@ -7,6 +7,21 @@ alwaysApply: true
 
 ## Code Quality Standards
 
+### Always Read Entire Functions (LLM Agent Workflow — CRITICAL)
+
+**When reading or editing a function, ALWAYS retrieve and read the entire function body — from the `def` line to the last line of the function.** Never read only a fragment, a few lines around an edit point, or a single code block within a function.
+
+**Why this is non-negotiable:** Functions in this codebase use variable reassignment to reduce cognitive load (see **Prefer Variable Reassignment for Same-Concept Transformations** below). A variable like `all_meta_prompts` may be created as an empty list on line 5, populated in a loop on lines 8-15, and then *reassigned* through a transformation on line 17. If the agent reads only lines 17-25, it sees `all_meta_prompts` and has no idea whether it is the raw version or the transformed version. It will generate code based on wrong assumptions about the variable's state, producing bugs that are invisible at the edit site but catastrophic at runtime.
+
+This is the single most common source of LLM-generated bugs in this codebase: the agent reads a 10-line window, sees a variable name, assumes it knows what it contains, and writes code that worked for the *original* value but fails for the *reassigned* value.
+
+**The rules:**
+
+1. **Functions:** Always read the entire function. No exceptions. Even if the function is 150 lines, read all of it. You must understand the full lineage of every variable before making any edit.
+2. **Class methods:** Read the entire method, plus the class header (field declarations, `PrivateAttr` declarations, and `__init__`/lifecycle hooks) so you know the available instance state.
+3. **Classes as a whole:** Reading an entire class is not required (classes can be very large). But when editing a method, always read the complete method and the class-level declarations.
+4. **When searching for code to edit:** If a search result lands you in the middle of a function, expand your read to include the entire function before making any changes.
+
 ### No Backward Compatibility
 
 This project has a small number of developers/consumers. Backward compatibility is overhead, not a feature.
@@ -653,6 +668,294 @@ Here, the `if` block enables an optional feature. There is no `else` because the
 - Name by intent, not implementation: `failed_predictions` not `bad_list`
 - Include units where ambiguous: `timeout_seconds`, `max_retries`, `delay_ms`
 - Avoid abbreviations: `configuration` not `cfg`, `response` not `resp`, `message` not `msg`
+
+#### Never Rename Variables Just to Shorten Them (Namespace Pollution)
+
+**Never create a new local variable that is just a shorter or abbreviated alias for an existing parameter, attribute, or variable.** This is namespace pollution: it forces the reader to hold two names for the same value in their head, and the shorter name invariably loses the meaning that the original name carried.
+
+This pattern is one of the most damaging things an LLM can do to a codebase. The original variable was named carefully — `optimizer_task_strategy` tells you exactly what it is: the strategy for how the optimizer handles tasks. When the LLM renames it to `strategy`, the reader now sees a generic word that could refer to *any* strategy in a codebase that has multiple strategy concepts (task strategy, trajectory strategy, loss strategy, retry strategy). The reader must scroll back to the assignment `strategy = optimizer_task_strategy` to figure out which strategy it is. That scroll-and-remember cost is paid on every single read of the function, forever.
+
+**Why LLMs do this:** LLMs are trained on codebases where variable renaming is common for two reasons: (1) reducing line length (a cosmetic concern that tools like Black handle automatically), and (2) Python convention of abbreviating `self.long_attribute` to a local when accessed many times. Both reasons are wrong in this context. Line length is never a reason to sacrifice clarity. And accessing `self.long_attribute` directly is *better* than creating a local alias because it tells the reader *where* the value lives.
+
+**The rule is absolute:** if a variable already has a name, use that name. Do not create a second name for it.
+
+**Form 1: Renaming a parameter to a shorter local**
+
+❌ Bad (renames `optimizer_task_strategy` to `strategy` — now reader must remember which strategy):
+```python
+def create_meta_prompt(self, *, optimizer_task_strategy: str, ...) -> str:
+    strategy: str = optimizer_task_strategy
+    if strategy not in (SEPARATE_TASKS, COMBINE_ALL_TASKS):
+        raise ValueError(f"Unknown strategy={strategy!r}")
+    if strategy == SEPARATE_TASKS:
+        ...
+```
+
+✅ Good (use the original name — it is perfectly clear):
+```python
+def create_meta_prompt(self, *, optimizer_task_strategy: str, ...) -> str:
+    if optimizer_task_strategy not in (SEPARATE_TASKS, COMBINE_ALL_TASKS):
+        raise ValueError(
+            f"Unknown optimizer_task_strategy={optimizer_task_strategy!r}. "
+            f"Must be {SEPARATE_TASKS!r} or {COMBINE_ALL_TASKS!r}."
+        )
+    if optimizer_task_strategy == SEPARATE_TASKS:
+        ...
+```
+
+**Form 2: Abbreviating a parameter to save characters**
+
+❌ Bad (`preds` and `gts` are opaque abbreviations — reader must scroll to the assignment):
+```python
+def compute(self, *, predictions: List[PredictionResult], ground_truths: List[DatasetSample], ...) -> ...:
+    preds: List[PredictionResult] = predictions if predictions is not None else []
+    gts: List[DatasetSample] = ground_truths if ground_truths is not None else []
+```
+
+✅ Good (keep the original names — they are descriptive):
+```python
+def compute(self, *, predictions: Optional[List[PredictionResult]] = None, ground_truths: Optional[List[DatasetSample]] = None, ...) -> ...:
+    resolved_predictions: List[PredictionResult] = predictions if predictions is not None else []
+    resolved_ground_truths: List[DatasetSample] = ground_truths if ground_truths is not None else []
+```
+
+If you genuinely need a new variable (e.g., because the value is transformed — filtered, sorted, resolved from `None`), give it a name that describes *what changed*, not a shorter version of the original. `resolved_predictions` tells you "this is the non-None version." `preds` tells you nothing.
+
+**Form 3: Creating a local alias for `self.attribute` or `obj.attribute`**
+
+❌ Bad (creates a local `cfg` that aliases `promptmoo_config.defaults` — reader must remember what `cfg` is):
+```python
+cfg = promptmoo_config.defaults
+timeout = cfg.task_llm_timeout
+max_rpm = cfg.max_rpm
+```
+
+✅ Good (access the attribute path directly — it is self-documenting):
+```python
+timeout = promptmoo_config.defaults.task_llm_timeout
+max_rpm = promptmoo_config.defaults.max_rpm
+```
+
+✅ Also acceptable (when accessing many fields, a well-named local is justified — but name it descriptively):
+```python
+default_config: PromptMOODefaults = promptmoo_config.defaults
+timeout = default_config.task_llm_timeout
+max_rpm = default_config.max_rpm
+```
+
+The difference: `default_config` tells the reader exactly what it is. `cfg` is a three-letter abbreviation that could be anything.
+
+**Form 4: Chained aliasing — the most egregious variant**
+
+This is when the LLM creates multiple aliases in a chain, each one stripping more context from the name. The reader now has to hold THREE names in their head for what is a single two-level attribute access. This is the worst form of namespace pollution because each link in the chain makes the code harder to follow, not easier.
+
+❌ Bad (three variables for `current_prompt.instruction[task.task_name]` — completely unacceptable):
+```python
+current_instructions: Dict[str, str] = current_prompt.instruction   # alias 1
+if task.task_name not in current_instructions:
+    raise ValueError(
+        f"task {task.task_name!r} not found in current_prompt.instruction. "
+        f"Available: {list(current_instructions.keys())}."
+    )
+current_instr: str = current_instructions[task.task_name]           # alias 2
+# ... later ...
+f"<VARIABLE>{current_instr}</VARIABLE>"                            # uses alias 2
+```
+
+The reader sees `current_instr` in the f-string and must trace backward: `current_instr` came from `current_instructions[task.task_name]`, which came from `current_prompt.instruction[task.task_name]`. Three names, zero added value. The original two-level access `current_prompt.instruction[task.task_name]` is perfectly readable and tells you *exactly* where the value lives.
+
+✅ Good (use the original path everywhere — it is crystal clear):
+```python
+if task.task_name not in current_prompt.instruction:
+    raise ValueError(
+        f"task {task.task_name!r} not found in current_prompt.instruction. "
+        f"Available: {list(current_prompt.instruction.keys())}."
+    )
+# ... later ...
+f"<VARIABLE>{current_prompt.instruction[task.task_name]}</VARIABLE>"
+```
+
+No aliases. No mental bookkeeping. Every reference tells the reader where the value comes from.
+
+**When creating a new local variable IS appropriate:**
+- The value is **transformed**: filtered, sorted, resolved from `None`, cast to a different type. The new name should describe the transformation: `resolved_predictions`, `sorted_tasks`, `filtered_feedbacks`.
+- The value is **a loop-mutation target**: `current_prompt = initial_prompt` where `current_prompt` is reassigned on each iteration. The name `current_prompt` conveys that it changes; `initial_prompt` conveys that it does not.
+- The attribute path is **deeply nested** (3+ levels of indexing/attribute access) AND the expression is error-prone to retype. At 3+ levels, the expression becomes hard to read inline and easy to mistype.
+- **Loop variables and comprehension variables** are always fine — they are iteration bindings, not aliases.
+
+**The depth threshold — when an alias starts being useful:**
+
+Single-level access (`self.attribute`, `obj.field`, `dict["key"]`, `list[0]`) is never worth aliasing. It is short, self-documenting, and tells the reader *where* the value lives. Two-level access (`prompt_template.input_col_labels`) is borderline but usually fine inline — the full path is still readable and the reader sees exactly which object the value comes from. At three or more levels of chained access, a local variable starts being justified because the expression is long enough to be error-prone when repeated:
+
+❌ Bad (single-level — just use the original):
+```python
+col_labels: Dict[str, str] = prompt_template.input_col_labels
+# ... later ...
+for col in col_labels:  # ← reader must scroll to see where col_labels came from
+```
+
+✅ Good (single-level — use the attribute path directly):
+```python
+for col in prompt_template.input_col_labels:  # ← reader sees the source immediately
+```
+
+❌ Bad (single-level alias of a parameter — pointless renaming):
+```python
+v: MyType = self.var_name
+idx: int = self.var_dict[0]
+val: str = self.var_dict["key"]
+```
+
+✅ Good (just reference them directly):
+```python
+# Use self.var_name, self.var_dict[0], self.var_dict["key"] inline.
+```
+
+✅ Good (3+ levels — a local IS justified because the expression is error-prone):
+```python
+birthday: date = self.var_dict["name"][0]["birthdate"]
+spouse_birthday: date = self.var_obj.name.spouse.birthdate
+```
+
+These deeply nested chains are hard to retype correctly and obscure when inlined in a larger expression. A descriptively named local is genuinely helpful here.
+
+#### Prefer Variable Reassignment for Same-Concept Transformations (CRITICAL)
+
+When a variable goes through a transformation but represents **the same conceptual entity** (same type, same purpose, just processed further), **reassign to the same variable name** rather than inventing a new name. A new name for the same concept forces the reader and the LLM agent to track two names for one thing, which increases cognitive load without adding information.
+
+**The decision rule:** ask **"After the transformation, is this conceptually the same entity?"**
+- **Yes** (same type, same purpose, just cleaned/filtered/enriched) → reassign to the same name
+- **No** (the type changes, or the new value represents a fundamentally different concept) → use a new, descriptive name
+
+✅ Good (reassignment — conceptual identity preserved):
+```python
+## Build meta-prompts for all tasks
+all_meta_prompts: List[str] = [
+    self.create_meta_prompt(task=task, gradients=gradients[task])
+    for task in tasks
+]
+
+## Add necessary LLM prompt suffixes
+all_meta_prompts = apply_prompt_suffix(all_meta_prompts, llm_pool)
+```
+
+`all_meta_prompts` is still "all the meta prompts" — they just have suffixes now. The function name `apply_prompt_suffix` and the section comment make the transformation obvious. A new name like `prompts_to_send` or `suffixed_meta_prompts` adds a second binding that the reader (and the LLM) must track, for zero informational benefit.
+
+❌ Bad (new name for the same concept — now the reader tracks two names):
+```python
+all_meta_prompts: List[str] = [
+    self.create_meta_prompt(task=task, gradients=gradients[task])
+    for task in tasks
+]
+prompts_to_send: List[str] = apply_prompt_suffix(all_meta_prompts, llm_pool)
+```
+
+Now the reader sees both `all_meta_prompts` and `prompts_to_send` in scope and must remember that `prompts_to_send` is the one to use downstream. If a later edit accidentally uses `all_meta_prompts` instead, the code silently sends unsuffixed prompts. With reassignment, the old value is gone — there is only one name and it always refers to the latest version.
+
+✅ Good (new name — conceptual identity changes):
+```python
+raw_response: str = llm_pool.call_llm(prompt=meta_prompt)
+parsed_prompt: PromptTemplate = PromptTemplate.parse(raw_response)
+```
+
+`raw_response` is a string from the LLM. `parsed_prompt` is a `PromptTemplate` — completely different type, completely different concept. A new name is essential here.
+
+**Conditional reassignment — DANGEROUS, avoid:**
+
+**Never conditionally reassign a variable** unless the variable is immediately consumed on the next line or in the very next statement. Conditional reassignment creates a variable whose value depends on a branch, which is hard to reason about and almost impossible for an LLM to track reliably.
+
+❌ Bad (conditional reassignment — which version does `predictions` hold?):
+```python
+predictions: List[PredictionResult] = get_predictions(batch)
+if use_filtering:
+    predictions = filter_low_confidence(predictions)
+# ... 30 lines later ...
+# Reader must remember: did use_filtering fire? What state is predictions in?
+compute_loss(predictions=predictions)
+```
+
+✅ Good (separate names make the state explicit):
+```python
+predictions: List[PredictionResult] = get_predictions(batch)
+filtered_predictions: List[PredictionResult] = (
+    filter_low_confidence(predictions) if use_filtering else predictions
+)
+compute_loss(predictions=filtered_predictions)
+```
+
+Here the conceptual identity genuinely changes: raw predictions vs. filtered predictions. The conditional makes them different things, so they get different names. After the assignment, the reader knows exactly which version `filtered_predictions` holds, regardless of the `use_filtering` flag.
+
+**Unconditional reassignment — SAFE, preferred:**
+
+When the reassignment is unconditional (always happens, no branches), use the same name:
+
+```python
+## Compute raw gradients
+gradients: Dict[Task, List[TextGradient]] = self._compute_gradients(feedbacks)
+
+## Normalize gradient magnitudes
+gradients = self._normalize_gradients(gradients)
+
+## Filter to top-k gradients per task
+gradients = self._filter_topk(gradients, k=self.k)
+```
+
+Each step transforms `gradients` unconditionally. The reader sees a clean pipeline. There is no ambiguity about which version of `gradients` exists at any point — it is always the latest.
+
+#### Avoid Mutating Caller-Supplied Parameters (Prefer Comprehensions and Return Values)
+
+**Prefer returning new values over mutating parameters that were passed to you by a caller.** When a function receives a list, dict, or other mutable container from its caller, modifying that container in-place creates invisible action-at-a-distance: the caller's variable changes without any visible assignment on the caller's side. This is a common source of bugs, especially when LLM agents generate code that reads the caller and the callee independently without seeing the full picture.
+
+**Mutating your own local variables is fine.** This rule applies to parameters passed in from outside, not to variables you created within the function.
+
+**The decision rule:**
+- **Own local variable** (you created it in this function) → mutate freely, including `my_list[0] = "abcd"`, `.append()`, `.update()`, etc.
+- **Caller-supplied parameter** (passed as an argument) → prefer returning a new value. If in-place mutation is genuinely needed (performance-critical, very large data structure), document it in the docstring.
+
+**Prefer comprehensions over in-place mutation loops:**
+
+When building or transforming collections, list comprehensions, dict comprehensions, and generator expressions are preferred over loops that mutate a container element-by-element. Comprehensions make the intent clear in a single expression — the reader sees the full transformation at once rather than tracing through a loop body to understand what changes.
+
+This is not always possible (some transformations have complex conditional logic or side effects that do not fit a comprehension), but it should be the default.
+
+❌ Bad (mutates the caller's list in-place — caller does not expect this):
+```python
+def add_prompt_suffixes(prompts: List[str], suffix: str) -> None:
+    for i in range(len(prompts)):
+        prompts[i] = prompts[i] + suffix  # ← caller's list silently modified
+```
+
+✅ Good (returns a new list — caller sees the transformation at the assignment):
+```python
+def add_prompt_suffixes(prompts: List[str], suffix: str) -> List[str]:
+    return [prompt + suffix for prompt in prompts]
+
+# Caller:
+all_meta_prompts = add_prompt_suffixes(all_meta_prompts, suffix=llm_suffix)
+```
+
+The caller's reassignment (`all_meta_prompts = ...`) makes the transformation visible. Without it, the caller's `all_meta_prompts` would silently change after the function call — no assignment, no signal.
+
+❌ Bad (in-place loop mutation where a comprehension is cleaner):
+```python
+results: Dict[str, float] = {}
+for task_name, scores in score_dict.items():
+    results[task_name] = sum(scores) / len(scores)
+```
+
+✅ Good (dict comprehension — intent is clear in one expression):
+```python
+results: Dict[str, float] = {
+    task_name: sum(scores) / len(scores)
+    for task_name, scores in score_dict.items()
+}
+```
+
+**When in-place mutation of parameters IS acceptable:**
+
+- **Explicit accumulator pattern:** The function's entire purpose is to populate a container passed to it, and this is documented: `def populate_results(*, results: Dict[str, float], batch: Batch) -> None:`. The docstring should say "Mutates `results` in-place."
+- **Performance-critical code** with very large data structures where creating a copy would be prohibitively expensive. This is rare in PromptMOO — prompt strings and gradient lists are small.
+- **Framework hooks** where the API contract specifies mutation (e.g., Morphic's `pre_initialize(cls, data: dict)` which mutates `data` by design).
 
 #### String Formatting
 
