@@ -363,13 +363,11 @@ class OPROOptimizer(PromptOptimizer):
 
         task_names: List[str] = [t.task_name for t in tasks]
 
-        col_labels: Dict[str, str] = current_prompt.input_col_labels
-
         evaluation_directive: str = current_prompt.skeleton.split("\n")[0].rstrip(".")
         demos_section: str = self._format_task_exemplars(
             demonstrations=task_demonstrations,
             tasks=tasks,
-            input_col_labels=col_labels,
+            input_col_labels=current_prompt.input_col_labels,
             evaluation_directive=evaluation_directive,
         )
 

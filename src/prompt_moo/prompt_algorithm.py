@@ -815,11 +815,11 @@ class PromptAlgorithm(Typed, Registry, ABC):
         """
         from .metrics import Metric
 
-        preds: List[PredictionResult] = results["prompt_predictions"]
-        inputs: List[DatasetSample] = results["dataset_inputs"]
+        predictions: List[PredictionResult] = results["prompt_predictions"]
+        dataset_inputs: List[DatasetSample] = results["dataset_inputs"]
 
-        pred_map: Dict[str, PredictionResult] = {p.sample_id: p for p in preds}
-        input_map: Dict[str, DatasetSample] = {s.sample_id: s for s in inputs}
+        pred_map: Dict[str, PredictionResult] = {p.sample_id: p for p in predictions}
+        input_map: Dict[str, DatasetSample] = {s.sample_id: s for s in dataset_inputs}
 
         flattened: List[Dict[str, Any]] = []
         for sid, sample in input_map.items():

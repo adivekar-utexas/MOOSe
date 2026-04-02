@@ -317,10 +317,11 @@ class TaskLevelLossComputer(LossComputer):
                 if len(prompts) > 0:
                     try:
                         prompts = apply_prompt_suffix(prompts, llm_pool)
-                        cfg = promptmoo_config.defaults
                         responses = llm_pool.call_llm_batch(
                             prompts=prompts, verbosity=verbosity
-                        ).result(timeout=cfg.batch_invocation_timeout)
+                        ).result(
+                            timeout=promptmoo_config.defaults.batch_invocation_timeout
+                        )
 
                         for (pred_batch, _gt_batch), prompt, response in zip(
                             task_batches, prompts, responses

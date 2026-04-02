@@ -198,11 +198,10 @@ class StandardTaskPredictor(TaskPredictor):
             prompts.append(prompt_template.render_task_prompt(sample=sample))
 
         prompts = apply_prompt_suffix(prompts, llm_pool)
-        cfg = promptmoo_config.defaults
         responses = llm_pool.call_llm_batch(
             prompts=prompts,
             verbosity=verbosity,
-        ).result(timeout=cfg.batch_invocation_timeout)
+        ).result(timeout=promptmoo_config.defaults.batch_invocation_timeout)
 
         # Parse responses into PredictionResult
         results: List[PredictionResult] = []
