@@ -144,7 +144,8 @@ class TextGrad(PromptAlgorithm):
     # not regress.  This prevents the cascading-failure mode where a bad
     # update compounds across steps (TextGrad has no trajectory safety net).
     validation_gate_samples: conint(ge=1) = 100
-    validation_metric: str  # Metric registry name, e.g. "accuracy", "f1", "lce"
+    # Metric registry name (e.g. "accuracy", "f1", "lce"), or "none" to disable
+    validation_metric: str
 
     _validation_metric_cls: Optional[Type[Metric]] = PrivateAttr(default=None)
     _current_validation_score: Optional[float] = PrivateAttr(default=None)
@@ -153,6 +154,11 @@ class TextGrad(PromptAlgorithm):
     _previous_instructions: Optional[Dict[str, str]] = PrivateAttr(default=None)
     _last_predictions: Optional[List[PredictionResult]] = PrivateAttr(default=None)
     _last_ground_truths: Optional[List[DatasetSample]] = PrivateAttr(default=None)
+
+    @property
+    def validation_gate_enabled(self) -> bool:
+        """Whether the validation gate is active (False when validation_metric='none')."""
+        return self.validation_metric != "none"
 
     @classmethod
     def pre_initialize(cls, data: dict) -> None:
@@ -194,14 +200,17 @@ class TextGrad(PromptAlgorithm):
                     f"(got '{self.optimizer_task_strategy}')."
                 )
 
-        try:
-            self._validation_metric_cls = Metric.get_subclass(self.validation_metric)
-        except (KeyError, ValueError) as e:
-            raise ValueError(
-                f"TextGrad: unknown validation_metric={self.validation_metric!r}. "
-                f"Register it as a Metric subclass in metrics.py, or use one of "
-                f"the built-in metrics (e.g. 'accuracy', 'f1', 'precision', 'recall', 'lce')."
-            ) from e
+        if self.validation_gate_enabled:
+            try:
+                self._validation_metric_cls = Metric.get_subclass(
+                    self.validation_metric
+                )
+            except (KeyError, ValueError) as e:
+                raise ValueError(
+                    f"TextGrad: unknown validation_metric={self.validation_metric!r}. "
+                    f"Register it as a Metric subclass in metrics.py, or use one of "
+                    f"the built-in metrics (e.g. 'accuracy', 'f1', 'precision', 'recall', 'lce')."
+                ) from e
 
     def _get_algorithm_context(
         self, step: int, batch: Optional[Batch] = None
@@ -239,7 +248,8 @@ class TextGrad(PromptAlgorithm):
         initial_prompt: PromptTemplate,
     ) -> None:
         """Set up the fixed validation batch from the training set."""
-        self._setup_validation_batch(dataset=dataset)
+        if self.validation_gate_enabled:
+            self._setup_validation_batch(dataset=dataset)
 
     def _after_predict(
         self,
@@ -287,13 +297,22 @@ class TextGrad(PromptAlgorithm):
         }
 
     def _serialize_algorithm_state(self) -> Dict[str, Any]:
-        return {
-            "previous_instructions": self._previous_instructions,
-            "validation_gate": {
+        validation_gate_state: Dict[str, Any]
+        if self.validation_gate_enabled:
+            validation_gate_state = {
                 "validation_metric": self.validation_metric,
+                "enabled": True,
                 "validation_gate_samples": self.validation_gate_samples,
                 "current_validation_score": self._current_validation_score,
-            },
+            }
+        else:
+            validation_gate_state = {
+                "validation_metric": self.validation_metric,
+                "enabled": False,
+            }
+        return {
+            "previous_instructions": self._previous_instructions,
+            "validation_gate": validation_gate_state,
         }
 
     # ------------------------------------------------------------------
@@ -425,6 +444,21 @@ class TextGrad(PromptAlgorithm):
         Returns:
             True if the new prompt should be accepted, False to roll back.
         """
+        if not self.validation_gate_enabled:
+            if self.verbosity >= 2:
+                print(
+                    "  Validation gate: DISABLED (validation_metric='none'), auto-accepting."
+                )
+            observer.record(
+                key="validation_gate",
+                value={
+                    "validation_metric": self.validation_metric,
+                    "skipped": True,
+                    "accepted": True,
+                },
+            )
+            return True
+
         if self._current_validation_score is None:
             self._current_validation_score = self._compute_validation_score(
                 prompt=current_prompt,

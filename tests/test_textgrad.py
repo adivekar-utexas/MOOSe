@@ -14,7 +14,7 @@ information-flow requirements from the TextGrad paper (Yuksekgonul et al., 2024)
 
 import sys
 from pathlib import Path
-from typing import Dict, List
+from typing import Any, Dict, List
 
 import pytest
 
@@ -1539,3 +1539,147 @@ class TestTextGradMetaPromptStructure:
         meta: str = self._build_single_task_meta_prompt()
         assert meta.count("<CONVERSATION>") == 2
         assert meta.count("</CONVERSATION>") == 2
+
+
+class TestTextGradValidationGateDisabled:
+    """Tests for validation_metric='none' which disables the validation gate.
+
+    When validation_metric='none', TextGrad should:
+    - Accept construction without error (no Metric.get_subclass lookup)
+    - Report validation_gate_enabled as False
+    - Auto-accept every prompt update (return True from _should_accept_prompt_update)
+    - Not set up a validation batch (skip _setup_validation_batch)
+    - Not call _compute_validation_score
+    - Log the skip to the observer with accepted=True and skipped=True
+    - Report 'disabled' state in _serialize_algorithm_state
+    """
+
+    def _make_textgrad(self, **overrides: Any) -> "TextGrad":
+        from prompt_moo.algorithm import TextGrad
+
+        defaults: Dict[str, Any] = {
+            "task_llm": None,
+            "optimizer_llm": None,
+            "tasks": TASKS,
+            "steps": 1,
+            "batch_size": 2,
+            "loss_batch_size": 1,
+            "gradient_batch_size": 1,
+            "eval_every": 1,
+            "name": "test",
+            "validation_metric": "none",
+        }
+        defaults.update(overrides)
+        return TextGrad(**defaults)
+
+    def test_construction_with_none_succeeds(self):
+        """TextGrad(validation_metric='none') should construct without error.
+
+        Previously, this would raise ValueError because Metric.get_subclass('none')
+        fails. With the gate-disable feature, 'none' is a recognized sentinel that
+        skips the metric lookup entirely.
+        """
+        tg: "TextGrad" = self._make_textgrad()
+        assert tg.validation_metric == "none"
+
+    def test_validation_gate_enabled_is_false(self):
+        """The validation_gate_enabled property should return False for 'none'."""
+        tg: "TextGrad" = self._make_textgrad()
+        assert tg.validation_gate_enabled is False
+
+    def test_validation_gate_enabled_is_true_for_real_metric(self):
+        """Sanity check: validation_gate_enabled returns True for real metrics."""
+        tg: "TextGrad" = self._make_textgrad(validation_metric="accuracy")
+        assert tg.validation_gate_enabled is True
+
+    def test_validation_metric_cls_is_none_when_disabled(self):
+        """When the gate is disabled, _validation_metric_cls should remain None."""
+        tg: "TextGrad" = self._make_textgrad()
+        assert tg._validation_metric_cls is None
+
+    def test_validation_batch_not_set_up_when_disabled(self):
+        """_validation_batch should remain None when gate is disabled."""
+        tg: "TextGrad" = self._make_textgrad()
+        assert tg._validation_batch is None
+
+    def test_should_accept_returns_true_when_disabled(self):
+        """_should_accept_prompt_update must return True immediately when the
+        gate is disabled, without calling _compute_validation_score."""
+        from unittest.mock import MagicMock
+
+        tg: "TextGrad" = self._make_textgrad()
+        observer: MagicMock = MagicMock()
+        prompt: PromptTemplate = _make_prompt_template()
+
+        result: bool = tg._should_accept_prompt_update(
+            current_prompt=prompt,
+            new_prompt=prompt,
+            step=1,
+            observer=observer,
+        )
+
+        assert result is True
+
+    def test_should_accept_does_not_call_compute_validation_score(self):
+        """When the gate is disabled, _compute_validation_score must never be called.
+
+        We verify this indirectly: _validation_batch is None when the gate is
+        disabled (since _setup_validation_batch is skipped), so if
+        _compute_validation_score were called, it would raise RuntimeError.
+        The fact that _should_accept_prompt_update returns True without error
+        proves the score computation was never attempted.
+        """
+        from unittest.mock import MagicMock
+
+        tg: "TextGrad" = self._make_textgrad()
+        assert tg._validation_batch is None
+        observer: MagicMock = MagicMock()
+        prompt: PromptTemplate = _make_prompt_template()
+
+        result: bool = tg._should_accept_prompt_update(
+            current_prompt=prompt,
+            new_prompt=prompt,
+            step=1,
+            observer=observer,
+        )
+        assert result is True
+        assert tg._validation_batch is None
+
+    def test_observer_records_skipped_gate(self):
+        """The observer should receive a validation_gate record with skipped=True
+        and accepted=True when the gate is disabled."""
+        from unittest.mock import MagicMock
+
+        tg: "TextGrad" = self._make_textgrad()
+        observer: MagicMock = MagicMock()
+        prompt: PromptTemplate = _make_prompt_template()
+
+        tg._should_accept_prompt_update(
+            current_prompt=prompt,
+            new_prompt=prompt,
+            step=1,
+            observer=observer,
+        )
+
+        observer.record.assert_called_once()
+        call_kwargs: Dict[str, Any] = observer.record.call_args[1]
+        assert call_kwargs["key"] == "validation_gate"
+        recorded_value: Dict[str, Any] = call_kwargs["value"]
+        assert recorded_value["accepted"] is True
+        assert recorded_value["skipped"] is True
+        assert recorded_value["validation_metric"] == "none"
+
+    def test_serialize_algorithm_state_shows_disabled(self):
+        """_serialize_algorithm_state should clearly indicate the gate is disabled."""
+        tg: "TextGrad" = self._make_textgrad()
+        state: Dict[str, Any] = tg._serialize_algorithm_state()
+        gate_state: Dict[str, Any] = state["validation_gate"]
+        assert gate_state["validation_metric"] == "none"
+        assert gate_state["enabled"] is False
+
+    def test_existing_metric_still_works(self):
+        """Sanity check: validation_metric='accuracy' should still construct and
+        resolve the metric class correctly (no regression from the 'none' change)."""
+        tg: "TextGrad" = self._make_textgrad(validation_metric="accuracy")
+        assert tg.validation_gate_enabled is True
+        assert tg._validation_metric_cls is not None
