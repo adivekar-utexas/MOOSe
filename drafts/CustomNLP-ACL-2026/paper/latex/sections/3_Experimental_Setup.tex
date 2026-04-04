@@ -2,8 +2,10 @@
 \label{sec:setup}
 
 \insection{Dataset and task}
-We evaluate on \SummEval{}~\citep{fabbri-etal-2021-summeval}, a summarization meta-evaluation benchmark containing 480 (source document, system summary) pairs.
-Each pair is annotated by expert human judges on four dimensions (\textit{fluency}, \textit{relevance}, \textit{coherence}, \textit{consistency}), scored on a 1--5 Likert scale.
+We evaluate on \SummEval{}~\citep{fabbri-etal-2021-summeval}, a summarization meta-evaluation benchmark.
+The original dataset contains 100 source news articles, each paired with summaries from 16 different summarization systems (1,600 pairs total), with expert annotations from 3 annotators per pair.
+We use the expert annotations directly (not crowd-sourced), parse each annotator's scores, and randomly split with seed 42 into 160 pairs for training (used as optimization batches) and 480 pairs for held-out evaluation.
+Each pair is scored on four dimensions (\textit{fluency}, \textit{relevance}, \textit{coherence}, \textit{consistency}) on a 1--5 Likert scale.
 These four dimensions are the tasks in our multi-task optimization setting: the judge prompt must produce accurate scores across all four simultaneously.
 We report Spearman rank correlation ($\rho$) between predicted and human scores as the primary metric, following prior work on LLM-based evaluation.
 Unless stated otherwise, all reported results are \textit{task-averaged Spearman}~$\bar{\rho}$, the arithmetic mean of per-task $\rho$ values across the four dimensions.
@@ -15,7 +17,7 @@ A \textbf{loss LLM} (Qwen3-235B-A22B; $T\!=\!0.3$) then critiques the prediction
 A \textbf{gradient LLM} (Qwen3-235B-A22B; $T\!=\!0.3$) aggregates the per-example losses into a textual gradient: a structured set of instruction-level edit suggestions.
 An \textbf{optimizer LLM} (Qwen3-235B-A22B; $T\!=\!0.7$) rewrites the prompt's per-task instructions based on the gradient.
 The higher optimizer temperature encourages diverse rewrites; the lower loss and gradient temperatures promote consistent critiques.
-Only the per-task instruction text is modified; the prompt skeleton (role preamble, output format, few-shot examples) is frozen throughout.
+Only the per-task instruction text is modified; the prompt skeleton (role preamble, output format, few-shot examples) is frozen throughout (see Appendix~\ref{sec:appendix-prompts} for the full initial prompt and an example of optimized instructions).
 This design isolates the effect of instruction wording from confounds introduced by structural prompt changes.
 
 \insection{Decomposition modes}

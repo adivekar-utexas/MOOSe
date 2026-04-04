@@ -3,7 +3,7 @@
 
 Multi-criteria textual gradient optimization for LLM judges exhibits two systematic bottlenecks that our decomposition study and process-level diagnostics expose.
 These bottlenecks are systematic: they correspond to distinct pipeline stages and affect different decomposition modes.
-Gradient dilution operates at optimization time. When the gradient LLM must reconcile feedback from multiple criteria in a single call, its suggestions lose task-specificity (59\% drop; Table~\ref{tab:specificity-pertask}). The optimizer propagates the low-specificity signal through to the final prompt.
+Gradient dilution operates at optimization time. When the gradient LLM must reconcile feedback from multiple criteria in a single call, its suggestions lose task-specificity (59\% drop; Appendix Table~\ref{tab:specificity-pertask}). The optimizer propagates the low-specificity signal through to the final prompt.
 Instruction interference operates at inference time. Independently optimized per-task instructions degrade when combined into one prompt (Table~\ref{tab:cherrypick}) because instruction-length asymmetry causes verbose rubrics to receive disproportionate attention relative to brief ones.
 
 For practitioners customizing judges to domain-specific criteria \citep{kim2024prometheus2}, these results indicate that multi-criteria prompt optimization via textual gradients requires architectural changes before it can work reliably.
@@ -20,5 +20,5 @@ We evaluate on a single dataset (\SummEval{}, 4 tasks) with a single optimizatio
 \section*{Ethics Statement}
 \label{sec:ethics}
 
-Optimized judge prompts inherit biases from the underlying LLMs; users should audit prompts before deployment in sensitive evaluation contexts.
-Our code and diagnostics will be released under an open-source license.
+Optimized judge prompts inherit biases present in the underlying LLMs and in the human annotations used for evaluation; practitioners should audit optimized prompts before deploying them in sensitive evaluation contexts (e.g., content moderation or hiring).
+Our code and diagnostics will be released under an open-source license to support reproducibility.

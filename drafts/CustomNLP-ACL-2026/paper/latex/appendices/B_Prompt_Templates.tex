@@ -3,24 +3,36 @@
 
 \subsection{Initial Multi-Task Prompt (\SummEval{})}
 
-The initial prompt provides a frozen evaluation skeleton with generic one-sentence per-task instructions:
+The prompt has two parts: a \textbf{frozen skeleton} (evaluation directive, output format) and \textbf{mutable per-task instructions} (the ``Instructions'' section). Only the per-task instructions are updated during optimization; the skeleton remains fixed throughout all 12 steps.
 
 {\scriptsize
-\begin{prompt}[title={Initial prompt template (before optimization)}]
+\begin{prompt}[title={Initial prompt template (step 0)}]
 \begin{verbatim}
 You are a careful, calibrated evaluator.
+Your goal is to produce an accurate evaluation
+by following the Instructions below.
 
 ## Task
-Evaluate the Summary given the Source Text.
-Output a JSON with the requested scores.
+Evaluate the Summary given the Source Text
+using the Instructions below.
+1. Consider every strength and flaw you find
+   when making your evaluation.
+2. Based on the number and severity of the
+   strengths and flaws, assign a value.
+Use the Instructions below to perform your
+evaluation. Output a JSON with the requested
+scores. Do NOT include reasoning or
+explanations.
 
 ## Output format (follow this EXACTLY):
-{"fluency": 1|2|3|4|5,
- "relevance": 1|2|3|4|5,
- "coherence": 1|2|3|4|5,
- "consistency": 1|2|3|4|5}
+{
+  "fluency": 1|2|3|4|5,
+  "relevance": 1|2|3|4|5,
+  "coherence": 1|2|3|4|5,
+  "consistency": 1|2|3|4|5
+}
 
-## Instructions:
+## Instructions:          
 - fluency: Rate from 1 to 5.
 - relevance: Rate from 1 to 5.
 - coherence: Rate from 1 to 5.
@@ -29,10 +41,49 @@ Output a JSON with the requested scores.
 \end{prompt}
 }
 
+After optimization, the per-task instructions expand substantially. Below is an example from a SCC \texttt{val=mae} run after step 1, showing how the optimizer rewrites the generic one-line instructions into detailed rubrics:
+
+{\scriptsize
+\begin{prompt}[title={Example optimized instructions (SCC, step 1)}]
+\begin{verbatim}
+## Instructions:
+- fluency: Fluency: Rate 1-5 based on
+  grammatical correctness, sentence flow,
+  and ease of parsing. A score of 5 reflects
+  natural, effortless readability even with
+  minor syntactic informality. Do not penalize
+  for stylistic choices that do not impede
+  comprehension.
+- relevance: Relevance: Rate 1-5 based on how
+  completely the summary addresses the core
+  informational needs implied by the source
+  text. A score of 5 means all key facts,
+  outcomes, and implications are included with
+  no deviation. Relevance penalizes both
+  omission (missing key facts) and commission
+  (adding unsupported claims).
+- coherence: Coherence: Rate 1-5 based on
+  logical flow, temporal sequence, and
+  referential stability. A score of 5 means
+  events unfold in a cause-effect or
+  chronological order, with clear antecedents
+  for all pronouns and noun phrases.
+- consistency: Consistency: Rate 1-5 based on
+  whether the summary contradicts any claim
+  in the source text. A score of 5 requires
+  no factual or inferential contradictions.
+  A single major inconsistency reduces the
+  score to 1.
+\end{verbatim}
+\end{prompt}
+}
+
 \subsection{Diagnostic Evaluation Prompts}
 
+Both diagnostics are evaluated post-hoc by Claude Sonnet~4.6.
+
 \paragraph{Gradient Specificity Evaluator.}
-The following prompt is used to rate each textual gradient on a 1--10 scale for task-specificity:
+The following prompt rates each textual gradient on a 1--10 scale for task-specificity:
 
 {\scriptsize
 \begin{prompt}[title={Gradient specificity evaluator prompt}]

@@ -41,7 +41,7 @@ A separate oracle experiment shows that even independently optimal per-task inst
 These results identify two separable failure modes: optimization-time \emph{gradient dilution} and inference-time \emph{instruction interference}.
 Our contributions are as follows: 
 (i) We present an empirical study of multi-criteria textual gradient optimization for LLM judges across five decomposition modes (\S\ref{sec:setup}--\ref{sec:results}, Table~\ref{tab:main-results});
-(ii) Two process-level diagnostics (\emph{gradient specificity} and \emph{feedback adherence}) that localize the bottleneck to gradient quality, not optimizer compliance (\S\ref{sec:gradient-specificity}, Table~\ref{tab:adherence}).
+(ii) Two process-level diagnostics (\emph{gradient specificity} and \emph{feedback adherence}) that localize the bottleneck to gradient quality, not optimizer compliance (\S\ref{sec:gradient-specificity}, Figure~\ref{fig:specificity}, Table~\ref{tab:adherence}).
 (iii) An oracle-instruction experiment which isolates inference-time \emph{instruction interference} as a failure mode distinct from optimization-time dilution (\S\ref{sec:instruction-interference}, Table~\ref{tab:cherrypick}).
 
 \input{tables/main_results}
