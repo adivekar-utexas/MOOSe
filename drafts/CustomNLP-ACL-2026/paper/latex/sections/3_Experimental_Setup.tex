@@ -1,21 +1,23 @@
+\input{tables/main_results}
+
 \section{Experimental Setup}
 \label{sec:setup}
 
 \begin{figure*}[t]
 \centering
-\includegraphics[width=\textwidth]{figures/overview.pdf}
+\includegraphics[width=\textwidth]{figures/overview.png}
 \caption{Overview of the optimization pipeline. Each step consists of four stages: (1)~the task model predicts scores, (2)~the loss LLM critiques predictions against ground truth, (3)~the gradient LLM converts critiques into instruction edits, and (4)~the optimizer LLM rewrites the prompt. The decomposition mode determines whether each stage operates per-task (Separate) or over all tasks jointly (Combined). Only the per-task instruction text is updated; the prompt skeleton and output format remain frozen throughout optimization.}
 \label{fig:overview}
 \end{figure*}
 
-\insection{Dataset and task.}
+\insection{Dataset and task}
 We evaluate on \SummEval{}~\citep{fabbri-etal-2021-summeval}, a summarization meta-evaluation benchmark containing 480 (source document, system summary) pairs.
 Each pair is annotated by expert human judges on four dimensions (\textit{fluency}, \textit{relevance}, \textit{coherence}, \textit{consistency}), scored on a 1--5 Likert scale.
 These four dimensions are the tasks in our multi-task optimization setting: the judge prompt must produce accurate scores across all four simultaneously.
 We report Spearman rank correlation ($\rho$) between predicted and human scores as the primary metric, following prior work on LLM-based evaluation.
 Unless stated otherwise, all reported results are \textit{task-averaged Spearman}~$\bar{\rho}$, the arithmetic mean of per-task $\rho$ values across the four dimensions.
 
-\insection{TextGrad pipeline.}
+\insection{TextGrad pipeline}
 We implement a 4-stage optimization loop (Figure~\ref{fig:overview}).
 At each step, a \textbf{task model} (GPT-4.1-mini) predicts dimension scores for a batch of examples using the current prompt.
 A \textbf{loss LLM} (Claude Sonnet~4) then critiques the predictions by comparing them to ground-truth annotations and produces a natural-language loss for each example.
@@ -24,7 +26,7 @@ An \textbf{optimizer LLM} (Claude Sonnet~4) rewrites the prompt's per-task instr
 Only the per-task instruction text is modified; the prompt skeleton (role preamble, output format, few-shot examples) is frozen throughout.
 This design isolates the effect of instruction wording from confounds introduced by structural prompt changes.
 
-\insection{Decomposition modes.}
+\insection{Decomposition modes}
 We parameterize multi-task interaction via a 3-letter \textit{decomposition code}. Each letter denotes whether a stage operates in \textbf{S}eparate (per-task) or \textbf{C}ombined (all-tasks-joint) mode, applied to the loss, gradient, and optimizer stages respectively.
 Four multi-task modes span the design space.
 \textbf{SSS} operates all three stages independently per task.
@@ -35,7 +37,7 @@ We also include a \textbf{Single} baseline in which each task is optimized in a 
 
 The key architectural boundary lies between SSC and SCC. In SSC, the gradient LLM sees only one task at a time. In SCC, it must reconcile feedback from all four tasks into a coherent edit plan.
 
-\insection{Validation and runs.}
+\insection{Validation}
 We evaluate two validation strategies.
 Under \textbf{val=mae}, a candidate prompt is accepted only if its mean absolute error on a held-out validation set (100 examples) doesn't exceed that of the current prompt. This acts as a monotonic filter that prevents regression.
 Under \textbf{val=none}, every candidate is accepted unconditionally; we can observe the optimization trajectory without gating.

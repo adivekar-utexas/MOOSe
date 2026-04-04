@@ -1,28 +1,14 @@
 \section{Full Results for All Modes}
 \label{sec:appendix-full-results}
 
-Table~\ref{tab:main-results} in the main paper shows the task-averaged Spearman correlation for the three primary modes (Single, SSC, CCC).
-Tables~\ref{tab:per-task-mae} and~\ref{tab:per-task-none} provide the full per-task breakdown for all five modes (including SSS and SCC) under both validation settings.
-
-% TODO: Add full per-task Spearman tables for val=mae and val=none
-% These should show fluency, relevance, coherence, consistency columns
-% for each mode at step 0 and best step.
-
-\section{OffByOne and MAE Results}
-\label{sec:appendix-secondary-metrics}
-
-The main paper reports Spearman correlation as the primary metric.
-For completeness, we report OffByOne accuracy (the fraction of predictions within $\pm 1$ of ground truth) and Mean Absolute Error in this appendix.
-
-% TODO: Add OffByOne and MAE tables
+Table~\ref{tab:main-results} in the main paper shows the task-averaged Spearman correlation for all five modes under both validation settings.
+The per-task breakdown for the cherry-pick experiment is in Table~\ref{tab:cherrypick} (main paper) and Table~\ref{tab:cherrypick-all} (Appendix~\ref{sec:appendix-cherrypick-all}).
 
 \section{HVI Trajectories}
 \label{sec:appendix-hvi}
 
-Figure~\ref{fig:hvi-trajectories} shows the hypervolume indicator trajectory for all multi-task modes under both validation settings.
-CCC achieves the highest HVI growth under both settings, indicating that it discovers the most Pareto-diverse set of prompts across optimization steps.
-
-% TODO: Add HVI trajectory figure
+The hypervolume indicator trajectories are shown as black diamonds (right y-axis) in Figure~\ref{fig:trajectories} in the main paper.
+CCC achieves the highest HVI growth under both validation settings (2.900 for \texttt{val=mae}, 2.983 for \texttt{val=none}; Table~\ref{tab:main-results}).
 
 \section{Feedback Adherence Details}
 \label{sec:appendix-adherence}
