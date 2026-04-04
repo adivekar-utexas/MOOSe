@@ -32,10 +32,10 @@ We evaluate on \SummEval{} \citep{fabbri-etal-2021-summeval} with four criteria,
 We also introduce two process-level diagnostics: \emph{gradient specificity} (how targeted each gradient is to a single task) and \emph{feedback adherence} (whether the optimizer follows the gradient).
 
 Our findings are largely negative but diagnostic.
-In 7 of 10 configurations, optimization never exceeds the step-0 prompt (\S\ref{sec:results}, Table~\ref{tab:main-results}); only \textsc{Single} with \texttt{val=mae} improves ($+0.031$ Spearman at step~2).
+In 6 of 10 configurations, optimization never exceeds the initial generic prompt (\S\ref{sec:results}, Table~\ref{tab:main-results}); only \textsc{Single} with \texttt{val=mae} improves ($+0.031$ Spearman at step~2).
 The diagnostics localize the bottleneck: gradient specificity drops 59\% (9.0$\to$3.7, \S\ref{sec:gradient-specificity}, Table~\ref{tab:specificity-pertask}) the moment the gradient LLM sees all tasks.
 Feedback adherence remains high (7.8--8.8), so the optimizer faithfully implements vague instructions.
-A separate oracle experiment shows that even independently optimal per-task instructions \emph{degrade} by $-0.051$ Spearman when combined into one prompt (\S\ref{sec:instruction-interference}, Table~\ref{tab:cherrypick}).
+A separate oracle experiment shows that even independently optimal per-task instructions \emph{degrade} by $-0.053$ Spearman when combined into one prompt (\S\ref{sec:instruction-interference}, Table~\ref{tab:cherrypick}).
 
 These results identify two separable failure modes: optimization-time \emph{gradient dilution} and inference-time \emph{instruction interference}.
 Our contributions:

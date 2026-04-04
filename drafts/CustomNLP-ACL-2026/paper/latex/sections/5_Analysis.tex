@@ -28,7 +28,7 @@ The bottleneck is gradient quality, not optimizer compliance. The optimizer fait
 \end{figure}
 
 This gradient dilution extends \citeauthor{chu2026caro}'s within-task finding to the cross-task setting. They show that combining multiple scoring rubrics in a single judge prompt degrades per-rubric accuracy; we show that combining multiple task gradients in a single gradient call degrades per-task optimization signal.
-A per-task breakdown (Table~\ref{tab:specificity-pertask}) reveals that consistency is most diluted (specificity 2.5 in CCC), while coherence retains moderate focus (5.0). This likely occurs because coherence rubrics share surface-level vocabulary with the generic ``writing quality'' feedback the gradient LLM defaults to under multi-task load.
+A per-task breakdown (Table~\ref{tab:specificity-pertask}) reveals that consistency is most diluted (specificity 2.3 in CCC), while coherence retains moderate focus (5.1). This likely occurs because coherence rubrics share surface-level vocabulary with the generic ``writing quality'' feedback the gradient LLM defaults to under multi-task load.
 
 \subsection{Inference-Time Instruction Interference}
 \label{sec:instruction-interference}
@@ -39,7 +39,7 @@ To diagnose this, we design an oracle cherry-pick experiment that isolates the \
 For each task, we select the single best instruction across all single-task optimization runs (the instruction with the highest held-out Spearman~$\rho$ for that task), then combine these four oracle-optimal instructions into one multi-task prompt and evaluate on the full test set.
 
 Oracle-optimal instructions \emph{degrade} when combined (Table~\ref{tab:cherrypick}).
-The best combination (\texttt{val=mae}, selected by OB1 metric) achieves 0.232 average Spearman, which is 0.051 below the step-0 baseline of 0.283.
+The best combination (\texttt{val=mae}, selected by OB1 metric) achieves 0.232 average Spearman, which is 0.053 below the initial generic baseline of 0.285.
 The worst case (\texttt{val=none}, selected by Spearman; Table~\ref{tab:cherrypick-all} in Appendix~\ref{sec:appendix-cherrypick-all}) drops to 0.120, with fluency collapsing to near-zero correlation.
 These instructions each individually outperform the baseline on their respective tasks. Combining them produces performance strictly worse than the generic initialization.
 
@@ -50,5 +50,5 @@ Optimization produces over-specified rubrics for some tasks (the fluency instruc
 When packed into a single prompt, verbose instructions crowd out brief ones during the LLM's attention allocation at inference time.
 
 This finding strengthens a result from \citet{shen2026rrd}, who observe that naive rubric construction degrades GPT-4o judge accuracy by 13 points on a safety benchmark.
-The degradation we observe is larger ($-0.051$ to $-0.163$ Spearman) and occurs with oracle-selected rather than naively constructed instructions.
+The degradation we observe is larger ($-0.053$ to $-0.163$ Spearman) and occurs with oracle-selected rather than naively constructed instructions.
 \citeauthor{shen2026rrd}'s result shows that \emph{bad} rubrics hurt. Ours shows that individually \emph{good} rubrics can hurt when combined. This implies that instruction interference isn't resolvable by improving per-task optimization alone.

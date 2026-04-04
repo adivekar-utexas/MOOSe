@@ -30,7 +30,7 @@ CCC    & 3.2 & 4.3 & 5.1 & 2.4 \\
 \label{sec:appendix-cherrypick-all}
 
 Table~\ref{tab:cherrypick-all} shows all six cherry-pick variants (3 selection metrics $\times$ 2 validation settings).
-All variants degrade below the step-0 baseline, confirming that inference-time instruction interference is robust across metric choices.
+All variants degrade below the initial generic baseline, confirming that inference-time instruction interference is robust across metric choices.
 
 \begin{table}[h]
 \centering
@@ -39,7 +39,7 @@ All variants degrade below the step-0 baseline, confirming that inference-time i
 \toprule
 \textbf{Val} & \textbf{Selection} & \textbf{avg $\rho$} \\
 \midrule
-\multicolumn{2}{l}{\textit{Step-0 baseline}} & 0.283 \\
+\multicolumn{2}{l}{\textit{Initial generic baseline}} & 0.283 \\
 \midrule
 mae  & Spearman & 0.220 \\
 mae  & OB1      & 0.232 \\
@@ -49,6 +49,6 @@ none & OB1      & 0.200 \\
 none & MAE      & 0.172 \\
 \bottomrule
 \end{tabular}
-\caption{All cherry-pick variants. Every oracle combination degrades below the generic step-0 baseline ($\bar{\rho} = 0.283$). The worst case (val=none, Spearman selection) drops to 0.120 with fluency at zero correlation.}
+\caption{All cherry-pick variants. Every oracle combination degrades below the initial generic baseline ($\bar{\rho} = 0.283$). The worst case (val=none, Spearman selection) drops to 0.120 with fluency at zero correlation.}
 \label{tab:cherrypick-all}
 \end{table}

@@ -3,8 +3,8 @@ Customizing an LLM judge to a specific domain often involves optimizing its prom
 Textual gradient methods can automate single-criterion optimization, but they produce natural-language critiques, not numerical vectors.
 The conflict-resolution toolkit of multi-task learning (PCGrad, MGDA) therefore doesn't apply to the multi-criteria setting.
 We test five decomposition modes on \SummEval{} that vary how much cross-task information the gradient and optimizer LLMs share.
-In 7 of 10 configurations, optimization never improves over the initial prompt (Table~\ref{tab:main-results}).
+In 6 of 10 configurations, optimization never improves over the initial prompt (Table~\ref{tab:main-results}).
 Gradient specificity drops 59\% (from 9.0 to 3.7; Table~\ref{tab:specificity-pertask}) when the gradient LLM processes multiple criteria jointly.
-Separately, oracle-selected per-task instructions degrade by $-0.051$ Spearman~$\rho$ when combined into a single prompt (Table~\ref{tab:cherrypick}).
+Separately, oracle-selected per-task instructions degrade by $-0.053$ Spearman~$\rho$ when combined into a single prompt (Table~\ref{tab:cherrypick}).
 These results identify two separable failure modes: optimization-time \emph{gradient dilution} and inference-time \emph{instruction interference}, which together constrain the design space for multi-criteria judge customization.
 \end{abstract}
