@@ -1,7 +1,7 @@
 \section{Analysis}
 \label{sec:analysis}
 
-The results in \S\ref{sec:results} establish \emph{that} multi-task textual gradient optimization fails; this section investigates \emph{why}.
+The results in \S\ref{sec:results} establish \emph{that} multi-task textual gradient optimization stagnates; this section investigates \emph{why}.
 We identify two separable failure modes: optimization-time \emph{gradient dilution} (\S\ref{sec:gradient-specificity}) and inference-time \emph{instruction interference} (\S\ref{sec:instruction-interference}).
 
 \subsection{Gradient Specificity: The Dilution Cliff}
@@ -27,7 +27,7 @@ These measurements indicate that the bottleneck is gradient quality rather than 
     \label{fig:specificity}
 \end{figure}
 
-This gradient dilution extends \citeauthor{chu2026caro}'s within-task finding to the cross-task setting. They show that combining multiple scoring rubrics in a single judge prompt degrades per-rubric accuracy; we show that combining multiple task gradients in a single gradient call degrades per-task optimization signal.
+This gradient dilution extends \citeauthor{chu2026caro}'s within-task finding to the cross-task setting. \citet{chu2026caro} show that aggregating heterogeneous error modes in a single optimization step degrades rubric accuracy within educational grading; we observe an analogous effect when multiple task gradients are combined in a single gradient call, degrading per-task optimization signal.
 A per-task breakdown (Table~\ref{tab:specificity-pertask}) reveals that consistency is most diluted (specificity 2.3 in CCC), while coherence retains moderate focus (5.1). This likely occurs because coherence rubrics share surface-level vocabulary with the generic ``writing quality'' feedback the gradient LLM defaults to under multi-task load.
 
 \subsection{Inference-Time Instruction Interference}
@@ -49,6 +49,6 @@ The primary mechanism appears to be instruction-length asymmetry.
 Optimization produces over-specified rubrics for some tasks (the fluency instruction expands to $\sim$800 words with detailed scoring anchors) while leaving others under-specified (the relevance instruction remains $\sim$4 words).
 When packed into a single prompt, verbose instructions receive disproportionate attention relative to brief ones at inference time.
 
-This finding strengthens a result from \citet{shen2026rrd}, who observe that naive rubric construction degrades GPT-4o judge accuracy by 13 points on a safety benchmark.
+This finding strengthens a result from \citet{shen2026rrd}, who observe that naive rubric construction degrades GPT-4o preference-judgment accuracy by 13 points on JudgeBench.
 The degradation we observe is larger ($-0.053$ to $-0.163$ Spearman) and occurs with oracle-selected rather than naively constructed instructions.
 \citeauthor{shen2026rrd}'s result shows that \emph{bad} rubrics hurt. Ours shows that individually \emph{good} rubrics can hurt when combined. This implies that instruction interference isn't resolvable by improving per-task optimization alone.

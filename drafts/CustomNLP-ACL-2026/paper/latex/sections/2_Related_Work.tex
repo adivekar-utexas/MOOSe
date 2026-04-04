@@ -10,21 +10,21 @@ Early methods used scalar signals: \OPRO{}~\citep{yang2024opro} rewrites prompts
 \TextGrad{}~\citep{yuksekgonul2025textgrad} extended this to multi-component computation graphs, propagating critiques through LLM pipelines in analogy to backpropagation.
 
 Subsequent work has questioned the gradient analogy.
-\GPO{}~\citep{tang2025gpo} decomposed textual optimization into explicit gradient, momentum, and step-size stages, but found that adding a reflection step \textit{hurts} performance.
-\citet{melcer2025textgrad} formalized this concern: textual ``gradients'' violate basic properties of mathematical differentiation (e.g., chain-rule composability), and the metaphor can mislead architectural choices.
+\GPO{}~\citep{tang2025gpo} decomposed textual optimization into two factors (update direction and update method), drawing analogies to gradient, momentum, and learning rate, but found that adding a reflection step \textit{hurts} performance.
+\citet{melcer2025textgrad} showed empirically that the gradient decomposition (the chain-rule structure central to the analogy) does not consistently improve prompt optimization, and that the gradient metaphor does not accurately explain why APO methods succeed.
 On the pipeline side, \DSPy{}/\MIPROvTwo{}~\citep{khattab2024dspy,opsahlOng2024mipro} compile multi-module LLM programs by jointly optimizing instructions and demonstrations; \GEPA{}~\citep{agrawal2026gepa} evolves programs via reflective mutation with Pareto selection.
-\textbf{All methods above optimize a single objective.}
-None observe or control how per-task feedback interacts during optimization.
+\textbf{To our knowledge, all methods above optimize a single objective.}
+None provides a mechanism to observe or control how per-task feedback interacts during optimization.
 
 \subsection{Multi-Objective Prompt Optimization}
 \label{sec:related-moo}
 
 Multi-objective prompt optimization is a nascent area with two distinct approaches.
 Population-based methods maintain a Pareto front of candidate prompts: \MOPO{}~\citep{menchaca-resendiz-klinger-2025-mopo} applies NSGA-II~\citep{deb2002nsga2} with LLM-based mutation to affective text generation, and ParetoPrompt~\citep{zhao2025paretoprompt} decomposes objectives into scalarized subproblems.
-Gradient-based methods attempt to extend continuous optimization. MORL-Prompt~\citep{jafari-etal-2024-morl} adapts multi-objective reinforcement learning to discrete prompt tokens but found that MGDA~\citep{sener2018moo} fails; linear gradient combinations have no meaningful analog in token space.
+Gradient-based methods attempt to extend continuous optimization. MORL-Prompt~\citep{jafari-etal-2024-morl} adapts multi-objective reinforcement learning to discrete prompt tokens but found that MGDA~\citep{sener2018moo} underperforms volume-based alternatives (HVI, product-of-rewards) at balancing competing objectives.
 Evolutionary approaches include \EvoPrompt{}~\citep{guo2024connecting} for single-objective and \citet{baumann2024emoprompts} for multi-objective sentiment balancing.
 All of these methods operate at the \textit{candidate-selection} level: they choose which prompts to keep from a population.
-\textbf{None study how per-task feedback interacts \textit{within} a single textual gradient trajectory}, which is the setting we investigate.
+\textbf{To our knowledge, none of the above studies how per-task feedback interacts \textit{within} a single textual gradient trajectory}, which is the setting we investigate.
 
 \subsection{LLM-as-a-Judge Evaluation}
 \label{sec:related-judge}
@@ -34,10 +34,10 @@ MT-Bench and Chatbot Arena~\citep{zheng2023judging} established the paradigm; su
 These approaches improve the judge \textit{model}; the evaluation prompt is typically fixed or hand-tuned.
 
 A parallel line of work optimizes the evaluation prompt itself.
-CARO~\citep{chu2026caro} identifies \textit{rule dilution} when heterogeneous error signals are aggregated into a single rubric update.
+CARO~\citep{chu2026caro} identifies \textit{rule dilution} when heterogeneous error modes are aggregated into a single optimization step within an educational grading rubric.
 RRD~\citep{shen2026rrd} recursively decomposes rubrics to improve coverage and remove redundancy.
-MPO~\citep{sharma2026mpo} applies section-local textual gradients one rubric section at a time.
+MPO~\citep{sharma2026mpo} applies section-local textual gradients to individual prompt components (role, context, constraints) independently.
 MAPGD~\citep{han2025mapgd} coordinates multiple gradient agents, using semantic similarity to resolve conflicting edits.
-\textbf{All of these treat each evaluation dimension independently or optimize a single aggregate score.}
-None jointly optimize a judge prompt across multiple criteria while preserving per-task gradient observability, which is the setting we study.
+\textbf{To our knowledge, all of these operate on a single evaluation objective at a time or decompose along axes other than evaluation criteria.}
+None jointly optimizes a judge prompt across multiple criteria while preserving per-task gradient observability (i.e., the ability to trace how each criterion's feedback shaped each rewrite), which is the setting we study.
 

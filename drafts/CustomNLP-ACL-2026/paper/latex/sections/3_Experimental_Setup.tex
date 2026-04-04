@@ -4,7 +4,7 @@
 \begin{figure*}[t]
 \centering
 \includegraphics[width=\textwidth]{figures/overview.pdf}
-\caption{Overview of the \ours{} optimization pipeline. Each step consists of four stages: (1)~the task model predicts scores, (2)~the loss LLM critiques predictions against ground truth, (3)~the gradient LLM converts critiques into instruction edits, and (4)~the optimizer LLM rewrites the prompt. The decomposition mode determines whether each stage operates per-task (Separate) or over all tasks jointly (Combined). Only the per-task instruction text is updated; the prompt skeleton and output format remain frozen throughout optimization.}
+\caption{Overview of the optimization pipeline. Each step consists of four stages: (1)~the task model predicts scores, (2)~the loss LLM critiques predictions against ground truth, (3)~the gradient LLM converts critiques into instruction edits, and (4)~the optimizer LLM rewrites the prompt. The decomposition mode determines whether each stage operates per-task (Separate) or over all tasks jointly (Combined). Only the per-task instruction text is updated; the prompt skeleton and output format remain frozen throughout optimization.}
 \label{fig:overview}
 \end{figure*}
 
