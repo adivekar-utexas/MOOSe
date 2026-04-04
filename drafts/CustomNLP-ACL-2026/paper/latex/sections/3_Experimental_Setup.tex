@@ -17,18 +17,22 @@ Unless stated otherwise, all reported results are \textit{task-averaged Spearman
 
 \insection{TextGrad pipeline.}
 We implement a 4-stage optimization loop (Figure~\ref{fig:overview}).
-At each optimization step: (1)~a \textbf{task model} (GPT-4.1-mini) predicts dimension scores for a batch of examples using the current prompt; (2)~a \textbf{loss LLM} (Claude Sonnet~4) critiques the predictions by comparing them to ground-truth annotations, producing a natural-language loss for each example; (3)~a \textbf{gradient LLM} (Claude Sonnet~4) aggregates the per-example losses into a textual gradient---a structured set of instruction-level edit suggestions; and (4)~an \textbf{optimizer LLM} (Claude Sonnet~4) rewrites the prompt's per-task instructions based on the gradient.
-Only the per-task instruction text is modified at each step; the prompt skeleton (role preamble, output format specification, and few-shot examples) is frozen throughout optimization.
+At each step, a \textbf{task model} (GPT-4.1-mini) predicts dimension scores for a batch of examples using the current prompt.
+A \textbf{loss LLM} (Claude Sonnet~4) then critiques the predictions by comparing them to ground-truth annotations, producing a natural-language loss for each example.
+A \textbf{gradient LLM} (Claude Sonnet~4) aggregates the per-example losses into a textual gradient: a structured set of instruction-level edit suggestions.
+Finally, an \textbf{optimizer LLM} (Claude Sonnet~4) rewrites the prompt's per-task instructions based on the gradient.
+Only the per-task instruction text is modified; the prompt skeleton (role preamble, output format, few-shot examples) is frozen throughout.
 This design isolates the effect of instruction wording from confounds introduced by structural prompt changes.
 
 \insection{Decomposition modes.}
 We parameterize multi-task interaction via a 3-letter \textit{decomposition code}, where each letter denotes whether a stage operates in \textbf{S}eparate (per-task) or \textbf{C}ombined (all-tasks-joint) mode, applied to the loss, gradient, and optimizer stages respectively.
-Four decomposition modes span the design space.
-\textbf{SSS}: all three stages operate independently per task; each task receives its own critique, its own gradient, and its own optimizer call.
-\textbf{SSC}: loss and gradient are computed per task, but the optimizer receives all four per-task gradients simultaneously and rewrites the prompt in a single call.
-\textbf{SCC}: only the loss is per-task; the gradient LLM receives critiques from all four tasks and produces a unified set of edits, which the optimizer applies jointly.
-\textbf{CCC}: all stages operate jointly over all tasks.
-We also include a \textbf{Single} baseline in which each task is optimized in a completely independent run with no cross-task information.
+Four multi-task modes span the design space:
+\textbf{SSS} operates all three stages independently per task.
+\textbf{SSC} computes loss and gradient per task, but the optimizer receives all four gradients simultaneously and rewrites the prompt in a single call.
+\textbf{SCC} computes only the loss per task; the gradient LLM receives critiques from all four tasks and produces a unified set of edits.
+\textbf{CCC} operates all stages jointly.
+We also include a \textbf{Single} baseline in which each task is optimized in a completely independent run.
+
 The key architectural boundary lies between SSC and SCC: in SSC the gradient LLM sees only one task at a time, whereas in SCC it must reconcile feedback from all four tasks into a coherent edit plan.
 
 \insection{Validation and runs.}

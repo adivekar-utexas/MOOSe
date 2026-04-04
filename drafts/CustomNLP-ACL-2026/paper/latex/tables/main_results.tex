@@ -1,7 +1,7 @@
 \begin{table*}[t]
 \centering
 \small
-\caption{Main results on SummEval. \emph{avg Spearman} is the task-averaged Spearman correlation (mean over 3 runs). \dag~marks the best \emph{avg Spearman} within each validation setting. $\Delta$ is the improvement from step~0 to the best step. HVI is the hypervolume indicator at step~12 (higher $=$ more Pareto-diverse prompts). \textsc{Single} runs each task independently; the composited result is shown. In 7 of 10 configurations, the step-0 prompt is never exceeded.}
+\caption{Main results on \SummEval{}. \emph{avg~$\rho$} is the task-averaged Spearman correlation (mean $\pm$ std over $N\!=\!3$ runs). \dag~marks the best avg~$\rho$ within each validation setting. $\Delta$ is the improvement from step~0 to the best step. HVI is the hypervolume indicator at step~12 (higher $=$ more Pareto-diverse prompts). We evaluate five decomposition modes (SSS through CCC) plus an independent single-task baseline (\textsc{Single}), covering the full spectrum from separate to joint optimization. In 7 of 10 configurations, the step-0 prompt is never exceeded.}
 \label{tab:main-results}
 \begin{tabular}{l cccc cccc}
 \toprule
@@ -9,11 +9,11 @@
 \cmidrule(lr){2-5} \cmidrule(lr){6-9}
 Mode & Step 0 & Best\dag\ (step) & $\Delta$ & HVI & Step 0 & Best\dag\ (step) & $\Delta$ & HVI \\
 \midrule
-\textsc{Single}  & 0.274 & 0.305\dag\ (2)  & \textbf{+0.031} & ---   & 0.269 & 0.284\dag\ (5)  & \textbf{+0.015} & ---   \\
+\textsc{Single}  & 0.274 & \textbf{0.305}\dag\ (2) & \textbf{+0.031} & ---   & 0.269 & \textbf{0.284}\dag\ (5) & \textbf{+0.015} & ---   \\
 \textsc{SSS}     & 0.284 & 0.284 (0)       & +0.000          & 2.749 & 0.283 & 0.283 (0)       & +0.000          & 2.867 \\
 \textsc{SSC}     & 0.289 & 0.289 (0)       & +0.000          & 2.832 & 0.283 & 0.291\dag\ (2)  & +0.007          & 2.845 \\
 \textsc{SCC}     & 0.282 & 0.282 (0)       & +0.000          & 2.801 & 0.282 & 0.282 (0)       & +0.000          & 2.779 \\
-\textsc{CCC}     & 0.285 & 0.296 (9)       & +0.012          & 2.900 & 0.287 & 0.287 (0)       & +0.000          & 2.983 \\
+\textsc{CCC}     & 0.285 & 0.296 (9)       & +0.012          & \textbf{2.900} & 0.287 & 0.287 (0)       & +0.000          & \textbf{2.983} \\
 \bottomrule
 \end{tabular}
 \end{table*}
