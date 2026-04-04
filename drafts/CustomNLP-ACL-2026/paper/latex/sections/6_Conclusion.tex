@@ -15,17 +15,10 @@ Our diagnostics (gradient specificity and feedback adherence) provide the measur
 \section*{Limitations}
 \label{sec:limitations}
 
-\begin{itemize}[leftmargin=*,itemsep=2pt,parsep=0pt]
-\item \textbf{Single dataset.} We evaluate on \SummEval{} (4 tasks). Generalization to datasets with more tasks (e.g., TopicalChat with 6 dimensions), different evaluation scales, or different domains (safety, code) remains to be verified. We chose \SummEval{} because it provides expert human annotations on four clearly separable criteria.
-\item \textbf{Sample size.} $N\!=\!3$ runs limits statistical power; the CCC \texttt{val=mae} improvement ($+0.012$) isn't statistically significant. Claims are restricted to effect sizes large enough to be robust at this sample size (e.g., the 59\% specificity drop and $-0.053$ cherry-pick degradation).
-\item \textbf{Single optimization algorithm.} We evaluate \TextGrad{}-style optimization. \OPRO{} (scalar feedback), evolutionary methods (\EvoPrompt{}), and population-based approaches (\MOPO{}) may exhibit different multi-task dynamics. Our diagnostics are algorithm-agnostic and can be applied to other textual gradient systems.
-\item \textbf{Metric mismatch.} The validation gate uses MAE while the primary metric is Spearman~$\rho$; the gate optimizes calibration, not rank correlation.
-\item \textbf{LLM-based diagnostics.} Gradient specificity and feedback adherence are scored by an LLM evaluator, which introduces a potential confound. We report the evaluation prompts in Appendix~\ref{sec:appendix-prompts} for reproducibility.
-\end{itemize}
+We evaluate on a single dataset (\SummEval{}, 4 tasks) with a single optimization algorithm (\TextGrad{}-style textual gradients). Generalization to benchmarks with more evaluation dimensions, different scoring scales, or different domains (safety, code) remains to be verified; we chose \SummEval{} because it provides expert human annotations on four clearly separable criteria. Other prompt optimization paradigms (\OPRO{}, evolutionary methods, population-based approaches) may exhibit different multi-task dynamics, though our diagnostics are algorithm-agnostic and can be applied to any textual gradient system. Our sample size ($N\!=\!3$ runs) limits statistical power: the CCC \texttt{val=mae} improvement ($+0.012$) is not statistically significant, and we restrict our claims to effect sizes that are robust at this sample size (e.g., the 59\% specificity drop and $-0.053$ cherry-pick degradation). Finally, gradient specificity and feedback adherence are scored by an LLM evaluator, which introduces a potential confound; we report the evaluation prompts in Appendix~\ref{sec:appendix-prompts} for reproducibility.
 
 \section*{Ethics Statement}
 \label{sec:ethics}
 
 Optimized judge prompts inherit biases from the underlying LLMs; users should audit prompts before deployment in sensitive evaluation contexts.
-We report API call counts to enable cost-aware usage.
 Our code and diagnostics will be released under an open-source license.

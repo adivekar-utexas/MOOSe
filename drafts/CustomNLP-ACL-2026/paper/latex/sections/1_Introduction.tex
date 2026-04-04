@@ -1,6 +1,14 @@
 \section{Introduction}
 \label{sec:introduction}
 
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.9\textwidth]{figures/overview.png}
+\caption{Overview of the optimization pipeline. Each step consists of four stages: (1)~the task model predicts scores, (2)~the loss LLM critiques predictions against ground truth, (3)~the gradient LLM converts critiques into instruction edits, and (4)~the optimizer LLM rewrites the prompt. The decomposition mode determines whether each stage operates per-task (Separate) or over all tasks jointly (Combined). Only the per-task instruction text is updated; the prompt skeleton and output format remain frozen throughout optimization.}
+\label{fig:overview}
+\end{figure*}
+
 Modern LLM judges are used to evaluate text along multiple quality dimensions at once.
 \SummEval{} \citep{fabbri-etal-2021-summeval} scores summaries on four dimensions simultaneously; MT-Bench \citep{zheng2023judging} spans eight categories from coding to roleplay.
 \citet{kim2024prometheus2} developed Prometheus~2 specifically because existing evaluators ``do not possess the ability to evaluate based on \emph{custom evaluation criteria}''.
@@ -33,5 +41,7 @@ A separate oracle experiment shows that even independently optimal per-task inst
 These results identify two separable failure modes: optimization-time \emph{gradient dilution} and inference-time \emph{instruction interference}.
 Our contributions are as follows: 
 (i) We present an empirical study of multi-criteria textual gradient optimization for LLM judges across five decomposition modes (\S\ref{sec:setup}--\ref{sec:results}, Table~\ref{tab:main-results});
-(ii) Two process-level diagnostics (\emph{gradient specificity} and \emph{feedback adherence}) that localize the bottleneck to gradient quality, not optimizer compliance (\S\ref{sec:gradient-specificity}, Figure~\ref{fig:specificity}, Table~\ref{tab:adherence}).
-(ii) An oracle-instruction experiment which isolates inference-time \emph{instruction interference} as a failure mode distinct from optimization-time dilution (\S\ref{sec:instruction-interference}, Table~\ref{tab:cherrypick}).
+(ii) Two process-level diagnostics (\emph{gradient specificity} and \emph{feedback adherence}) that localize the bottleneck to gradient quality, not optimizer compliance (\S\ref{sec:gradient-specificity}, Table~\ref{tab:adherence}).
+(iii) An oracle-instruction experiment which isolates inference-time \emph{instruction interference} as a failure mode distinct from optimization-time dilution (\S\ref{sec:instruction-interference}, Table~\ref{tab:cherrypick}).
+
+\input{tables/main_results}

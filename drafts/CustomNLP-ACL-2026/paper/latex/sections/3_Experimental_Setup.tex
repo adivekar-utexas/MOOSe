@@ -1,14 +1,5 @@
-\input{tables/main_results}
-
 \section{Experimental Setup}
 \label{sec:setup}
-
-\begin{figure*}[t]
-\centering
-\includegraphics[width=\textwidth]{figures/overview.png}
-\caption{Overview of the optimization pipeline. Each step consists of four stages: (1)~the task model predicts scores, (2)~the loss LLM critiques predictions against ground truth, (3)~the gradient LLM converts critiques into instruction edits, and (4)~the optimizer LLM rewrites the prompt. The decomposition mode determines whether each stage operates per-task (Separate) or over all tasks jointly (Combined). Only the per-task instruction text is updated; the prompt skeleton and output format remain frozen throughout optimization.}
-\label{fig:overview}
-\end{figure*}
 
 \insection{Dataset and task}
 We evaluate on \SummEval{}~\citep{fabbri-etal-2021-summeval}, a summarization meta-evaluation benchmark containing 480 (source document, system summary) pairs.
@@ -19,10 +10,11 @@ Unless stated otherwise, all reported results are \textit{task-averaged Spearman
 
 \insection{TextGrad pipeline}
 We implement a 4-stage optimization loop (Figure~\ref{fig:overview}).
-At each step, a \textbf{task model} (GPT-4.1-mini) predicts dimension scores for a batch of examples using the current prompt.
-A \textbf{loss LLM} (Claude Sonnet~4) then critiques the predictions by comparing them to ground-truth annotations and produces a natural-language loss for each example.
-A \textbf{gradient LLM} (Claude Sonnet~4) aggregates the per-example losses into a textual gradient: a structured set of instruction-level edit suggestions.
-An \textbf{optimizer LLM} (Claude Sonnet~4) rewrites the prompt's per-task instructions based on the gradient.
+At each step, a \textbf{task model} (Qwen3-8B) predicts dimension scores for a batch of examples using the current prompt.
+A \textbf{loss LLM} (Qwen3-235B-A22B; $T\!=\!0.3$) then critiques the predictions by comparing them to ground-truth annotations and produces a natural-language loss for each example.
+A \textbf{gradient LLM} (Qwen3-235B-A22B; $T\!=\!0.3$) aggregates the per-example losses into a textual gradient: a structured set of instruction-level edit suggestions.
+An \textbf{optimizer LLM} (Qwen3-235B-A22B; $T\!=\!0.7$) rewrites the prompt's per-task instructions based on the gradient.
+The higher optimizer temperature encourages diverse rewrites; the lower loss and gradient temperatures promote consistent critiques.
 Only the per-task instruction text is modified; the prompt skeleton (role preamble, output format, few-shot examples) is frozen throughout.
 This design isolates the effect of instruction wording from confounds introduced by structural prompt changes.
 
