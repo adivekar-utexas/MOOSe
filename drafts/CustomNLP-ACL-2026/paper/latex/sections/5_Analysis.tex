@@ -10,7 +10,7 @@ We identify two separable failure modes: optimization-time \emph{gradient diluti
 To measure gradient quality directly, we evaluate each textual gradient for \emph{task-focus}: the degree to which its improvement suggestions target a single evaluation criterion rather than offering generic advice.
 An LLM evaluator rates each gradient on a 1--10 scale. A score of 10 means the gradient addresses exactly one task's rubric; a score of 1 means it's so generic it could apply to any task (see Appendix~\ref{sec:appendix-prompts} for the evaluation prompt).
 We evaluate all gradients from steps 0--9 across all five modes and three seeds: 1,440 evaluations in total.
-This diagnostic tests the cross-task analogue of \citeauthor{zhangcaro2025}'s rule-dilution hypothesis: does combining multiple evaluation criteria in a single gradient call dilute task-specific signal?
+This diagnostic tests the cross-task analogue of \citeauthor{chu2026caro}'s rule-dilution hypothesis: does combining multiple evaluation criteria in a single gradient call dilute task-specific signal?
 
 The answer is yes, and the transition is sharp (Figure~\ref{fig:specificity}).
 Per-task modes (Single, SSS, SSC), where each gradient LLM call processes exactly one task, achieve a mean specificity of 9.0~($\pm$0.3; Table~\ref{tab:specificity-pertask}, top rows).
@@ -27,7 +27,7 @@ The bottleneck is gradient quality, not optimizer compliance. The optimizer fait
     \label{fig:specificity}
 \end{figure}
 
-This gradient dilution extends \citeauthor{zhangcaro2025}'s within-task finding to the cross-task setting. They show that combining multiple scoring rubrics in a single judge prompt degrades per-rubric accuracy; we show that combining multiple task gradients in a single gradient call degrades per-task optimization signal.
+This gradient dilution extends \citeauthor{chu2026caro}'s within-task finding to the cross-task setting. They show that combining multiple scoring rubrics in a single judge prompt degrades per-rubric accuracy; we show that combining multiple task gradients in a single gradient call degrades per-task optimization signal.
 A per-task breakdown (Table~\ref{tab:specificity-pertask}) reveals that consistency is most diluted (specificity 2.5 in CCC), while coherence retains moderate focus (5.0). This likely occurs because coherence rubrics share surface-level vocabulary with the generic ``writing quality'' feedback the gradient LLM defaults to under multi-task load.
 
 \subsection{Inference-Time Instruction Interference}
@@ -49,6 +49,6 @@ The mechanism is instruction-length asymmetry.
 Optimization produces over-specified rubrics for some tasks (the fluency instruction expands to $\sim$800 words with detailed scoring anchors) while leaving others under-specified (the relevance instruction remains $\sim$4 words).
 When packed into a single prompt, verbose instructions crowd out brief ones during the LLM's attention allocation at inference time.
 
-This finding strengthens a result from \citet{yuan2025rrd}, who observe that naive rubric construction degrades GPT-4o judge accuracy by 13 points on a safety benchmark.
+This finding strengthens a result from \citet{shen2026rrd}, who observe that naive rubric construction degrades GPT-4o judge accuracy by 13 points on a safety benchmark.
 The degradation we observe is larger ($-0.051$ to $-0.163$ Spearman) and occurs with oracle-selected rather than naively constructed instructions.
-\citeauthor{yuan2025rrd}'s result shows that \emph{bad} rubrics hurt. Ours shows that individually \emph{good} rubrics can hurt when combined. This implies that instruction interference isn't resolvable by improving per-task optimization alone.
+\citeauthor{shen2026rrd}'s result shows that \emph{bad} rubrics hurt. Ours shows that individually \emph{good} rubrics can hurt when combined. This implies that instruction interference isn't resolvable by improving per-task optimization alone.

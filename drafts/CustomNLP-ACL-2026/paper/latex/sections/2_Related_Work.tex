@@ -7,7 +7,7 @@
 Prompt optimization has evolved from scalar to textual feedback.
 Early methods used scalar signals: \OPRO{}~\citep{yang2024opro} rewrites prompts by conditioning on (prompt, score) histories, and APE~\citep{zhou2023ape} generates candidates from demonstrations and selects the highest-scoring variant.
 \ProTeGi{}~\citep{pryzant-etal-2023-automatic} replaced scalar signals with \textit{textual gradients}: natural-language critiques that guide prompt rewrites.
-\TextGrad{}~\citep{yuksekgonul2024textgrad} extended this to multi-component computation graphs, propagating critiques through LLM pipelines in analogy to backpropagation.
+\TextGrad{}~\citep{yuksekgonul2025textgrad} extended this to multi-component computation graphs, propagating critiques through LLM pipelines in analogy to backpropagation.
 
 Subsequent work has questioned the gradient analogy.
 \GPO{}~\citep{tang2025gpo} decomposed textual optimization into explicit gradient, momentum, and step-size stages, but found that adding a reflection step \textit{hurts} performance.
@@ -30,14 +30,14 @@ All of these methods operate at the \textit{candidate-selection} level: they cho
 \label{sec:related-judge}
 
 LLM-based evaluation has become standard for tasks where human annotation is costly.
-MT-Bench and Chatbot Arena~\citep{zheng2023judging} established the paradigm; subsequent work improved judge quality through training on rubric-grounded data \citep{kim2024prometheus2}, generative scoring with rationales \citep{wang2024j1}, debiasing \citep{song2025fairjudge}, and direct preference optimization \citep{li2025djpo}.
+MT-Bench and Chatbot Arena~\citep{zheng2023judging} established the paradigm; subsequent work improved judge quality through training on rubric-grounded data \citep{kim2024prometheus2}, reinforcement learning for chain-of-thought judging \citep{whitehouse2026j1}, debiasing \citep{yang2026fairjudge}, and direct preference optimization \citep{wang2025djpo}.
 These approaches improve the judge \textit{model}; the evaluation prompt is typically fixed or hand-tuned.
 
 A parallel line of work optimizes the evaluation prompt itself.
-CARO~\citep{zhangcaro2025} identifies \textit{rule dilution} when rubrics grow long.
-RRD~\citep{yuan2025rrd} refines rubrics via distillation from strong judges.
-MPO~\citep{zhang2025mpo} applies section-local textual gradients one rubric section at a time.
-MAPGD~\citep{li2025mapgd} coordinates multiple gradient agents, using semantic similarity to resolve conflicting edits.
+CARO~\citep{chu2026caro} identifies \textit{rule dilution} when heterogeneous error signals are aggregated into a single rubric update.
+RRD~\citep{shen2026rrd} recursively decomposes rubrics to improve coverage and remove redundancy.
+MPO~\citep{sharma2026mpo} applies section-local textual gradients one rubric section at a time.
+MAPGD~\citep{han2025mapgd} coordinates multiple gradient agents, using semantic similarity to resolve conflicting edits.
 \textbf{All of these treat each evaluation dimension independently or optimize a single aggregate score.}
 None jointly optimize a judge prompt across multiple criteria while preserving per-task gradient observability, which is the setting we study.
 
