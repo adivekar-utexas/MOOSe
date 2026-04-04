@@ -1,48 +1,46 @@
 \section{Introduction}
 \label{sec:introduction}
 
-LLM-as-a-Judge systems evaluate generated text along multiple quality dimensions---coherence, consistency, fluency, relevance---using a single prompt \citep{zheng2023judging}.
-Prompt optimization methods such as \TextGrad{} \citep{yuksekgonul2024textgrad}, \OPRO{} \citep{yang2024opro}, and \GEPA{} \citep{agrawal2026gepa} can improve prompt quality automatically, but they were designed for single-task objectives.
-Whether these methods extend to multi-task judges, where the prompt must simultaneously satisfy several evaluation criteria, remains an open question.
+Evaluating LLM outputs along multiple quality dimensions is an increasingly central challenge.
+Standard benchmarks already require it: \SummEval{} scores summaries on four dimensions simultaneously \citep{fabbri-etal-2021-summeval}; MT-Bench spans eight categories from coding to roleplay \citep{zheng2023judging}.
+The need is also explicit in recent judge models: \citet{kim2024prometheus2} developed Prometheus~2 specifically because existing evaluators ``do not possess the ability to evaluate based on \emph{custom evaluation criteria}, focusing instead on general attributes like helpfulness and harmlessness.''
+\citet{yuan2025rrd} observe that ``in open-ended tasks, quality is inherently multi-dimensional, subjective, and nuanced, so the class-separating signal is often \emph{distributed} across many criteria.''
+Prompt optimization methods---\TextGrad{} \citep{yuksekgonul2024textgrad}, \OPRO{} \citep{yang2024opro}, \GEPA{} \citep{agrawal2026gepa}---can improve prompts automatically, but they optimize a single objective.
+Whether they extend to multi-criteria judges, where one prompt must satisfy several evaluation dimensions at once, is unknown.
 
 The difficulty is structural.
-When numerical multi-task models encounter conflicting gradients, methods like PCGrad \citep{yu2020pcgrad} and MGDA \citep{sener2018moo} resolve conflicts by projecting gradient vectors onto conflict-free subspaces or solving a constrained optimization problem over task weights.
-Textual gradients, however, are natural-language critique strings.
-They have no magnitude, no inner product, and no linear subspace.
-A gradient that says ``make the coherence rubric more specific'' cannot be projected against one that says ``simplify the fluency criteria.''
+When numerical multi-task models encounter conflicting task gradients, methods like PCGrad \citep{yu2020pcgrad} and MGDA \citep{sener2018moo} resolve conflicts via projection or constrained optimization.
+Textual gradients are natural-language strings: no magnitude, no inner product, no linear subspace.
+``Make the coherence rubric more specific'' cannot be projected against ``simplify the fluency criteria.''
 The conflict-resolution toolkit of numerical multi-task learning does not transfer.
 
-Several recent lines of work address related problems.
-\citet{chu2026caro} identify \emph{within-task} rule dilution: as optimization adds more instructions to a single-task prompt, individual rules lose force.
-\citet{han2025mapgd} coordinate multiple structural prompt agents but do not share gradients across tasks.
-\citet{melcer2025gradient} argue that the gradient metaphor itself is flawed for text optimization.
-\citet{jafari-etal-2024-morl} show that MGDA-style scalarization fails for discrete prompt tokens.
-\citet{menchaca-resendiz-klinger-2025-mopo} use section-local gradients within a single-task evolutionary loop.
-\citet{wang2025rrd} improve rubric quality but treat each rubric criterion independently.
-On the model-training side, multi-task judge \emph{training} has been studied extensively \citep{kim2025j1, xu2025fairjudge, li2025djpo}, but these methods fine-tune model weights rather than optimize prompts.
-To our knowledge, no prior work studies multi-task \emph{prompt} optimization for LLM judges.
+Several lines of work study related problems in isolation.
+\citet{chu2026caro} identify within-task \emph{rule dilution}: aggregating heterogeneous error signals into one optimization step produces weak, generic instructions.
+\citet{han2025mapgd} coordinate structural prompt agents via semantic gradient embedding but optimize a single objective.
+\citet{melcer2025gradient} show the gradient metaphor is flawed: gains persist even with incorrect labels.
+\citet{jafari-etal-2024-morl} find that MGDA fails for discrete prompt tokens.
+On the model-training side, multi-task judge training is studied extensively \citep{kim2025j1, xu2025fairjudge, li2025djpo}, but these methods update weights, not prompts.
+No prior work studies multi-criteria \emph{prompt} optimization for LLM judges.
 
-We organize our investigation around three research questions:
+We investigate three research questions:
 \begin{enumerate}[leftmargin=2em, itemsep=2pt, topsep=2pt]
-    \item[\textbf{RQ1.}] Does multi-task \TextGrad{} improve LLM judge prompts over the initial prompt?
-    \item[\textbf{RQ2.}] What process-level mechanisms explain the observed failures? We introduce two diagnostics: \emph{gradient specificity}, which measures how targeted each textual gradient is to a single task, and \emph{feedback adherence}, which measures whether the optimizer LLM follows the gradient's suggestions.
-    \item[\textbf{RQ3.}] Does inference-time instruction interference compound optimization-time failures? That is, do instructions that work well individually degrade when placed in a shared prompt?
+    \item[\textbf{RQ1.}] Does multi-task \TextGrad{} improve judge prompts over the initial prompt?
+    \item[\textbf{RQ2.}] What process-level mechanisms explain failures? We introduce two diagnostics: \emph{gradient specificity} (how targeted each gradient is to a single task) and \emph{feedback adherence} (whether the optimizer follows the gradient).
+    \item[\textbf{RQ3.}] Does inference-time instruction interference compound optimization-time failures?
 \end{enumerate}
 
-We implement five decomposition modes within the \ours{} framework, each varying the degree of cross-task information sharing.
-The modes---\textsc{Single}, \textsc{SSS}, \textsc{SSC}, \textsc{SCC}, and \textsc{CCC}---differ in whether the critique, gradient, and optimization steps process tasks separately (S) or combined (C).
-We evaluate on \SummEval{} \citep{fabbri-etal-2021-summeval} with four tasks (coherence, consistency, fluency, relevance), two validation settings (\texttt{val=mae} and \texttt{val=none}), and three runs of 12 optimization steps each.
+We test five decomposition modes---\textsc{Single}, \textsc{SSS}, \textsc{SSC}, \textsc{SCC}, \textsc{CCC}---that vary whether each pipeline stage processes tasks separately (S) or combined (C).
+We evaluate on \SummEval{} \citep{fabbri-etal-2021-summeval} with four criteria, two validation settings, and three runs of 12 steps each.
 
-Our findings are largely negative but informative.
-First, 7 of 10 mode-validation configurations never exceed the initial prompt's Spearman correlation; only \textsc{Single} with \texttt{val=mae} achieves a reliable gain of $+0.031$.
-Second, gradient specificity drops from 9.0 to 3.7 (on a 10-point scale, a 59\% decline) when the gradient LLM processes all tasks jointly rather than one at a time.
-Third, an oracle experiment that cherry-picks each task's best instruction across all runs shows a mean degradation of $-0.063$ Spearman $\rho$ when those per-task instructions are combined into a single prompt.
-Together, these results identify two separable failure modes: \emph{gradient dilution} at optimization time and \emph{instruction interference} at inference time.
+Our findings are largely negative but diagnostic.
+First, 7 of 10 configurations never exceed the step-0 prompt; only \textsc{Single} with \texttt{val=mae} achieves $+0.031$ Spearman.
+Second, gradient specificity drops 59\% (9.0$\to$3.7) the moment the gradient LLM sees all tasks---the cross-task analogue of CARO's rule dilution \citep{chu2026caro}.
+Third, oracle-selected per-task instructions \emph{degrade} by $-0.063$ Spearman when combined, demonstrating inference-time instruction interference distinct from optimization-time dilution.
 
-Our contributions are:
+Our contributions:
 \begin{itemize}[leftmargin=1.5em, itemsep=2pt, topsep=2pt]
-    \item An empirical study of multi-task textual gradient optimization for LLM judges, comparing five decomposition modes across two validation settings (Section~\ref{sec:setup}--\ref{sec:results}, Table~\ref{tab:main-results}).
-    \item A gradient specificity diagnostic that reveals a 59\% dilution cliff when the gradient LLM processes multiple tasks (Section~\ref{sec:analysis}, Figure~\ref{fig:gradient-specificity}).
-    \item An oracle cherry-pick experiment that isolates inference-time instruction interference from optimization-time failures (Section~\ref{sec:analysis}, Table~\ref{tab:oracle}).
-    \item Identification of two separable failure modes---gradient dilution and instruction interference---connecting the findings of \citet{chu2026caro}, \citet{han2025mapgd}, and \citet{melcer2025gradient} into a unified diagnostic picture (Section~\ref{sec:analysis}).
+    \item An empirical study of multi-criteria textual gradient optimization for LLM judges across five decomposition modes (\S\ref{sec:setup}--\ref{sec:results}, Table~\ref{tab:main-results}).
+    \item A gradient specificity diagnostic revealing a 59\% dilution cliff (\S\ref{sec:analysis}, Figure~\ref{fig:gradient-specificity}).
+    \item An oracle cherry-pick experiment isolating inference-time instruction interference (\S\ref{sec:analysis}, Table~\ref{tab:oracle}).
+    \item Identification of two separable failure modes connecting \citet{chu2026caro}, \citet{han2025mapgd}, and \citet{melcer2025gradient} into a unified diagnostic picture (\S\ref{sec:analysis}).
 \end{itemize}

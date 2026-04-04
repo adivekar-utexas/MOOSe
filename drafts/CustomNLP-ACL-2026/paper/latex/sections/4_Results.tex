@@ -13,12 +13,12 @@ Without a validation gate (\texttt{val=none}, bottom panel), SSC drops from 0.28
 The optimizer proposes changes that improve the training-batch loss but harm held-out generalization, a failure mode that \texttt{val=mae} partially mitigates by rejecting updates that increase validation error.
 With the validation gate active (top panel), trajectories flatten rather than decline: the gate prevents catastrophic degradation but cannot compensate for uninformative gradients.
 
-\begin{figure}[t]
+\begin{figure*}[t]
     \centering
-    \includegraphics[width=\columnwidth]{figures/trajectories.pdf}
-    \caption{Average Spearman $\rho$ across four \SummEval{} tasks over optimization steps, averaged over $N\!=\!3$ runs. \textbf{Top:} \texttt{val=mae} (validation gate active). \textbf{Bottom:} \texttt{val=none}. Without the validation gate, multi-task modes degrade steadily; with it, trajectories plateau near the initialization. Only Single \texttt{val=mae} improves.}
+    \includegraphics[width=\textwidth]{figures/SummEval-Spearman.png}
+    \caption{Per-task Spearman $\rho$ over optimization steps on \SummEval{}, averaged over $N\!=\!3$ runs (shaded bands show min--max). Columns: five decomposition modes (Single through CCC). \textbf{Top row:} \texttt{val=mae}. \textbf{Bottom row:} \texttt{val=none}. Gray line: task-averaged $\rho$; stars mark best step. Black diamonds (right axis, multi-task modes only): accumulated hypervolume indicator. Without validation, multi-task modes degrade; with it, they plateau. Only Single \texttt{val=mae} improves.}
     \label{fig:trajectories}
-\end{figure}
+\end{figure*}
 
 Performance degrades roughly along the spectrum Single $\to$ SSS $\to$ SSC $\to$ SCC $\to$ CCC in the \texttt{val=none} condition, consistent with the hypothesis that increasing cross-task coupling during optimization amplifies gradient interference.
 The pattern is non-monotonic under \texttt{val=mae}, however: CCC \texttt{val=mae} slightly outperforms SSC \texttt{val=mae}, suggesting that full coupling may occasionally produce complementary (rather than conflicting) gradients that survive the validation gate.

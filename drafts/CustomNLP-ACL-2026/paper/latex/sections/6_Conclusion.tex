@@ -1,39 +1,29 @@
 \section{Conclusion}
 \label{sec:conclusion}
 
-We studied whether textual gradient methods can optimize LLM judge prompts across multiple evaluation criteria simultaneously.
-The answer, on \SummEval{} with \GPO{}, is predominantly negative: in 7 of 10 configurations, optimization fails to improve over the step-0 initialization.
-Process-level diagnostics reveal two separable failure modes.
-First, \emph{optimization-time gradient dilution}: when the gradient LLM processes multiple tasks in a single call, gradient specificity drops 59\% (from 9.0 to 3.7), producing vague improvement suggestions that the optimizer faithfully but unproductively implements.
-Second, \emph{inference-time instruction interference}: even oracle-selected per-task instructions degrade by $-0.051$ to $-0.163$ Spearman when combined into a single multi-task prompt, because instruction-length asymmetry causes verbose rubrics to crowd out brief ones during the judge LLM's inference.
+We studied whether textual gradient methods can customize LLM judge prompts to multiple evaluation criteria simultaneously.
+On \SummEval{}, the answer is predominantly negative: 7 of 10 configurations fail to improve over the initial prompt.
+Process diagnostics reveal two separable failure modes.
+\emph{Gradient dilution}: when the gradient LLM processes multiple criteria jointly, specificity drops 59\% (9.0$\to$3.7), producing vague suggestions the optimizer faithfully but unproductively implements.
+\emph{Instruction interference}: even oracle-selected per-task instructions degrade by $-0.051$ to $-0.163$ Spearman when combined, because instruction-length asymmetry causes verbose rubrics to crowd out brief ones.
 
-These two failure modes are complementary and constrain different parts of the multi-task prompt optimization pipeline.
-Gradient dilution operates during the backward pass (critique $\to$ gradient $\to$ update); instruction interference operates during the forward pass (prompt $\to$ judge output).
-Addressing either one in isolation is insufficient: per-task gradient decomposition (SSS, SSC) solves the first but remains vulnerable to the second, while the validation gate mitigates degradation but cannot generate positive signal from diluted gradients.
-
-Future work should address both failure modes jointly.
-For gradient dilution, conflict-aware resolution methods from the numerical multi-task learning literature~\citep{yu2020pcgrad, liu2021cagrad} could be adapted to the textual setting---for instance, by projecting textual gradients onto task-specific subspaces via semantic similarity before presenting them to the optimizer.
-For instruction interference, per-task prompt decomposition at inference time (issuing separate judge calls per task) eliminates the interference entirely at the cost of increased latency, while instruction-length balancing during optimization could reduce the asymmetry that drives interference.
-
+These failure modes constrain different parts of the pipeline---dilution in the backward pass (critique$\to$gradient$\to$update), interference in the forward pass (prompt$\to$output)---and addressing either alone is insufficient.
+For practitioners customizing judges to domain-specific criteria \citep{kim2024prometheus2}, our results carry a direct warning: multi-criteria prompt optimization via textual gradients does not yet work out of the box.
+Per-task decomposition at inference time (separate judge calls per criterion) eliminates interference but multiplies cost; conflict-aware gradient resolution adapted from numerical multi-task learning~\citep{yu2020pcgrad, liu2021cagrad} could address dilution if textual gradients can be meaningfully embedded and projected.
 
 \section*{Limitations}
 \label{sec:limitations}
 
 \begin{itemize}[leftmargin=*,itemsep=2pt,parsep=0pt]
-
-\item \textbf{Metric mismatch.} Our validation gate uses mean absolute error (\texttt{val=mae}) against human annotations, while the primary evaluation metric is Spearman $\rho$. The gate optimizes for absolute score calibration rather than rank correlation, which may reject updates that improve ranking but shift the score distribution.
-
-\item \textbf{Limited scale.} All experiments use $N\!=\!3$ random seeds on a single dataset (\SummEval{}, 4 tasks). The generality of our findings to datasets with more tasks, different task types (e.g., safety, factuality), or different optimizer LLMs remains to be established.
-
-\item \textbf{Single optimization algorithm.} We evaluate only \GPO{} in the multi-task decomposition study. Other textual gradient methods (\TextGrad{}, \OPRO{}) may exhibit different failure patterns, particularly \OPRO{}, which operates on scalar feedback rather than textual gradients.
-
-\item \textbf{LLM-based diagnostics.} The gradient specificity and feedback adherence evaluations use an LLM evaluator, introducing a potential confound: the evaluator may systematically over- or under-rate specificity for certain gradient structures. We mitigate this with a 10-point rubric and spot-check human agreement, but do not conduct a full inter-annotator study.
-
+\item \textbf{Metric mismatch.} The validation gate uses MAE while the primary metric is Spearman $\rho$; the gate optimizes calibration, not rank correlation.
+\item \textbf{Limited scale.} $N\!=\!3$ runs on one dataset (\SummEval{}, 4 tasks). Generality to more tasks, different domains, or different optimizer LLMs is unestablished.
+\item \textbf{Single algorithm.} We evaluate only \TextGrad{}-style optimization. \OPRO{} (scalar feedback) or evolutionary methods may behave differently.
+\item \textbf{LLM-based diagnostics.} Gradient specificity and adherence are scored by an LLM evaluator, introducing a potential confound.
 \end{itemize}
-
 
 \section*{Ethics Statement}
 \label{sec:ethics}
 
-Optimized judge prompts inherit biases present in the underlying LLMs; automated prompt optimization may amplify these biases by reinforcing patterns that correlate with the training signal.
-Users should audit optimized prompts before deployment, particularly in high-stakes evaluation settings.
+Optimized judge prompts inherit biases from the underlying LLMs; users should audit prompts before deployment in sensitive evaluation contexts.
+We report API call counts to enable cost-aware usage.
+\ours{} will be released under the MIT license.
