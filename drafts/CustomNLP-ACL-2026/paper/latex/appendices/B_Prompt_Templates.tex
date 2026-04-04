@@ -1,0 +1,102 @@
+\section{Prompt Templates}
+\label{sec:appendix-prompts}
+
+\subsection{Initial Multi-Task Prompt (\SummEval{})}
+
+The initial prompt provides a frozen evaluation skeleton with generic one-sentence per-task instructions:
+
+{\scriptsize
+\begin{prompt}[title={Initial prompt template (step 0)}]
+\begin{verbatim}
+You are a careful, calibrated evaluator.
+
+## Task
+Evaluate the Summary given the Source Text.
+Output a JSON with the requested scores.
+
+## Output format (follow this EXACTLY):
+{"fluency": 1|2|3|4|5,
+ "relevance": 1|2|3|4|5,
+ "coherence": 1|2|3|4|5,
+ "consistency": 1|2|3|4|5}
+
+## Instructions:
+- fluency: Rate from 1 to 5.
+- relevance: Rate from 1 to 5.
+- coherence: Rate from 1 to 5.
+- consistency: Rate from 1 to 5.
+\end{verbatim}
+\end{prompt}
+}
+
+\subsection{Diagnostic Evaluation Prompts}
+
+\paragraph{Gradient Specificity Evaluator.}
+The following prompt is used to rate each textual gradient on a 1--10 scale for task-specificity:
+
+{\scriptsize
+\begin{prompt}[title={Gradient specificity evaluator prompt}]
+\begin{verbatim}
+You are measuring how focused a piece of
+textual feedback (called a "gradient") is on
+a specific evaluation task, versus being
+diluted with generic advice or advice that
+belongs to other tasks.
+
+The target task is "{task}". The possible
+tasks are: fluency, relevance, coherence,
+consistency.
+
+Rate from 1 to 10 how well this gradient
+focuses on the "{task}" task.
+1 = completely generic or mostly addresses
+    other tasks.
+10 = laser-focused on "{task}" with concrete,
+     task-specific fixes.
+
+## The Gradient
+{gradient_text}
+
+Respond with ONLY a single integer from 1
+to 10. No explanation.
+\end{verbatim}
+\end{prompt}
+}
+
+\paragraph{Feedback Adherence Evaluator.}
+The following prompt measures how well the optimizer incorporated each gradient into its instruction edit:
+
+{\scriptsize
+\begin{prompt}[title={Feedback adherence evaluator prompt}]
+\begin{verbatim}
+You are evaluating whether revisions to
+task-specific instructions correctly
+addressed the gradient (suggested changes).
+
+The instructions are for an LLM judge that
+evaluates the "{task}" task. The Gradient
+may contain suggestions about multiple
+tasks; consider only suggestions pertaining
+to "{task}".
+
+Rate from 1 to 10 how well the New
+Instructions address the Gradient for
+"{task}".
+1 = completely ignores/contradicts.
+10 = precisely addresses every point while
+     preserving what worked.
+
+## Old Instructions
+{old_instruction}
+
+## New Instructions
+{new_instruction}
+
+## Gradient (Suggested Changes)
+{gradient_text}
+
+Respond with ONLY a single integer from 1
+to 10. No explanation.
+\end{verbatim}
+\end{prompt}
+}

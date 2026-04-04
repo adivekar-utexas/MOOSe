@@ -1,0 +1,7 @@
+\begin{abstract}
+We study whether textual gradient methods can optimize LLM judge prompts across multiple evaluation criteria simultaneously.
+The core difficulty is that textual gradients are natural-language strings, not vectors: they cannot be projected, decomposed, or dot-producted, so the conflict-resolution machinery of numerical multi-task learning does not apply.
+We evaluate five decomposition modes on \SummEval{} that progressively increase cross-task information sharing during critique, gradient, and optimization steps, and introduce process-level diagnostics that measure gradient specificity and feedback adherence at each step.
+In 7 of 10 configurations, optimization never improves over the initial prompt; gradient specificity drops 59\% (from 9.0 to 3.7 on a 10-point scale) when the gradient LLM must process multiple tasks jointly; and oracle-selected per-task instructions degrade by $-0.063$ Spearman $\rho$ when combined into a single multi-task prompt.
+These results identify two separable failure modes---optimization-time gradient dilution and inference-time instruction interference---that constrain the design space for future multi-task prompt optimization systems.
+\end{abstract}

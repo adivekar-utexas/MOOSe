@@ -1,0 +1,242 @@
+% This must be in the first 5 lines to tell arXiv to use pdfLaTeX, which is strongly recommended.
+\pdfoutput=1
+% In particular, the hyperref package requires pdfLaTeX in order to break URLs across lines.
+
+\documentclass[11pt]{article}
+
+% Change "review" to "final" to generate the final (sometimes called camera-ready) version.
+% Change to "preprint" to generate a non-anonymous version with page numbers.
+\usepackage[final]{acl}
+
+% Standard package includes
+\usepackage{natbib}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{times}
+\usepackage{latexsym}
+\usepackage{multirow}
+\usepackage{multicol}
+\usepackage{graphicx}
+\usepackage{siunitx}
+\usepackage[most]{tcolorbox}
+
+\usepackage[textsize=scriptsize]{todonotes}
+\usepackage{inconsolata}
+% Author TODO commands (uncomment and customize as needed):
+% \newcommand\ad[1]{\todo[color=blue!40]{{\bf Abhishek}: #1}}
+% \newcommand\pa[1]{\todo[color=green!40]{{\bf Parth}: #1}}
+
+% For proper rendering and hyphenation of words containing Latin characters (including in bib files)
+\usepackage[T1]{fontenc}
+% For Vietnamese characters
+% \usepackage[T5]{fontenc}
+% See https://www.latex-project.org/help/documentation/encguide.pdf for other character sets
+
+% This assumes your files are encoded as UTF8
+\usepackage[utf8]{inputenc}
+
+% This is not strictly necessary, and may be commented out,
+% but it will improve the layout of the manuscript,
+% and will typically save some space.
+\usepackage{microtype}
+
+% This is also not strictly necessary, and may be commented out.
+% However, it will improve the aesthetics of text in
+% the typewriter font.
+\usepackage{booktabs} % To thicken table lines
+\usepackage{amsmath}
+\usepackage{mathtools}
+\usepackage{amssymb}
+\usepackage{lineno}
+\usepackage{enumitem}
+
+\usepackage[noend]{algpseudocode}
+\usepackage{algorithm}
+
+\usepackage{array} % Required for custom column formatting
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%       ___          __   __                         __   __  
+% |\ | |__  |  | __ /  ` /  \  |\/|  |\/|  /\  |\ | |  \ /__` 
+% | \| |___ |/\|    \__, \__/  |  |  |  | /~~\ | \| |__/ .__/ 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\definecolor{todoblue}{RGB}{33,150,243}
+
+\definecolor{pink-color}{RGB}{255,1,97} 
+
+\definecolor{red-color}{RGB}{255,111,105} 
+\definecolor{dark-red-color}{RGB}{174,0,1} 
+\definecolor{light-red-color}{RGB}{255,152,150} 
+
+\definecolor{green-color}{RGB}{136,216,176} 
+\definecolor{dark-green-color}{RGB}{49,163,84} 
+\definecolor{light-green-color}{RGB}{136,216,176} 
+\definecolor{sea-green-color}{RGB}{95,158,160} 
+
+\definecolor{dark-blue-color}{RGB}{49,130,189} 
+\definecolor{light-blue-color}{RGB}{158,202,225} 
+
+\definecolor{grey-color}{RGB}{167,173,186}
+\definecolor{dark-grey-color}{RGB}{79,91,102}
+\definecolor{gold-color}{RGB}{247,205,15} 
+
+\setlength{\fboxsep}{1.5pt}
+
+
+\newcommand{\redtext}[1]{\textcolor{red-color}{#1}}
+\newcommand{\redbg}[1]{\colorbox{red-color}{#1}}
+
+\newcommand{\darkredtext}[1]{\textcolor{dark-red-color}{#1}}
+\newcommand{\darkredbg}[1]{\colorbox{dark-red-color}{#1}}
+
+\newcommand{\lightredtext}[1]{\textcolor{light-red-color}{#1}}
+\newcommand{\lightredbg}[1]{\colorbox{light-red-color}{#1}}
+
+\newcommand{\greentext}[1]{\textcolor{green-color}{#1}}
+\newcommand{\greenbg}[1]{\colorbox{green-color}{#1}}
+
+\newcommand{\darkgreentext}[1]{\textcolor{dark-green-color}{#1}}
+\newcommand{\darkgreenbg}[1]{\colorbox{dark-green-color}{#1}}
+
+\newcommand{\lightgreentext}[1]{\textcolor{light-green-color}{#1}}
+\newcommand{\lightgreenbg}[1]{\colorbox{light-green-color}{#1}}
+
+\newcommand{\darkbluetext}[1]{\textcolor{dark-blue-color}{#1}}
+\newcommand{\darkbluebg}[1]{\colorbox{dark-blue-color}{#1}}
+
+\newcommand{\lightbluetext}[1]{\textcolor{light-blue-color}{#1}}
+\newcommand{\lightbluebg}[1]{\colorbox{light-blue-color}{#1}}
+
+
+\newcommand{\greytext}[1]{\textcolor{grey-color}{#1}}
+\newcommand{\greybg}[1]{\colorbox{grey-color}{#1}}
+
+\newcommand{\goldtext}[1]{\textcolor{gold-color}{#1}}
+\newcommand{\goldbg}[1]{\colorbox{gold-color}{#1}}
+
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% Project-specific commands
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\newcommand{\ours}{\mbox{\textsc{PromptMOO}}}
+\newcommand{\oursshort}{\mbox{\textsc{PMOO}}}
+
+% Algorithm names
+\newcommand{\OPRO}{\mbox{\textsc{OPRO}}}
+\newcommand{\GPO}{\mbox{\textsc{GPO}}}
+\newcommand{\TextGrad}{\mbox{\textsc{TextGrad}}}
+\newcommand{\DSPy}{\mbox{\textsc{DSPy}}}
+\newcommand{\MIPRO}{\mbox{\textsc{MIPRO}}}
+\newcommand{\MIPROvTwo}{\mbox{\textsc{MIPROv2}}}
+\newcommand{\GEPA}{\mbox{\textsc{GEPA}}}
+\newcommand{\TRACE}{\mbox{\textsc{TRACE}}}
+\newcommand{\MOPO}{\mbox{\textsc{MOPO}}}
+\newcommand{\ProTeGi}{\mbox{\textsc{ProTeGi}}}
+\newcommand{\EvoPrompt}{\mbox{\textsc{EvoPrompt}}}
+
+% Dataset names
+\newcommand{\SummEval}{\mbox{\textsc{SummEval}}}
+\newcommand{\WildGuard}{\mbox{\textsc{WildGuard}}}
+\newcommand{\BRIGHTER}{\mbox{\textsc{BRIGHTER}}}
+
+% Model names
+\newcommand{\LlamaSmall}{\mbox{\textsc{Llama-3.1-8B}}}
+\newcommand{\LlamaLarge}{\mbox{\textsc{Llama-3.1-70B}}}
+
+% Utility commands
+\newcommand{\higherbetter}{\ensuremath{(\uparrow)}}
+\newcommand{\lowerbetter}{\ensuremath{(\downarrow)}}
+\newcommand{\higherbettersmall}{\scriptsize{\ensuremath{(\uparrow)}}}
+\newcommand{\lowerbettersmall}{\scriptsize{\ensuremath{(\downarrow)}}}
+
+\newcommand{\insection}[2][.]{{\setlength{\parskip}{6pt} \noindent\textbf{#2#1}}}
+
+\newcommand{\ignore}[1]{}
+\newcommand{\ig}[1]{}
+
+\newcommand{\paddedhline}{\vspace{1ex} \hline \vspace{-1ex}}
+
+\newcommand{\best}[1]{\textbf{#1}}
+\newcommand{\tx}[1]{\mbox{\text{#1}}}
+
+%% Hide table columns: https://texblog.org/2014/10/24/removinghiding-a-column-in-a-latex-table/
+\newcolumntype{h}{>{\setbox0=\hbox\bgroup}c<{\egroup}@{}}
+%% Like p, but centers entire column horizontally while allowing width:
+\newcolumntype{C}[1]{>{\centering\arraybackslash}m{#1}}
+%% Like p, but right-aligns entire column horizontally while allowing width:
+\newcolumntype{R}[1]{>{\raggedleft\arraybackslash}p{#1}}
+%% Exactly like p...left-aligns entire column horizontally while allowing width:
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+%% Centers a single cell:
+\newcommand{\cellhalign}[1]{\multicolumn{1}{c}{#1}}
+
+\newcommand{\urlsmall}[1]{{\scriptsize{\url{\detokenize{#1}}}}}
+
+% Prompt display box
+\newtcolorbox[list inside=prompt,auto counter,number within=section]{prompt}[1][]{
+    colbacktitle=black!60,
+    coltitle=white,
+    fontupper=\footnotesize,
+    boxsep=5pt,
+    left=0pt,
+    right=0pt,
+    top=0pt,
+    bottom=0pt,
+    boxrule=1pt,
+    #1,
+}
+
+\newcommand{\promptsection}[1]{ 
+\begin{center} \textbf{\underline{#1}} \end{center} \vspace{-2ex}
+}
+\newcommand{\promptsubsection}[1]{
+\setlength{\parskip}{6pt} \noindent\textbf{{#1}:}
+}
+\newcommand{\param}[1]{
+\textcolor{pink-color}{\scriptsize{\texttt{\detokenize{#1}}}}
+}
+\newcommand{\paramnorm}[1]{
+\textcolor{pink-color}{\small{\texttt{\detokenize{#1}}}}
+}
+\newcommand{\prompttext}[1]{\textcolor{dark-grey-color}{#1}}
+
+% If the title and author information does not fit in the area allocated, uncomment the following
+%
+%\setlength\titlebox{<dim>}
+%
+% and set <dim> to something 5cm or larger.
+
+\title{{\ours}: A Framework for Multi-Objective Prompt Optimization with Observable Gradients}
+
+
+\author{
+Abhishek Divekar\textsuperscript{$\spadesuit$}\thanks{$^\dagger$Senior and corresponding author.} \hspace{.8cm}
+Anonymous Author\textsuperscript{$\diamondsuit$} \\
+\textsuperscript{$\spadesuit$}Amazon \hspace{1.5cm}
+\textsuperscript{$\diamondsuit$}Anonymous Affiliation \\
+\texttt{adivekar@amazon.com} \\
+}
+
+\begin{document}
+\maketitle
+
+\input{sections/0_Abstract}
+\input{sections/1_Introduction}
+\input{sections/2_Related_Work}
+\input{sections/3_Experimental_Setup}
+\input{sections/4_Results}
+\input{sections/5_Analysis}
+\input{sections/6_Conclusion}
+
+% Bibliography
+\bibliography{custom}
+
+\appendix
+
+\input{appendices/A_Full_Results}
+\input{appendices/B_Prompt_Templates}
+\input{appendices/C_Diagnostic_Details}
+
+\end{document}

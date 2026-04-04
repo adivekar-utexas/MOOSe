@@ -1,0 +1,40 @@
+\section{Experimental Setup}
+\label{sec:setup}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/overview.pdf}
+\caption{Overview of the \ours{} optimization pipeline. Each step consists of four stages: (1)~the task model predicts scores, (2)~the loss LLM critiques predictions against ground truth, (3)~the gradient LLM converts critiques into instruction edits, and (4)~the optimizer LLM rewrites the prompt. The decomposition mode determines whether each stage operates per-task (Separate) or over all tasks jointly (Combined). Only the per-task instruction text is updated; the prompt skeleton and output format remain frozen throughout optimization.}
+\label{fig:overview}
+\end{figure*}
+
+\insection{Dataset and task.}
+We evaluate on \SummEval{}~\citep{fabbri-etal-2021-summeval}, a summarization meta-evaluation benchmark containing 480 (source document, system summary) pairs.
+Each pair is annotated by expert human judges on four dimensions---\textit{fluency}, \textit{relevance}, \textit{coherence}, and \textit{consistency}---scored on a 1--5 Likert scale.
+These four dimensions serve as the tasks in our multi-task optimization setting: the judge prompt must produce accurate scores across all four simultaneously.
+We report Spearman rank correlation ($\rho$) between predicted and human scores as the primary metric, following prior work on LLM-based evaluation.
+Unless stated otherwise, all reported results are \textit{task-averaged Spearman}~$\bar{\rho}$, computed as the arithmetic mean of per-task $\rho$ values across the four dimensions.
+
+\insection{TextGrad pipeline.}
+We implement a 4-stage optimization loop (Figure~\ref{fig:overview}).
+At each optimization step: (1)~a \textbf{task model} (GPT-4.1-mini) predicts dimension scores for a batch of examples using the current prompt; (2)~a \textbf{loss LLM} (Claude Sonnet~4) critiques the predictions by comparing them to ground-truth annotations, producing a natural-language loss for each example; (3)~a \textbf{gradient LLM} (Claude Sonnet~4) aggregates the per-example losses into a textual gradient---a structured set of instruction-level edit suggestions; and (4)~an \textbf{optimizer LLM} (Claude Sonnet~4) rewrites the prompt's per-task instructions based on the gradient.
+Only the per-task instruction text is modified at each step; the prompt skeleton (role preamble, output format specification, and few-shot examples) is frozen throughout optimization.
+This design isolates the effect of instruction wording from confounds introduced by structural prompt changes.
+
+\insection{Decomposition modes.}
+We parameterize multi-task interaction via a 3-letter \textit{decomposition code}, where each letter denotes whether a stage operates in \textbf{S}eparate (per-task) or \textbf{C}ombined (all-tasks-joint) mode, applied to the loss, gradient, and optimizer stages respectively.
+Four decomposition modes span the design space.
+\textbf{SSS}: all three stages operate independently per task; each task receives its own critique, its own gradient, and its own optimizer call.
+\textbf{SSC}: loss and gradient are computed per task, but the optimizer receives all four per-task gradients simultaneously and rewrites the prompt in a single call.
+\textbf{SCC}: only the loss is per-task; the gradient LLM receives critiques from all four tasks and produces a unified set of edits, which the optimizer applies jointly.
+\textbf{CCC}: all stages operate jointly over all tasks.
+We also include a \textbf{Single} baseline in which each task is optimized in a completely independent run with no cross-task information.
+The key architectural boundary lies between SSC and SCC: in SSC the gradient LLM sees only one task at a time, whereas in SCC it must reconcile feedback from all four tasks into a coherent edit plan.
+
+\insection{Validation and runs.}
+We evaluate two validation strategies.
+Under \textbf{val=mae}, a candidate prompt is accepted only if its mean absolute error on a held-out validation set of 100 examples does not exceed that of the current prompt; this acts as a monotonic filter that prevents regression.
+Under \textbf{val=none}, every candidate is accepted unconditionally, allowing the optimization trajectory to be observed without gating.
+For each configuration (decomposition mode $\times$ validation strategy), we run 3 independent trials with different random seeds, each for 12 optimization steps.
+We report the mean and standard deviation of task-averaged Spearman $\bar{\rho}$ across the 3 runs.
+

@@ -1,0 +1,54 @@
+\section{Per-Task Gradient Specificity}
+\label{sec:appendix-specificity-pertask}
+
+Table~\ref{tab:specificity-pertask} shows gradient specificity broken down by task for the combined-gradient modes (SCC, CCC).
+Consistency is the most diluted dimension (specificity 2.5), while coherence retains moderate focus (5.0).
+This suggests the gradient LLM's attention is not uniformly distributed across tasks when processing them simultaneously.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Mode} & \textbf{fl} & \textbf{rel} & \textbf{coh} & \textbf{con} \\
+\midrule
+\multicolumn{5}{l}{\textit{Per-task gradient modes (specificity $\approx$ 9.0):}} \\
+Single & 8.9 & 8.9 & 9.1 & 9.0 \\
+SSS    & 9.0 & 9.0 & 9.1 & 9.0 \\
+SSC    & 9.0 & 9.1 & 9.1 & 9.0 \\
+\midrule
+\multicolumn{5}{l}{\textit{All-task gradient modes (specificity $\approx$ 3.7):}} \\
+SCC    & 3.0 & 4.3 & 4.8 & 2.6 \\
+CCC    & 3.2 & 4.3 & 5.1 & 2.4 \\
+\bottomrule
+\end{tabular}
+\caption{Gradient specificity by task (mean over both val settings, all runs and steps). Per-task modes maintain uniformly high specificity. In all-task modes, consistency is most diluted and coherence retains moderate focus.}
+\label{tab:specificity-pertask}
+\end{table}
+
+\section{Cherry-Pick Experiment: All Variants}
+\label{sec:appendix-cherrypick-all}
+
+Table~\ref{tab:cherrypick-all} shows all six cherry-pick variants (3 selection metrics $\times$ 2 validation settings).
+All variants degrade below the step-0 baseline, confirming that inference-time instruction interference is robust across metric choices.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{llc}
+\toprule
+\textbf{Val} & \textbf{Selection} & \textbf{avg $\rho$} \\
+\midrule
+\multicolumn{2}{l}{\textit{Step-0 baseline}} & 0.283 \\
+\midrule
+mae  & Spearman & 0.220 \\
+mae  & OB1      & 0.232 \\
+mae  & MAE      & 0.231 \\
+none & Spearman & 0.120 \\
+none & OB1      & 0.200 \\
+none & MAE      & 0.172 \\
+\bottomrule
+\end{tabular}
+\caption{All cherry-pick variants. Every oracle combination degrades below the generic step-0 baseline ($\bar{\rho} = 0.283$). The worst case (val=none, Spearman selection) drops to 0.120 with fluency at zero correlation.}
+\label{tab:cherrypick-all}
+\end{table}

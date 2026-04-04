@@ -1,0 +1,16 @@
+\begin{table}[t]
+\centering
+\small
+\caption{Oracle cherry-pick experiment (\texttt{val=mae}). For each task, the single-task instruction with the highest test-set metric is selected and combined into one multi-task prompt. Despite oracle selection, combined instructions degrade performance below the generic step-0 baseline, demonstrating inference-time instruction interference.}
+\label{tab:cherrypick}
+\begin{tabular}{l cccc c}
+\toprule
+Method & fl & rel & coh & con & avg \\
+\midrule
+Step 0 (generic)           & .377 & .213 & .308 & .267 & .283 \\
+Single composited          & .350 & .168 & .338 & .363 & \textbf{.305} \\
+Cherry-pick (Spear.)       & .303 & .257 & .215 & .105 & .220 \\
+Cherry-pick (OB1)          & .322 & .186 & .225 & .195 & .232 \\
+\bottomrule
+\end{tabular}
+\end{table}

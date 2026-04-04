@@ -1,0 +1,50 @@
+\section{Full Results for All Modes}
+\label{sec:appendix-full-results}
+
+Table~\ref{tab:main-results} in the main paper shows the task-averaged Spearman correlation for the three primary modes (Single, SSC, CCC).
+Tables~\ref{tab:per-task-mae} and~\ref{tab:per-task-none} provide the full per-task breakdown for all five modes (including SSS and SCC) under both validation settings.
+
+% TODO: Add full per-task Spearman tables for val=mae and val=none
+% These should show fluency, relevance, coherence, consistency columns
+% for each mode at step 0 and best step.
+
+\section{OffByOne and MAE Results}
+\label{sec:appendix-secondary-metrics}
+
+The main paper reports Spearman correlation as the primary metric.
+For completeness, we report OffByOne accuracy (the fraction of predictions within $\pm 1$ of ground truth) and Mean Absolute Error in this appendix.
+
+% TODO: Add OffByOne and MAE tables
+
+\section{HVI Trajectories}
+\label{sec:appendix-hvi}
+
+Figure~\ref{fig:hvi-trajectories} shows the hypervolume indicator trajectory for all multi-task modes under both validation settings.
+CCC achieves the highest HVI growth under both settings, indicating that it discovers the most Pareto-diverse set of prompts across optimization steps.
+
+% TODO: Add HVI trajectory figure
+
+\section{Feedback Adherence Details}
+\label{sec:appendix-adherence}
+
+Feedback adherence measures whether the optimizer LLM incorporates the textual gradient into its instruction edits.
+Across all modes and validation settings, adherence is uniformly high (7.8--8.8 on a 10-point scale), confirming that the optimizer faithfully implements whatever gradient it receives.
+The bottleneck is gradient quality, not optimizer compliance.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{lcc}
+\toprule
+\textbf{Mode} & \textbf{val=mae} & \textbf{val=none} \\
+\midrule
+Single & 8.70 $\pm$ 0.47 & 8.53 $\pm$ 0.60 \\
+SSS    & 8.84 $\pm$ 0.44 & 8.72 $\pm$ 0.54 \\
+SSC    & 7.94 $\pm$ 0.80 & 7.83 $\pm$ 0.78 \\
+SCC    & 8.08 $\pm$ 1.03 & 7.76 $\pm$ 1.49 \\
+CCC    & 7.90 $\pm$ 1.62 & 8.01 $\pm$ 1.28 \\
+\bottomrule
+\end{tabular}
+\caption{Feedback adherence scores (1--10 scale, mean $\pm$ std over all tasks, runs, and steps). All modes achieve high adherence, ruling out optimizer non-compliance as an explanation for multi-task optimization failure.}
+\label{tab:adherence}
+\end{table}
