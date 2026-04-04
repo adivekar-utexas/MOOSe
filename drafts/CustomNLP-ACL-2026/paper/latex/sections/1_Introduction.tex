@@ -7,11 +7,11 @@ Modern LLM judges are used to evaluate text along multiple quality dimensions at
 Prompt optimization methods like \TextGrad{} \citep{yuksekgonul2025textgrad}, \OPRO{} \citep{yang2024opro}, and \GEPA{} \citep{agrawal2026gepa} can improve prompts automatically, but they optimize a single objective.
 Whether they extend to multi-criteria judges, where one prompt must satisfy several evaluation dimensions at once, is unknown.
 
-The difficulty is structural.
+The core challenge is structural.
 When numerical multi-task models encounter conflicting task gradients, methods like PCGrad \citep{yu2020pcgrad} and MGDA \citep{sener2018moo} resolve conflicts via projection or constrained optimization.
 Textual gradients are natural-language strings: no magnitude, no inner product, no linear subspace.
 ``Make the coherence rubric more specific'' can't be projected against ``simplify the fluency criteria.''
-The conflict-resolution toolkit of numerical multi-task learning doesn't transfer.
+The conflict-resolution tools of numerical multi-task learning do not apply directly, because textual gradients lack the vector-space structure these methods require.
 
 Prior work addresses adjacent problems but not this intersection.
 Within-task feedback quality has been studied: \citet{chu2026caro} identify \emph{rule dilution} when heterogeneous error signals are aggregated, and \citet{melcer2025textgrad} show the gradient metaphor itself is flawed.
@@ -33,8 +33,8 @@ We also introduce two process-level diagnostics: \emph{gradient specificity} (ho
 
 Our findings are largely negative but diagnostic.
 In 6 of 10 configurations, optimization never exceeds the initial generic prompt (\S\ref{sec:results}, Table~\ref{tab:main-results}); only \textsc{Single} with \texttt{val=mae} improves ($+0.031$ Spearman at step~2).
-The diagnostics localize the bottleneck: gradient specificity drops 59\% (9.0$\to$3.7, \S\ref{sec:gradient-specificity}, Table~\ref{tab:specificity-pertask}) the moment the gradient LLM sees all tasks.
-Feedback adherence remains high (7.8--8.8), so the optimizer faithfully implements vague instructions.
+The diagnostics localize the bottleneck: gradient specificity drops 59\% (9.0$\to$3.7, \S\ref{sec:gradient-specificity}, Table~\ref{tab:specificity-pertask}) when the gradient LLM processes all tasks jointly.
+Feedback adherence remains high (7.8--8.8), so the optimizer incorporates the gradient's suggestions regardless of their specificity.
 A separate oracle experiment shows that even independently optimal per-task instructions \emph{degrade} by $-0.053$ Spearman when combined into one prompt (\S\ref{sec:instruction-interference}, Table~\ref{tab:cherrypick}).
 
 These results identify two separable failure modes: optimization-time \emph{gradient dilution} and inference-time \emph{instruction interference}.

@@ -1,13 +1,12 @@
 \section{Conclusion}
 \label{sec:conclusion}
 
-Multi-criteria textual gradient optimization for LLM judges fails in a structured way.
-The failures aren't random: they split cleanly into two mechanisms that constrain different parts of the pipeline.
-Gradient dilution operates in the backward pass. The moment the gradient LLM must reconcile feedback from multiple criteria in a single call, its suggestions lose task-specificity (59\% drop; Table~\ref{tab:specificity-pertask}). The optimizer faithfully propagates that vagueness.
-Instruction interference operates in the forward pass. Independently optimized per-task instructions degrade when combined into one prompt (Table~\ref{tab:cherrypick}) because instruction-length asymmetry causes verbose rubrics to crowd out brief ones at inference time.
+Multi-criteria textual gradient optimization for LLM judges exhibits two systematic bottlenecks that our decomposition study and process-level diagnostics expose.
+These bottlenecks are systematic: they correspond to distinct pipeline stages and affect different decomposition modes.
+Gradient dilution operates at optimization time. When the gradient LLM must reconcile feedback from multiple criteria in a single call, its suggestions lose task-specificity (59\% drop; Table~\ref{tab:specificity-pertask}). The optimizer propagates the low-specificity signal through to the final prompt.
+Instruction interference operates at inference time. Independently optimized per-task instructions degrade when combined into one prompt (Table~\ref{tab:cherrypick}) because instruction-length asymmetry causes verbose rubrics to receive disproportionate attention relative to brief ones.
 
-The practical consequence is direct.
-For practitioners customizing judges to domain-specific criteria \citep{kim2024prometheus2}, multi-criteria prompt optimization via textual gradients doesn't yet work out of the box.
+For practitioners customizing judges to domain-specific criteria \citep{kim2024prometheus2}, these results indicate that multi-criteria prompt optimization via textual gradients requires architectural changes before it can work reliably.
 Addressing either failure mode alone isn't sufficient.
 Per-task decomposition at inference time (separate judge calls per criterion) eliminates interference but multiplies cost.
 Conflict-aware gradient resolution adapted from numerical multi-task learning~\citep{yu2020pcgrad, liu2021cagrad} could address dilution if textual gradients can be meaningfully embedded and projected.
