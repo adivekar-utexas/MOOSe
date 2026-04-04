@@ -4,20 +4,20 @@
 LLM judges must evaluate text along multiple quality dimensions at once.
 \SummEval{} scores summaries on four dimensions simultaneously \citep{fabbri-etal-2021-summeval}; MT-Bench spans eight categories from coding to roleplay \citep{zheng2023judging}.
 \citet{kim2024prometheus2} developed Prometheus~2 specifically because existing evaluators ``do not possess the ability to evaluate based on \emph{custom evaluation criteria}.''
-Prompt optimization methods---\TextGrad{} \citep{yuksekgonul2024textgrad}, \OPRO{} \citep{yang2024opro}, \GEPA{} \citep{agrawal2026gepa}---can improve prompts automatically, but they optimize a single objective.
+Prompt optimization methods like \TextGrad{} \citep{yuksekgonul2024textgrad}, \OPRO{} \citep{yang2024opro}, and \GEPA{} \citep{agrawal2026gepa} can improve prompts automatically, but they optimize a single objective.
 Whether they extend to multi-criteria judges, where one prompt must satisfy several evaluation dimensions at once, is unknown.
 
 The difficulty is structural.
 When numerical multi-task models encounter conflicting task gradients, methods like PCGrad \citep{yu2020pcgrad} and MGDA \citep{sener2018moo} resolve conflicts via projection or constrained optimization.
 Textual gradients are natural-language strings: no magnitude, no inner product, no linear subspace.
-``Make the coherence rubric more specific'' cannot be projected against ``simplify the fluency criteria.''
-The conflict-resolution toolkit of numerical multi-task learning does not transfer.
+``Make the coherence rubric more specific'' can't be projected against ``simplify the fluency criteria.''
+The conflict-resolution toolkit of numerical multi-task learning doesn't transfer.
 
 Prior work addresses adjacent problems but not this intersection.
 Within-task feedback quality has been studied: \citet{zhangcaro2025} identify \emph{rule dilution} when heterogeneous error signals are aggregated, and \citet{melcer2025textgrad} show the gradient metaphor itself is flawed.
 Multi-agent coordination has been explored: \citet{li2025mapgd} coordinate structural prompt agents via semantic gradient embedding, but optimize a single objective.
 Multi-objective prompt optimization exists: \citet{jafari-etal-2024-morl} find that MGDA fails for discrete prompt tokens.
-Multi-task judge training is studied extensively \citep{wang2024j1, song2025fairjudge, li2025djpo}, but these methods update weights, not prompts.
+Multi-task judge \emph{training} is studied extensively \citep{wang2024j1, song2025fairjudge, li2025djpo}, but these methods update weights, not prompts.
 No prior work studies multi-criteria \emph{prompt} optimization for LLM judges.
 
 We investigate three research questions:
@@ -27,19 +27,20 @@ We investigate three research questions:
     \item[\textbf{RQ3.}] Does inference-time instruction interference compound optimization-time failures?
 \end{enumerate}
 
-To answer these questions, we test five decomposition modes---\textsc{Single}, \textsc{SSS}, \textsc{SSC}, \textsc{SCC}, \textsc{CCC}---that encode whether each pipeline stage (loss, gradient, optimizer) processes tasks separately~(S) or combined~(C).
+To answer these questions, we test five decomposition modes (\textsc{Single}, \textsc{SSS}, \textsc{SSC}, \textsc{SCC}, \textsc{CCC}) that encode whether each pipeline stage (loss, gradient, optimizer) processes tasks separately~(S) or combined~(C).
 We evaluate on \SummEval{} \citep{fabbri-etal-2021-summeval} with four criteria, two validation settings, and $N\!=\!3$ runs of 12 steps each.
 We also introduce two process-level diagnostics: \emph{gradient specificity} (how targeted each gradient is to a single task) and \emph{feedback adherence} (whether the optimizer follows the gradient).
 
 Our findings are largely negative but diagnostic.
 In 7 of 10 configurations, optimization never exceeds the step-0 prompt (\S\ref{sec:results}, Table~\ref{tab:main-results}); only \textsc{Single} with \texttt{val=mae} improves ($+0.031$ Spearman at step~2).
-The diagnostics localize the bottleneck: gradient specificity drops 59\% (9.0$\to$3.7, \S\ref{sec:gradient-specificity}, Table~\ref{tab:specificity-pertask}) the moment the gradient LLM sees all tasks, while feedback adherence remains high (7.8--8.8), confirming the optimizer faithfully implements vague instructions.
+The diagnostics localize the bottleneck: gradient specificity drops 59\% (9.0$\to$3.7, \S\ref{sec:gradient-specificity}, Table~\ref{tab:specificity-pertask}) the moment the gradient LLM sees all tasks.
+Feedback adherence remains high (7.8--8.8), so the optimizer faithfully implements vague instructions.
 A separate oracle experiment shows that even independently optimal per-task instructions \emph{degrade} by $-0.051$ Spearman when combined into one prompt (\S\ref{sec:instruction-interference}, Table~\ref{tab:cherrypick}).
 
-These results identify two separable failure modes---optimization-time \emph{gradient dilution} and inference-time \emph{instruction interference}.
+These results identify two separable failure modes: optimization-time \emph{gradient dilution} and inference-time \emph{instruction interference}.
 Our contributions:
 \begin{enumerate}[leftmargin=1.5em, itemsep=2pt, topsep=2pt]
     \item An empirical study of multi-criteria textual gradient optimization for LLM judges across five decomposition modes (\S\ref{sec:setup}--\ref{sec:results}, Table~\ref{tab:main-results}).
-    \item Two process-level diagnostics---\emph{gradient specificity} and \emph{feedback adherence}---that localize the bottleneck to gradient quality, not optimizer compliance (\S\ref{sec:gradient-specificity}, Figure~\ref{fig:specificity}, Table~\ref{tab:adherence}).
+    \item Two process-level diagnostics (\emph{gradient specificity} and \emph{feedback adherence}) that localize the bottleneck to gradient quality, not optimizer compliance (\S\ref{sec:gradient-specificity}, Figure~\ref{fig:specificity}, Table~\ref{tab:adherence}).
     \item An oracle cherry-pick experiment isolating inference-time \emph{instruction interference} as a failure mode distinct from optimization-time dilution (\S\ref{sec:instruction-interference}, Table~\ref{tab:cherrypick}).
 \end{enumerate}

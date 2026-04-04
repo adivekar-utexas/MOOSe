@@ -8,38 +8,40 @@ We identify two separable failure modes: optimization-time \emph{gradient diluti
 \label{sec:gradient-specificity}
 
 To measure gradient quality directly, we evaluate each textual gradient for \emph{task-focus}: the degree to which its improvement suggestions target a single evaluation criterion rather than offering generic advice.
-An LLM evaluator rates each gradient on a 1--10 scale, where 10 indicates a gradient that addresses exactly one task's rubric and 1 indicates a gradient so generic it could apply to any task (see Appendix~\ref{sec:appendix-prompts} for the evaluation prompt).
-We evaluate all gradients from steps 0--9 across all five modes and three seeds, yielding 1,440 evaluations.
+An LLM evaluator rates each gradient on a 1--10 scale. A score of 10 means the gradient addresses exactly one task's rubric; a score of 1 means it's so generic it could apply to any task (see Appendix~\ref{sec:appendix-prompts} for the evaluation prompt).
+We evaluate all gradients from steps 0--9 across all five modes and three seeds: 1,440 evaluations in total.
 This diagnostic tests the cross-task analogue of \citeauthor{zhangcaro2025}'s rule-dilution hypothesis: does combining multiple evaluation criteria in a single gradient call dilute task-specific signal?
 
-The results reveal a binary cliff rather than a gradual decline (Figure~\ref{fig:specificity}).
-Per-task modes (Single, SSS, SSC), in which each gradient LLM call processes exactly one task, achieve a mean specificity of 9.0~($\pm$0.3; Table~\ref{tab:specificity-pertask}, top rows).
-All-task modes (SCC, CCC), in which the gradient LLM processes all four tasks in a single call, drop to 3.7~($\pm$0.5; Table~\ref{tab:specificity-pertask}, bottom rows): a 59\% reduction with zero overlap between the two groups.
-We additionally measure \emph{feedback adherence}---the degree to which the optimizer LLM's proposed prompt edit follows the gradient's suggestions---and find it uniformly high across all modes (7.8--8.8 on the same 10-point scale; Table~\ref{tab:adherence} in Appendix~\ref{sec:appendix-adherence}).
-The bottleneck is gradient quality, not optimizer compliance: the optimizer faithfully implements vague suggestions, producing vague prompt updates.
+The answer is yes, and the transition is sharp (Figure~\ref{fig:specificity}).
+Per-task modes (Single, SSS, SSC), where each gradient LLM call processes exactly one task, achieve a mean specificity of 9.0~($\pm$0.3; Table~\ref{tab:specificity-pertask}, top rows).
+All-task modes (SCC, CCC), where the gradient LLM processes all four tasks in a single call, drop to 3.7~($\pm$0.5; Table~\ref{tab:specificity-pertask}, bottom rows). That's a 59\% reduction with zero overlap between the two groups.
+
+We also measure \emph{feedback adherence}: the degree to which the optimizer LLM's proposed prompt edit follows the gradient's suggestions.
+Adherence is uniformly high across all modes (7.8--8.8 on the same 10-point scale; Table~\ref{tab:adherence} in Appendix~\ref{sec:appendix-adherence}).
+The bottleneck is gradient quality, not optimizer compliance. The optimizer faithfully implements vague suggestions and produces vague prompt updates.
 
 \begin{figure}[t]
     \centering
     \includegraphics[width=\columnwidth]{figures/specificity.pdf}
-    \caption{Gradient specificity (1--10 scale, higher is more task-focused) by decomposition mode. Per-task modes (Single, SSS, SSC) produce highly specific gradients (mean 9.0). All-task modes (SCC, CCC) drop to 3.7---a 59\% reduction. Error bars: $\pm$1 std across seeds and steps.}
+    \caption{Gradient specificity (1--10 scale, higher is more task-focused) by decomposition mode. Per-task modes (Single, SSS, SSC) produce highly specific gradients (mean 9.0). All-task modes (SCC, CCC) drop to 3.7, a 59\% reduction. Error bars: $\pm$1 std across seeds and steps.}
     \label{fig:specificity}
 \end{figure}
 
-This gradient dilution extends \citeauthor{zhangcaro2025}'s within-task finding to the cross-task setting: they show that combining multiple scoring rubrics in a single judge prompt degrades per-rubric accuracy; we show that combining multiple task gradients in a single gradient call degrades per-task optimization signal.
-A per-task breakdown (Table~\ref{tab:specificity-pertask}) reveals that consistency is most diluted (specificity 2.5 in CCC), while coherence retains moderate focus (5.0), likely because coherence rubrics share surface-level vocabulary with the generic ``writing quality'' feedback the gradient LLM defaults to under multi-task load.
+This gradient dilution extends \citeauthor{zhangcaro2025}'s within-task finding to the cross-task setting. They show that combining multiple scoring rubrics in a single judge prompt degrades per-rubric accuracy; we show that combining multiple task gradients in a single gradient call degrades per-task optimization signal.
+A per-task breakdown (Table~\ref{tab:specificity-pertask}) reveals that consistency is most diluted (specificity 2.5 in CCC), while coherence retains moderate focus (5.0). This likely occurs because coherence rubrics share surface-level vocabulary with the generic ``writing quality'' feedback the gradient LLM defaults to under multi-task load.
 
 \subsection{Inference-Time Instruction Interference}
 \label{sec:instruction-interference}
 
-Gradient dilution explains why SCC and CCC fail to optimize effectively, but it does not explain why SSS and SSC also stagnate.
+Gradient dilution explains why SCC and CCC fail to optimize effectively, but it doesn't explain why SSS and SSC also stagnate.
 These per-task modes produce highly specific gradients (9.0) and high-adherence prompt updates (8.8), yet still fail to improve over the initialization.
 To diagnose this, we design an oracle cherry-pick experiment that isolates the \emph{inference-time} component of multi-task failure.
-For each task, we select the single best instruction across all single-task optimization runs (the instruction that achieves the highest held-out Spearman~$\rho$ for that task individually), then combine these four oracle-optimal instructions into one multi-task prompt and evaluate on the full test set.
+For each task, we select the single best instruction across all single-task optimization runs (the instruction with the highest held-out Spearman~$\rho$ for that task), then combine these four oracle-optimal instructions into one multi-task prompt and evaluate on the full test set.
 
-The results (Table~\ref{tab:cherrypick}) reveal that oracle-optimal instructions \emph{degrade} when combined.
-The best combination (\texttt{val=mae}, selected by OB1 metric) achieves 0.232 average Spearman (Table~\ref{tab:cherrypick}, row ``Cherry-pick (OB1)'')---0.051 below the step-0 baseline of 0.283.
+Oracle-optimal instructions \emph{degrade} when combined (Table~\ref{tab:cherrypick}).
+The best combination (\texttt{val=mae}, selected by OB1 metric) achieves 0.232 average Spearman, which is 0.051 below the step-0 baseline of 0.283.
 The worst case (\texttt{val=none}, selected by Spearman; Table~\ref{tab:cherrypick-all} in Appendix~\ref{sec:appendix-cherrypick-all}) drops to 0.120, with fluency collapsing to near-zero correlation.
-These are instructions that each individually outperform the baseline on their respective tasks; combining them produces performance strictly worse than the generic initialization.
+These instructions each individually outperform the baseline on their respective tasks. Combining them produces performance strictly worse than the generic initialization.
 
 \input{tables/cherrypick_results}
 
@@ -49,4 +51,4 @@ When packed into a single prompt, verbose instructions crowd out brief ones duri
 
 This finding strengthens a result from \citet{yuan2025rrd}, who observe that naive rubric construction degrades GPT-4o judge accuracy by 13 points on a safety benchmark.
 The degradation we observe is larger ($-0.051$ to $-0.163$ Spearman) and occurs with oracle-selected rather than naively constructed instructions.
-Where \citeauthor{yuan2025rrd}'s result shows that \emph{bad} rubrics hurt, ours shows that individually \emph{good} rubrics can hurt when combined---implying that instruction interference is not resolvable by improving per-task optimization alone.
+\citeauthor{yuan2025rrd}'s result shows that \emph{bad} rubrics hurt. Ours shows that individually \emph{good} rubrics can hurt when combined. This implies that instruction interference isn't resolvable by improving per-task optimization alone.

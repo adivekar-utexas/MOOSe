@@ -2,25 +2,26 @@
 \label{sec:conclusion}
 
 Multi-criteria textual gradient optimization for LLM judges fails in a structured way.
-The failures are not random: they split cleanly into two mechanisms that constrain different parts of the pipeline.
-Gradient dilution operates in the backward pass: the moment the gradient LLM must reconcile feedback from multiple criteria in a single call, its suggestions lose task-specificity (59\% drop; Table~\ref{tab:specificity-pertask}), and the optimizer faithfully propagates that vagueness.
-Instruction interference operates in the forward pass: independently optimized per-task instructions degrade when combined into one prompt (Table~\ref{tab:cherrypick}), because instruction-length asymmetry causes verbose rubrics to crowd out brief ones at inference time.
+The failures aren't random: they split cleanly into two mechanisms that constrain different parts of the pipeline.
+Gradient dilution operates in the backward pass. The moment the gradient LLM must reconcile feedback from multiple criteria in a single call, its suggestions lose task-specificity (59\% drop; Table~\ref{tab:specificity-pertask}). The optimizer faithfully propagates that vagueness.
+Instruction interference operates in the forward pass. Independently optimized per-task instructions degrade when combined into one prompt (Table~\ref{tab:cherrypick}) because instruction-length asymmetry causes verbose rubrics to crowd out brief ones at inference time.
 
-The practical consequence is direct: for practitioners customizing judges to domain-specific criteria \citep{kim2024prometheus2}, multi-criteria prompt optimization via textual gradients does not yet work out of the box.
-Addressing either failure mode alone is insufficient.
+The practical consequence is direct.
+For practitioners customizing judges to domain-specific criteria \citep{kim2024prometheus2}, multi-criteria prompt optimization via textual gradients doesn't yet work out of the box.
+Addressing either failure mode alone isn't sufficient.
 Per-task decomposition at inference time (separate judge calls per criterion) eliminates interference but multiplies cost.
 Conflict-aware gradient resolution adapted from numerical multi-task learning~\citep{yu2020pcgrad, liu2021cagrad} could address dilution if textual gradients can be meaningfully embedded and projected.
-Our diagnostics---gradient specificity and feedback adherence---provide the measurement tools to evaluate either approach.
+Our diagnostics (gradient specificity and feedback adherence) provide the measurement tools to evaluate either approach.
 
 \section*{Limitations}
 \label{sec:limitations}
 
 \begin{itemize}[leftmargin=*,itemsep=2pt,parsep=0pt]
-\item \textbf{Single dataset.} We evaluate on \SummEval{} (4 tasks). Generalization to datasets with more tasks (e.g., TopicalChat with 6 dimensions), different evaluation scales, or different domains (safety, code) remains to be verified. We chose \SummEval{} because it provides expert human annotations on four clearly separable criteria, enabling clean multi-task experimentation.
-\item \textbf{Sample size.} $N\!=\!3$ runs limits statistical power; the CCC \texttt{val=mae} improvement ($+0.012$) is not statistically significant. Confidence intervals are reported throughout; claims are restricted to effect sizes large enough to be robust at this sample size (e.g., the 59\% specificity drop and $-0.051$ cherry-pick degradation).
-\item \textbf{Single optimization algorithm.} We evaluate \TextGrad{}-style optimization. \OPRO{} (scalar feedback), evolutionary methods (\EvoPrompt{}), and population-based approaches (\MOPO{}) may exhibit different multi-task dynamics. Our diagnostics (gradient specificity, feedback adherence) are algorithm-agnostic and can be applied to other textual gradient systems.
+\item \textbf{Single dataset.} We evaluate on \SummEval{} (4 tasks). Generalization to datasets with more tasks (e.g., TopicalChat with 6 dimensions), different evaluation scales, or different domains (safety, code) remains to be verified. We chose \SummEval{} because it provides expert human annotations on four clearly separable criteria.
+\item \textbf{Sample size.} $N\!=\!3$ runs limits statistical power; the CCC \texttt{val=mae} improvement ($+0.012$) isn't statistically significant. Claims are restricted to effect sizes large enough to be robust at this sample size (e.g., the 59\% specificity drop and $-0.051$ cherry-pick degradation).
+\item \textbf{Single optimization algorithm.} We evaluate \TextGrad{}-style optimization. \OPRO{} (scalar feedback), evolutionary methods (\EvoPrompt{}), and population-based approaches (\MOPO{}) may exhibit different multi-task dynamics. Our diagnostics are algorithm-agnostic and can be applied to other textual gradient systems.
 \item \textbf{Metric mismatch.} The validation gate uses MAE while the primary metric is Spearman~$\rho$; the gate optimizes calibration, not rank correlation.
-\item \textbf{LLM-based diagnostics.} Gradient specificity and feedback adherence are scored by an LLM evaluator, introducing a potential confound. We report the evaluation prompts in Appendix~\ref{sec:appendix-prompts} for reproducibility.
+\item \textbf{LLM-based diagnostics.} Gradient specificity and feedback adherence are scored by an LLM evaluator, which introduces a potential confound. We report the evaluation prompts in Appendix~\ref{sec:appendix-prompts} for reproducibility.
 \end{itemize}
 
 \section*{Ethics Statement}

@@ -10,35 +10,35 @@
 
 \insection{Dataset and task.}
 We evaluate on \SummEval{}~\citep{fabbri-etal-2021-summeval}, a summarization meta-evaluation benchmark containing 480 (source document, system summary) pairs.
-Each pair is annotated by expert human judges on four dimensions---\textit{fluency}, \textit{relevance}, \textit{coherence}, and \textit{consistency}---scored on a 1--5 Likert scale.
-These four dimensions serve as the tasks in our multi-task optimization setting: the judge prompt must produce accurate scores across all four simultaneously.
+Each pair is annotated by expert human judges on four dimensions (\textit{fluency}, \textit{relevance}, \textit{coherence}, \textit{consistency}), scored on a 1--5 Likert scale.
+These four dimensions are the tasks in our multi-task optimization setting: the judge prompt must produce accurate scores across all four simultaneously.
 We report Spearman rank correlation ($\rho$) between predicted and human scores as the primary metric, following prior work on LLM-based evaluation.
-Unless stated otherwise, all reported results are \textit{task-averaged Spearman}~$\bar{\rho}$, computed as the arithmetic mean of per-task $\rho$ values across the four dimensions.
+Unless stated otherwise, all reported results are \textit{task-averaged Spearman}~$\bar{\rho}$, the arithmetic mean of per-task $\rho$ values across the four dimensions.
 
 \insection{TextGrad pipeline.}
 We implement a 4-stage optimization loop (Figure~\ref{fig:overview}).
 At each step, a \textbf{task model} (GPT-4.1-mini) predicts dimension scores for a batch of examples using the current prompt.
-A \textbf{loss LLM} (Claude Sonnet~4) then critiques the predictions by comparing them to ground-truth annotations, producing a natural-language loss for each example.
+A \textbf{loss LLM} (Claude Sonnet~4) then critiques the predictions by comparing them to ground-truth annotations and produces a natural-language loss for each example.
 A \textbf{gradient LLM} (Claude Sonnet~4) aggregates the per-example losses into a textual gradient: a structured set of instruction-level edit suggestions.
-Finally, an \textbf{optimizer LLM} (Claude Sonnet~4) rewrites the prompt's per-task instructions based on the gradient.
+An \textbf{optimizer LLM} (Claude Sonnet~4) rewrites the prompt's per-task instructions based on the gradient.
 Only the per-task instruction text is modified; the prompt skeleton (role preamble, output format, few-shot examples) is frozen throughout.
 This design isolates the effect of instruction wording from confounds introduced by structural prompt changes.
 
 \insection{Decomposition modes.}
-We parameterize multi-task interaction via a 3-letter \textit{decomposition code}, where each letter denotes whether a stage operates in \textbf{S}eparate (per-task) or \textbf{C}ombined (all-tasks-joint) mode, applied to the loss, gradient, and optimizer stages respectively.
-Four multi-task modes span the design space:
+We parameterize multi-task interaction via a 3-letter \textit{decomposition code}. Each letter denotes whether a stage operates in \textbf{S}eparate (per-task) or \textbf{C}ombined (all-tasks-joint) mode, applied to the loss, gradient, and optimizer stages respectively.
+Four multi-task modes span the design space.
 \textbf{SSS} operates all three stages independently per task.
 \textbf{SSC} computes loss and gradient per task, but the optimizer receives all four gradients simultaneously and rewrites the prompt in a single call.
 \textbf{SCC} computes only the loss per task; the gradient LLM receives critiques from all four tasks and produces a unified set of edits.
 \textbf{CCC} operates all stages jointly.
 We also include a \textbf{Single} baseline in which each task is optimized in a completely independent run.
 
-The key architectural boundary lies between SSC and SCC: in SSC the gradient LLM sees only one task at a time, whereas in SCC it must reconcile feedback from all four tasks into a coherent edit plan.
+The key architectural boundary lies between SSC and SCC. In SSC, the gradient LLM sees only one task at a time. In SCC, it must reconcile feedback from all four tasks into a coherent edit plan.
 
 \insection{Validation and runs.}
 We evaluate two validation strategies.
-Under \textbf{val=mae}, a candidate prompt is accepted only if its mean absolute error on a held-out validation set of 100 examples does not exceed that of the current prompt; this acts as a monotonic filter that prevents regression.
-Under \textbf{val=none}, every candidate is accepted unconditionally, allowing the optimization trajectory to be observed without gating.
+Under \textbf{val=mae}, a candidate prompt is accepted only if its mean absolute error on a held-out validation set (100 examples) doesn't exceed that of the current prompt. This acts as a monotonic filter that prevents regression.
+Under \textbf{val=none}, every candidate is accepted unconditionally; we can observe the optimization trajectory without gating.
 For each configuration (decomposition mode $\times$ validation strategy), we run 3 independent trials with different random seeds, each for 12 optimization steps.
 We report the mean and standard deviation of task-averaged Spearman $\bar{\rho}$ across the 3 runs.
 

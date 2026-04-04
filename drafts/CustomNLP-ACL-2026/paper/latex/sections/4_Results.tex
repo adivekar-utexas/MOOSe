@@ -3,16 +3,16 @@
 
 Table~\ref{tab:main-results} reports task-averaged Spearman~$\rho$ for each decomposition mode and validation configuration, averaged over $N\!=\!3$ runs.
 In 7 of 10 mode~$\times$~validation configurations, the best prompt is the step-0 initialization: optimization either fails to improve or actively degrades performance.
-The lone exception among multi-task modes is CCC with \texttt{val=mae}, which achieves a modest $+0.012$ Spearman gain over 9 steps (Table~\ref{tab:main-results}, row CCC, $\Delta$ column), though this improvement is not statistically significant at $N\!=\!3$.
+The lone exception among multi-task modes is CCC with \texttt{val=mae}, which achieves a modest $+0.012$ Spearman gain over 9 steps (Table~\ref{tab:main-results}, row CCC, $\Delta$ column). This improvement isn't statistically significant at $N\!=\!3$.
 Only the single-task baseline with \texttt{val=mae} achieves meaningful improvement: $+0.031$ Spearman at step~2 (Table~\ref{tab:main-results}, \textbf{bold}).
-This confirms that the \TextGrad{} pipeline can improve individual-task prompts when gradient signal is uncontaminated by cross-task information.
+This confirms that the \TextGrad{} pipeline can improve individual-task prompts when gradient signal isn't contaminated by cross-task information.
 
 \input{tables/main_results}
 
 The trajectory plots in Figure~\ref{fig:trajectories} reveal the dynamics behind these aggregates.
-Without a validation gate (\texttt{val=none}, bottom row), SSC drops from 0.283 to 0.184 by step~7, and SCC exhibits comparable degradation.
-The optimizer proposes changes that improve the training-batch loss but harm held-out generalization, a failure mode that \texttt{val=mae} partially mitigates by rejecting updates that increase validation error.
-With the validation gate active (top row), trajectories flatten rather than decline: the gate prevents catastrophic degradation but cannot compensate for uninformative gradients.
+Without a validation gate (\texttt{val=none}, bottom row), SSC drops from 0.283 to 0.184 by step~7; SCC shows comparable degradation.
+The optimizer proposes changes that improve the training-batch loss but harm held-out generalization. \texttt{val=mae} partially mitigates this by rejecting updates that increase validation error.
+With the validation gate active (top row), trajectories flatten rather than decline: the gate prevents catastrophic degradation but can't compensate for uninformative gradients.
 
 \begin{figure*}[t]
     \centering
@@ -21,11 +21,11 @@ With the validation gate active (top row), trajectories flatten rather than decl
     \label{fig:trajectories}
 \end{figure*}
 
-Performance degrades roughly along the spectrum Single $\to$ SSS $\to$ SSC $\to$ SCC $\to$ CCC in the \texttt{val=none} condition, consistent with the hypothesis that increasing cross-task coupling amplifies gradient dilution.
-The pattern is non-monotonic under \texttt{val=mae}: CCC~\texttt{val=mae} slightly outperforms SSC~\texttt{val=mae}, suggesting that full coupling may occasionally produce complementary gradients that survive the validation gate.
+Performance degrades roughly along the spectrum Single $\to$ SSS $\to$ SSC $\to$ SCC $\to$ CCC in the \texttt{val=none} condition. This is consistent with the hypothesis that increasing cross-task coupling amplifies gradient dilution.
+The pattern is non-monotonic under \texttt{val=mae}, however: CCC~\texttt{val=mae} slightly outperforms SSC~\texttt{val=mae}. Full coupling may occasionally produce complementary gradients that survive the validation gate.
 The process-level diagnostics in \S\ref{sec:analysis} disentangle these effects.
 
 Despite stagnation in average Spearman, the hypervolume indicator (HVI) tells a different story.
 For CCC~\texttt{val=mae}, HVI grows from 2.712 at step~0 to 2.900 at step~9 ($+6.9\%$; Table~\ref{tab:main-results}, HVI column).
-This growth indicates that the optimizer discovers diverse specialist prompts that expand the Pareto front, even when no single prompt dominates the initialization on all four tasks.
-The pattern mirrors \citeposs{menchaca-resendiz-klinger-2025-mopo} finding that multi-objective prompt optimization can expand the Pareto front at modest per-objective cost, but the degradation in our setting is substantially larger when coupling is high.
+The optimizer discovers diverse specialist prompts that expand the Pareto front, even when no single prompt dominates the initialization on all four tasks.
+\citet{menchaca-resendiz-klinger-2025-mopo} report a similar pattern: multi-objective prompt optimization expands the Pareto front at modest per-objective cost. In our setting, however, the per-task degradation is substantially larger when coupling is high.
