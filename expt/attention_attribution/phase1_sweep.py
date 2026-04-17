@@ -13,6 +13,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import os
 import sys
 from typing import Any, Dict, List
@@ -43,6 +44,8 @@ def _parse_args(argv: List[str]) -> Phase1Config:
     p.add_argument("--loss-batch-size", type=int, default=1)
     p.add_argument("--gradient-batch-size", type=int, default=1)
     p.add_argument("--verbosity", type=int, default=1)
+    p.add_argument("--max-retries", type=int, default=2,
+                   help="Retry failed runs this many times, halving batch size each attempt")
     args = p.parse_args(argv)
     modes = [m.strip() for m in args.modes.split(",") if m.strip()]
     return Phase1Config(
@@ -61,6 +64,7 @@ def _parse_args(argv: List[str]) -> Phase1Config:
         validation_gate_samples=args.validation_gate_samples,
         loss_batch_size=args.loss_batch_size,
         gradient_batch_size=args.gradient_batch_size,
+        max_retries=args.max_retries,
     )
 
 
@@ -106,8 +110,31 @@ def main(argv: List[str] | None = None) -> int:
     for s in slots:
         print(f"  [{s.mode_name}{'/' + s.sub_name if s.sub_name else ''}] -> {s.output_dir}")
 
+    verbosity = cfg.__dict__.get("verbosity", 1)
     results = run_sweep(cfg=cfg, full_dataset=full_dataset, slots=slots,
-                        verbosity=cfg.__dict__.get("verbosity", 1))
+                        verbosity=verbosity)
+
+    # Retry failed slots up to max_retries times, halving batch size each time.
+    max_retries = getattr(cfg, "max_retries", 2)
+    for attempt in range(1, max_retries + 1):
+        failed_slots = [
+            e["slot"] for e in results if e["result"].get("status") != "success"
+        ]
+        if not failed_slots:
+            break
+        retry_batch = max(1, cfg.train_batch_size // (2 ** attempt))
+        print(f"[Retry {attempt}/{max_retries}] Re-running {len(failed_slots)} failed slot(s) "
+              f"with batch_size={retry_batch}", file=sys.stderr)
+        retry_cfg = dataclasses.replace(cfg, train_batch_size=retry_batch)
+        retry_results = run_sweep(cfg=retry_cfg, full_dataset=full_dataset,
+                                  slots=failed_slots, verbosity=verbosity)
+        # Merge: replace failed entries with retry outcomes.
+        retry_by_slot = {id(e["slot"]): e for e in retry_results}
+        results = [
+            retry_by_slot.get(id(e["slot"]), e) if e["result"].get("status") != "success"
+            else e
+            for e in results
+        ] + [e for e in retry_results if id(e["slot"]) not in {id(r["slot"]) for r in results}]
 
     # Sort completed runs into the multi-task / single-task buckets the
     # artifact writer expects.

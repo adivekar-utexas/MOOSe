@@ -29,6 +29,7 @@ class Phase1Config:
     validation_gate_samples: int = 50
     loss_batch_size: int = 1
     gradient_batch_size: int = 1
+    max_retries: int = 2
 
 
 @dataclass(frozen=True)
