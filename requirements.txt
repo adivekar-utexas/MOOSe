@@ -16,3 +16,15 @@ fastparquet
 hvplot
 bokeh
 tiktoken==0.9.0
+
+# Attention-attribution experiment (expt/attention_attribution/). Required only
+# for Phase 2 (local Qwen3-8B attention extraction) and Phase 3 (plotting).
+# Phase 1 runs entirely via OpenRouter APIs and needs none of these.
+scipy>=1.11,<2
+matplotlib>=3.8,<4
+seaborn>=0.13,<0.14
+# Install manually for Phase 2 (requires CUDA-matched torch build):
+#   torch>=2.3,<2.6
+#   transformers>=4.45,<4.50
+#   accelerate>=0.33,<1.2
+#   safetensors>=0.4.5

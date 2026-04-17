@@ -141,6 +141,33 @@ LLM_CONFIGS = {
             ],
         },
     },
+    # ── AWS Bedrock configs ───────────────────────────────────────────────────
+    # Auth: set AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION_NAME.
+    # No OpenRouter api_key needed; pass api_key=None to runner.run().
+    # provider_order is empty: litellm routes directly to Bedrock, no OpenRouter.
+    "bedrock_claude": {
+        # task  → Claude 3.5 Haiku  (fast, cheap inference)
+        # other → Claude 3.5 Sonnet v2  (capable optimizer / gradient / loss)
+        "task_model": "bedrock/anthropic.claude-3-5-haiku-20241022-v1:0",
+        "other_model": "bedrock/anthropic.claude-3-5-sonnet-20241022-v2:0",
+        "reasoning": False,
+        "provider_order": {},
+    },
+    "bedrock_nova": {
+        # task  → Amazon Nova Lite  (fast, cheap inference)
+        # other → Amazon Nova Pro   (capable optimizer / gradient / loss)
+        "task_model": "bedrock/amazon.nova-lite-v1:0",
+        "other_model": "bedrock/amazon.nova-pro-v1:0",
+        "reasoning": False,
+        "provider_order": {},
+    },
+    "bedrock_llama": {
+        # Both roles use Llama 3.3 70B — good balance of speed and quality.
+        "task_model": "bedrock/meta.llama3-3-70b-instruct-v1:0",
+        "other_model": "bedrock/meta.llama3-3-70b-instruct-v1:0",
+        "reasoning": False,
+        "provider_order": {},
+    },
 }
 
 REASONING_EXTRA_TOKENS = 2000
@@ -154,7 +181,9 @@ def _detect_reasoning_family(model_name: str) -> Optional[str]:
         return "qwen"
     if "/openai/" in model_name:
         return "openai"
-    if "/anthropic/" in model_name:
+    # Matches both OpenRouter (".../anthropic/claude-...") and Bedrock
+    # ("bedrock/anthropic.claude-...") model ID formats.
+    if "/anthropic/" in model_name or "/anthropic." in model_name:
         return "anthropic"
     return None
 
@@ -294,8 +323,8 @@ def create_shared_limits() -> BaseLimitSet:
 def create_task_llm(
     *,
     llm: str,
-    api_key: str,
     limits: BaseLimitSet,
+    api_key: Optional[str] = None,
     reasoning: bool = False,
     temperature: Optional[float] = None,
 ) -> SlowBurnLLM:
@@ -303,8 +332,11 @@ def create_task_llm(
 
     Args:
         llm: LLM family key in LLM_CONFIGS.
-        api_key: API key for LLM service.
         limits: Shared LimitSet for rate limiting.
+        api_key: API key for OpenRouter (and similar providers). For Bedrock
+            configs (``bedrock_*``) omit or pass ``None`` — litellm reads
+            ``AWS_ACCESS_KEY_ID``, ``AWS_SECRET_ACCESS_KEY``, and
+            ``AWS_REGION_NAME`` from the environment automatically.
         reasoning: Enable reasoning/thinking mode. Adds REASONING_EXTRA_TOKENS to max_tokens.
         temperature: Explicit temperature override from the algorithm class.
             When ``None``, falls back to ``promptmoo_config.defaults.task_llm_temperature``.
@@ -321,15 +353,10 @@ def create_task_llm(
     if reasoning and _detect_reasoning_family(model_name) is not None:
         max_tokens += REASONING_EXTRA_TOKENS
 
-    resolved_temperature = temperature if temperature is not None else cfg.task_llm_temperature
-    llm = SlowBurnLLM.options(
-        mode="asyncio",
-        limits=limits,
-        **_build_retry_config(cfg=cfg),
-    ).init(
+    resolved_temperature: float = temperature if temperature is not None else cfg.task_llm_temperature
+    init_kwargs: Dict[str, Any] = dict(
         name="task_llm",
         model_name=model_name,
-        api_key=api_key,
         temperature=resolved_temperature,
         max_tokens=max_tokens,
         timeout=cfg.task_llm_timeout,
@@ -339,6 +366,13 @@ def create_task_llm(
             reasoning=reasoning,
         ),
     )
+    if api_key is not None:
+        init_kwargs["api_key"] = api_key
+    llm = SlowBurnLLM.options(
+        mode="asyncio",
+        limits=limits,
+        **_build_retry_config(cfg=cfg),
+    ).init(**init_kwargs)
     _stamp_prompt_suffix(llm, model_name=model_name, reasoning=reasoning)
     return llm
 
@@ -347,16 +381,18 @@ def create_task_llm(
 def create_optimizer_llm(
     *,
     llm: str,
-    api_key: str,
     limits: BaseLimitSet,
+    api_key: Optional[str] = None,
     temperature: Optional[float] = None,
 ) -> SlowBurnLLM:
     """Create optimizer LLM using SlowBurnLLM.
 
     Args:
         llm: LLM family key in LLM_CONFIGS.
-        api_key: API key for LLM service.
         limits: Shared LimitSet for rate limiting.
+        api_key: API key for OpenRouter (and similar providers). For Bedrock
+            configs (``bedrock_*``) omit or pass ``None`` — litellm reads
+            AWS credentials from environment variables.
         temperature: Explicit temperature override from the algorithm class.
             When ``None``, falls back to ``promptmoo_config.defaults.optimizer_llm_temperature``.
     """
@@ -372,15 +408,10 @@ def create_optimizer_llm(
     if reasoning and _detect_reasoning_family(model_name) is not None:
         max_tokens += REASONING_EXTRA_TOKENS
 
-    resolved_temperature = temperature if temperature is not None else cfg.optimizer_llm_temperature
-    llm = SlowBurnLLM.options(
-        mode="asyncio",
-        limits=limits,
-        **_build_retry_config(cfg=cfg),
-    ).init(
+    resolved_temperature: float = temperature if temperature is not None else cfg.optimizer_llm_temperature
+    init_kwargs: Dict[str, Any] = dict(
         name="optimizer_llm",
         model_name=model_name,
-        api_key=api_key,
         temperature=resolved_temperature,
         max_tokens=max_tokens,
         timeout=cfg.optimizer_llm_timeout,
@@ -390,6 +421,13 @@ def create_optimizer_llm(
             reasoning=reasoning,
         ),
     )
+    if api_key is not None:
+        init_kwargs["api_key"] = api_key
+    llm = SlowBurnLLM.options(
+        mode="asyncio",
+        limits=limits,
+        **_build_retry_config(cfg=cfg),
+    ).init(**init_kwargs)
     _stamp_prompt_suffix(llm, model_name=model_name, reasoning=reasoning)
     return llm
 
@@ -398,16 +436,18 @@ def create_optimizer_llm(
 def create_gradient_llm(
     *,
     llm: str,
-    api_key: str,
     limits: BaseLimitSet,
+    api_key: Optional[str] = None,
     temperature: Optional[float] = None,
 ) -> SlowBurnLLM:
     """Create gradient LLM using SlowBurnLLM.
 
     Args:
         llm: LLM family key in LLM_CONFIGS.
-        api_key: API key for LLM service.
         limits: Shared LimitSet for rate limiting.
+        api_key: API key for OpenRouter (and similar providers). For Bedrock
+            configs (``bedrock_*``) omit or pass ``None`` — litellm reads
+            AWS credentials from environment variables.
         temperature: Explicit temperature override from the algorithm class.
             When ``None``, falls back to ``promptmoo_config.defaults.gradient_llm_temperature``.
     """
@@ -423,15 +463,10 @@ def create_gradient_llm(
     if reasoning and _detect_reasoning_family(model_name) is not None:
         max_tokens += REASONING_EXTRA_TOKENS
 
-    resolved_temperature = temperature if temperature is not None else cfg.gradient_llm_temperature
-    llm = SlowBurnLLM.options(
-        mode="asyncio",
-        limits=limits,
-        **_build_retry_config(cfg=cfg),
-    ).init(
+    resolved_temperature: float = temperature if temperature is not None else cfg.gradient_llm_temperature
+    init_kwargs: Dict[str, Any] = dict(
         name="gradient_llm",
         model_name=model_name,
-        api_key=api_key,
         temperature=resolved_temperature,
         max_tokens=max_tokens,
         timeout=cfg.gradient_llm_timeout,
@@ -441,6 +476,13 @@ def create_gradient_llm(
             reasoning=reasoning,
         ),
     )
+    if api_key is not None:
+        init_kwargs["api_key"] = api_key
+    llm = SlowBurnLLM.options(
+        mode="asyncio",
+        limits=limits,
+        **_build_retry_config(cfg=cfg),
+    ).init(**init_kwargs)
     _stamp_prompt_suffix(llm, model_name=model_name, reasoning=reasoning)
     return llm
 
@@ -449,16 +491,18 @@ def create_gradient_llm(
 def create_loss_llm(
     *,
     llm: str,
-    api_key: str,
     limits: BaseLimitSet,
+    api_key: Optional[str] = None,
     temperature: Optional[float] = None,
 ) -> SlowBurnLLM:
     """Create loss LLM using SlowBurnLLM.
 
     Args:
         llm: LLM family key in LLM_CONFIGS.
-        api_key: API key for LLM service.
         limits: Shared LimitSet for rate limiting.
+        api_key: API key for OpenRouter (and similar providers). For Bedrock
+            configs (``bedrock_*``) omit or pass ``None`` — litellm reads
+            AWS credentials from environment variables.
         temperature: Explicit temperature override from the algorithm class.
             When ``None``, falls back to ``promptmoo_config.defaults.loss_llm_temperature``.
     """
@@ -474,15 +518,10 @@ def create_loss_llm(
     if reasoning and _detect_reasoning_family(model_name) is not None:
         max_tokens += REASONING_EXTRA_TOKENS
 
-    resolved_temperature = temperature if temperature is not None else cfg.loss_llm_temperature
-    llm = SlowBurnLLM.options(
-        mode="asyncio",
-        limits=limits,
-        **_build_retry_config(cfg=cfg),
-    ).init(
+    resolved_temperature: float = temperature if temperature is not None else cfg.loss_llm_temperature
+    init_kwargs: Dict[str, Any] = dict(
         name="loss_llm",
         model_name=model_name,
-        api_key=api_key,
         temperature=resolved_temperature,
         max_tokens=max_tokens,
         timeout=cfg.loss_llm_timeout,
@@ -492,6 +531,13 @@ def create_loss_llm(
             reasoning=reasoning,
         ),
     )
+    if api_key is not None:
+        init_kwargs["api_key"] = api_key
+    llm = SlowBurnLLM.options(
+        mode="asyncio",
+        limits=limits,
+        **_build_retry_config(cfg=cfg),
+    ).init(**init_kwargs)
     _stamp_prompt_suffix(llm, model_name=model_name, reasoning=reasoning)
     return llm
 
@@ -818,10 +864,10 @@ class AlgorithmRunner(Worker):
         *,
         dataset: Dataset,
         algo_name: str,
-        api_key: str,
         steps: int,
         batch_size: int,
         eval_every: int,
+        api_key: Optional[str] = None,
         run_name: str = "run1",
         llm: str = "llama3.1",
         verbosity: int = 1,
@@ -835,12 +881,18 @@ class AlgorithmRunner(Worker):
         Args:
             dataset: Dataset to run on.
             algo_name: Algorithm name ("gpo", "opro", "textgrad", "pe2").
-            api_key: API key for LLM service.
             steps: Number of training steps.
             batch_size: Batch size for training.
             eval_every: Evaluate every N steps.
+            api_key: API key for OpenRouter and similar providers. For Bedrock
+                configs (``llm="bedrock_*"``) omit or pass ``None`` — litellm
+                reads ``AWS_ACCESS_KEY_ID``, ``AWS_SECRET_ACCESS_KEY``, and
+                ``AWS_REGION_NAME`` from the environment automatically.
             run_name: Name for this run.
-            llm: LLM family to use.
+            llm: LLM config key from ``LLM_CONFIGS``. Bedrock options:
+                ``"bedrock_claude"`` (Haiku task / Sonnet optimizer),
+                ``"bedrock_nova"`` (Nova Lite task / Nova Pro optimizer),
+                ``"bedrock_llama"`` (Llama 3.3 70B for all roles).
             verbosity: Logging verbosity (0=silent, 1=default, 2=detailed, 3=debug).
             start_step: Resume from this step.
             resume_prompt: Resume from this prompt content.
