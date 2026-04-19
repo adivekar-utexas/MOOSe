@@ -43,17 +43,39 @@ def measure_instruction_lengths(
 
 
 def pick_target(lengths: Dict[str, Dict[str, int]], target_spec: str) -> int:
-    """Resolve the `--target` spec into a concrete token count.
+    """Resolve a GLOBAL `--target` spec into a concrete token count.
 
-    `target_spec` is either an int-as-string or the string "median".
+    `target_spec`:
+      - An integer string ("150", "1280") → that exact token count.
+      - "median" → median across every (mode, criterion) length.
+      - "global-max" → max across every (mode, criterion). Pad-only for all
+        modes — no truncation anywhere.
+
+    For per-mode-max targets (each mode uses its own max, no cross-mode
+    coupling), use `pick_per_mode_target` instead.
     """
     if target_spec.isdigit():
         return int(target_spec)
-    if target_spec != "median":
-        raise ValueError(
-            f"--target must be an integer or 'median', got {target_spec!r}."
-        )
     flat = [n for per_mode in lengths.values() for n in per_mode.values()]
     if not flat:
         raise ValueError("No instructions found; nothing to measure.")
-    return int(statistics.median(flat))
+    if target_spec == "median":
+        return int(statistics.median(flat))
+    if target_spec == "global-max":
+        return int(max(flat))
+    raise ValueError(
+        f"--target must be an integer, 'median', 'global-max', or "
+        f"'per-mode-max'. Got {target_spec!r}."
+    )
+
+
+def pick_per_mode_target(
+    lengths: Dict[str, Dict[str, int]],
+) -> Dict[str, int]:
+    """Return `{mode: max_instruction_length_in_mode}` for pad-only mode.
+
+    Using each mode's own max guarantees no truncation: every instruction
+    either stays at its length (if it's the mode's longest) or gets padded.
+    """
+    return {mode: int(max(per_crit.values())) for mode, per_crit in lengths.items()
+            if per_crit}

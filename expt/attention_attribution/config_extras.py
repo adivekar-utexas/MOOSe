@@ -31,19 +31,47 @@ class Phase4Config:
 
 @dataclass(frozen=True)
 class Phase5Config:
-    """Length-normalized Condition 3."""
+    """Length-normalized Condition 3 via deterministic neutral-filler padding.
+
+    No LLM is involved. Each criterion's optimized instruction is preserved
+    byte-for-byte; shorter instructions are padded with a criterion-neutral
+    filler string to reach a uniform target length.
+
+    Target strategies:
+      - "per-mode-max" (default): each mode pads to its OWN longest
+        instruction. Pad-only, no truncation, cleanest causal signal.
+      - "global-max": every mode pads to the global maximum across all
+        instructions. Higher token budget but makes cross-mode comparisons
+        use the exact same absolute length.
+      - int (as string): force a specific target. If smaller than an
+        instruction, that instruction is hard-truncated.
+      - "median": median across every (mode, criterion) length (legacy
+        strategy; requires truncation of long instructions).
+    """
     artifact_path: str
     output_path: str
-    # "median" → compute across all instructions in the artifact.
-    # Pass an int to force a specific target token count.
-    target: str = "median"
-    tolerance: int = 5
-    max_retries: int = 3
-    llm_family: str = "qwen3"
-    api_key_env: str = "OPENROUTER_API_KEY"
-    # Minimum Jaccard overlap over content words (rough meaning preservation).
-    min_keyword_overlap: float = 0.8
+    target: str = "per-mode-max"
+    # Custom filler string; empty/None → DEFAULT_FILLER from padder.py.
+    filler: Optional[str] = None
     tokenizer_model_id: str = "Qwen/Qwen3-8B"
+
+
+@dataclass(frozen=True)
+class Phase8Config:
+    """Criterion-order permutation re-extract."""
+    artifact_path: str
+    data_dir: str
+    modes: List[str]
+    output_dir: str
+    # Ordered criterion names e.g. ["consistency", "coherence", "relevance", "fluency"].
+    criterion_order: List[str]
+    model_id: str = "Qwen/Qwen3-8B"
+    n_samples: int = 100
+    dtype: Literal["float16", "bfloat16", "float32"] = "bfloat16"
+    device: str = "cuda"
+    layers: Optional[List[int]] = None
+    seed: int = 42
+    max_prompt_tokens: int = 6000
 
 
 @dataclass(frozen=True)
