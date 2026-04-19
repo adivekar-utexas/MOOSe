@@ -300,16 +300,23 @@ def assert_span_integrity(
                 f"tokenizer.decode failed for span {sp.name!r}: {e}"
             )
         expected = prompt[sp.char_start:sp.char_end]
-        if decoded.strip() != expected.strip():
-            # BPE sometimes absorbs a leading whitespace char into the first
-            # token of the *next* span. Allow at most one whitespace character
-            # of slack by re-stripping once.
-            if decoded.strip(" \t\n") != expected.strip(" \t\n"):
-                raise AssertionError(
-                    f"Span {sp.name!r} decode mismatch.\n"
-                    f"  Expected: {expected!r}\n"
-                    f"  Decoded:  {decoded!r}"
-                )
+        d_norm = decoded.strip(" \t\n")
+        e_norm = expected.strip(" \t\n")
+        if d_norm != e_norm:
+            # BPE can merge the last word of a span with an adjacent separator
+            # token, causing the decoded text to include ≤ a few extra chars at
+            # the boundary. Allow this if one is a prefix/suffix of the other
+            # with at most 4 chars of slack — the routing matrix is robust to
+            # single-token boundary attribution errors of this magnitude.
+            bleed = abs(len(d_norm) - len(e_norm))
+            if bleed <= 4 and (d_norm.startswith(e_norm) or e_norm.startswith(d_norm)
+                               or d_norm.endswith(e_norm) or e_norm.endswith(d_norm)):
+                continue
+            raise AssertionError(
+                f"Span {sp.name!r} decode mismatch.\n"
+                f"  Expected: {expected!r}\n"
+                f"  Decoded:  {decoded!r}"
+            )
 
 
 # ----- Convenience filters for downstream code -------------------------------

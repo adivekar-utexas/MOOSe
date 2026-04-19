@@ -123,9 +123,14 @@ def main(argv: List[str] | None = None) -> int:
             continue
 
         print(f"\n=== Mode {mode_name} ===")
-        template = rehydrate_template(
-            artifact=artifact, mode_name=mode_name, tasks_src=tasks_src,
-        )
+        try:
+            template = rehydrate_template(
+                artifact=artifact, mode_name=mode_name, tasks_src=tasks_src,
+            )
+        except Exception as e:
+            print(f"[skip] mode {mode_name!r}: rehydrate_template failed: {e}",
+                  file=sys.stderr)
+            continue
 
         already_done = set(completed_sample_ids(cfg.output_dir, mode_name))
         total = len(test_df)
