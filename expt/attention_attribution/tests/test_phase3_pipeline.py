@@ -21,9 +21,14 @@ from expt.attention_attribution.phase3.metrics import (
 from expt.attention_attribution.phase3.plots import (
     save_leakage_by_layer,
     save_length_vs_mass_scatter,
+    save_parallel_coordinates_plot,
     save_routing_heatmap,
+    save_routing_heatmap_pair,
 )
-from expt.attention_attribution.phase3.routing_matrix import build_routing_matrix
+from expt.attention_attribution.phase3.routing_matrix import (
+    build_density_normalized_routing_matrix,
+    build_routing_matrix,
+)
 
 
 _CRITERIA = ["fluency", "relevance", "coherence", "consistency"]
@@ -122,6 +127,66 @@ def test_entropy_clean_low_diffuse_max():
     assert e_diff["entropy"].mean() == pytest.approx(2.0, rel=1e-4)  # log2(4) == 2
 
 
+def test_density_normalized_is_uniform_under_uniform_per_token_attention():
+    # Construct rows where mass is exactly proportional to span length (i.e.
+    # per-token attention is constant). The mass-normalized matrix should
+    # reflect the length ratio; the density-normalized matrix should be
+    # uniform at 0.25.
+    rows = []
+    per_token = 0.01
+    span_lens = {"fluency": 10, "relevance": 100, "coherence": 10, "consistency": 10}
+    for s in range(3):
+        for tgt in _CRITERIA:
+            for src in _CRITERIA:
+                rows.append({
+                    "mode": "UNIFORM_PT",
+                    "sample_id": f"s{s}",
+                    "target_criterion": tgt,
+                    "layer": 0, "head": 0,
+                    "span_name": f"instr:{src}",
+                    "attn_mass": per_token * span_lens[src],
+                    "span_n_tokens": span_lens[src],
+                })
+    agg = aggregate_heads(pd.DataFrame(rows), how="max")
+    mass_mat = build_routing_matrix(agg, criteria=_CRITERIA)
+    dens_mat = build_density_normalized_routing_matrix(agg, criteria=_CRITERIA)
+    # Mass-normalized: relevance column (10x longer) dominates every row.
+    for r in _CRITERIA:
+        assert mass_mat.loc[r, "relevance"] > 0.5
+    # Density-normalized: every cell is 0.25 (no per-token bias).
+    for r in _CRITERIA:
+        for c in _CRITERIA:
+            assert dens_mat.loc[r, c] == pytest.approx(0.25, rel=1e-6)
+
+
+def test_density_normalized_flags_genuine_per_token_bias():
+    # Long span actually has HIGHER per-token attention than short spans.
+    # Density-normalized matrix should put more weight on the long span.
+    rows = []
+    span_lens = {"fluency": 10, "relevance": 100, "coherence": 10, "consistency": 10}
+    per_token_by_src = {"fluency": 0.01, "relevance": 0.03,
+                         "coherence": 0.01, "consistency": 0.01}
+    for s in range(3):
+        for tgt in _CRITERIA:
+            for src in _CRITERIA:
+                rows.append({
+                    "mode": "BIASED_PT",
+                    "sample_id": f"s{s}",
+                    "target_criterion": tgt,
+                    "layer": 0, "head": 0,
+                    "span_name": f"instr:{src}",
+                    "attn_mass": per_token_by_src[src] * span_lens[src],
+                    "span_n_tokens": span_lens[src],
+                })
+    agg = aggregate_heads(pd.DataFrame(rows), how="max")
+    dens_mat = build_density_normalized_routing_matrix(agg, criteria=_CRITERIA)
+    # Densities: 0.01, 0.03, 0.01, 0.01 -> sum 0.06. Relevance fraction = 0.5.
+    for r in _CRITERIA:
+        assert dens_mat.loc[r, "relevance"] == pytest.approx(0.5, rel=1e-6)
+        for c in ("fluency", "coherence", "consistency"):
+            assert dens_mat.loc[r, c] == pytest.approx(0.01 / 0.06, rel=1e-6)
+
+
 def test_plots_produce_files(tmp_path):
     clean = aggregate_heads(_synthesize_clean(), how="max")
     matrix = build_routing_matrix(clean, criteria=_CRITERIA)
@@ -137,3 +202,19 @@ def test_plots_produce_files(tmp_path):
         path=str(tmp_path / "clean_scatter.png"),
     )
     assert os.path.exists(scatter)
+    dens_mat = build_density_normalized_routing_matrix(clean, criteria=_CRITERIA)
+    pair = save_routing_heatmap_pair(
+        matrix, dens_mat, mode="CLEAN",
+        path=str(tmp_path / "clean_pair.png"),
+    )
+    assert os.path.exists(pair)
+    # Parallel coordinates needs at least 2 modes to render meaningfully; we
+    # provide the clean mode twice with different labels just to exercise the
+    # multi-mode path.
+    both = pd.concat([clean, _synthesize_diffuse()], ignore_index=True)
+    both_agg = aggregate_heads(both, how="max")
+    pc = save_parallel_coordinates_plot(
+        both_agg, criteria=_CRITERIA, modes=["CLEAN", "DIFFUSE"],
+        path=str(tmp_path / "parallel.png"),
+    )
+    assert os.path.exists(pc)

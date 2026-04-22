@@ -58,13 +58,20 @@ class Phase5Config:
 
 @dataclass(frozen=True)
 class Phase8Config:
-    """Criterion-order permutation re-extract."""
+    """Criterion-order permutation re-extract.
+
+    ``criterion_orders`` holds one or more permutations to iterate over in a
+    single CLI invocation. Each order produces per-mode parquets named
+    ``<mode>__<order_tag>.parquet``.
+    """
     artifact_path: str
     data_dir: str
     modes: List[str]
     output_dir: str
-    # Ordered criterion names e.g. ["consistency", "coherence", "relevance", "fluency"].
-    criterion_order: List[str]
+    # One or more permutations, e.g.:
+    #   [["consistency", "coherence", "relevance", "fluency"],
+    #    ["relevance", "consistency", "fluency", "coherence"]]
+    criterion_orders: List[List[str]]
     model_id: str = "Qwen/Qwen3-8B"
     n_samples: int = 100
     dtype: Literal["float16", "bfloat16", "float32"] = "bfloat16"

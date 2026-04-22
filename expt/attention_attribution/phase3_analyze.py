@@ -27,9 +27,14 @@ from expt.attention_attribution.phase3.metrics import (
 from expt.attention_attribution.phase3.plots import (
     save_leakage_by_layer,
     save_length_vs_mass_scatter,
+    save_parallel_coordinates_plot,
     save_routing_heatmap,
+    save_routing_heatmap_pair,
 )
-from expt.attention_attribution.phase3.routing_matrix import build_routing_matrix
+from expt.attention_attribution.phase3.routing_matrix import (
+    build_density_normalized_routing_matrix,
+    build_routing_matrix,
+)
 
 
 _SAFE_RE = re.compile(r"[^A-Za-z0-9_.-]")
@@ -83,7 +88,7 @@ def main(argv: List[str] | None = None) -> int:
     head_agg_by_mode = {m: aggregate_heads(df, how=cfg.head_agg)
                         for m, df in per_mode.items()}
 
-    # --- 4x4 routing matrix per mode ---
+    # --- 4x4 routing matrix per mode (both mass- and density-normalized) ---
     for m, agg in head_agg_by_mode.items():
         matrix = build_routing_matrix(agg, criteria=_CRITERIA_ORDER)
         matrix_path = os.path.join(cfg.output_dir, f"{_safe(m)}_routing.csv")
@@ -95,7 +100,21 @@ def main(argv: List[str] | None = None) -> int:
         )
         results.setdefault(m, {})["routing_matrix_csv"] = matrix_path
         results[m]["routing_matrix_png"] = heatmap_path
-        # Diagonal mean as a headline number (ideal = 1.0).
+
+        density_matrix = build_density_normalized_routing_matrix(
+            agg, criteria=_CRITERIA_ORDER,
+        )
+        density_csv = os.path.join(cfg.output_dir, f"{_safe(m)}_routing_density.csv")
+        density_matrix.to_csv(density_csv)
+        pair_png = os.path.join(cfg.output_dir, f"{_safe(m)}_routing_pair.png")
+        save_routing_heatmap_pair(
+            matrix, density_matrix, mode=m, path=pair_png, dpi=cfg.figure_dpi,
+        )
+        results[m]["routing_matrix_density_csv"] = density_csv
+        results[m]["routing_matrix_pair_png"] = pair_png
+
+        # Diagonal means as headline numbers (ideal = 1.0 for mass; = 0.25
+        # for density under pure per-token uniformity).
         try:
             diag = float(
                 sum(matrix.loc[c, c] for c in _CRITERIA_ORDER
@@ -104,7 +123,17 @@ def main(argv: List[str] | None = None) -> int:
         except (ValueError, KeyError):
             diag = None
         results[m]["diagonal_mean"] = diag
-        print(f"[{m}] routing saved ({heatmap_path}); mean diagonal = {diag}")
+        try:
+            diag_density = float(
+                sum(density_matrix.loc[c, c] for c in _CRITERIA_ORDER
+                    if c in density_matrix.index and c in density_matrix.columns)
+                / len(_CRITERIA_ORDER)
+            )
+        except (ValueError, KeyError):
+            diag_density = None
+        results[m]["diagonal_mean_density"] = diag_density
+        print(f"[{m}] routing saved ({heatmap_path}); "
+              f"mass diag = {diag}, density diag = {diag_density}")
 
     # --- leakage per (mode, target, layer), plot per mode ---
     combined_leakage: List[pd.DataFrame] = []
@@ -149,7 +178,14 @@ def main(argv: List[str] | None = None) -> int:
         combined_raw, criteria=_CRITERIA_ORDER, modes=cfg.modes,
         path=scatter_path, dpi=cfg.figure_dpi,
     )
+    # --- parallel coordinates across (length, mass, density, self-diagonal) ---
+    pc_path = os.path.join(cfg.output_dir, "parallel_coordinates.png")
+    save_parallel_coordinates_plot(
+        combined_raw, criteria=_CRITERIA_ORDER, modes=cfg.modes,
+        path=pc_path, dpi=cfg.figure_dpi,
+    )
     results["_meta"] = {"length_vs_mass_png": scatter_path,
+                        "parallel_coordinates_png": pc_path,
                         "head_agg": cfg.head_agg, "modes": list(cfg.modes)}
 
     with open(os.path.join(cfg.output_dir, "results.json"), "w") as f:

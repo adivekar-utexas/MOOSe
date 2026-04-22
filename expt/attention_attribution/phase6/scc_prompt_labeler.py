@@ -88,9 +88,30 @@ def build_scc_gradient_spans(
     # Locate per-task feedback sections within the objective body.
     matches = list(_FEEDBACK_HEADER_RE.finditer(obj_body))
     if not matches:
-        raise SCCGradientStructureError(
-            "No 'Feedback for <task>:' headers found in <OBJECTIVE_FUNCTION>."
-        )
+        # Per-task gradient format: no "Feedback for X:" headers — the entire
+        # objective body is a single feedback blob (from _build_textgrad_gradient_prompt).
+        # Fall back: emit one coarse span covering the whole objective body.
+        spans: List[Span] = []
+        spans.append(Span(name="preamble", char_start=0, char_end=obj_open_idx))
+        spans.append(Span(
+            name="objective_open",
+            char_start=obj_open_idx, char_end=obj_body_start,
+        ))
+        if obj_body_start < obj_close_idx:
+            spans.append(Span(
+                name="feedback:all_tasks",
+                char_start=obj_body_start, char_end=obj_close_idx,
+            ))
+        tail_close = obj_close_idx + len(_OBJ_CLOSE)
+        spans.append(Span(
+            name="objective_close",
+            char_start=obj_close_idx, char_end=tail_close,
+        ))
+        if tail_close < len(text):
+            spans.append(Span(name="tail", char_start=tail_close, char_end=len(text)))
+        _assert_char_tile(text, spans)
+        return text, spans
+
     task_set = set(tasks)
     found_tasks = {m.group(1) for m in matches}
     missing = task_set - found_tasks
@@ -100,8 +121,8 @@ def build_scc_gradient_spans(
             f"Found: {sorted(found_tasks)!r}."
         )
 
-    # Build spans in order.
-    spans: List[Span] = []
+    # Build spans in order (combined-gradient format with per-task headers).
+    spans = []
 
     # 1) Preamble: everything before <OBJECTIVE_FUNCTION>.
     spans.append(Span(

@@ -39,7 +39,11 @@ def _parse_args(argv: List[str]) -> Phase1Config:
     p.add_argument("--output-dir", type=str, required=True)
     p.add_argument("--api-key-env", type=str, default="OPENROUTER_API_KEY")
     p.add_argument("--seed", type=int, default=42)
-    p.add_argument("--validation-metric", type=str, default="accuracy")
+    p.add_argument("--validation-metric", type=str, default="none",
+                   help="TextGrad validation-gate metric. 'none' disables "
+                        "the gate (default — the attention-attribution "
+                        "experiment runs without validation gating so that "
+                        "optimization trajectories aren't filtered).")
     p.add_argument("--validation-gate-samples", type=int, default=50)
     p.add_argument("--loss-batch-size", type=int, default=1)
     p.add_argument("--gradient-batch-size", type=int, default=1)
