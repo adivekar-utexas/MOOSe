@@ -43,6 +43,11 @@ class SpanReducer:
                                               device=span_membership.device)
         self._handles: List[Any] = []
         self._side_channel: Dict[int, Any] = {}  # layer_idx -> captured weights
+        # Multi-GPU support: when the model is sharded via device_map="auto",
+        # different layers may live on different devices. Cache the score
+        # index and membership matrix per-device so the reduction matmul can
+        # run on whichever GPU the attention tensor landed on.
+        self._device_cache: Dict[Any, Dict[str, Any]] = {}
 
     # ----- Attention capture: monkey-patch decoder-layer forward -----------
 
@@ -104,18 +109,39 @@ class SpanReducer:
 
     # ----- Per-layer reduction --------------------------------------------
 
+    def _get_cache_for(self, device):
+        """Return (or lazily create) device-local copies of score_idx / membership.
+
+        When the model is sharded across GPUs, each layer's attention tensor
+        lives on that layer's device. We cache the tiny (4 longs) score index
+        and the small (S, T float32) membership matrix per-device so the
+        matmul stays on-device without cross-GPU copies of the big attention
+        tensor.
+        """
+        key = str(device)
+        cached = self._device_cache.get(key)
+        if cached is None:
+            cached = {
+                "score_idx": self._score_idx_tensor.to(device, non_blocking=True),
+                "membership": self.span_membership.to(device, non_blocking=True),
+            }
+            self._device_cache[key] = cached
+        return cached
+
     def _capture_and_reduce(self, layer_idx: int, attn_weights) -> None:
         """Receive (1, H, T, T) weights; reduce and release."""
         torch = self._torch
         with torch.no_grad():
-            # attn_weights: (batch=1, num_heads, T, T)
+            # attn_weights: (batch=1, num_heads, T, T). When the model is
+            # sharded, this tensor is on whichever device owns this layer.
+            cache = self._get_cache_for(attn_weights.device)
             # Slice rows at score positions: (1, H, |scores|, T)
-            rows = attn_weights.index_select(dim=2, index=self._score_idx_tensor)
+            rows = attn_weights.index_select(dim=2, index=cache["score_idx"])
             # Reduce to (1, H, |scores|, S) by matmul with span_membership^T
             # span_membership: (S, T); membership^T: (T, S)
             # rows: (1, H, |scores|, T)
             # result: (1, H, |scores|, S)
-            reduced = rows.float() @ self.span_membership.float().T
+            reduced = rows.float() @ cache["membership"].float().T
             reduced_cpu = reduced[0].detach().to("cpu")
             self.output_buffer[layer_idx].copy_(reduced_cpu)
         # Release the captured tensor ASAP. Python will GC once references drop,

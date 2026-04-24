@@ -105,3 +105,41 @@ def select_best_step(
         if s.score > best.score or (s.score == best.score and s.step > best.step):
             best = s
     return best
+
+
+def select_step(
+    run_dir: str, tasks: List[str], step: int
+) -> StepScore:
+    """Return the StepScore for a specific step number.
+
+    The returned ``score`` is the task-averaged Spearman at that step — not
+    the best-step score. Useful when you want to inspect a specific step's
+    prompt (e.g. the final optimization step) regardless of whether it was
+    the optimization winner.
+
+    Raises FileNotFoundError when the requested step has no eval parquet.
+    """
+    path = os.path.join(run_dir, f"eval_step_{step}.parquet")
+    if not os.path.exists(path):
+        raise FileNotFoundError(
+            f"No eval_step_{step}.parquet under {run_dir!r}. "
+            f"Available steps: {sorted(s.step for s in score_all_steps(run_dir, tasks))}"
+        )
+    return StepScore(step=step, score=score_step_file(path, tasks), path=path)
+
+
+def select_last_step(
+    run_dir: str, tasks: List[str]
+) -> StepScore:
+    """Return the StepScore for the highest step number present.
+
+    The score reflects the final step's task-averaged Spearman, regardless
+    of whether that step was the optimization winner.
+    """
+    scores = score_all_steps(run_dir, tasks)
+    if not scores:
+        raise FileNotFoundError(
+            f"No eval_step_*.parquet files found under {run_dir!r}"
+        )
+    # score_all_steps returns ascending-by-step, so the last entry is the max.
+    return scores[-1]

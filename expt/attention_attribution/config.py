@@ -49,6 +49,10 @@ class Phase2Config:
     seed: int = 42
     # Safety cap on prompt length in tokens; extraction aborts if exceeded.
     max_prompt_tokens: int = 6000
+    # Multi-GPU sharding. "single" = everything on `device`; "auto" = let
+    # transformers split across all visible GPUs (useful when single-GPU
+    # memory is tight for long-prompt modes like SSS).
+    device_map: Literal["single", "auto"] = "single"
 
 
 @dataclass(frozen=True)

@@ -173,6 +173,12 @@ def _parse_args(argv: List[str]) -> argparse.Namespace:
     p.add_argument("--dry-run", action="store_true", default=False,
                    help="Print the planned (mode|criterion) -> run_dir mapping "
                         "and exit without writing.")
+    p.add_argument("--step", default="best",
+                   help="Which step to extract the optimized instruction from. "
+                        "Options: 'best' (default — highest task-averaged "
+                        "Spearman), 'last' (highest-numbered eval step), or "
+                        "an integer step number (e.g. 12). The chosen step is "
+                        "applied uniformly to all modes and criteria.")
     return p.parse_args(argv)
 
 
@@ -286,6 +292,19 @@ def main(argv: List[str] | None = None) -> int:
             for c in _CRITERIA if c in crit_to_dir
         }
 
+    # Parse the step selector. Accept "best", "last", or an integer.
+    step_policy: Any
+    if args.step in ("best", "last"):
+        step_policy = args.step
+    else:
+        try:
+            step_policy = int(args.step)
+        except ValueError:
+            raise SystemExit(
+                f"--step must be 'best', 'last', or an integer; got {args.step!r}"
+            )
+    print(f"\nStep-selection policy: {step_policy!r}")
+
     os.makedirs(args.output_dir, exist_ok=True)
     out_path = os.path.join(args.output_dir, "optimized_prompts.json")
     written = write_optimized_prompts(
@@ -295,6 +314,7 @@ def main(argv: List[str] | None = None) -> int:
         dataset_for_full_prompt=full_dataset,
         llm_family=args.llm_family,
         local_model_id=args.local_model_id,
+        step_policy=step_policy,
     )
     print(f"\nWrote {written}")
     print(

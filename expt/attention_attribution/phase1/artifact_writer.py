@@ -27,7 +27,34 @@ from prompt_moo.data_structures import Task
 from expt.attention_attribution.phase1.best_step_selector import (
     StepScore,
     select_best_step,
+    select_last_step,
+    select_step,
 )
+
+
+# Step-selection policy: either a string in {"best", "last"} or an integer.
+StepPolicy = object  # documented below via docstring; kept loose for simplicity.
+
+
+def _resolve_step(
+    *, run_dir: str, task_names: List[str], policy: Any
+) -> StepScore:
+    """Pick the run's step via ``policy``.
+
+    policy values:
+      "best"           — highest task-averaged Spearman (default, back-compat).
+      "last"           — highest-numbered eval_step_N.parquet.
+      an int N         — exactly step N (must exist).
+    """
+    if policy == "best" or policy is None:
+        return select_best_step(run_dir, task_names)
+    if policy == "last":
+        return select_last_step(run_dir, task_names)
+    if isinstance(policy, int):
+        return select_step(run_dir, task_names, step=policy)
+    raise ValueError(
+        f"Unknown step policy {policy!r}. Expected 'best', 'last', or an int."
+    )
 
 
 def _load_step_row(run_dir: str, step: int) -> Optional[pd.Series]:
@@ -99,37 +126,45 @@ def _build_skeleton(*, dataset: Dataset, tasks: List[Task]) -> str:
 
 
 def _entry_for_multitask_run(
-    *, run_dir: str, dataset: Dataset
+    *, run_dir: str, dataset: Dataset, step_policy: Any = "best"
 ) -> Dict[str, Any]:
     task_names = [t.task_name for t in dataset.tasks]
-    best: StepScore = select_best_step(run_dir, task_names)
-    if best.step == 0:
+    chosen: StepScore = _resolve_step(
+        run_dir=run_dir, task_names=task_names, policy=step_policy,
+    )
+    if chosen.step == 0:
         instructions = _default_instructions(dataset)
     else:
         instructions = _extract_new_instruction(
-            run_dir=run_dir, step=best.step, task_names=task_names, dataset=dataset
+            run_dir=run_dir, step=chosen.step,
+            task_names=task_names, dataset=dataset,
         )
     return {
         "kind": "multi_task",
         "skeleton": _build_skeleton(dataset=dataset, tasks=list(dataset.tasks)),
         "instructions": instructions,
-        "best_step": best.step,
-        "spearman": best.score,
+        "best_step": chosen.step,
+        "spearman": chosen.score,
+        "step_policy": str(step_policy),
         "source_run_dir": os.path.abspath(run_dir),
     }
 
 
 def _entry_for_single_task_run(
-    *, run_dir: str, dataset: Dataset, task: Task
+    *, run_dir: str, dataset: Dataset, task: Task,
+    step_policy: Any = "best",
 ) -> Dict[str, Any]:
     """For one single-task run (fluency alone, etc.)."""
     task_names = [task.task_name]
-    best: StepScore = select_best_step(run_dir, task_names)
-    if best.step == 0:
+    chosen: StepScore = _resolve_step(
+        run_dir=run_dir, task_names=task_names, policy=step_policy,
+    )
+    if chosen.step == 0:
         instruction = task.task_instruction
     else:
         instructions = _extract_new_instruction(
-            run_dir=run_dir, step=best.step, task_names=task_names, dataset=dataset
+            run_dir=run_dir, step=chosen.step,
+            task_names=task_names, dataset=dataset,
         )
         instruction = instructions[task.task_name]
     return {
@@ -139,8 +174,9 @@ def _entry_for_single_task_run(
         # instructions. We still record it for audit.
         "skeleton": _build_skeleton(dataset=dataset, tasks=[task]),
         "instruction": instruction,
-        "best_step": best.step,
-        "spearman": best.score,
+        "best_step": chosen.step,
+        "spearman": chosen.score,
+        "step_policy": str(step_policy),
         "source_run_dir": os.path.abspath(run_dir),
     }
 
@@ -153,6 +189,7 @@ def write_optimized_prompts(
     dataset_for_full_prompt: Dataset,
     llm_family: str,
     local_model_id: str,
+    step_policy: Any = "best",
 ) -> str:
     """Emit optimized_prompts.json.
 
@@ -184,10 +221,13 @@ def write_optimized_prompts(
         "modes": {},
     }
 
+    artifact["step_policy"] = str(step_policy)
+
     # multi-task modes
     for mode_name, spec in multitask_runs.items():
         entry = _entry_for_multitask_run(
-            run_dir=spec["run_dir"], dataset=spec["dataset"]
+            run_dir=spec["run_dir"], dataset=spec["dataset"],
+            step_policy=step_policy,
         )
         artifact["modes"][mode_name] = entry
 
@@ -196,7 +236,8 @@ def write_optimized_prompts(
         per_task: Dict[str, Any] = {}
         for criterion, spec in single_task_runs.items():
             per_task[criterion] = _entry_for_single_task_run(
-                run_dir=spec["run_dir"], dataset=spec["dataset"], task=spec["task"]
+                run_dir=spec["run_dir"], dataset=spec["dataset"],
+                task=spec["task"], step_policy=step_policy,
             )
         # Also record the multi-task skeleton Phase 2 will reassemble.
         artifact["modes"]["SINGLE_TASK"] = {

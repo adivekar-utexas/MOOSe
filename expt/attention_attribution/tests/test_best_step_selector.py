@@ -10,6 +10,8 @@ import pytest
 
 from expt.attention_attribution.phase1.best_step_selector import (
     select_best_step,
+    select_last_step,
+    select_step,
     score_step_file,
     score_all_steps,
 )
@@ -92,3 +94,38 @@ def test_score_all_steps_sorted(tmp_path):
         _write_eval(str(tmp_path), step, [1, 2, 3], [1, 2, 3])
     scores = score_all_steps(str(tmp_path), ["fluency"])
     assert [s.step for s in scores] == [0, 2, 5, 7]
+
+
+def test_select_step_returns_requested_step(tmp_path):
+    # Step 0 is anti-correlated; step 12 is perfect; we want step 12 regardless
+    # of score ranking to simulate "give me the final step".
+    _write_eval(str(tmp_path), 0,  [5, 4, 3, 2, 1], [1, 2, 3, 4, 5])  # rho=-1
+    _write_eval(str(tmp_path), 5,  [1, 2, 3, 4, 5], [1, 2, 3, 4, 5])  # rho=+1 (best)
+    _write_eval(str(tmp_path), 12, [3, 3, 3, 3, 3], [1, 2, 3, 4, 5])  # rho=nan -> -inf
+    chosen = select_step(str(tmp_path), ["fluency"], step=12)
+    assert chosen.step == 12
+    # The chosen step's score is honestly -inf (constant prediction) — we do
+    # NOT return the best score; we return the actual score for that step.
+    assert chosen.score == float("-inf")
+
+
+def test_select_step_raises_on_missing_step(tmp_path):
+    _write_eval(str(tmp_path), 0, [1, 2, 3], [1, 2, 3])
+    with pytest.raises(FileNotFoundError):
+        select_step(str(tmp_path), ["fluency"], step=42)
+
+
+def test_select_last_step_returns_highest_numbered(tmp_path):
+    for step in [0, 3, 7, 12, 9]:
+        _write_eval(str(tmp_path), step, [1, 2, 3], [1, 2, 3])
+    chosen = select_last_step(str(tmp_path), ["fluency"])
+    assert chosen.step == 12
+
+
+def test_select_last_step_decouples_from_score(tmp_path):
+    # Step 0 is a perfect fit; step 12 is worst. We still pick 12.
+    _write_eval(str(tmp_path), 0,  [1, 2, 3, 4, 5], [1, 2, 3, 4, 5])
+    _write_eval(str(tmp_path), 12, [5, 4, 3, 2, 1], [1, 2, 3, 4, 5])
+    chosen = select_last_step(str(tmp_path), ["fluency"])
+    assert chosen.step == 12
+    assert chosen.score == pytest.approx(-1.0, abs=1e-6)

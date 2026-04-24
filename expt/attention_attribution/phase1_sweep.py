@@ -77,6 +77,7 @@ _LOCAL_MODEL_ID_BY_FAMILY = {
     "qwen3": "Qwen/Qwen3-8B",
     "qwen3.5": "Qwen/Qwen2.5-9B-Instruct",
     "llama3.1": "meta-llama/Llama-3.1-8B-Instruct",
+    "bedrock_llama3.1": "meta-llama/Llama-3.1-8B-Instruct",
 }
 
 

@@ -40,6 +40,13 @@ def _parse_args(argv: List[str]) -> Phase2Config:
                    help="'all' or comma-separated head indices")
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--max-prompt-tokens", type=int, default=6000)
+    p.add_argument("--device-map", default="single", choices=["single", "auto"],
+                   help="'single' (default) places the whole model on --device. "
+                        "'auto' shards across all visible GPUs via HuggingFace "
+                        "accelerate — useful when single-GPU memory is tight, "
+                        "e.g. for SSS with long instructions at T>=10000. "
+                        "With 'auto', keep --device as cuda:0 (the input "
+                        "embedding device).")
     args = p.parse_args(argv)
     modes = [m.strip() for m in args.modes.split(",") if m.strip()]
     layers = None if args.layers == "all" else [int(x) for x in args.layers.split(",")]
@@ -57,14 +64,8 @@ def _parse_args(argv: List[str]) -> Phase2Config:
         heads=heads,
         seed=args.seed,
         max_prompt_tokens=args.max_prompt_tokens,
+        device_map=args.device_map,
     )
-
-
-_DTYPES = {
-    "float16": "float16",
-    "bfloat16": "bfloat16",
-    "float32": "float32",
-}
 
 
 def main(argv: List[str] | None = None) -> int:
@@ -83,8 +84,9 @@ def main(argv: List[str] | None = None) -> int:
     )
 
     # Now the heavy imports.
-    import torch
-    from transformers import AutoModelForCausalLM, AutoTokenizer
+    from expt.attention_attribution.phase_shared.model_loader import (
+        load_qwen3_eager,
+    )
 
     with open(cfg.artifact_path) as f:
         artifact = json.load(f)
@@ -99,21 +101,21 @@ def main(argv: List[str] | None = None) -> int:
     test_df = test_df.sample(frac=1, random_state=cfg.seed).reset_index(drop=True)
     test_df = test_df.head(cfg.n_test_samples)
 
-    print(f"Loading tokenizer {cfg.model_id} ...")
-    tokenizer = AutoTokenizer.from_pretrained(cfg.model_id, use_fast=True)
-
-    print(f"Loading model {cfg.model_id} (dtype={cfg.dtype}, device={cfg.device}) ...")
-    dtype = getattr(torch, _DTYPES[cfg.dtype])
-    model = AutoModelForCausalLM.from_pretrained(
-        cfg.model_id,
-        torch_dtype=dtype,
-        attn_implementation="eager",
-        device_map={"": cfg.device},
-        low_cpu_mem_usage=True,
+    effective_device_map = None if cfg.device_map == "auto" else {"": cfg.device}
+    if cfg.device_map == "auto":
+        print(f"Loading model {cfg.model_id} with device_map='auto' "
+              f"(sharding across all visible GPUs)...")
+    else:
+        print(f"Loading model {cfg.model_id} "
+              f"(dtype={cfg.dtype}, device={cfg.device}) ...")
+    model, tokenizer = load_qwen3_eager(
+        cfg.model_id, dtype=cfg.dtype, device=cfg.device,
+        device_map=("auto" if cfg.device_map == "auto" else None),
     )
-    model.eval()
     print(f"Model loaded. Config: L={model.config.num_hidden_layers} "
           f"H={model.config.num_attention_heads}")
+    if cfg.device_map == "auto" and hasattr(model, "hf_device_map"):
+        print(f"Device map: {model.hf_device_map}")
 
     os.makedirs(cfg.output_dir, exist_ok=True)
 

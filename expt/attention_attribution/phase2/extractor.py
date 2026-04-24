@@ -110,6 +110,13 @@ def extract_sample(
     with reducer.install(model), torch.no_grad():
         _ = model(input_ids=input_ids_tensor, attention_mask=attn_mask, use_cache=False)
 
+    # Proactively release cached memory from this sample's forward pass —
+    # prevents fragmentation-driven OOMs when prompt lengths vary widely
+    # across samples (e.g. SSS with long source texts).
+    del input_ids_tensor, attn_mask
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
     # Assemble long-format rows.
     layers_to_report = list(range(n_layers)) if layer_subset is None else list(layer_subset)
     heads_to_report = list(range(n_heads)) if head_subset is None else list(head_subset)

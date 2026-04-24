@@ -168,6 +168,17 @@ LLM_CONFIGS = {
         "reasoning": False,
         "provider_order": {},
     },
+    "bedrock_llama3.1": {
+        # task  → Llama 3.1 8B Instruct  (also loaded locally at Phase 2 for
+        #                                  attention extraction)
+        # other → Llama 3.1 70B Instruct (gradient / optimizer / loss)
+        # Both served via AWS Bedrock cross-region inference profiles (us.*).
+        # Local HF weights for Phase 2+: meta-llama/Llama-3.1-8B-Instruct.
+        "task_model": "bedrock/us.meta.llama3-1-8b-instruct-v1:0",
+        "other_model": "bedrock/us.meta.llama3-1-70b-instruct-v1:0",
+        "reasoning": False,
+        "provider_order": {},
+    },
 }
 
 REASONING_EXTRA_TOKENS = 2000
