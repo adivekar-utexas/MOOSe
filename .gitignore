@@ -11,3 +11,6 @@ outputs/
 tests/e2e_outputs/*
 Results_attn_attri/
 attention_attribution_exp.md
+mine
+attention_routing_experimental_design.md
+When-Gradients-Collide-Data/

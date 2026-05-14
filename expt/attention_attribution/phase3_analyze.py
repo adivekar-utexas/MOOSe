@@ -63,7 +63,18 @@ def _parse_args(argv: List[str]) -> Phase3Config:
     )
 
 
-_CRITERIA_ORDER = ["fluency", "relevance", "coherence", "consistency"]
+def _derive_criteria(per_mode: Dict[str, pd.DataFrame]) -> List[str]:
+    """Derive the criterion ordering from the parquets.
+
+    Preserves order of first appearance in the `target_criterion` column of
+    the first mode's parquet. Works for any dataset (SummEval=4, WildGuard=3).
+    """
+    df = next(iter(per_mode.values()))
+    seen: List[str] = []
+    for c in df["target_criterion"]:
+        if c not in seen:
+            seen.append(c)
+    return seen
 
 
 def _load_mode_parquet(phase2_dir: str, mode: str) -> pd.DataFrame:
@@ -82,6 +93,9 @@ def main(argv: List[str] | None = None) -> int:
         per_mode[m] = _load_mode_parquet(cfg.phase2_dir, m)
         print(f"{m}: {len(per_mode[m])} rows")
 
+    criteria_order = _derive_criteria(per_mode)
+    print(f"Criteria order: {criteria_order}")
+
     results: Dict[str, Dict] = {}
 
     # --- head-aggregate each mode once; reuse for matrix, leakage, entropy ---
@@ -90,7 +104,7 @@ def main(argv: List[str] | None = None) -> int:
 
     # --- 4x4 routing matrix per mode (both mass- and density-normalized) ---
     for m, agg in head_agg_by_mode.items():
-        matrix = build_routing_matrix(agg, criteria=_CRITERIA_ORDER)
+        matrix = build_routing_matrix(agg, criteria=criteria_order)
         matrix_path = os.path.join(cfg.output_dir, f"{_safe(m)}_routing.csv")
         matrix.to_csv(matrix_path)
         heatmap_path = os.path.join(cfg.output_dir, f"{_safe(m)}_routing.png")
@@ -102,7 +116,7 @@ def main(argv: List[str] | None = None) -> int:
         results[m]["routing_matrix_png"] = heatmap_path
 
         density_matrix = build_density_normalized_routing_matrix(
-            agg, criteria=_CRITERIA_ORDER,
+            agg, criteria=criteria_order,
         )
         density_csv = os.path.join(cfg.output_dir, f"{_safe(m)}_routing_density.csv")
         density_matrix.to_csv(density_csv)
@@ -117,17 +131,17 @@ def main(argv: List[str] | None = None) -> int:
         # for density under pure per-token uniformity).
         try:
             diag = float(
-                sum(matrix.loc[c, c] for c in _CRITERIA_ORDER
-                    if c in matrix.index and c in matrix.columns) / len(_CRITERIA_ORDER)
+                sum(matrix.loc[c, c] for c in criteria_order
+                    if c in matrix.index and c in matrix.columns) / len(criteria_order)
             )
         except (ValueError, KeyError):
             diag = None
         results[m]["diagonal_mean"] = diag
         try:
             diag_density = float(
-                sum(density_matrix.loc[c, c] for c in _CRITERIA_ORDER
+                sum(density_matrix.loc[c, c] for c in criteria_order
                     if c in density_matrix.index and c in density_matrix.columns)
-                / len(_CRITERIA_ORDER)
+                / len(criteria_order)
             )
         except (ValueError, KeyError):
             diag_density = None
@@ -140,11 +154,11 @@ def main(argv: List[str] | None = None) -> int:
     for m, agg in head_agg_by_mode.items():
         # drop span_n_tokens for leakage/entropy (not needed) — metrics
         # functions tolerate it anyway.
-        lk = compute_leakage(agg, criteria=_CRITERIA_ORDER)
+        lk = compute_leakage(agg, criteria=criteria_order)
         combined_leakage.append(lk)
         plot_path = os.path.join(cfg.output_dir, f"{_safe(m)}_leakage_by_layer.png")
         save_leakage_by_layer(
-            lk, criteria=_CRITERIA_ORDER, mode=m, path=plot_path,
+            lk, criteria=criteria_order, mode=m, path=plot_path,
             dpi=cfg.figure_dpi,
         )
         results.setdefault(m, {})["leakage_plot"] = plot_path
@@ -160,7 +174,7 @@ def main(argv: List[str] | None = None) -> int:
     # --- entropy table ---
     entropies = []
     for m, agg in head_agg_by_mode.items():
-        e = compute_entropy(agg, criteria=_CRITERIA_ORDER)
+        e = compute_entropy(agg, criteria=criteria_order)
         entropies.append(e)
         mean_ent = float(e["entropy"].dropna().mean()) if len(e) else None
         results.setdefault(m, {})["mean_entropy_bits"] = mean_ent
@@ -175,13 +189,13 @@ def main(argv: List[str] | None = None) -> int:
                              ignore_index=True)
     scatter_path = os.path.join(cfg.output_dir, "length_vs_mass.png")
     save_length_vs_mass_scatter(
-        combined_raw, criteria=_CRITERIA_ORDER, modes=cfg.modes,
+        combined_raw, criteria=criteria_order, modes=cfg.modes,
         path=scatter_path, dpi=cfg.figure_dpi,
     )
     # --- parallel coordinates across (length, mass, density, self-diagonal) ---
     pc_path = os.path.join(cfg.output_dir, "parallel_coordinates.png")
     save_parallel_coordinates_plot(
-        combined_raw, criteria=_CRITERIA_ORDER, modes=cfg.modes,
+        combined_raw, criteria=criteria_order, modes=cfg.modes,
         path=pc_path, dpi=cfg.figure_dpi,
     )
     results["_meta"] = {"length_vs_mass_png": scatter_path,

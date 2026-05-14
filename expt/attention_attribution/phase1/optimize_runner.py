@@ -27,19 +27,14 @@ class RunSlot:
 
 
 def _build_single_metric_dataset(criterion: str, full_dataset: Any) -> Any:
-    """Mirror the pattern in expt/Runner-SingleMetric.ipynb cell 12.
+    """Construct a single-criterion subclass of the dataset with one task.
 
-    We also override task_output_specs and task_losses (the notebook didn't —
-    but both are needed for the full TextGrad pipeline to pick the right
-    metric / num_classes)."""
-    from dataset import SummEval  # noqa: E501 — dynamic, present in expt/
-
-    if not isinstance(full_dataset, SummEval):
-        raise NotImplementedError(
-            f"Single-task decomposition currently supports only SummEval. "
-            f"Got {type(full_dataset).__name__}. Extend this function to "
-            f"handle other datasets by generalizing the task/spec lookup."
-        )
+    Generalized from the SummEval-only original (Runner-SingleMetric.ipynb
+    cell 12 pattern) to any Dataset subclass that exposes the standard
+    ClassVars: tasks, task_output_specs, task_output_formats, task_losses.
+    Used for SINGLE_TASK runs on SummEval (4 criteria), WildGuard (3), etc.
+    """
+    base_cls = type(full_dataset)
     task_lookup = {t.task_name: t for t in full_dataset.tasks}
     if criterion not in task_lookup:
         raise ValueError(
@@ -50,7 +45,7 @@ def _build_single_metric_dataset(criterion: str, full_dataset: Any) -> Any:
     class_name = f"{full_dataset.dataset_name}_{criterion.capitalize()}"
     cls = type(
         class_name,
-        (SummEval,),
+        (base_cls,),
         {
             "dataset_name": full_dataset.dataset_name,   # reuse existing parquet files
             "tasks": [task],

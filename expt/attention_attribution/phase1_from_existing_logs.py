@@ -38,7 +38,20 @@ import sys
 from typing import Any, Dict, List, Optional, Tuple
 
 
-_CRITERIA = ("fluency", "relevance", "coherence", "consistency")
+def _criteria_for_dataset(dataset_name: str) -> Tuple[str, ...]:
+    """Read the criterion list from the Dataset subclass's `tasks` ClassVar.
+
+    Doesn't load data — only inspects the class. Works for SummEval (4),
+    WildGuard (3), BRIGHTER (5), and any other registered Dataset subclass.
+    """
+    import dataset as _dataset_module  # noqa: F401  — registers all classes
+    cls = getattr(_dataset_module, dataset_name, None)
+    if cls is None:
+        raise ValueError(
+            f"Dataset class {dataset_name!r} not found in expt/dataset.py. "
+            f"Available: {[n for n in dir(_dataset_module) if n[0].isupper()]}"
+        )
+    return tuple(t.task_name for t in cls.tasks)
 
 
 def _default_multitask_pattern() -> re.Pattern:
@@ -67,6 +80,7 @@ def _scan_logs_root(
     gate: Optional[str],
     multitask_re: re.Pattern,
     single_task_re: re.Pattern,
+    criteria: Tuple[str, ...],
 ) -> Tuple[Dict[str, str], Dict[str, str], List[str]]:
     """Scan logs_root; return (mode→run_path, criterion→run_path, warnings).
 
@@ -115,10 +129,10 @@ def _scan_logs_root(
             if gate is not None and m.group("gate") != gate:
                 continue
             crit = m.group("criterion")
-            if crit not in _CRITERIA:
+            if crit not in criteria:
                 warnings.append(
                     f"unknown criterion {crit!r} in {entry}; expected one of "
-                    f"{_CRITERIA}. Skipping."
+                    f"{criteria}. Skipping."
                 )
                 continue
             inner = os.path.join(folder, "run")
@@ -182,7 +196,9 @@ def _parse_args(argv: List[str]) -> argparse.Namespace:
     return p.parse_args(argv)
 
 
-def _build_datasets_for_single_task(full_dataset: Any) -> Dict[str, Any]:
+def _build_datasets_for_single_task(
+    full_dataset: Any, criteria: Tuple[str, ...]
+) -> Dict[str, Any]:
     """Build per-criterion dynamically-subclassed Dataset instances.
 
     Mirrors the pattern phase1.optimize_runner uses for SINGLE_TASK runs. The
@@ -192,7 +208,7 @@ def _build_datasets_for_single_task(full_dataset: Any) -> Dict[str, Any]:
     cls = type(full_dataset)
     task_lookup = {t.task_name: t for t in full_dataset.tasks}
     per_crit = {}
-    for crit in _CRITERIA:
+    for crit in criteria:
         if crit not in task_lookup:
             continue
         subcls = type(
@@ -226,6 +242,8 @@ def main(argv: List[str] | None = None) -> int:
     single_task_re = _default_single_task_pattern()
 
     requested_modes = [m.strip() for m in args.modes.split(",") if m.strip()]
+    criteria = _criteria_for_dataset(args.dataset)
+    print(f"Dataset={args.dataset!r}, criteria={criteria}")
 
     print(f"Scanning {args.logs_root!r} for run_id={args.run_id!r}, "
           f"gate={args.gate!r}, dataset={args.dataset!r}")
@@ -233,6 +251,7 @@ def main(argv: List[str] | None = None) -> int:
         logs_root=args.logs_root, dataset_name=args.dataset,
         run_id=args.run_id, gate=args.gate,
         multitask_re=multitask_re, single_task_re=single_task_re,
+        criteria=criteria,
     )
     for w in warnings:
         print(f"  [warn] {w}", file=sys.stderr)
@@ -242,13 +261,13 @@ def main(argv: List[str] | None = None) -> int:
         loc = mode_to_dir.get(m, "<MISSING>")
         print(f"  {m:<5} -> {loc}")
     print("\n--- SINGLE_TASK criteria ---")
-    for c in _CRITERIA:
+    for c in criteria:
         loc = crit_to_dir.get(c, "<MISSING>")
         print(f"  {c:<12} -> {loc}")
 
     missing_modes = [m for m in requested_modes if m not in mode_to_dir]
     missing_crits = (
-        [c for c in _CRITERIA if c not in crit_to_dir]
+        [c for c in criteria if c not in crit_to_dir]
         if args.include_single_task else []
     )
     if (missing_modes or missing_crits) and not args.allow_missing:
@@ -282,14 +301,14 @@ def main(argv: List[str] | None = None) -> int:
 
     single_task_runs: Optional[Dict[str, Dict[str, Any]]] = None
     if args.include_single_task and crit_to_dir:
-        per_crit_ds = _build_datasets_for_single_task(full_dataset)
+        per_crit_ds = _build_datasets_for_single_task(full_dataset, criteria)
         single_task_runs = {
             c: {
                 "run_dir": crit_to_dir[c],
                 "dataset": per_crit_ds[c],
                 "task": task_lookup[c],
             }
-            for c in _CRITERIA if c in crit_to_dir
+            for c in criteria if c in crit_to_dir
         }
 
     # Parse the step selector. Accept "best", "last", or an integer.

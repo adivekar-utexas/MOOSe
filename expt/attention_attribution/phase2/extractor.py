@@ -73,17 +73,31 @@ def extract_sample(
         completion=completion, tasks=tasks, sample=sample,
     )
 
-    # Build span membership matrix on the model's device
+    criteria_order = [t.task_name for t in tasks]
+    score_positions = [positions[c] for c in criteria_order]
+
+    # Build span membership matrix on the model's device.
+    #
+    # Rows 0..K-1 come from the partition spans (skeleton, instr:*, input:*,
+    # ...). Rows K..K+|C|-1 are *virtual* single-token "spans" pinning the
+    # score-token position p_{c'} for each criterion c'. Virtual rows overlap
+    # the `completion` partition row — that is intentional and harmless because
+    # the SpanReducer multiplies; nothing requires `membership` to be a
+    # partition. The resulting `score:<c'>` rows record A^{(l,h)}_{p_c, p_{c'}},
+    # i.e. cross-score attention. By the causal mask this is zero when
+    # p_{c'} > p_c, and equals self-attention when c' == c.
     dev = device
     n_tokens = len(input_ids)
-    span_names = [sp.name for sp in tokened_spans]
+    partition_names = [sp.name for sp in tokened_spans]
+    score_span_names = [f"score:{c}" for c in criteria_order]
+    span_names = partition_names + score_span_names
     n_spans = len(span_names)
+
     membership = torch.zeros((n_spans, n_tokens), dtype=torch.float32, device=dev)
     for s_idx, sp in enumerate(tokened_spans):
         membership[s_idx, sp.tok_start:sp.tok_end] = 1.0
-
-    criteria_order = [t.task_name for t in tasks]
-    score_positions = [positions[c] for c in criteria_order]
+    for c_idx, c in enumerate(criteria_order):
+        membership[len(partition_names) + c_idx, positions[c]] = 1.0
 
     # Determine layer/head counts
     config = getattr(model, "config", None)
@@ -120,7 +134,10 @@ def extract_sample(
     # Assemble long-format rows.
     layers_to_report = list(range(n_layers)) if layer_subset is None else list(layer_subset)
     heads_to_report = list(range(n_heads)) if head_subset is None else list(head_subset)
-    span_n_tokens = [sp.token_count for sp in tokened_spans]
+    span_n_tokens = (
+        [sp.token_count for sp in tokened_spans]
+        + [1] * len(criteria_order)  # one token per virtual score:<c> span
+    )
 
     rows: List[Dict[str, Any]] = []
     for l in layers_to_report:

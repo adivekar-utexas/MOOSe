@@ -193,10 +193,13 @@ def save_parallel_coordinates_plot(
 
     fig, ax = plt.subplots(figsize=(11, 5.5))
     cmap = plt.get_cmap("tab10")
-    criterion_markers = {
-        criteria[i]: marker
-        for i, marker in enumerate(["o", "s", "^", "D"][: len(criteria)])
-    }
+    _MARKERS = ["o", "s", "^", "D", "v", "P", "X", "*", "<", ">", "h", "p"]
+    if len(criteria) > len(_MARKERS):
+        raise ValueError(
+            f"Need at least {len(criteria)} markers for criteria={criteria}; "
+            f"only {len(_MARKERS)} defined. Extend `_MARKERS` in plots.py."
+        )
+    criterion_markers = {c: _MARKERS[i] for i, c in enumerate(criteria)}
 
     for i, mode in enumerate(modes):
         color = cmap(i % 10)

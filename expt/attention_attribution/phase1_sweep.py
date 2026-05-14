@@ -50,8 +50,23 @@ def _parse_args(argv: List[str]) -> Phase1Config:
     p.add_argument("--verbosity", type=int, default=1)
     p.add_argument("--max-retries", type=int, default=2,
                    help="Retry failed runs this many times, halving batch size each attempt")
+    p.add_argument("--step", default="best",
+                   help="Which step's instruction to save in optimized_prompts.json. "
+                        "Options: 'best' (default — highest task-averaged "
+                        "Spearman), 'last' (highest-numbered eval step), or "
+                        "an integer step number (e.g. 12).")
     args = p.parse_args(argv)
     modes = [m.strip() for m in args.modes.split(",") if m.strip()]
+    # Parse the --step flag into a policy: "best", "last", or an int.
+    if args.step in ("best", "last"):
+        step_policy: object = args.step
+    else:
+        try:
+            step_policy = int(args.step)
+        except ValueError:
+            raise SystemExit(
+                f"--step must be 'best', 'last', or an integer; got {args.step!r}"
+            )
     return Phase1Config(
         modes=modes,
         dataset_name=args.dataset,
@@ -69,6 +84,7 @@ def _parse_args(argv: List[str]) -> Phase1Config:
         loss_batch_size=args.loss_batch_size,
         gradient_batch_size=args.gradient_batch_size,
         max_retries=args.max_retries,
+        step_policy=step_policy,
     )
 
 
@@ -172,6 +188,7 @@ def main(argv: List[str] | None = None) -> int:
 
     artifact_path = os.path.join(cfg.output_dir, "optimized_prompts.json")
     local_model_id = _LOCAL_MODEL_ID_BY_FAMILY.get(cfg.llm_family, cfg.llm_family)
+    print(f"Step-selection policy: {cfg.step_policy!r}")
     write_optimized_prompts(
         output_path=artifact_path,
         multitask_runs=multitask_runs,
@@ -179,6 +196,7 @@ def main(argv: List[str] | None = None) -> int:
         dataset_for_full_prompt=full_dataset,
         llm_family=cfg.llm_family,
         local_model_id=local_model_id,
+        step_policy=cfg.step_policy,
     )
     print(f"Wrote artifact: {artifact_path}")
     return 0 if n_errors == 0 else 2

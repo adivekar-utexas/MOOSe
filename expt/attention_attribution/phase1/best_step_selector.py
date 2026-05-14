@@ -143,3 +143,21 @@ def select_last_step(
         )
     # score_all_steps returns ascending-by-step, so the last entry is the max.
     return scores[-1]
+
+
+def select_first_step(
+    run_dir: str, tasks: List[str]
+) -> StepScore:
+    """Return the StepScore for the lowest step number present.
+
+    Useful when the run wrote a baseline (typically eval_step_0.parquet) and
+    you want to inspect it without knowing the exact filename — different
+    runs may begin at different step numbers (e.g. resumed runs).
+    """
+    scores = score_all_steps(run_dir, tasks)
+    if not scores:
+        raise FileNotFoundError(
+            f"No eval_step_*.parquet files found under {run_dir!r}"
+        )
+    # score_all_steps returns ascending-by-step.
+    return scores[0]

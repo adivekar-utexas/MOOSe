@@ -30,6 +30,11 @@ class Phase1Config:
     loss_batch_size: int = 1
     gradient_batch_size: int = 1
     max_retries: int = 2
+    # Which step's prompt to save in optimized_prompts.json.
+    #   "best" — highest task-averaged Spearman (original behavior)
+    #   "last" — highest-numbered eval_step_N.parquet
+    #   an int — exactly that step (e.g. 12 to always take the final step)
+    step_policy: object = "best"
 
 
 @dataclass(frozen=True)
