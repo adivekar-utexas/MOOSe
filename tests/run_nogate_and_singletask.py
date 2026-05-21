@@ -89,7 +89,7 @@ def run_single(
     """
     from dotenv import load_dotenv
     load_dotenv()
-    api_key: str = os.environ["OPENROUTER_API_KEY"]
+    api_key: str = os.environ["OMNIROUTE_API_KEY"]
 
     from runner import (
         create_gradient_llm, create_loss_llm, create_optimizer_llm,

@@ -2,7 +2,7 @@
 End-to-end integration tests with real LLM calls via SlowBurnLLM.
 
 API keys are loaded from .env by conftest.py at session startup.
-Tests are skipped if OPENROUTER_API_KEY is not available.
+Tests are skipped if OMNIROUTE_API_KEY is not available.
 
 These tests verify the full PromptMOO pipeline works end-to-end:
 1. Factory functions create working SlowBurnLLM workers

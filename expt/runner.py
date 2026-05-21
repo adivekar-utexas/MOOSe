@@ -25,6 +25,9 @@ from concurry.core.limit.limit_set import BaseLimitSet
 from morphic import validate
 from morphic.typed import format_exception_msg
 from slowburn import SlowBurnLLM
+from dotenv import load_dotenv
+
+load_dotenv("../_env")
 
 warnings.filterwarnings(
     "ignore", message="coroutine .* was never awaited", category=RuntimeWarning
@@ -63,88 +66,57 @@ def parse_task_response_retry_until(result: str, **context) -> bool:
 
 LLM_CONFIGS = {
     "llama3.1": {
-        "task_model": "openrouter/meta-llama/llama-3.1-8b-instruct",
-        "other_model": "openrouter/meta-llama/llama-3.1-70b-instruct",
+        "task_model": "openai/opencode-go/qwen3.5-9b",
+        "loss_model": "openai/opencode-go/qwen3.5-397b-a17b",
+        "gradient_model": "openai/opencode-go/qwen3.5-397b-a17b",
+        "optimizer_model": "openai/opencode-go/qwen3.5-397b-a17b",
         "reasoning": False,
-        "provider_order": {
-            "openrouter/meta-llama/llama-3.1-8b-instruct": [
-                "novita/fp8",
-                "nebius/fp8",
-                "deepinfra/bf16",
-                "nebius/fast",
-            ],
-            "openrouter/meta-llama/llama-3.1-70b-instruct": [
-                "novita/fp8",
-                "nebius/fp8",
-                "deepinfra/bf16",
-                "nebius/fast",
-            ],
-        },
+        "provider_order": {},
     },
     "qwen3.5": {
-        "task_model": "openrouter/qwen/qwen3.5-9b",
-        "other_model": "openrouter/qwen/qwen3.5-397b-a17b",
+        "task_model": "openai/opencode-go/qwen3.5-9b",
+        "loss_model": "openai/opencode-go/qwen3.5-397b-a17b",
+        "gradient_model": "openai/opencode-go/qwen3.5-397b-a17b",
+        "optimizer_model": "openai/opencode-go/qwen3.5-397b-a17b",
         "reasoning": False,
-        "provider_order": {
-            "openrouter/qwen/qwen3.5-9b": ["venice/fp8", "together"],
-            "openrouter/qwen/qwen3.5-397b-a17b": [
-                "atlas-cloud/fp8",
-                "parasail/fp8",
-                "alibaba",
-                "novita",
-                "together",
-            ],
-        },
+        "provider_order": {},
     },
     "qwen3": {
-        "task_model": "openrouter/qwen/qwen3-8b",
-        "other_model": "openrouter/qwen/qwen3-235b-a22b-2507",
+        "task_model": "openai/opencode-go/qwen3.5-9b",
+        "loss_model": "openai/opencode-go/qwen3.5-397b-a17b",
+        "gradient_model": "openai/opencode-go/qwen3.5-397b-a17b",
+        "optimizer_model": "openai/opencode-go/qwen3.5-397b-a17b",
         "reasoning": False,
-        "provider_order": {
-            "openrouter/qwen/qwen3-8b": ["alibaba", "atlas-cloud/fp8"],
-            "openrouter/qwen/qwen3-235b-a22b-2507": [
-                "google-vertex",
-                "parasail/fp8",
-                "alibaba",
-                "wandb/bf16",
-                "together",
-                "atlas-cloud/fp8",
-                "novita/fp8",
-                "friendli",
-            ],
-        },
+        "provider_order": {},
     },
     "gpt5": {
-        "task_model": "openrouter/openai/gpt-5-nano",
-        "other_model": "openrouter/openai/gpt-5.2",
+        "task_model": "openai/opencode-go/qwen3.5-9b",
+        "loss_model": "openai/opencode-go/qwen3.5-397b-a17b",
+        "gradient_model": "openai/opencode-go/qwen3.5-397b-a17b",
+        "optimizer_model": "openai/opencode-go/qwen3.5-397b-a17b",
         "reasoning": False,
-        "provider_order": {
-            "openrouter/openai/gpt-5-nano": ["openai", "azure"],
-            "openrouter/openai/gpt-5.2": ["openai", "azure"],
-        },
+        "provider_order": {},
     },
     "claude4.5": {
-        "task_model": "openrouter/anthropic/claude-haiku-4.5",
-        "other_model": "openrouter/anthropic/claude-sonnet-4.5",
+        "task_model": "openai/opencode-go/qwen3.5-9b",
+        "loss_model": "openai/opencode-go/qwen3.5-397b-a17b",
+        "gradient_model": "openai/opencode-go/qwen3.5-397b-a17b",
+        "optimizer_model": "openai/opencode-go/qwen3.5-397b-a17b",
         "reasoning": False,
-        "provider_order": {
-            "openrouter/anthropic/claude-haiku-4.5": [
-                "google-vertex",
-                "anthropic",
-                "amazon-bedrock",
-            ],
-            "openrouter/anthropic/claude-sonnet-4.5": [
-                "google-vertex/global",
-                "google-vertex",
-                "anthropic",
-                "amazon-bedrock",
-            ],
-        },
+        "provider_order": {},
+    },
+    # New requested preset.
+    "Custom": {
+        "task_model": "openai/opencode-go/qwen3.5-9b",
+        "optimizer_model": "openai/opencode-go/qwen3.5-397b-a17b",
+        "loss_model": "openai/opencode-go/qwen3.5-397b-a17b",
+        "gradient_model": "openai/opencode-go/deepseek-v4-flash",
+        "reasoning": False,
+        "provider_order": {},
     },
 }
 
 REASONING_EXTRA_TOKENS = 2000
-
 QWEN_NO_THINK_SUFFIX = "\n/no_think"
 
 
@@ -165,39 +137,26 @@ def _build_litellm_params(
     model_name: str,
     reasoning: bool,
 ) -> Dict[str, Any]:
-    """Build the litellm_params dict with provider prefs and reasoning config.
-
-    For Qwen models with reasoning disabled, we send three complementary signals:
-    1. ``enable_thinking: false`` as a top-level extra_body param (OpenRouter native).
-    2. ``chat_template_kwargs: {"enable_thinking": false}`` for vLLM/TGI backends.
-    3. ``litellm.drop_params = True`` is already set in SlowBurnLLM, so providers
-       that don't recognize these params will silently ignore them.
+    """Build the litellm_params dict with Omni Route parameters.
 
     Args:
-        providers: Provider order list for OpenRouter routing.
-        model_name: Full litellm model identifier (used to detect family).
-        reasoning: Whether to enable reasoning/thinking.
+        providers: Optional provider preference/order from config (may be None).
+            Some routers use this to steer requests; unused by our OmniRoute base.
+        model_name: The resolved model name for this worker (router-prefixed).
+            Kept for traceability and future per-model overrides.
+        reasoning: Whether "thinking/reasoning" is enabled for this worker.
+            Used to configure provider-specific reasoning toggles.
+
+    Returns:
+        A dict passed as SlowBurnLLM(..., litellm_params=...) to configure
+        LiteLLM's underlying request settings (base URL, extra body, etc.).
     """
-    extra_body: Dict[str, Any] = {}
 
-    if providers is not None:
-        ## Shuffle the providers list
-        random.shuffle(providers)
-        extra_body["provider"] = {"order": providers, "allow_fallbacks": True}
 
-    family = _detect_reasoning_family(model_name)
-
-    if family == "qwen":
-        extra_body["enable_thinking"] = reasoning
-        extra_body["chat_template_kwargs"] = {"enable_thinking": reasoning}
-    elif family == "openai":
-        extra_body["reasoning"] = {"effort": "medium" if reasoning else "none"}
-    elif family == "anthropic":
-        extra_body["reasoning"] = {"effort": "medium" if reasoning else "none"}
-
-    if len(extra_body) == 0:
-        return {}
-    return {"extra_body": extra_body}
+    return {
+        "api_base": os.getenv["OMNIROUTE_API_BASE"],
+        "extra_body": {"thinking": {"type": "disabled"}},
+    }
 
 
 def _get_prompt_suffix(*, model_name: str, reasoning: bool) -> str:
@@ -315,13 +274,14 @@ def create_task_llm(
     cfg = promptmoo_config.defaults
     config = LLM_CONFIGS[llm]
     model_name = config["task_model"]
-    providers = config["provider_order"].get(model_name)
+    providers = config.get("provider_order", {}).get(model_name)
     reasoning = config["reasoning"]
     max_tokens = cfg.task_llm_max_tokens
     if reasoning and _detect_reasoning_family(model_name) is not None:
         max_tokens += REASONING_EXTRA_TOKENS
 
     resolved_temperature = temperature if temperature is not None else cfg.task_llm_temperature
+    resolved_api_key = os.environ.get("OMNIROUTE_API_KEY", api_key)
     llm = SlowBurnLLM.options(
         mode="asyncio",
         limits=limits,
@@ -329,7 +289,7 @@ def create_task_llm(
     ).init(
         name="task_llm",
         model_name=model_name,
-        api_key=api_key,
+        api_key=resolved_api_key,
         temperature=resolved_temperature,
         max_tokens=max_tokens,
         timeout=cfg.task_llm_timeout,
@@ -365,14 +325,15 @@ def create_optimizer_llm(
 
     cfg = promptmoo_config.defaults
     config = LLM_CONFIGS[llm]
-    model_name = config["other_model"]
-    providers = config["provider_order"].get(model_name)
+    model_name = config["optimizer_model"]
+    providers = config.get("provider_order", {}).get(model_name)
     reasoning = config["reasoning"]
     max_tokens = cfg.optimizer_llm_max_tokens
     if reasoning and _detect_reasoning_family(model_name) is not None:
         max_tokens += REASONING_EXTRA_TOKENS
 
     resolved_temperature = temperature if temperature is not None else cfg.optimizer_llm_temperature
+    resolved_api_key = os.environ.get("OMNIROUTE_API_KEY", api_key)
     llm = SlowBurnLLM.options(
         mode="asyncio",
         limits=limits,
@@ -380,7 +341,7 @@ def create_optimizer_llm(
     ).init(
         name="optimizer_llm",
         model_name=model_name,
-        api_key=api_key,
+        api_key=resolved_api_key,
         temperature=resolved_temperature,
         max_tokens=max_tokens,
         timeout=cfg.optimizer_llm_timeout,
@@ -416,14 +377,15 @@ def create_gradient_llm(
 
     cfg = promptmoo_config.defaults
     config = LLM_CONFIGS[llm]
-    model_name = config["other_model"]
-    providers = config["provider_order"].get(model_name)
+    model_name = config["gradient_model"]
+    providers = config.get("provider_order", {}).get(model_name)
     reasoning = config["reasoning"]
     max_tokens = cfg.gradient_llm_max_tokens
     if reasoning and _detect_reasoning_family(model_name) is not None:
         max_tokens += REASONING_EXTRA_TOKENS
 
     resolved_temperature = temperature if temperature is not None else cfg.gradient_llm_temperature
+    resolved_api_key = os.environ.get("OMNIROUTE_API_KEY", api_key)
     llm = SlowBurnLLM.options(
         mode="asyncio",
         limits=limits,
@@ -431,7 +393,7 @@ def create_gradient_llm(
     ).init(
         name="gradient_llm",
         model_name=model_name,
-        api_key=api_key,
+        api_key=resolved_api_key,
         temperature=resolved_temperature,
         max_tokens=max_tokens,
         timeout=cfg.gradient_llm_timeout,
@@ -467,14 +429,15 @@ def create_loss_llm(
 
     cfg = promptmoo_config.defaults
     config = LLM_CONFIGS[llm]
-    model_name = config["other_model"]
-    providers = config["provider_order"].get(model_name)
+    model_name = config["loss_model"]
+    providers = config.get("provider_order", {}).get(model_name)
     reasoning = config["reasoning"]
     max_tokens = cfg.loss_llm_max_tokens
     if reasoning and _detect_reasoning_family(model_name) is not None:
         max_tokens += REASONING_EXTRA_TOKENS
 
     resolved_temperature = temperature if temperature is not None else cfg.loss_llm_temperature
+    resolved_api_key = os.environ.get("OMNIROUTE_API_KEY", api_key)
     llm = SlowBurnLLM.options(
         mode="asyncio",
         limits=limits,
@@ -482,7 +445,7 @@ def create_loss_llm(
     ).init(
         name="loss_llm",
         model_name=model_name,
-        api_key=api_key,
+        api_key=resolved_api_key,
         temperature=resolved_temperature,
         max_tokens=max_tokens,
         timeout=cfg.loss_llm_timeout,

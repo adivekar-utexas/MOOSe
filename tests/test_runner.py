@@ -187,26 +187,28 @@ class TestLLMConfigs:
 
         assert "llama3.1" in LLM_CONFIGS
         assert "task_model" in LLM_CONFIGS["llama3.1"]
-        assert "other_model" in LLM_CONFIGS["llama3.1"]
+        assert "loss_model" in LLM_CONFIGS["llama3.1"]
+        assert "gradient_model" in LLM_CONFIGS["llama3.1"]
+        assert "optimizer_model" in LLM_CONFIGS["llama3.1"]
 
     def test_all_configs_have_required_keys(self):
         from runner import LLM_CONFIGS
 
         for name, config in LLM_CONFIGS.items():
             assert "task_model" in config, f"{name} missing task_model"
-            assert "other_model" in config, f"{name} missing other_model"
+            assert "loss_model" in config, f"{name} missing loss_model"
+            assert "gradient_model" in config, f"{name} missing gradient_model"
+            assert "optimizer_model" in config, f"{name} missing optimizer_model"
             assert "provider_order" in config, f"{name} missing provider_order"
 
     def test_model_names_include_provider_prefix(self):
         from runner import LLM_CONFIGS
 
         for name, config in LLM_CONFIGS.items():
-            assert "openrouter/" in config["task_model"], (
-                f"{name} task_model missing provider prefix: {config['task_model']}"
-            )
-            assert "openrouter/" in config["other_model"], (
-                f"{name} other_model missing provider prefix: {config['other_model']}"
-            )
+            for key in ["task_model", "loss_model", "gradient_model", "optimizer_model"]:
+                assert "openai/" in config[key], (
+                    f"{name} {key} missing provider prefix: {config[key]}"
+                )
 
 
 @pytest.mark.integration

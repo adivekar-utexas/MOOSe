@@ -63,21 +63,21 @@ def pytest_configure(config):
 # API key helpers
 # ---------------------------------------------------------------------------
 def _have_api_key() -> bool:
-    return len(os.getenv("OPENROUTER_API_KEY", "")) > 0
+    return len(os.getenv("OMNIROUTE_API_KEY", "")) > 0
 
 
 skip_no_api_key = pytest.mark.skipif(
     not _have_api_key(),
-    reason="OPENROUTER_API_KEY not set (env var or .env file)",
+    reason="OMNIROUTE_API_KEY not set (env var or .env file)",
 )
 
 
 @pytest.fixture(scope="session")
 def api_key():
-    """Load OpenRouter API key from .env file. Skips if unavailable."""
-    key = os.environ.get("OPENROUTER_API_KEY")
+    """Load Omni Route API key from .env file. Skips if unavailable."""
+    key = os.environ.get("OMNIROUTE_API_KEY")
     if key is None or len(key) == 0:
-        pytest.skip("OPENROUTER_API_KEY not set (needed for integration tests)")
+        pytest.skip("OMNIROUTE_API_KEY not set (needed for integration tests)")
     return key
 
 

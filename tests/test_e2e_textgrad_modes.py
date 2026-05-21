@@ -52,7 +52,7 @@ Usage::
     # Use a different LLM family:
     E2E_LLM_FAMILY=llama3.1 pytest tests/test_e2e_textgrad_modes.py -s -v --timeout=900
 
-Requires OPENROUTER_API_KEY in .env.
+Requires OMNIROUTE_API_KEY in .env.
 
 See also:
     - ``tests/test_textgrad_strategies.py`` for unit tests of valid/invalid
