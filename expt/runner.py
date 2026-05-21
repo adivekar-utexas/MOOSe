@@ -27,7 +27,7 @@ from morphic.typed import format_exception_msg
 from slowburn import SlowBurnLLM
 from dotenv import load_dotenv
 
-load_dotenv("../_env")
+load_dotenv("_env")
 
 warnings.filterwarnings(
     "ignore", message="coroutine .* was never awaited", category=RuntimeWarning
@@ -154,7 +154,7 @@ def _build_litellm_params(
 
 
     return {
-        "api_base": os.getenv["OMNIROUTE_API_BASE"],
+        "api_base": os.getenv("OMNIROUTE_API_BASE"),
         "extra_body": {"thinking": {"type": "disabled"}},
     }
 
