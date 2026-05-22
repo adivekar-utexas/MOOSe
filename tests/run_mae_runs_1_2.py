@@ -40,8 +40,8 @@ METRIC_NAMES: List[str] = [
 STEPS: int = 12
 BATCH_SIZE: int = 3
 LLM_FAMILY: str = "Custom"
-DATE_PREFIX: str = "21May2026"
-RUNS: List[int] = [1, 2, 3]
+DATE_PREFIX: str = "22May2026"
+RUNS: List[int] = [3]
 
 CCC_CONFIG: Dict[str, str] = {
     "loss_task_strategy": "combine_all_tasks",
@@ -99,6 +99,7 @@ def run_single(
 
     load_dotenv()
     api_key: str = os.environ["OMNIROUTE_API_KEY"]
+
 
     from runner import (
         create_gradient_llm,

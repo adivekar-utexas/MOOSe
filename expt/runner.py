@@ -65,55 +65,28 @@ def parse_task_response_retry_until(result: str, **context) -> bool:
 
 
 LLM_CONFIGS = {
-    "llama3.1": {
-        "task_model": "openai/opencode-go/qwen3.5-9b",
-        "loss_model": "openai/opencode-go/qwen3.5-397b-a17b",
-        "gradient_model": "openai/opencode-go/qwen3.5-397b-a17b",
-        "optimizer_model": "openai/opencode-go/qwen3.5-397b-a17b",
-        "reasoning": False,
-        "provider_order": {},
-    },
-    "qwen3.5": {
-        "task_model": "openai/opencode-go/qwen3.5-9b",
-        "loss_model": "openai/opencode-go/qwen3.5-397b-a17b",
-        "gradient_model": "openai/opencode-go/qwen3.5-397b-a17b",
-        "optimizer_model": "openai/opencode-go/qwen3.5-397b-a17b",
-        "reasoning": False,
-        "provider_order": {},
-    },
-    "qwen3": {
-        "task_model": "openai/opencode-go/qwen3.5-9b",
-        "loss_model": "openai/opencode-go/qwen3.5-397b-a17b",
-        "gradient_model": "openai/opencode-go/qwen3.5-397b-a17b",
-        "optimizer_model": "openai/opencode-go/qwen3.5-397b-a17b",
-        "reasoning": False,
-        "provider_order": {},
-    },
-    "gpt5": {
-        "task_model": "openai/opencode-go/qwen3.5-9b",
-        "loss_model": "openai/opencode-go/qwen3.5-397b-a17b",
-        "gradient_model": "openai/opencode-go/qwen3.5-397b-a17b",
-        "optimizer_model": "openai/opencode-go/qwen3.5-397b-a17b",
-        "reasoning": False,
-        "provider_order": {},
-    },
-    "claude4.5": {
-        "task_model": "openai/opencode-go/qwen3.5-9b",
-        "loss_model": "openai/opencode-go/qwen3.5-397b-a17b",
-        "gradient_model": "openai/opencode-go/qwen3.5-397b-a17b",
-        "optimizer_model": "openai/opencode-go/qwen3.5-397b-a17b",
-        "reasoning": False,
-        "provider_order": {},
-    },
     # New requested preset.
-    "Custom": {
-        "task_model": "openai/opencode-go/qwen3.5-9b",
-        "optimizer_model": "openai/opencode-go/qwen3.5-397b-a17b",
-        "loss_model": "openai/opencode-go/qwen3.5-397b-a17b",
-        "gradient_model": "openai/opencode-go/deepseek-v4-flash",
+    "DeepSeek": {
+        # Task LLM
+        "task_model": "openai/opencode-go/deepseek-v4-flash",
+
+        # Optim / Loss / Grad
+        "optimizer_model": "openai/opencode-go/deepseek-v4-pro",
+        "loss_model": "openai/opencode-go/deepseek-v4-pro",
+        "gradient_model": "openai/opencode-go/deepseek-v4-pro",
+
         "reasoning": False,
         "provider_order": {},
     },
+
+    "Custom": {
+        "task_model": "openai/openrouter/qwen/qwen3-8b",
+        "optimizer_model" : "openai/openrouter/qwen/qwen3-235b-a22b-2507",
+        "loss_model" : "openai/openrouter/qwen/qwen3-235b-a22b-2507",
+        "gradient_model" : "openai/opencode-go/deepseek-v4-pro",
+        "reasoning" : False,
+        "provider_order" : {}
+    }
 }
 
 REASONING_EXTRA_TOKENS = 2000

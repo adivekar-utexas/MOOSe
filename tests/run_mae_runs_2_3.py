@@ -17,6 +17,13 @@ from typing import Any, Dict, List, Optional, Tuple
 import numpy as np
 import pandas as pd
 
+# ================================
+from dotenv import load_dotenv
+
+load_dotenv("_env")
+assert os.getenv("OMNIROUTE_API_KEY") not in {"", None}
+# ================================
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "expt"))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
@@ -27,8 +34,8 @@ METRIC_NAMES: List[str] = [
 
 STEPS: int = 12
 BATCH_SIZE: int = 3
-LLM_FAMILY: str = "Custom"
-DATE_PREFIX: str = "21May2026"
+LLM_FAMILY: str = "DeepSeek"
+DATE_PREFIX: str = "22May2026"
 RUNS: List[int] = [1, 2, 3]
 
 CCC_CONFIG: Dict[str, str] = {
@@ -69,11 +76,11 @@ DATASET_CONFIGS: List[Dict[str, Any]] = [
         "dataset_class": "SummEval",
         "all_task_names": ["fluency", "relevance", "coherence", "consistency"],
     },
-    {
-        "name": "BRIGHTER",
-        "dataset_class": "BRIGHTER",
-        "all_task_names": ["anger", "fear", "joy", "sadness", "surprise"],
-    },
+    # {
+    #     "name": "BRIGHTER",
+    #     "dataset_class": "BRIGHTER",
+    #     "all_task_names": ["anger", "fear", "joy", "sadness", "surprise"],
+    # },
 ]
 
 
@@ -83,80 +90,80 @@ def run_single(
     mode_config: Dict[str, str],
     task_names_subset: Optional[List[str]],
 ) -> str:
-    # from dotenv import load_dotenv
-    # load_dotenv()
-    # api_key: str = os.environ["OMNIROUTE_API_KEY"]
+    from dotenv import load_dotenv
+    load_dotenv()
+    api_key: str = os.environ["OMNIROUTE_API_KEY"]
 
-    # from runner import (
-    #     create_gradient_llm, create_loss_llm, create_optimizer_llm,
-    #     create_shared_limits, create_task_llm, get_initial_prompt,
-    # )
-    # from prompt_moo.algorithm import TextGrad
-    # from prompt_moo.config import temp_config
+    from runner import (
+        create_gradient_llm, create_loss_llm, create_optimizer_llm,
+        create_shared_limits, create_task_llm, get_initial_prompt,
+    )
+    from prompt_moo.algorithm import TextGrad
+    from prompt_moo.config import temp_config
 
-    # import dataset as ds_module
-    # dataset_cls = getattr(ds_module, dataset_class_name)
-    # dataset = dataset_cls(data_dir="expt")
+    import dataset as ds_module
+    dataset_cls = getattr(ds_module, dataset_class_name)
+    dataset = dataset_cls(data_dir="expt")
 
-    # if task_names_subset is not None:
-    #     task_name_set = set(task_names_subset)
-    #     tasks = [t for t in dataset.tasks if t.task_name in task_name_set]
-    #     if len(tasks) != len(task_names_subset):
-    #         found: List[str] = [t.task_name for t in tasks]
-    #         raise ValueError(
-    #             f"Expected tasks {task_names_subset} but found {found} "
-    #             f"in {dataset_class_name}.tasks"
-    #         )
-    # else:
-    #     tasks = dataset.tasks
+    if task_names_subset is not None:
+        task_name_set = set(task_names_subset)
+        tasks = [t for t in dataset.tasks if t.task_name in task_name_set]
+        if len(tasks) != len(task_names_subset):
+            found: List[str] = [t.task_name for t in tasks]
+            raise ValueError(
+                f"Expected tasks {task_names_subset} but found {found} "
+                f"in {dataset_class_name}.tasks"
+            )
+    else:
+        tasks = dataset.tasks
 
-    # output_dir: str = f"tests/e2e_outputs/unified/{job_name}/run"
-    # if os.path.exists(output_dir):
-    #     shutil.rmtree(output_dir)
-    # os.makedirs(output_dir, exist_ok=True)
+    output_dir: str = f"tests/e2e_outputs/unified/{job_name}/run"
+    if os.path.exists(output_dir):
+        shutil.rmtree(output_dir)
+    os.makedirs(output_dir, exist_ok=True)
 
-    # with temp_config(substep_delay=1.0, verbosity=1):
-    #     initial_prompt = get_initial_prompt(dataset=dataset, tasks=tasks)
-    #     shared_limits = create_shared_limits()
+    with temp_config(substep_delay=1.0, verbosity=1):
+        initial_prompt = get_initial_prompt(dataset=dataset, tasks=tasks)
+        shared_limits = create_shared_limits()
 
-    #     task_llm = create_task_llm(llm=LLM_FAMILY, api_key=api_key, limits=shared_limits)
-    #     optimizer_llm = create_optimizer_llm(llm=LLM_FAMILY, api_key=api_key, limits=shared_limits)
-    #     gradient_llm = create_gradient_llm(llm=LLM_FAMILY, api_key=api_key, limits=shared_limits)
-    #     loss_llm = create_loss_llm(llm=LLM_FAMILY, api_key=api_key, limits=shared_limits)
+        task_llm = create_task_llm(llm=LLM_FAMILY, api_key=api_key, limits=shared_limits)
+        optimizer_llm = create_optimizer_llm(llm=LLM_FAMILY, api_key=api_key, limits=shared_limits)
+        gradient_llm = create_gradient_llm(llm=LLM_FAMILY, api_key=api_key, limits=shared_limits)
+        loss_llm = create_loss_llm(llm=LLM_FAMILY, api_key=api_key, limits=shared_limits)
 
-    #     try:
-    #         algo = TextGrad(
-    #             task_llm=task_llm,
-    #             gradient_llm=gradient_llm,
-    #             optimizer_llm=optimizer_llm,
-    #             loss_llm=loss_llm,
-    #             tasks=tasks,
-    #             steps=STEPS,
-    #             batch_size=BATCH_SIZE,
-    #             eval_every=1,
-    #             eval_initial_prompt=True,
-    #             eval_first_step=True,
-    #             eval_last_step=True,
-    #             name=job_name,
-    #             verbosity=1,
-    #             validation_metric="mae",
-    #             **COMMON_PARAMS,
-    #             **mode_config,
-    #         )
-    #         algo.train(
-    #             dataset=dataset,
-    #             initial_prompt=initial_prompt,
-    #             output_dir=output_dir,
-    #         )
-    #         print(f"\n[{job_name}] COMPLETED -> {output_dir}")
-    #     finally:
-    #         task_llm.stop()
-    #         optimizer_llm.stop()
-    #         gradient_llm.stop()
-    #         loss_llm.stop()
+        try:
+            algo = TextGrad(
+                task_llm=task_llm,
+                gradient_llm=gradient_llm,
+                optimizer_llm=optimizer_llm,
+                loss_llm=loss_llm,
+                tasks=tasks,
+                steps=STEPS,
+                batch_size=BATCH_SIZE,
+                eval_every=1,
+                eval_initial_prompt=True,
+                eval_first_step=True,
+                eval_last_step=True,
+                name=job_name,
+                verbosity=1,
+                validation_metric="mae",
+                **COMMON_PARAMS,
+                **mode_config,
+            )
+            algo.train(
+                dataset=dataset,
+                initial_prompt=initial_prompt,
+                output_dir=output_dir,
+            )
+            print(f"\n[{job_name}] COMPLETED -> {output_dir}")
+        finally:
+            task_llm.stop()
+            optimizer_llm.stop()
+            gradient_llm.stop()
+            loss_llm.stop()
 
-    # return output_dir
-    pass
+    return output_dir
+    
 
 
 def extract_metrics(
@@ -202,7 +209,7 @@ def build_jobs(ds_config: Dict[str, Any]) -> List[JobSpec]:
     jobs: List[JobSpec] = []
 
     for run_n in RUNS:
-        for mode_name in ["SSC", "SCC"]: # , "CCC", "SSS", 
+        for mode_name in ["SSS", "SSC", "SCC", "CCC"]: # , "CCC", "SSS", 
             job_name: str = (
                 f"TextGrad-{ds_name}-{DATE_PREFIX}-{mode_name}-val=mae-run_{run_n}"
             )
@@ -234,7 +241,7 @@ def run_dataset(ds_config: Dict[str, Any]) -> None:
     start_time: float = time.time()
     output_dirs: Dict[str, Tuple[str, List[str]]] = {}
 
-    max_workers: int = min(len(jobs), 20)
+    max_workers: int = min(len(jobs), 4)
     with ProcessPoolExecutor(max_workers=max_workers) as executor:
         futures = {
             executor.submit(run_single, job_name, ds_class, mode_cfg, subset): (job_name, eval_tasks)
