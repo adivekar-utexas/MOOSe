@@ -1,0 +1,49 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+
+  "provider": {
+    "local-server": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Local Server",
+
+      "options": {
+        "baseURL": "https://adivekar-server.tailfcaae5.ts.net/1c32-018b-e83f/v1",
+        "apiKey": "***REMOVED***"
+      },
+
+      "models": {
+        "code-high": {
+          "name": "Code High",
+          "limit": {
+            "context": 200000,
+            "output": 10000
+          }
+        },
+
+        "code-xhigh": {
+          "name": "Code XHigh",
+          "limit": {
+            "context": 200000,
+            "output": 10000
+          }
+        },
+
+        "code-high-max": {
+          "name": "Code High Max",
+          "limit": {
+            "context": 800000,
+            "output": 10000
+          }
+        },
+
+        "code-xhigh-max": {
+          "name": "Code XHigh Max",
+          "limit": {
+            "context": 800000,
+            "output": 10000
+          }
+        }
+      }
+    }
+  }
+}
