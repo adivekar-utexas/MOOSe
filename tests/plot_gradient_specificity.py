@@ -31,22 +31,23 @@ OUT_DIR: str = os.path.join(BASE, "textgrad_mode_plots")
 os.makedirs(OUT_DIR, exist_ok=True)
 
 BOKEH_FONT: str = "system-ui, -apple-system, Segoe UI, Roboto, sans-serif"
-MODE_ORDER: List[str] = ["Single", "SSS", "SSC", "SCC", "CCC"]
-PER_TASK_MODES: List[str] = ["Single", "SSS", "SSC"]
-ALL_TASK_MODES: List[str] = ["SCC", "CCC"]
+MODE_ORDER: List[str] = ["SSC", "SCC"] # , "CCC" "Single", "SSS", 
+PER_TASK_MODES: List[str] = ["SSC"] # "Single", "SSS", 
+ALL_TASK_MODES: List[str] = ["SCC"] # , "CCC"
 
 COLOR_PER_TASK: str = "#8fd7d7"
 COLOR_ALL_TASK: str = "#ff8ca1"
 
-df: pd.DataFrame = pd.read_parquet(PARQUET_PATH)
+df = pd.read_parquet(PARQUET_PATH)
 
-per_mode: pd.DataFrame = (
-    df.groupby("mode")["score"]
-    .agg(["mean", "std", "count"])
-    .reindex(MODE_ORDER)
+per_mode = (
+    df.groupby("Mode")[["mean", "std"]]
+      .mean()
+      .reindex(MODE_ORDER)
 )
-means: List[float] = per_mode["mean"].tolist()
-stds: List[float] = per_mode["std"].tolist()
+
+means = per_mode["mean"].tolist()
+stds  = per_mode["std"].tolist()
 upper: List[float] = [m + s for m, s in zip(means, stds)]
 lower: List[float] = [m - s for m, s in zip(means, stds)]
 colors: List[str] = [
@@ -176,7 +177,7 @@ p.border_fill_color = "white"
 
 p.title.text = "Gradient Specificity by Decomposition Mode"
 p.title.text_font = BOKEH_FONT
-p.title.text_font_size = "16pt"
+p.title.text_font_size = "14pt"
 p.title.text_font_style = "normal"
 
 out_path: str = os.path.join(OUT_DIR, "gradient_specificity.html")

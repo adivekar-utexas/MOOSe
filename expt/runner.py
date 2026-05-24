@@ -86,7 +86,16 @@ LLM_CONFIGS = {
         "gradient_model" : "openai/opencode-go/deepseek-v4-pro",
         "reasoning" : False,
         "provider_order" : {}
-    }
+    },
+
+    "claude4.6": {
+        "task_model": "openai/openrouter/anthropic/claude-sonnet-4.6",
+        "optimizer_model": "openai/openrouter/anthropic/claude-sonnet-4.6",
+        "loss_model": "openai/openrouter/anthropic/claude-sonnet-4.6",
+        "gradient_model": "openai/openrouter/anthropic/claude-sonnet-4.6",
+        "reasoning": False,
+        "provider_order": {},
+    },
 }
 
 REASONING_EXTRA_TOKENS = 2000

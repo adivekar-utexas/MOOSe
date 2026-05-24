@@ -9,7 +9,7 @@ Creates interactive HTML dashboards (one per dataset per metric) using Panel + H
 - ggplot2-style font (system-ui / San Francisco / Segoe UI)
 """
 
-import os
+import os, re
 import sys
 from typing import Dict, List, Optional, Set, Tuple
 
@@ -110,21 +110,21 @@ SELECTED_PALETTE: str = "alternating_light"
 DATASETS: List[Dict] = [
     {
         "name": "SummEval",
-        "prefix": "TextGrad-SummEval-02Apr2026",
+        "prefix": ["TextGrad-SummEval-21May2026", "TextGrad-SummEval-22May2026"],
         "tasks": ["fluency", "relevance", "coherence", "consistency"],
         "task_colors": COLOR_PALETTES[SELECTED_PALETTE]["SummEval"],
         "max_step": 12,
     },
-    {
-        "name": "BRIGHTER",
-        "prefix": "TextGrad-BRIGHTER-02Apr2026",
-        "tasks": ["anger", "fear", "joy", "sadness", "surprise"],
-        "task_colors": COLOR_PALETTES[SELECTED_PALETTE]["BRIGHTER"],
-        "max_step": 12,
-    },
+    # {
+    #     "name": "BRIGHTER",
+    #     "prefix": "TextGrad-BRIGHTER-02Apr2026",
+    #     "tasks": ["anger", "fear", "joy", "sadness", "surprise"],
+    #     "task_colors": COLOR_PALETTES[SELECTED_PALETTE]["BRIGHTER"],
+    #     "max_step": 12,
+    # },
 ]
 
-MODE_ORDER: List[str] = ["SSS", "SSC", "SCC", "CCC"]
+MODE_ORDER: List[str] = [ "SCC"] # "SSS", , "CCC", "SSC",
 VAL_ORDER: List[str] = [
     # "ob1",
     "mae",
@@ -155,6 +155,19 @@ YLABEL_W: int = 35
 XLABEL_H: int = 50
 LEGEND_H: int = 50
 X_PAD: float = 0.4
+
+def _extract_run_num(run_dir: str) -> int:
+    """
+    run_dir is something like:
+      ...\\TextGrad-...-run_3\\run
+      .../TextGrad-...-run_3/run
+    """
+    # normalize: parent folder is "...-run_3"
+    parent = os.path.basename(os.path.normpath(os.path.dirname(run_dir)))
+    m = re.search(r"-run_(\d+)$", parent)
+    if not m:
+        raise ValueError(f"Could not parse run number from run_dir={run_dir} (parent={parent})")
+    return int(m.group(1))
 
 
 def make_style_hook(
@@ -332,7 +345,7 @@ def compute_all_per_task_metrics(
                 print(f"  SKIP {cfg_label}: no runs found for {prefix}-{cfg_base}-run_*")
                 continue
             for rd in run_dirs:
-                run_num: int = int(rd.split("-run_")[-1].split("/")[0])
+                run_num: int = _extract_run_num(rd)
                 rows.extend(_load_parquet_rows(
                     run_dir=rd, cfg_label=cfg_label, run_id=run_num,
                     tasks=tasks, max_step=max_step,
@@ -805,10 +818,9 @@ def make_dashboard(
         margin=(0, 0, 0, 0),
     )
 
-
 for ds in DATASETS:
     ds_name: str = ds["name"]
-    prefix: str = ds["prefix"]
+    prefixes: List[str] = ds["prefix"]
     tasks: List[str] = ds["tasks"]
     task_colors: Dict[str, str] = ds["task_colors"]
     max_step: int = ds["max_step"]
@@ -818,11 +830,31 @@ for ds in DATASETS:
     print(f"{'=' * 70}")
     print("Computing per-task metrics from parquet files...")
 
-    all_df: pd.DataFrame = compute_all_per_task_metrics(
-        prefix=prefix,
-        tasks=tasks,
-        max_step=max_step,
+    # all_df: pd.DataFrame = compute_all_per_task_metrics(
+    #     prefix=prefix,
+    #     tasks=tasks,
+    #     max_step=max_step,
+    # )
+
+    ### In case there are multiple prefixes -> 
+    all_parts: List[pd.DataFrame] = []
+    for prefix in prefixes:
+        print(f"Computing per-task metrics from parquet files for prefix={prefix} ...")
+        part_df: pd.DataFrame = compute_all_per_task_metrics(
+            prefix=prefix,
+            tasks=tasks,
+            max_step=max_step,
+        )
+        if len(part_df) > 0:
+            # optional: keep track of which run-batch it came from
+            part_df["prefix"] = prefix
+            all_parts.append(part_df)
+
+    all_df: pd.DataFrame = (
+        pd.concat(all_parts, ignore_index=True) if len(all_parts) > 0 else pd.DataFrame()
     )
+
+
     print(f"  Total rows: {len(all_df)}")
     print(f"  Configs found: {sorted(all_df['config'].unique())}")
 

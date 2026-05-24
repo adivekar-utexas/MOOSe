@@ -41,7 +41,7 @@ STEPS: int = 12
 BATCH_SIZE: int = 3
 LLM_FAMILY: str = "Custom"
 DATE_PREFIX: str = "22May2026"
-RUNS: List[int] = [3]
+RUNS: List[int] = [1]
 
 CCC_CONFIG: Dict[str, str] = {
     "loss_task_strategy": "combine_all_tasks",
@@ -81,11 +81,11 @@ DATASET_CONFIGS: List[Dict[str, Any]] = [
         "dataset_class": "SummEval",
         "all_task_names": ["fluency", "relevance", "coherence", "consistency"],
     },
-    {
-        "name": "BRIGHTER",
-        "dataset_class": "BRIGHTER",
-        "all_task_names": ["anger", "fear", "joy", "sadness", "surprise"],
-    },
+    # {
+    #     "name": "BRIGHTER",
+    #     "dataset_class": "BRIGHTER",
+    #     "all_task_names": ["anger", "fear", "joy", "sadness", "surprise"],
+    # },
 ]
 
 
@@ -236,7 +236,7 @@ def build_jobs(ds_config: Dict[str, Any]) -> List[JobSpec]:
     jobs: List[JobSpec] = []
 
     for run_n in RUNS:
-        for mode_name in ["SSC", "SCC"]:  # , "CCC", "SSS",
+        for mode_name in ["SSC"]:  # , "CCC", "SSS", , "SCC"
             job_name: str = (
                 f"TextGrad-{ds_name}-{DATE_PREFIX}-{mode_name}-val=mae-run_{run_n}"
             )
@@ -271,7 +271,7 @@ def run_dataset(ds_config: Dict[str, Any]) -> None:
     start_time: float = time.time()
 
     output_dirs: Dict[str, Tuple[str, List[str]]] = {}
-    max_workers: int = min(len(jobs), 20)
+    max_workers: int = min(len(jobs), 1)
 
     with ProcessPoolExecutor(max_workers=max_workers) as executor:
         futures = {
