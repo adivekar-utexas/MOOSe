@@ -12,7 +12,7 @@ pytest==8.4.2
 pytest-timeout
 pymoo
 scikit-learn==1.7.0
-slowburn[all]>=0.5.3
+slowburn[all]>=0.6.0
 fastparquet
 hvplot
 bokeh

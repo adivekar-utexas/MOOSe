@@ -39,8 +39,8 @@ METRIC_NAMES: List[str] = [
 
 STEPS: int = 12
 BATCH_SIZE: int = 3
-LLM_FAMILY: str = "Custom"
-DATE_PREFIX: str = "22May2026"
+LLM_FAMILY: str = "DeepSeek"
+DATE_PREFIX: str = "26May2026"
 RUNS: List[int] = [1]
 
 CCC_CONFIG: Dict[str, str] = {

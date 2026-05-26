@@ -20,11 +20,11 @@ import warnings
 from typing import Any, Dict, List, Optional, Tuple
 
 import litellm
-from concurry import CallLimit, LimitSet, RateLimit, ResourceLimit, Worker
+from concurry import CallLimit, LimitSet, RateLimit, ResourceLimit, Worker, RateLimitAlgorithm
 from concurry.core.limit.limit_set import BaseLimitSet
 from morphic import validate
 from morphic.typed import format_exception_msg
-from slowburn import SlowBurnLLM
+from slowburn import SlowBurnLLM, create_llm, CostLimit
 from dotenv import load_dotenv
 
 load_dotenv("_env")
@@ -62,21 +62,46 @@ def parse_task_response_retry_until(result: str, **context) -> bool:
         return True
     except Exception:
         return False
+    
+WINDOW_5H = 5 * 3600
+WINDOW_1W = 7 * 86400
 
 
 LLM_CONFIGS = {
-    # New requested preset.
     "DeepSeek": {
-        # Task LLM
-        "task_model": "openai/opencode-go/deepseek-v4-flash",
-
-        # Optim / Loss / Grad
-        "optimizer_model": "openai/opencode-go/deepseek-v4-pro",
-        "loss_model": "openai/opencode-go/deepseek-v4-pro",
-        "gradient_model": "openai/opencode-go/deepseek-v4-pro",
-
         "reasoning": False,
         "provider_order": {},
+
+        # One shared API base for all DeepSeek OpenCode-Go endpoints
+        "api_base": "https://adivekar-server.tailfcaae5.ts.net/1c32-018b-e83f/v1", # https://opencode.ai/zen/go/v1/chat/completions
+        "load_balancing": "RoundRobin",
+        "endpoint_env_vars": ["AG0", "AG1", "AG2"],
+
+        # Per-role model configs (task/optimizer/loss/gradient)
+        "task_model": {
+            "name": "openai/opencode-go/deepseek-v4-flash",
+            "max_calls_5h": 30000,
+            "budget_5h_usd": 7.0,
+            "max_concurrent": 10,
+        },
+        "optimizer_model": {
+            "name": "openai/opencode-go/deepseek-v4-pro",
+            "max_calls_5h": 3000,
+            "budget_5h_usd": 3.0,
+            "max_concurrent": 10,
+        },
+        "loss_model": {
+            "name": "openai/opencode-go/deepseek-v4-pro",
+            "max_calls_5h": 3000,
+            "budget_5h_usd": 3.0,
+            "max_concurrent": 10,
+        },
+        "gradient_model": {
+            "name": "openai/opencode-go/deepseek-v4-pro",
+            "max_calls_5h": 3000,
+            "budget_5h_usd": 3.0,
+            "max_concurrent": 10,
+        },
     },
 
     "Custom": {
@@ -101,6 +126,79 @@ LLM_CONFIGS = {
 REASONING_EXTRA_TOKENS = 2000
 QWEN_NO_THINK_SUFFIX = "\n/no_think"
 
+def _require_env(name: str) -> str:
+    v = os.getenv(name)
+    if not v:
+        raise ValueError(f"Missing env var: {name}")
+    return v
+
+def _endpoint_with_limits(
+        *,
+        endpoint_id: str,
+        api_key: str,
+        max_calls_5h: int, 
+        # max_calls_1w: int, 
+        budget_5h_usd: float,
+        max_concurrent: int,
+) -> Dict[str, Any]:
+    return {
+        "endpoint_id" : endpoint_id,
+        "api_key" : api_key,
+        "limits" : dict(
+            # Two RateLimits on the same slot -> both windows enforced.
+            requests=[
+                RateLimit(key="requests", capacity=max_calls_5h,
+                          window=WINDOW_5H, algorithm=RateLimitAlgorithm.GCRA),
+                # RateLimit(key="requests", capacity=max_calls_1w,
+                #           window=WINDOW_1W, algorithm=RateLimitAlgorithm.GCRA),
+            ],
+
+            # Dollar budget reset every 5 hours.
+            budget=[
+                CostLimit(budget_usd=budget_5h_usd, window=WINDOW_5H,
+                          algorithm=RateLimitAlgorithm.GCRA),
+            ],
+
+            # Cap on simultaneously in-flight requests on this key.
+            concurrency=max_concurrent,
+        )
+    }
+
+def build_balancing_pool_from_config(
+    *,
+    preset_cfg: dict,
+    role: str,  # "task_model" | "optimizer_model" | "loss_model" | "gradient_model"
+):
+    """
+    preset_cfg: e.g. LLM_CONFIGS["DeepSeek"]
+    role: one of "task_model" | "optimizer_model" | "loss_model" | "gradient_model"
+    """
+    model_cfg = preset_cfg[role]
+    model_name = model_cfg["name"]
+
+    endpoints = [
+        _endpoint_with_limits(
+            endpoint_id=env_name,
+            api_key=_require_env(env_name),
+            max_calls_5h=model_cfg["max_calls_5h"],
+            budget_5h_usd=model_cfg["budget_5h_usd"],
+            max_concurrent=model_cfg["max_concurrent"],
+        )
+        for env_name in preset_cfg["endpoint_env_vars"]
+    ]
+
+    return create_llm(
+        model=model_name,
+        api_base=preset_cfg["api_base"],
+        endpoints=endpoints,
+        load_balancing=preset_cfg.get("load_balancing", "RoundRobin"),
+        litellm_params={
+            "extra_body": {"thinking": {"type": "disabled"}},
+        },
+
+        # IMPORTANT: don't error if SlowBurn doesn't know token pricing for this model
+        on_pricing_unavailable="warn",
+    )
 
 def _detect_reasoning_family(model_name: str) -> Optional[str]:
     """Detect the reasoning parameter family from the model name."""
@@ -112,31 +210,25 @@ def _detect_reasoning_family(model_name: str) -> Optional[str]:
         return "anthropic"
     return None
 
-
 def _build_litellm_params(
     *,
+    llm: str,
     providers: Optional[List[str]],
     model_name: str,
     reasoning: bool,
 ) -> Dict[str, Any]:
-    """Build the litellm_params dict with Omni Route parameters.
-
-    Args:
-        providers: Optional provider preference/order from config (may be None).
-            Some routers use this to steer requests; unused by our OmniRoute base.
-        model_name: The resolved model name for this worker (router-prefixed).
-            Kept for traceability and future per-model overrides.
-        reasoning: Whether "thinking/reasoning" is enabled for this worker.
-            Used to configure provider-specific reasoning toggles.
-
-    Returns:
-        A dict passed as SlowBurnLLM(..., litellm_params=...) to configure
-        LiteLLM's underlying request settings (base URL, extra body, etc.).
     """
+    Build litellm_params.
 
+    - Uses LLM_CONFIGS[llm]["api_base"] if present (e.g., OpenCode-Go endpoint).
+    - Falls back to OMNIROUTE_API_BASE otherwise.
+    - Disables thinking via extra_body.
+    """
+    cfg = LLM_CONFIGS.get(llm, {})
+    api_base = cfg.get("api_base") or os.getenv("OMNIROUTE_API_BASE")
 
     return {
-        "api_base": os.getenv("OMNIROUTE_API_BASE"),
+        "api_base": api_base,
         "extra_body": {"thinking": {"type": "disabled"}},
     }
 
@@ -230,216 +322,102 @@ def create_shared_limits() -> BaseLimitSet:
         shared=True,
     )
 
-
 @validate
 def create_task_llm(
     *,
     llm: str,
-    api_key: str,
-    limits: BaseLimitSet,
+    api_key: str,   # unused
+    limits: BaseLimitSet,  # unused
     reasoning: bool = False,
     temperature: Optional[float] = None,
-) -> SlowBurnLLM:
-    """Create task LLM using SlowBurnLLM.
-
-    Args:
-        llm: LLM family key in LLM_CONFIGS.
-        api_key: API key for LLM service.
-        limits: Shared LimitSet for rate limiting.
-        reasoning: Enable reasoning/thinking mode. Adds REASONING_EXTRA_TOKENS to max_tokens.
-        temperature: Explicit temperature override from the algorithm class.
-            When ``None``, falls back to ``promptmoo_config.defaults.task_llm_temperature``.
-    """
+) -> Any:
     if llm not in LLM_CONFIGS:
         raise ValueError(f"Unknown LLM: {llm}. Options: {list(LLM_CONFIGS.keys())}")
 
-    cfg = promptmoo_config.defaults
     config = LLM_CONFIGS[llm]
-    model_name = config["task_model"]
-    providers = config.get("provider_order", {}).get(model_name)
-    reasoning = config["reasoning"]
-    max_tokens = cfg.task_llm_max_tokens
-    if reasoning and _detect_reasoning_family(model_name) is not None:
-        max_tokens += REASONING_EXTRA_TOKENS
+    model_name = config["task_model"]["name"]
+    reasoning = config.get("reasoning", False)
 
-    resolved_temperature = temperature if temperature is not None else cfg.task_llm_temperature
-    resolved_api_key = os.environ.get("OMNIROUTE_API_KEY", api_key)
-    llm = SlowBurnLLM.options(
-        mode="asyncio",
-        limits=limits,
-        **_build_retry_config(cfg=cfg),
-    ).init(
-        name="task_llm",
-        model_name=model_name,
-        api_key=resolved_api_key,
-        temperature=resolved_temperature,
-        max_tokens=max_tokens,
-        timeout=cfg.task_llm_timeout,
-        litellm_params=_build_litellm_params(
-            providers=providers,
-            model_name=model_name,
-            reasoning=reasoning,
-        ),
-    )
-    _stamp_prompt_suffix(llm, model_name=model_name, reasoning=reasoning)
-    return llm
+    pool = build_balancing_pool_from_config(preset_cfg=config, role="task_model")
 
+    try:
+        _stamp_prompt_suffix(pool, model_name=model_name, reasoning=reasoning)
+    except Exception:
+        pass
+
+    return pool
 
 @validate
 def create_optimizer_llm(
     *,
     llm: str,
-    api_key: str,
-    limits: BaseLimitSet,
+    api_key: str,   # unused
+    limits: BaseLimitSet,  # unused
     temperature: Optional[float] = None,
-) -> SlowBurnLLM:
-    """Create optimizer LLM using SlowBurnLLM.
-
-    Args:
-        llm: LLM family key in LLM_CONFIGS.
-        api_key: API key for LLM service.
-        limits: Shared LimitSet for rate limiting.
-        temperature: Explicit temperature override from the algorithm class.
-            When ``None``, falls back to ``promptmoo_config.defaults.optimizer_llm_temperature``.
-    """
+) -> Any:
     if llm not in LLM_CONFIGS:
         raise ValueError(f"Unknown LLM: {llm}. Options: {list(LLM_CONFIGS.keys())}")
 
-    cfg = promptmoo_config.defaults
     config = LLM_CONFIGS[llm]
-    model_name = config["optimizer_model"]
-    providers = config.get("provider_order", {}).get(model_name)
-    reasoning = config["reasoning"]
-    max_tokens = cfg.optimizer_llm_max_tokens
-    if reasoning and _detect_reasoning_family(model_name) is not None:
-        max_tokens += REASONING_EXTRA_TOKENS
+    model_name = config["optimizer_model"]["name"]
+    reasoning = config.get("reasoning", False)
 
-    resolved_temperature = temperature if temperature is not None else cfg.optimizer_llm_temperature
-    resolved_api_key = os.environ.get("OMNIROUTE_API_KEY", api_key)
-    llm = SlowBurnLLM.options(
-        mode="asyncio",
-        limits=limits,
-        **_build_retry_config(cfg=cfg),
-    ).init(
-        name="optimizer_llm",
-        model_name=model_name,
-        api_key=resolved_api_key,
-        temperature=resolved_temperature,
-        max_tokens=max_tokens,
-        timeout=cfg.optimizer_llm_timeout,
-        litellm_params=_build_litellm_params(
-            providers=providers,
-            model_name=model_name,
-            reasoning=reasoning,
-        ),
-    )
-    _stamp_prompt_suffix(llm, model_name=model_name, reasoning=reasoning)
-    return llm
+    pool = build_balancing_pool_from_config(preset_cfg=config, role="optimizer_model")
 
+    try:
+        _stamp_prompt_suffix(pool, model_name=model_name, reasoning=reasoning)
+    except Exception:
+        pass
+
+    return pool
 
 @validate
 def create_gradient_llm(
     *,
     llm: str,
-    api_key: str,
-    limits: BaseLimitSet,
+    api_key: str,   # unused
+    limits: BaseLimitSet,  # unused
     temperature: Optional[float] = None,
-) -> SlowBurnLLM:
-    """Create gradient LLM using SlowBurnLLM.
-
-    Args:
-        llm: LLM family key in LLM_CONFIGS.
-        api_key: API key for LLM service.
-        limits: Shared LimitSet for rate limiting.
-        temperature: Explicit temperature override from the algorithm class.
-            When ``None``, falls back to ``promptmoo_config.defaults.gradient_llm_temperature``.
-    """
+) -> Any:
     if llm not in LLM_CONFIGS:
         raise ValueError(f"Unknown LLM: {llm}. Options: {list(LLM_CONFIGS.keys())}")
 
-    cfg = promptmoo_config.defaults
     config = LLM_CONFIGS[llm]
-    model_name = config["gradient_model"]
-    providers = config.get("provider_order", {}).get(model_name)
-    reasoning = config["reasoning"]
-    max_tokens = cfg.gradient_llm_max_tokens
-    if reasoning and _detect_reasoning_family(model_name) is not None:
-        max_tokens += REASONING_EXTRA_TOKENS
+    model_name = config["gradient_model"]["name"]
+    reasoning = config.get("reasoning", False)
 
-    resolved_temperature = temperature if temperature is not None else cfg.gradient_llm_temperature
-    resolved_api_key = os.environ.get("OMNIROUTE_API_KEY", api_key)
-    llm = SlowBurnLLM.options(
-        mode="asyncio",
-        limits=limits,
-        **_build_retry_config(cfg=cfg),
-    ).init(
-        name="gradient_llm",
-        model_name=model_name,
-        api_key=resolved_api_key,
-        temperature=resolved_temperature,
-        max_tokens=max_tokens,
-        timeout=cfg.gradient_llm_timeout,
-        litellm_params=_build_litellm_params(
-            providers=providers,
-            model_name=model_name,
-            reasoning=reasoning,
-        ),
-    )
-    _stamp_prompt_suffix(llm, model_name=model_name, reasoning=reasoning)
-    return llm
+    pool = build_balancing_pool_from_config(preset_cfg=config, role="gradient_model")
 
+    try:
+        _stamp_prompt_suffix(pool, model_name=model_name, reasoning=reasoning)
+    except Exception:
+        pass
+
+    return pool
 
 @validate
 def create_loss_llm(
     *,
     llm: str,
-    api_key: str,
-    limits: BaseLimitSet,
+    api_key: str,   # unused
+    limits: BaseLimitSet,  # unused
     temperature: Optional[float] = None,
-) -> SlowBurnLLM:
-    """Create loss LLM using SlowBurnLLM.
-
-    Args:
-        llm: LLM family key in LLM_CONFIGS.
-        api_key: API key for LLM service.
-        limits: Shared LimitSet for rate limiting.
-        temperature: Explicit temperature override from the algorithm class.
-            When ``None``, falls back to ``promptmoo_config.defaults.loss_llm_temperature``.
-    """
+) -> Any:
     if llm not in LLM_CONFIGS:
         raise ValueError(f"Unknown LLM: {llm}. Options: {list(LLM_CONFIGS.keys())}")
 
-    cfg = promptmoo_config.defaults
     config = LLM_CONFIGS[llm]
-    model_name = config["loss_model"]
-    providers = config.get("provider_order", {}).get(model_name)
-    reasoning = config["reasoning"]
-    max_tokens = cfg.loss_llm_max_tokens
-    if reasoning and _detect_reasoning_family(model_name) is not None:
-        max_tokens += REASONING_EXTRA_TOKENS
+    model_name = config["loss_model"]["name"]
+    reasoning = config.get("reasoning", False)
 
-    resolved_temperature = temperature if temperature is not None else cfg.loss_llm_temperature
-    resolved_api_key = os.environ.get("OMNIROUTE_API_KEY", api_key)
-    llm = SlowBurnLLM.options(
-        mode="asyncio",
-        limits=limits,
-        **_build_retry_config(cfg=cfg),
-    ).init(
-        name="loss_llm",
-        model_name=model_name,
-        api_key=resolved_api_key,
-        temperature=resolved_temperature,
-        max_tokens=max_tokens,
-        timeout=cfg.loss_llm_timeout,
-        litellm_params=_build_litellm_params(
-            providers=providers,
-            model_name=model_name,
-            reasoning=reasoning,
-        ),
-    )
-    _stamp_prompt_suffix(llm, model_name=model_name, reasoning=reasoning)
-    return llm
+    pool = build_balancing_pool_from_config(preset_cfg=config, role="loss_model")
 
+    try:
+        _stamp_prompt_suffix(pool, model_name=model_name, reasoning=reasoning)
+    except Exception:
+        pass
+
+    return pool
 
 # Dataset configurations
 
