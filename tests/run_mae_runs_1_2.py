@@ -37,7 +37,7 @@ METRIC_NAMES: List[str] = [
     "KendallTau",
 ]
 
-STEPS: int = 12
+STEPS: int = 1
 BATCH_SIZE: int = 3
 LLM_FAMILY: str = "DeepSeek"
 DATE_PREFIX: str = "26May2026"
@@ -95,6 +95,22 @@ def run_single(
     mode_config: Dict[str, str],
     task_names_subset: Optional[List[str]],
 ) -> str:
+    import litellm
+    from runner import LLM_CONFIGS
+
+    llm_cfg = LLM_CONFIGS[LLM_FAMILY]
+
+    for k in ["task_model", "loss_model", "gradient_model", "optimizer_model"]:
+        m = llm_cfg[k]
+        litellm.register_model({
+            m["name"]: {
+                # "litellm_provider": "openai",  # optional
+                "input_cost_per_token": m["input_cost_per_token"],
+                "output_cost_per_token": m["output_cost_per_token"],
+            }
+        })
+        
+
     from dotenv import load_dotenv
 
     load_dotenv()
@@ -276,6 +292,7 @@ def run_dataset(ds_config: Dict[str, Any]) -> None:
             for job_name, mode_cfg, subset, eval_tasks in jobs
         }
 
+        errors: Dict[str, BaseException] = {}
         for future in as_completed(futures):
             job_name, eval_tasks = futures[future]
             try:
@@ -283,7 +300,8 @@ def run_dataset(ds_config: Dict[str, Any]) -> None:
                 output_dirs[job_name] = (out_dir, eval_tasks)
                 print(f"[{job_name}] Done: {out_dir}")
             except Exception as e:
-                print(f"[{job_name}] FAILED: {e}")
+                errors[job_name] = e 
+                print(f"[{job_name}] FAILED: {type(e).__name__}: {e}")
 
     # job_name, mode_cfg, subset, eval_tasks = jobs[0]
     # out_dir = run_single(job_name, ds_class, mode_cfg, subset)
@@ -297,10 +315,10 @@ def run_dataset(ds_config: Dict[str, Any]) -> None:
     print(f"{'=' * 150}")
 
     for job_name, _, _, _ in jobs:
-        if job_name not in output_dirs:
+        if job_name in errors:
             import traceback
-            print(f"\n{job_name}: FAILED")
-            traceback.print_exc()
+            print(f"\n{job_name}: FAILED (showing traceback)")
+            traceback.print_exception(type(errors[job_name]), errors[job_name], errors[job_name].__traceback__)
             continue
 
         out_dir, eval_tasks = output_dirs[job_name]

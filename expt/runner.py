@@ -84,6 +84,8 @@ LLM_CONFIGS = {
             "max_calls_1w" : 78000,
             "budget_5h_usd": 7.0,
             "max_concurrent": 10,
+            "input_cost_per_token": 0.14 / 1_000_000,
+            "output_cost_per_token": 0.28 / 1_000_000,
         },
         "optimizer_model": {
             "name": "openai/opencode-go/deepseek-v4-pro",
@@ -91,6 +93,8 @@ LLM_CONFIGS = {
             "max_calls_1w" : 8000,
             "budget_5h_usd": 3.0,
             "max_concurrent": 10,
+            "input_cost_per_token": 0.435 / 1_000_000,
+            "output_cost_per_token": 0.87 / 1_000_000,
         },
         "loss_model": {
             "name": "openai/opencode-go/deepseek-v4-pro",
@@ -98,6 +102,8 @@ LLM_CONFIGS = {
             "max_calls_1w" : 8000,
             "budget_5h_usd": 3.0,
             "max_concurrent": 10,
+            "input_cost_per_token": 0.435 / 1_000_000,
+            "output_cost_per_token": 0.87 / 1_000_000,
         },
         "gradient_model": {
             "name": "openai/opencode-go/deepseek-v4-pro",
@@ -105,6 +111,8 @@ LLM_CONFIGS = {
             "max_calls_1w" : 8000,
             "budget_5h_usd": 3.0,
             "max_concurrent": 10,
+            "input_cost_per_token": 0.435 / 1_000_000,
+            "output_cost_per_token": 0.87 / 1_000_000,
         },
     },
 
@@ -150,10 +158,10 @@ def _endpoint_with_limits(*, endpoint_id, api_key, max_calls_5h, max_calls_1w, b
                           window=WINDOW_1W, algorithm=RateLimitAlgorithm.GCRA),
             ],
             # Dollar budget reset every 5 hours.
-            # budget=[
-            #     CostLimit(budget_usd=budget_5h_usd, window=WINDOW_5H,
-            #               algorithm=RateLimitAlgorithm.GCRA),
-            # ],
+            budget=[
+                CostLimit(budget_usd=budget_5h_usd, window=WINDOW_5H,
+                          algorithm=RateLimitAlgorithm.GCRA),
+            ],
             # Cap on simultaneously in-flight requests on this key.
             concurrency=max_concurrent,
         ),
@@ -193,7 +201,7 @@ def build_balancing_pool_from_config(
         },
 
         # IMPORTANT: don't error if SlowBurn doesn't know token pricing for this model
-        on_pricing_unavailable="warn",
+        # on_pricing_unavailable="warn",
     )
 
 def _detect_reasoning_family(model_name: str) -> Optional[str]:
@@ -206,27 +214,27 @@ def _detect_reasoning_family(model_name: str) -> Optional[str]:
         return "anthropic"
     return None
 
-def _build_litellm_params(
-    *,
-    llm: str,
-    providers: Optional[List[str]],
-    model_name: str,
-    reasoning: bool,
-) -> Dict[str, Any]:
-    """
-    Build litellm_params.
+# def _build_litellm_params(
+#     *,
+#     llm: str,
+#     providers: Optional[List[str]],
+#     model_name: str,
+#     reasoning: bool,
+# ) -> Dict[str, Any]:
+#     """
+#     Build litellm_params.
 
-    - Uses LLM_CONFIGS[llm]["api_base"] if present (e.g., OpenCode-Go endpoint).
-    - Falls back to OMNIROUTE_API_BASE otherwise.
-    - Disables thinking via extra_body.
-    """
-    cfg = LLM_CONFIGS.get(llm, {})
-    api_base = cfg.get("api_base") or os.getenv("OMNIROUTE_API_BASE")
+#     - Uses LLM_CONFIGS[llm]["api_base"] if present (e.g., OpenCode-Go endpoint).
+#     - Falls back to OMNIROUTE_API_BASE otherwise.
+#     - Disables thinking via extra_body.
+#     """
+#     cfg = LLM_CONFIGS.get(llm, {})
+#     api_base = cfg.get("api_base") or os.getenv("OMNIROUTE_API_BASE")
 
-    return {
-        "api_base": api_base,
-        "extra_body": {"thinking": {"type": "disabled"}},
-    }
+#     return {
+#         "api_base": api_base,
+#         "extra_body": {"thinking": {"type": "disabled"}},
+#     }
 
 
 def _get_prompt_suffix(*, model_name: str, reasoning: bool) -> str:
