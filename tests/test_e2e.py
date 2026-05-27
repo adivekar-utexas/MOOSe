@@ -55,11 +55,10 @@ class TestFactoryWorkerRealCalls:
 
     @pytest.fixture(autouse=True)
     def _setup(self, api_key):
-        from runner import create_shared_limits, create_task_llm
+        from runner import create_task_llm
 
-        self._limits = create_shared_limits()
         self._llm = create_task_llm(
-            llm="llama3.1", api_key=api_key, limits=self._limits
+            llm="llama3.1"
         )
         yield
         self._llm.stop()
@@ -145,10 +144,9 @@ class TestValidatorRealCalls:
         3. Use parse_task_response as the validator
         4. Verify the result is a parsed dict, not a raw string
         """
-        from runner import create_shared_limits, create_task_llm
+        from runner import create_task_llm
 
-        limits = create_shared_limits()
-        llm = create_task_llm(llm="llama3.1", api_key=api_key, limits=limits)
+        llm = create_task_llm(llm="llama3.1")
 
         try:
             result = llm.call_llm(
@@ -172,10 +170,9 @@ class TestValidatorRealCalls:
         2. Use a regex-based validator to extract the integer
         3. Verify the result is an int, not a string
         """
-        from runner import create_shared_limits, create_task_llm
+        from runner import create_task_llm
 
-        limits = create_shared_limits()
-        llm = create_task_llm(llm="llama3.1", api_key=api_key, limits=limits)
+        llm = create_task_llm(llm="llama3.1")
 
         try:
 
@@ -204,10 +201,9 @@ class TestValidatorRealCalls:
         2. Use parse_task_response as the validator
         3. Verify all 3 results are parsed dicts
         """
-        from runner import create_shared_limits, create_task_llm
+        from runner import create_task_llm
 
-        limits = create_shared_limits()
-        llm = create_task_llm(llm="llama3.1", api_key=api_key, limits=limits)
+        llm = create_task_llm(llm="llama3.1")
 
         try:
             results = llm.call_llm_batch(
@@ -250,23 +246,21 @@ class TestAllFourRoles:
         5. Stop all workers cleanly
         """
         from runner import (
-            create_shared_limits,
             create_task_llm,
             create_optimizer_llm,
             create_gradient_llm,
             create_loss_llm,
         )
 
-        limits = create_shared_limits()
-        workers = {
-            "task": create_task_llm(llm="llama3.1", api_key=api_key, limits=limits),
+        pools = {
+            "task": create_task_llm(llm="llama3.1"),
             "optimizer": create_optimizer_llm(
-                llm="llama3.1", api_key=api_key, limits=limits
+                llm="llama3.1"
             ),
             "gradient": create_gradient_llm(
-                llm="llama3.1", api_key=api_key, limits=limits
+                llm="llama3.1"
             ),
-            "loss": create_loss_llm(llm="llama3.1", api_key=api_key, limits=limits),
+            "loss": create_loss_llm(llm="llama3.1"),
         }
 
         try:
@@ -303,11 +297,10 @@ class TestConfigIntegration:
         3. Verify the response is short (truncated by low max_tokens)
         4. Compare with a call using normal max_tokens
         """
-        from runner import create_shared_limits, create_task_llm
+        from runner import create_task_llm
 
         with temp_config(task_llm_max_tokens=10):
-            limits = create_shared_limits()
-            short_llm = create_task_llm(llm="llama3.1", api_key=api_key, limits=limits)
+            short_llm = create_task_llm(llm="llama3.1")
             try:
                 short_result = short_llm.call_llm(
                     prompt="Write a 500 word essay about cats.",
@@ -316,8 +309,7 @@ class TestConfigIntegration:
             finally:
                 short_llm.stop()
 
-        limits2 = create_shared_limits()
-        normal_llm = create_task_llm(llm="llama3.1", api_key=api_key, limits=limits2)
+        normal_llm = create_task_llm(llm="llama3.1")
         try:
             normal_result = normal_llm.call_llm(
                 prompt="Write a 500 word essay about cats.",
@@ -356,14 +348,12 @@ class TestTaskPredictorE2E:
         4. Verify PredictionResult objects have fluency scores
         """
         from runner import (
-            create_shared_limits,
             create_task_llm,
             get_initial_prompt,
         )
         from dataset import SummEval
 
-        limits = create_shared_limits()
-        llm = create_task_llm(llm="llama3.1", api_key=api_key, limits=limits)
+        llm = create_task_llm(llm="llama3.1")
 
         try:
             summeval = SummEval(data_dir="./")

@@ -96,7 +96,7 @@ def run_single(
 
     from runner import (
         create_gradient_llm, create_loss_llm, create_optimizer_llm,
-        create_shared_limits, create_task_llm, get_initial_prompt,
+        create_task_llm, get_initial_prompt,
     )
     from prompt_moo.algorithm import TextGrad
     from prompt_moo.config import temp_config
@@ -124,12 +124,11 @@ def run_single(
 
     with temp_config(substep_delay=1.0, verbosity=1):
         initial_prompt = get_initial_prompt(dataset=dataset, tasks=tasks)
-        shared_limits = create_shared_limits()
 
-        task_llm = create_task_llm(llm=LLM_FAMILY, api_key=api_key, limits=shared_limits)
-        optimizer_llm = create_optimizer_llm(llm=LLM_FAMILY, api_key=api_key, limits=shared_limits)
-        gradient_llm = create_gradient_llm(llm=LLM_FAMILY, api_key=api_key, limits=shared_limits)
-        loss_llm = create_loss_llm(llm=LLM_FAMILY, api_key=api_key, limits=shared_limits)
+        task_llm = create_task_llm(llm=LLM_FAMILY)
+        optimizer_llm = create_optimizer_llm(llm=LLM_FAMILY)
+        gradient_llm = create_gradient_llm(llm=LLM_FAMILY)
+        loss_llm = create_loss_llm(llm=LLM_FAMILY)
 
         try:
             algo = TextGrad(

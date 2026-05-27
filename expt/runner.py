@@ -73,7 +73,7 @@ LLM_CONFIGS = {
         "provider_order": {},
 
         # One shared API base for all DeepSeek OpenCode-Go endpoints
-        "api_base": "https://adivekar-server.tailfcaae5.ts.net/1c32-018b-e83f/v1", # https://opencode.ai/zen/go/v1/chat/completions
+        "api_base": "https://adivekar-server.tailfcaae5.ts.net/1c32-018b-e83f/v1",
         "load_balancing": "RoundRobin",
         "endpoint_env_vars": ["AG0", "AG1", "AG2"],
 
@@ -81,24 +81,28 @@ LLM_CONFIGS = {
         "task_model": {
             "name": "openai/opencode-go/deepseek-v4-flash",
             "max_calls_5h": 30000,
+            "max_calls_1w" : 78000,
             "budget_5h_usd": 7.0,
             "max_concurrent": 10,
         },
         "optimizer_model": {
             "name": "openai/opencode-go/deepseek-v4-pro",
             "max_calls_5h": 3000,
+            "max_calls_1w" : 8000,
             "budget_5h_usd": 3.0,
             "max_concurrent": 10,
         },
         "loss_model": {
             "name": "openai/opencode-go/deepseek-v4-pro",
             "max_calls_5h": 3000,
+            "max_calls_1w" : 8000,
             "budget_5h_usd": 3.0,
             "max_concurrent": 10,
         },
         "gradient_model": {
             "name": "openai/opencode-go/deepseek-v4-pro",
             "max_calls_5h": 3000,
+            "max_calls_1w" : 8000,
             "budget_5h_usd": 3.0,
             "max_concurrent": 10,
         },
@@ -132,36 +136,27 @@ def _require_env(name: str) -> str:
         raise ValueError(f"Missing env var: {name}")
     return v
 
-def _endpoint_with_limits(
-        *,
-        endpoint_id: str,
-        api_key: str,
-        max_calls_5h: int, 
-        # max_calls_1w: int, 
-        budget_5h_usd: float,
-        max_concurrent: int,
-) -> Dict[str, Any]:
+def _endpoint_with_limits(*, endpoint_id, api_key, max_calls_5h, max_calls_1w, budget_5h_usd, max_concurrent):
     return {
-        "endpoint_id" : endpoint_id,
-        "api_key" : api_key,
-        "limits" : dict(
+        "endpoint_id": endpoint_id,                       # label for cost reports
+        "api_key": api_key,                        # this key only on this endpoint
+        # Per-endpoint limits replace the global cascade for any slot they set.
+        "limits": dict(
             # Two RateLimits on the same slot -> both windows enforced.
             requests=[
                 RateLimit(key="requests", capacity=max_calls_5h,
                           window=WINDOW_5H, algorithm=RateLimitAlgorithm.GCRA),
-                # RateLimit(key="requests", capacity=max_calls_1w,
-                #           window=WINDOW_1W, algorithm=RateLimitAlgorithm.GCRA),
+                RateLimit(key="requests", capacity=max_calls_1w,
+                          window=WINDOW_1W, algorithm=RateLimitAlgorithm.GCRA),
             ],
-
             # Dollar budget reset every 5 hours.
-            budget=[
-                CostLimit(budget_usd=budget_5h_usd, window=WINDOW_5H,
-                          algorithm=RateLimitAlgorithm.GCRA),
-            ],
-
+            # budget=[
+            #     CostLimit(budget_usd=budget_5h_usd, window=WINDOW_5H,
+            #               algorithm=RateLimitAlgorithm.GCRA),
+            # ],
             # Cap on simultaneously in-flight requests on this key.
             concurrency=max_concurrent,
-        )
+        ),
     }
 
 def build_balancing_pool_from_config(
@@ -181,6 +176,7 @@ def build_balancing_pool_from_config(
             endpoint_id=env_name,
             api_key=_require_env(env_name),
             max_calls_5h=model_cfg["max_calls_5h"],
+            max_calls_1w=model_cfg["max_calls_1w"],
             budget_5h_usd=model_cfg["budget_5h_usd"],
             max_concurrent=model_cfg["max_concurrent"],
         )
@@ -191,7 +187,7 @@ def build_balancing_pool_from_config(
         model=model_name,
         api_base=preset_cfg["api_base"],
         endpoints=endpoints,
-        load_balancing=preset_cfg.get("load_balancing", "RoundRobin"),
+        load_balancing="RoundRobin",
         litellm_params={
             "extra_body": {"thinking": {"type": "disabled"}},
         },
@@ -297,37 +293,35 @@ def _build_retry_config(*, cfg: Any) -> Dict[str, Any]:
     )
 
 
-@validate
-def create_shared_limits() -> BaseLimitSet:
-    """Create shared LimitSet for all LLM workers.
+# @validate
+# def create_shared_limits() -> BaseLimitSet:
+#     """Create shared LimitSet for all LLM workers.
 
-    Reads capacities from promptmoo_config.defaults at call time.
+#     Reads capacities from promptmoo_config.defaults at call time.
 
-    Returns:
-        LimitSet configured for rate limiting across all LLM workers.
-    """
-    cfg = promptmoo_config.defaults
-    return LimitSet(
-        limits=[
-            ResourceLimit(key="parallel_calls", capacity=cfg.max_parallel_calls),
-            CallLimit(window_seconds=60, capacity=cfg.max_rpm),
-            RateLimit(
-                key="input_tokens", window_seconds=60, capacity=cfg.max_input_tpm
-            ),
-            RateLimit(
-                key="output_tokens", window_seconds=60, capacity=cfg.max_output_tpm
-            ),
-        ],
-        mode="asyncio",
-        shared=True,
-    )
+#     Returns:
+#         LimitSet configured for rate limiting across all LLM workers.
+#     """
+#     cfg = promptmoo_config.defaults
+#     return LimitSet(
+#         limits=[
+#             ResourceLimit(key="parallel_calls", capacity=cfg.max_parallel_calls),
+#             CallLimit(window_seconds=60, capacity=cfg.max_rpm),
+#             RateLimit(
+#                 key="input_tokens", window_seconds=60, capacity=cfg.max_input_tpm
+#             ),
+#             RateLimit(
+#                 key="output_tokens", window_seconds=60, capacity=cfg.max_output_tpm
+#             ),
+#         ],
+#         mode="asyncio",
+#         shared=True,
+#     )
 
 @validate
 def create_task_llm(
     *,
     llm: str,
-    api_key: str,   # unused
-    limits: BaseLimitSet,  # unused
     reasoning: bool = False,
     temperature: Optional[float] = None,
 ) -> Any:
@@ -351,8 +345,6 @@ def create_task_llm(
 def create_optimizer_llm(
     *,
     llm: str,
-    api_key: str,   # unused
-    limits: BaseLimitSet,  # unused
     temperature: Optional[float] = None,
 ) -> Any:
     if llm not in LLM_CONFIGS:
@@ -375,8 +367,6 @@ def create_optimizer_llm(
 def create_gradient_llm(
     *,
     llm: str,
-    api_key: str,   # unused
-    limits: BaseLimitSet,  # unused
     temperature: Optional[float] = None,
 ) -> Any:
     if llm not in LLM_CONFIGS:
@@ -399,8 +389,6 @@ def create_gradient_llm(
 def create_loss_llm(
     *,
     llm: str,
-    api_key: str,   # unused
-    limits: BaseLimitSet,  # unused
     temperature: Optional[float] = None,
 ) -> Any:
     if llm not in LLM_CONFIGS:
@@ -793,7 +781,6 @@ class AlgorithmRunner(Worker):
             )
             task_losses = get_task_losses(dataset=dataset, tasks=tasks)
 
-            shared_limits = create_shared_limits()
 
             # Resolve the algorithm class so we can read its temperature defaults
             # BEFORE creating LLM workers.  If the caller passed explicit
@@ -825,26 +812,18 @@ class AlgorithmRunner(Worker):
 
             task_llm = create_task_llm(
                 llm=llm,
-                api_key=api_key,
-                limits=shared_limits,
                 temperature=_resolve_temperature("task_llm_temperature"),
             )
             optimizer_llm = create_optimizer_llm(
                 llm=llm,
-                api_key=api_key,
-                limits=shared_limits,
                 temperature=_resolve_temperature("optimizer_llm_temperature"),
             )
             gradient_llm = create_gradient_llm(
                 llm=llm,
-                api_key=api_key,
-                limits=shared_limits,
                 temperature=_resolve_temperature("gradient_llm_temperature"),
             )
             loss_llm = create_loss_llm(
                 llm=llm,
-                api_key=api_key,
-                limits=shared_limits,
                 temperature=_resolve_temperature("loss_llm_temperature"),
             )
 

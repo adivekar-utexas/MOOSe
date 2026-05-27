@@ -209,7 +209,6 @@ def _run_one_config(
         create_gradient_llm,
         create_loss_llm,
         create_optimizer_llm,
-        create_shared_limits,
         create_task_llm,
         get_initial_prompt,
     )
@@ -226,19 +225,18 @@ def _run_one_config(
         verbosity=2,
     ):
         initial_prompt = get_initial_prompt(dataset=dataset, tasks=tasks)
-        shared_limits = create_shared_limits()
 
         task_llm = create_task_llm(
-            llm=LLM_FAMILY, api_key=api_key, limits=shared_limits
+            llm=LLM_FAMILY
         )
         optimizer_llm = create_optimizer_llm(
-            llm=LLM_FAMILY, api_key=api_key, limits=shared_limits
+            llm=LLM_FAMILY
         )
         gradient_llm = create_gradient_llm(
-            llm=LLM_FAMILY, api_key=api_key, limits=shared_limits
+            llm=LLM_FAMILY
         )
         loss_llm = create_loss_llm(
-            llm=LLM_FAMILY, api_key=api_key, limits=shared_limits
+            llm=LLM_FAMILY
         )
 
         try:

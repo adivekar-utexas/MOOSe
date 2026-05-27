@@ -217,31 +217,26 @@ class TestLLMCreation:
 
     def test_create_task_llm(self, api_key, shared_limits):
         from runner import create_task_llm
-
-        llm = create_task_llm(llm="llama3.1", api_key=api_key, limits=shared_limits)
+        llm = create_task_llm(llm="llama3.1")
         assert llm is not None
         llm.stop()
 
     def test_create_optimizer_llm(self, api_key, shared_limits):
         from runner import create_optimizer_llm
 
-        llm = create_optimizer_llm(
-            llm="llama3.1", api_key=api_key, limits=shared_limits
-        )
+        llm = create_optimizer_llm(llm="llama3.1")
         assert llm is not None
         llm.stop()
 
     def test_create_gradient_llm(self, api_key, shared_limits):
         from runner import create_gradient_llm
-
-        llm = create_gradient_llm(llm="llama3.1", api_key=api_key, limits=shared_limits)
+        llm = create_gradient_llm(llm="llama3.1")
         assert llm is not None
         llm.stop()
 
     def test_create_loss_llm(self, api_key, shared_limits):
         from runner import create_loss_llm
-
-        llm = create_loss_llm(llm="llama3.1", api_key=api_key, limits=shared_limits)
+        llm = create_loss_llm(llm="llama3.1")
         assert llm is not None
         llm.stop()
 
@@ -249,9 +244,7 @@ class TestLLMCreation:
         from runner import create_task_llm
 
         with pytest.raises(ValueError, match="Unknown LLM"):
-            create_task_llm(
-                llm="nonexistent-model", api_key=api_key, limits=shared_limits
-            )
+            create_task_llm(llm="nonexistent-model")
 
 
 @pytest.mark.integration
@@ -263,10 +256,10 @@ class TestAlgorithmInstantiation:
         from prompt_moo.algorithm import OPRO
 
         task_llm = create_task_llm(
-            llm="llama3.1", api_key=api_key, limits=shared_limits
+            llm="llama3.1"
         )
         optimizer_llm = create_optimizer_llm(
-            llm="llama3.1", api_key=api_key, limits=shared_limits
+            llm="llama3.1"
         )
         task_losses = get_task_losses(dataset=SUMMEVAL_DATASET, tasks=[FLUENCY_TASK])
 

@@ -480,7 +480,6 @@ def _run_algorithm_e2e(
         create_gradient_llm,
         create_loss_llm,
         create_optimizer_llm,
-        create_shared_limits,
         create_task_llm,
         get_initial_prompt,
         get_task_losses,
@@ -503,20 +502,11 @@ def _run_algorithm_e2e(
     ):
         initial_prompt = get_initial_prompt(dataset=dataset, tasks=tasks)
         task_losses = get_task_losses(dataset=dataset, tasks=tasks)
-        shared_limits = create_shared_limits()
 
-        task_llm = create_task_llm(
-            llm=LLM_FAMILY, api_key=api_key, limits=shared_limits
-        )
-        optimizer_llm = create_optimizer_llm(
-            llm=LLM_FAMILY, api_key=api_key, limits=shared_limits
-        )
-        gradient_llm = create_gradient_llm(
-            llm=LLM_FAMILY, api_key=api_key, limits=shared_limits
-        )
-        loss_llm = create_loss_llm(
-            llm=LLM_FAMILY, api_key=api_key, limits=shared_limits
-        )
+        task_llm = create_task_llm(llm=LLM_FAMILY)
+        optimizer_llm = create_optimizer_llm(llm=LLM_FAMILY)
+        gradient_llm = create_gradient_llm(llm=LLM_FAMILY)
+        loss_llm = create_loss_llm(llm=LLM_FAMILY)
 
         common_params: Dict[str, Any] = {
             "tasks": tasks,

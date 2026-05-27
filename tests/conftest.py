@@ -84,12 +84,6 @@ def api_key():
 # ---------------------------------------------------------------------------
 # LLM worker factories (SlowBurnLLM-based)
 # ---------------------------------------------------------------------------
-@pytest.fixture(scope="function")
-def shared_limits():
-    """Create shared LimitSet for LLM workers (fresh per test)."""
-    from runner import create_shared_limits
-
-    return create_shared_limits()
 
 
 @pytest.fixture(scope="function")
@@ -100,7 +94,7 @@ def task_llm(api_key, shared_limits):
     """
     from runner import create_task_llm
 
-    llm = create_task_llm(llm="llama3.1", api_key=api_key, limits=shared_limits)
+    llm = create_task_llm(llm="llama3.1")
     yield llm
     llm.stop()
 
