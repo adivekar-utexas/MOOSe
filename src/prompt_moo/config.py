@@ -34,9 +34,9 @@ class PromptMOODefaults(MutableTyped):
 
     # Per-LLM-role max_tokens
     task_llm_max_tokens: conint(ge=1) = 256
-    optimizer_llm_max_tokens: conint(ge=1) = 4096
-    gradient_llm_max_tokens: conint(ge=1) = 2048
-    loss_llm_max_tokens: conint(ge=1) = 256
+    optimizer_llm_max_tokens: conint(ge=1) = 16384
+    gradient_llm_max_tokens: conint(ge=1) = 8192
+    loss_llm_max_tokens: conint(ge=1) = 1024
 
     # Temperature defaults per role (fallback when the algorithm class does
     # not specify a preference, i.e. leaves its temperature field as None).
