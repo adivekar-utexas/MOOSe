@@ -171,6 +171,7 @@ def build_balancing_pool_from_config(
     *,
     preset_cfg: dict,
     role: str,  # "task_model" | "optimizer_model" | "loss_model" | "gradient_model"
+    max_tokens: Optional[int] = 1024,
 ):
     """
     preset_cfg: e.g. LLM_CONFIGS["DeepSeek"]
@@ -191,14 +192,19 @@ def build_balancing_pool_from_config(
         for env_name in preset_cfg["endpoint_env_vars"]
     ]
 
+    litellm_params={
+            "extra_body": {"thinking": {"type": "disabled"}},
+        },
+    
+    if max_tokens is not None:
+        litellm_params["max_tokens"] = max_tokens
+
     return create_llm(
         model=model_name,
         api_base=preset_cfg["api_base"],
         endpoints=endpoints,
         load_balancing="RoundRobin",
-        litellm_params={
-            "extra_body": {"thinking": {"type": "disabled"}},
-        },
+        litellm_params=litellm_params,
 
         # IMPORTANT: don't error if SlowBurn doesn't know token pricing for this model
         # on_pricing_unavailable="warn",
@@ -362,7 +368,7 @@ def create_optimizer_llm(
     model_name = config["optimizer_model"]["name"]
     reasoning = config.get("reasoning", False)
 
-    pool = build_balancing_pool_from_config(preset_cfg=config, role="optimizer_model")
+    pool = build_balancing_pool_from_config(preset_cfg=config, role="optimizer_model", max_tokens=16384)
 
     try:
         _stamp_prompt_suffix(pool, model_name=model_name, reasoning=reasoning)
@@ -387,7 +393,7 @@ def create_gradient_llm(
     pool = build_balancing_pool_from_config(preset_cfg=config, role="gradient_model")
 
     try:
-        _stamp_prompt_suffix(pool, model_name=model_name, reasoning=reasoning)
+        _stamp_prompt_suffix(pool, model_name=model_name, reasoning=reasoning, max_tokens=16384)
     except Exception:
         pass
 
@@ -406,7 +412,7 @@ def create_loss_llm(
     model_name = config["loss_model"]["name"]
     reasoning = config.get("reasoning", False)
 
-    pool = build_balancing_pool_from_config(preset_cfg=config, role="loss_model")
+    pool = build_balancing_pool_from_config(preset_cfg=config, role="loss_model", max_tokens=16384)
 
     try:
         _stamp_prompt_suffix(pool, model_name=model_name, reasoning=reasoning)
