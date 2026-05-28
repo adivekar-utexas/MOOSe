@@ -194,7 +194,7 @@ def build_balancing_pool_from_config(
 
     litellm_params={
             "extra_body": {"thinking": {"type": "disabled"}},
-        },
+        }
     
     if max_tokens is not None:
         litellm_params["max_tokens"] = max_tokens
