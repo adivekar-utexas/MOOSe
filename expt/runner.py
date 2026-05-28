@@ -171,7 +171,9 @@ def build_balancing_pool_from_config(
     *,
     preset_cfg: dict,
     role: str,  # "task_model" | "optimizer_model" | "loss_model" | "gradient_model"
-    max_tokens: Optional[int] = 1024,
+    max_tokens: int,
+    timeout: float,
+    temperature: float,
 ):
     """
     preset_cfg: e.g. LLM_CONFIGS["DeepSeek"]
@@ -195,9 +197,6 @@ def build_balancing_pool_from_config(
     litellm_params={
             "extra_body": {"thinking": {"type": "disabled"}},
         }
-    
-    if max_tokens is not None:
-        litellm_params["max_tokens"] = max_tokens
 
     return create_llm(
         model=model_name,
@@ -205,6 +204,9 @@ def build_balancing_pool_from_config(
         endpoints=endpoints,
         load_balancing="RoundRobin",
         litellm_params=litellm_params,
+        max_tokens=max_tokens,
+        timeout=timeout,
+        temperature=temperature,
 
         # IMPORTANT: don't error if SlowBurn doesn't know token pricing for this model
         # on_pricing_unavailable="warn",
@@ -341,12 +343,25 @@ def create_task_llm(
 ) -> Any:
     if llm not in LLM_CONFIGS:
         raise ValueError(f"Unknown LLM: {llm}. Options: {list(LLM_CONFIGS.keys())}")
+    
+    cfg = promptmoo_config.defaults
+    max_tokens = cfg.task_llm_max_tokens
+    timeout = cfg.task_llm_timeout
+    resolved_temperature = temperature if temperature is not None else cfg.task_llm_temperature
 
     config = LLM_CONFIGS[llm]
     model_name = config["task_model"]["name"]
     reasoning = config.get("reasoning", False)
 
-    pool = build_balancing_pool_from_config(preset_cfg=config, role="task_model")
+    print(f"Task: temp->{resolved_temperature} | max_tokens: {max_tokens} | timeout: {timeout}")
+
+    pool = build_balancing_pool_from_config(
+        preset_cfg=config, 
+        role="task_model",
+        max_tokens=max_tokens,
+        timeout=timeout,
+        temperature=resolved_temperature
+    )
 
     try:
         _stamp_prompt_suffix(pool, model_name=model_name, reasoning=reasoning)
@@ -363,12 +378,25 @@ def create_optimizer_llm(
 ) -> Any:
     if llm not in LLM_CONFIGS:
         raise ValueError(f"Unknown LLM: {llm}. Options: {list(LLM_CONFIGS.keys())}")
+    
+    cfg = promptmoo_config.defaults
+    max_tokens = cfg.optimizer_llm_max_tokens
+    timeout = cfg.optimizer_llm_timeout
+    resolved_temperature = temperature if temperature is not None else cfg.optimizer_llm_temperature
 
     config = LLM_CONFIGS[llm]
     model_name = config["optimizer_model"]["name"]
     reasoning = config.get("reasoning", False)
 
-    pool = build_balancing_pool_from_config(preset_cfg=config, role="optimizer_model", max_tokens=16384)
+    print(f"Optimizer: temp->{resolved_temperature} | max_tokens: {max_tokens} | timeout: {timeout}")
+
+    pool = build_balancing_pool_from_config(
+        preset_cfg=config, 
+        role="optimizer_model",
+        max_tokens=max_tokens,
+        timeout=timeout,
+        temperature=resolved_temperature,
+    )
 
     try:
         _stamp_prompt_suffix(pool, model_name=model_name, reasoning=reasoning)
@@ -385,15 +413,28 @@ def create_gradient_llm(
 ) -> Any:
     if llm not in LLM_CONFIGS:
         raise ValueError(f"Unknown LLM: {llm}. Options: {list(LLM_CONFIGS.keys())}")
+    
+    cfg = promptmoo_config.defaults
+    max_tokens = cfg.gradient_llm_max_tokens
+    timeout = cfg.gradient_llm_timeout
+    resolved_temperature = temperature if temperature is not None else cfg.gradient_llm_temperature
 
     config = LLM_CONFIGS[llm]
     model_name = config["gradient_model"]["name"]
     reasoning = config.get("reasoning", False)
 
-    pool = build_balancing_pool_from_config(preset_cfg=config, role="gradient_model")
+    print(f"Gradient: temp->{resolved_temperature} | max_tokens: {max_tokens} | timeout: {timeout}")
+
+    pool = build_balancing_pool_from_config(
+        preset_cfg=config,
+        role="gradient_model",
+        max_tokens=max_tokens,
+        timeout=timeout,
+        temperature=resolved_temperature,
+    )
 
     try:
-        _stamp_prompt_suffix(pool, model_name=model_name, reasoning=reasoning, max_tokens=16384)
+        _stamp_prompt_suffix(pool, model_name=model_name, reasoning=reasoning)
     except Exception:
         pass
 
@@ -412,7 +453,20 @@ def create_loss_llm(
     model_name = config["loss_model"]["name"]
     reasoning = config.get("reasoning", False)
 
-    pool = build_balancing_pool_from_config(preset_cfg=config, role="loss_model", max_tokens=16384)
+    cfg = promptmoo_config.defaults
+    max_tokens = cfg.loss_llm_max_tokens
+    timeout = cfg.loss_llm_timeout
+    resolved_temperature = temperature if temperature is not None else cfg.loss_llm_temperature
+
+    print(f"Loss: temp->{resolved_temperature} | max_tokens: {max_tokens} | timeout: {timeout}")
+
+    pool = build_balancing_pool_from_config(
+        preset_cfg=config,
+        role="loss_model",
+        max_tokens=max_tokens,
+        timeout=timeout,
+        temperature=resolved_temperature,
+    )
 
     try:
         _stamp_prompt_suffix(pool, model_name=model_name, reasoning=reasoning)

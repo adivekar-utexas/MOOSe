@@ -78,7 +78,7 @@ from tests.conftest import skip_no_api_key
 STEPS = 3
 BATCH_SIZE = 2
 EVAL_EVERY = 99999
-LLM_FAMILY = os.environ.get("E2E_LLM_FAMILY", "qwen3")
+LLM_FAMILY = os.environ.get("E2E_LLM_FAMILY", "DeepSeek")
 
 OUTPUT_BASE = Path(__file__).parent / "e2e_outputs" / "textgrad_modes"
 
