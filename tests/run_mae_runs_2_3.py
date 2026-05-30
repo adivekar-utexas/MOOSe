@@ -41,7 +41,7 @@ METRIC_NAMES: List[str] = [
 STEPS: int = 12
 BATCH_SIZE: int = 3
 LLM_FAMILY: str = "DeepSeek"
-DATE_PREFIX: str = "22May2026"
+DATE_PREFIX: str = "29May2026"
 RUNS: List[int] = [2, 3]  # <-- set to [2,3] if this file is specifically “runs 2 and 3”
 
 CCC_CONFIG: Dict[str, str] = {
@@ -80,7 +80,7 @@ DATASET_CONFIGS: List[Dict[str, Any]] = [
     {
         "name": "SummEval",
         "dataset_class": "SummEval",
-        "all_task_names": ["fluency", "relevance", "coherence", "consistency"],
+        "all_task_names": [], # "consistency", "fluency", "relevance", "coherence"
     },
     # {
     #     "name": "BRIGHTER",
@@ -149,7 +149,7 @@ def run_single(
     else:
         tasks = dataset.tasks
 
-    output_dir: str = f"tests/e2e_outputs/unified/{job_name}/run"
+    output_dir: str = f"tests/e2e_outputs/unified/4/{job_name}/run"
     if os.path.exists(output_dir):
         shutil.rmtree(output_dir)
     os.makedirs(output_dir, exist_ok=True)
@@ -249,7 +249,7 @@ def build_jobs(ds_config: Dict[str, Any]) -> List[JobSpec]:
 
     for run_n in RUNS:
         # Multi-task runs
-        for mode_name in ["SSS", "SSC", "SCC", "CCC"]:
+        for mode_name in ["SSC"]: # "SSS", , "SCC", , "SCC", "CCC", "SSS", "SSC"
             job_name = f"TextGrad-{ds_name}-{DATE_PREFIX}-{mode_name}-val=mae-run_{run_n}"
             jobs.append((job_name, MODE_CONFIGS[mode_name], None, all_tasks))
 
@@ -280,7 +280,7 @@ def run_dataset(ds_config: Dict[str, Any]) -> None:
     output_dirs: Dict[str, Tuple[str, List[str]]] = {}
     errors: Dict[str, BaseException] = {}
 
-    max_workers = min(len(jobs), 4)
+    max_workers = min(len(jobs), 1)
     with ProcessPoolExecutor(max_workers=max_workers) as executor:
         futures = {
             executor.submit(run_single, job_name, ds_class, mode_cfg, subset): (job_name, eval_tasks)

@@ -4,7 +4,8 @@ dotenv
 litellm==1.*
 morphic==0.*
 numpy==2.3.4
-openai==2.4.0
+# openai==2.4.0
+openai>=2.20.0
 pandas==2.3.3
 pyarrow<21
 pydantic==2.12.3
@@ -16,4 +17,4 @@ slowburn[all]>=0.6.0
 fastparquet
 hvplot
 bokeh
-tiktoken==0.9.0
+tiktoken==0.12.0

@@ -73,7 +73,7 @@ LLM_CONFIGS = {
         "provider_order": {},
 
         # One shared API base for all DeepSeek OpenCode-Go endpoints
-        "api_base": "https://adivekar-server.tailfcaae5.ts.net/1c32-018b-e83f/v1",
+        "api_base": "http://localhost:20128/v1", # "https://adivekar-server.tailfcaae5.ts.net/1c32-018b-e83f/v1",
         "load_balancing": "RoundRobin",
         "endpoint_env_vars": ["AG0", "AG1", "AG2"],
 
@@ -140,7 +140,9 @@ QWEN_NO_THINK_SUFFIX = "\n/no_think"
 
 def _require_env(name: str) -> str:
     v = os.getenv(name)
+    # print(f"Fetched env name: {name}")
     if not v:
+        print(f"Missing env var: {name}")
         raise ValueError(f"Missing env var: {name}")
     return v
 
