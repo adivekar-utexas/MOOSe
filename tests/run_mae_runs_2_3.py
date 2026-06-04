@@ -42,7 +42,7 @@ STEPS: int = 12
 BATCH_SIZE: int = 3
 LLM_FAMILY: str = "DeepSeek"
 DATE_PREFIX: str = "29May2026"
-RUNS: List[int] = [2, 3]  # <-- set to [2,3] if this file is specifically “runs 2 and 3”
+RUNS: List[int] = [1]  #   2, 3<-- set to [2,3] if this file is specifically “runs 2 and 3”
 
 CCC_CONFIG: Dict[str, str] = {
     "loss_task_strategy": "combine_all_tasks",
@@ -80,7 +80,7 @@ DATASET_CONFIGS: List[Dict[str, Any]] = [
     {
         "name": "SummEval",
         "dataset_class": "SummEval",
-        "all_task_names": [], # "consistency", "fluency", "relevance", "coherence"
+        "all_task_names": ["consistency", "fluency", "relevance", "coherence"], # 
     },
     # {
     #     "name": "BRIGHTER",
@@ -149,7 +149,7 @@ def run_single(
     else:
         tasks = dataset.tasks
 
-    output_dir: str = f"tests/e2e_outputs/unified/4/{job_name}/run"
+    output_dir: str = f"tests/e2e_outputs/unified/5/{job_name}/run"
     if os.path.exists(output_dir):
         shutil.rmtree(output_dir)
     os.makedirs(output_dir, exist_ok=True)
@@ -177,7 +177,7 @@ def run_single(
                 eval_last_step=True,
                 name=job_name,
                 verbosity=1,
-                validation_metric="mae",
+                validation_metric="none",
                 **COMMON_PARAMS,
                 **mode_config,
             )
@@ -249,15 +249,15 @@ def build_jobs(ds_config: Dict[str, Any]) -> List[JobSpec]:
 
     for run_n in RUNS:
         # Multi-task runs
-        for mode_name in ["SSC"]: # "SSS", , "SCC", , "SCC", "CCC", "SSS", "SSC"
-            job_name = f"TextGrad-{ds_name}-{DATE_PREFIX}-{mode_name}-val=mae-run_{run_n}"
+        for mode_name in ["SSS", "SSC", "SCC", "CCC"]: # , , "SCC", , "SCC", "CCC", "SSS", "SSC"
+            job_name = f"TextGrad-{ds_name}-{DATE_PREFIX}-{mode_name}-val=none-run_{run_n}"
             jobs.append((job_name, MODE_CONFIGS[mode_name], None, all_tasks))
 
         # Single-task CCC runs
         for task_name in all_tasks:
             job_name = (
                 f"TextGrad-{ds_name}-{DATE_PREFIX}-CCC"
-                f"-val=mae-task={task_name}-run_{run_n}"
+                f"-val=none-task={task_name}-run_{run_n}"
             )
             jobs.append((job_name, CCC_CONFIG, [task_name], [task_name]))
 
@@ -269,7 +269,7 @@ def run_dataset(ds_config: Dict[str, Any]) -> None:
     jobs: List[JobSpec] = build_jobs(ds_config)
 
     print(f"\n{'=' * 90}")
-    print(f"Dataset: {ds_name} — Launching {len(jobs)} parallel val=mae jobs (runs {RUNS})")
+    print(f"Dataset: {ds_name} — Launching {len(jobs)} parallel val=none jobs (runs {RUNS})")
     print(f"{'=' * 90}")
     for job_name, _, subset, _ in jobs:
         task_tag = f"  tasks={subset}" if subset is not None else ""
@@ -280,7 +280,7 @@ def run_dataset(ds_config: Dict[str, Any]) -> None:
     output_dirs: Dict[str, Tuple[str, List[str]]] = {}
     errors: Dict[str, BaseException] = {}
 
-    max_workers = min(len(jobs), 1)
+    max_workers = min(len(jobs), 4)
     with ProcessPoolExecutor(max_workers=max_workers) as executor:
         futures = {
             executor.submit(run_single, job_name, ds_class, mode_cfg, subset): (job_name, eval_tasks)

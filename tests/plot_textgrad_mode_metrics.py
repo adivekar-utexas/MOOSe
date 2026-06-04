@@ -30,7 +30,8 @@ pn.extension()
 
 from prompt_moo.metrics import Metric
 
-BASE: str = os.path.join(os.path.dirname(__file__), "e2e_outputs", "unified")
+BASE: str = os.path.join(os.path.dirname(__file__), "e2e_outputs", "unified", "4")
+print(BASE)
 OUT_DIR: str = os.path.join(BASE, "textgrad_mode_plots")
 os.makedirs(OUT_DIR, exist_ok=True)
 
@@ -66,13 +67,13 @@ COLOR_PALETTES: Dict[str, Dict[str, Dict[str, str]]] = {
             "coherence": "#bdd373",
             "consistency": "#ffcd8e",
         },
-        "BRIGHTER": {
-            "anger": "#ff8ca1",
-            "fear": "#8fd7d7",
-            "joy": "#bdd373",
-            "sadness": "#c4b7ea",
-            "surprise": "#ffcd8e",
-        },
+        # "BRIGHTER": {
+        #     "anger": "#ff8ca1",
+        #     "fear": "#8fd7d7",
+        #     "joy": "#bdd373",
+        #     "sadness": "#c4b7ea",
+        #     "surprise": "#ffcd8e",
+        # },
     },
     "tableau_medium": {
         "SummEval": {
@@ -81,13 +82,13 @@ COLOR_PALETTES: Dict[str, Dict[str, Dict[str, str]]] = {
             "coherence": "#67bf5c",
             "consistency": "#ed665d",
         },
-        "BRIGHTER": {
-            "anger": "#ed665d",
-            "fear": "#729ece",
-            "joy": "#ff9e4a",
-            "sadness": "#ad8bc9",
-            "surprise": "#67bf5c",
-        },
+        # "BRIGHTER": {
+        #     "anger": "#ed665d",
+        #     "fear": "#729ece",
+        #     "joy": "#ff9e4a",
+        #     "sadness": "#ad8bc9",
+        #     "surprise": "#67bf5c",
+        # },
     },
     "material_design": {
         "SummEval": {
@@ -96,13 +97,13 @@ COLOR_PALETTES: Dict[str, Dict[str, Dict[str, str]]] = {
             "coherence": "#4CAF50",
             "consistency": "#E91E63",
         },
-        "BRIGHTER": {
-            "anger": "#E91E63",
-            "fear": "#9C27B0",
-            "joy": "#FF9800",
-            "sadness": "#2196F3",
-            "surprise": "#4CAF50",
-        },
+        # "BRIGHTER": {
+        #     "anger": "#E91E63",
+        #     "fear": "#9C27B0",
+        #     "joy": "#FF9800",
+        #     "sadness": "#2196F3",
+        #     "surprise": "#4CAF50",
+        # },
     },
 }
 SELECTED_PALETTE: str = "alternating_light"
@@ -110,7 +111,7 @@ SELECTED_PALETTE: str = "alternating_light"
 DATASETS: List[Dict] = [
     {
         "name": "SummEval",
-        "prefix": ["TextGrad-SummEval-21May2026", "TextGrad-SummEval-22May2026"],
+        "prefix": ["TextGrad-SummEval-29May2026"],
         "tasks": ["fluency", "relevance", "coherence", "consistency"],
         "task_colors": COLOR_PALETTES[SELECTED_PALETTE]["SummEval"],
         "max_step": 12,
@@ -124,12 +125,12 @@ DATASETS: List[Dict] = [
     # },
 ]
 
-MODE_ORDER: List[str] = [ "SCC"] # "SSS", , "CCC", "SSC",
+MODE_ORDER: List[str] = ["CCC", "SCC", "SSC", "SSS"] # "SSS", , "CCC", "SSC",
 VAL_ORDER: List[str] = [
     # "ob1",
     "mae",
     # "spearman",
-    "none",
+    # "none",
 ]
 SINGLE_TASK_MODE: str = "CCC"
 SINGLE_TASK_LABEL_PREFIX: str = "Single"
@@ -153,7 +154,8 @@ GRID_W: int = PLOT_W * GRID_COLS + (GRID_COLS - 1) * GRID_COL_GAP
 GRID_H: int = PLOT_H * GRID_ROWS + (GRID_ROWS - 1) * GRID_ROW_GAP
 YLABEL_W: int = 35
 XLABEL_H: int = 50
-LEGEND_H: int = 50
+LEGEND_W = PLOT_W           # exactly one subplot width
+LEGEND_H = int(PLOT_H * 0.55)  # enough to fit multiple rows from ncols=3
 X_PAD: float = 0.4
 
 def _extract_run_num(run_dir: str) -> int:
@@ -164,7 +166,8 @@ def _extract_run_num(run_dir: str) -> int:
     """
     # normalize: parent folder is "...-run_3"
     parent = os.path.basename(os.path.normpath(os.path.dirname(run_dir)))
-    m = re.search(r"-run_(\d+)$", parent)
+    # m = re.search(r"-run_(\d+)$", parent)
+    m = re.search(r"-run[_-]?(\d+)$", parent)
     if not m:
         raise ValueError(f"Could not parse run number from run_dir={run_dir} (parent={parent})")
     return int(m.group(1))
@@ -658,7 +661,6 @@ def make_legend_panel(
         hooks=[legend_hook],
     )
 
-
 def _hv_tick_format(hv_min: float, hv_max: float) -> str:
     """Choose a Numeral.js format string that gives uniform decimal places."""
     span: float = hv_max - hv_min
@@ -818,6 +820,7 @@ def make_dashboard(
         margin=(0, 0, 0, 0),
     )
 
+
 for ds in DATASETS:
     ds_name: str = ds["name"]
     prefixes: List[str] = ds["prefix"]
@@ -878,7 +881,7 @@ for ds in DATASETS:
         title: str = f"{ds_name} — {metric_name} ({direction})"
 
         out_path: str = os.path.join(
-            OUT_DIR, f"textgrad_{ds_name.lower()}_{metric_name.lower()}.html"
+            OUT_DIR, f"textgrad_{ds_name.lower()}_{metric_name.lower()}_rows.html"
         )
         dashboard.save(out_path, title=title)
         print(f"    Saved: {out_path}")

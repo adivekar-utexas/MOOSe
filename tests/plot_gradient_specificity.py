@@ -25,15 +25,15 @@ from bokeh.models import (
 from bokeh.plotting import figure
 from bokeh.transform import factor_cmap
 
-BASE: str = os.path.join(os.path.dirname(__file__), "e2e_outputs", "unified")
-PARQUET_PATH: str = os.path.join(BASE, "rq3_results", "gradient_specificity.parquet")
+BASE: str = os.path.join(os.path.dirname(__file__), "e2e_outputs", "unified", "4")
+PARQUET_PATH: str = os.path.join(BASE, "gradient_specificity_single.parquet")
 OUT_DIR: str = os.path.join(BASE, "textgrad_mode_plots")
 os.makedirs(OUT_DIR, exist_ok=True)
 
 BOKEH_FONT: str = "system-ui, -apple-system, Segoe UI, Roboto, sans-serif"
-MODE_ORDER: List[str] = ["SSC", "SCC"] # , "CCC" "Single", "SSS", 
-PER_TASK_MODES: List[str] = ["SSC"] # "Single", "SSS", 
-ALL_TASK_MODES: List[str] = ["SCC"] # , "CCC"
+MODE_ORDER: List[str] = ["Single", "SSS", "SSC", "SCC", "CCC"] # , "CCC" , "SSS", 
+PER_TASK_MODES: List[str] = ["Single", "SSC", "SSS"] # "Single", "SSS", 
+ALL_TASK_MODES: List[str] = ["SCC", "CCC"] # , "CCC"
 
 COLOR_PER_TASK: str = "#8fd7d7"
 COLOR_ALL_TASK: str = "#ff8ca1"

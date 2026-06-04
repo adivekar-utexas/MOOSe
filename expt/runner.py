@@ -73,42 +73,42 @@ LLM_CONFIGS = {
         "provider_order": {},
 
         # One shared API base for all DeepSeek OpenCode-Go endpoints
-        "api_base": "http://localhost:20128/v1", # "https://adivekar-server.tailfcaae5.ts.net/1c32-018b-e83f/v1",
+        "api_base": "https://opencode.ai/zen/go/v1",  # "https://adivekar-server.tailfcaae5.ts.net/1c32-018b-e83f/v1",
         "load_balancing": "RoundRobin",
-        "endpoint_env_vars": ["AG0", "AG1", "AG2"],
+        "endpoint_env_vars": ["AG0", "AG1", "AG2", "AG3", "AG4", "AG5"],
 
         # Per-role model configs (task/optimizer/loss/gradient)
         "task_model": {
-            "name": "openai/opencode-go/deepseek-v4-flash",
+            "name": "openai/deepseek-v4-flash",
             "max_calls_5h": 30000,
-            "max_calls_1w" : 78000,
+            "max_calls_1w": 78000,
             "budget_5h_usd": 7.0,
             "max_concurrent": 10,
             "input_cost_per_token": 0.14 / 1_000_000,
             "output_cost_per_token": 0.28 / 1_000_000,
         },
         "optimizer_model": {
-            "name": "openai/opencode-go/deepseek-v4-pro",
+            "name": "openai/deepseek-v4-pro",
             "max_calls_5h": 3000,
-            "max_calls_1w" : 8000,
+            "max_calls_1w": 8000,
             "budget_5h_usd": 3.0,
             "max_concurrent": 10,
             "input_cost_per_token": 0.435 / 1_000_000,
             "output_cost_per_token": 0.87 / 1_000_000,
         },
         "loss_model": {
-            "name": "openai/opencode-go/deepseek-v4-pro",
+            "name": "openai/deepseek-v4-pro",
             "max_calls_5h": 3000,
-            "max_calls_1w" : 8000,
+            "max_calls_1w": 8000,
             "budget_5h_usd": 3.0,
             "max_concurrent": 10,
             "input_cost_per_token": 0.435 / 1_000_000,
             "output_cost_per_token": 0.87 / 1_000_000,
         },
         "gradient_model": {
-            "name": "openai/opencode-go/deepseek-v4-pro",
+            "name": "openai/deepseek-v4-pro",
             "max_calls_5h": 3000,
-            "max_calls_1w" : 8000,
+            "max_calls_1w": 8000,
             "budget_5h_usd": 3.0,
             "max_concurrent": 10,
             "input_cost_per_token": 0.435 / 1_000_000,
@@ -118,20 +118,59 @@ LLM_CONFIGS = {
 
     "Custom": {
         "task_model": "openai/openrouter/qwen/qwen3-8b",
-        "optimizer_model" : "openai/openrouter/qwen/qwen3-235b-a22b-2507",
-        "loss_model" : "openai/openrouter/qwen/qwen3-235b-a22b-2507",
-        "gradient_model" : "openai/opencode-go/deepseek-v4-pro",
-        "reasoning" : False,
-        "provider_order" : {}
+        "optimizer_model": "openai/openrouter/qwen/qwen3-235b-a22b-2507",
+        "loss_model": "openai/openrouter/qwen/qwen3-235b-a22b-2507",
+        "gradient_model": "openai/opencode-go/deepseek-v4-pro",
+        "reasoning": False,
+        "provider_order": {},
     },
 
     "claude4.6": {
-        "task_model": "openai/openrouter/anthropic/claude-sonnet-4.6",
-        "optimizer_model": "openai/openrouter/anthropic/claude-sonnet-4.6",
-        "loss_model": "openai/openrouter/anthropic/claude-sonnet-4.6",
-        "gradient_model": "openai/openrouter/anthropic/claude-sonnet-4.6",
         "reasoning": False,
         "provider_order": {},
+
+        # One shared API base for all DeepSeek OpenCode-Go endpoints
+        "api_base": "http://localhost:20128/v1",  # "https://adivekar-server.tailfcaae5.ts.net/1c32-018b-e83f/v1",
+        "load_balancing": "RoundRobin",
+        "endpoint_env_vars": ["AG0", "AG1", "AG2"],
+
+        # Updated to the "current schema" (per-role dict objects)
+        "task_model": {
+            "name": "openai/openrouter/anthropic/claude-sonnet-4.6",
+            "max_calls_5h": 2000,
+            "max_calls_1w": 5000,
+            "budget_5h_usd": 8.0,
+            "max_concurrent": 10,
+            "input_cost_per_token": 3.0 / 1_000_000,
+            "output_cost_per_token": 15.0 / 1_000_000,
+        },
+        "optimizer_model": {
+            "name": "openai/openrouter/anthropic/claude-sonnet-4.6",
+            "max_calls_5h": 2000,
+            "max_calls_1w": 5000,
+            "budget_5h_usd": 8.0,
+            "max_concurrent": 10,
+            "input_cost_per_token": 3.0 / 1_000_000,
+            "output_cost_per_token": 15.0 / 1_000_000,
+        },
+        "loss_model": {
+            "name": "openai/openrouter/anthropic/claude-sonnet-4.6",
+            "max_calls_5h": 2000,
+            "max_calls_1w": 5000,
+            "budget_5h_usd": 8.0,
+            "max_concurrent": 10,
+            "input_cost_per_token": 3.0 / 1_000_000,
+            "output_cost_per_token": 15.0 / 1_000_000,
+        },
+        "gradient_model": {
+            "name": "openai/openrouter/anthropic/claude-sonnet-4.6",
+            "max_calls_5h": 2000,
+            "max_calls_1w": 5000,
+            "budget_5h_usd": 8.0,
+            "max_concurrent": 10,
+            "input_cost_per_token": 3.0 / 1_000_000,
+            "output_cost_per_token": 15.0 / 1_000_000,
+        },
     },
 }
 
