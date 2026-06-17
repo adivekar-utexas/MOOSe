@@ -19,7 +19,7 @@ Design constraints:
 
 from __future__ import annotations
 
-from typing import Any, Callable, Dict, List, Optional, Literal, Tuple, Union
+from typing import Any, Callable, Dict, List, Optional, Literal, Tuple, Union, Set
 
 import numpy as np
 from morphic import Typed, validate
@@ -52,6 +52,32 @@ from ..data_structures import (
 	NumericFeedback, 
 	TextualFeedback, 
 	TextGradient
+)
+
+GEPA_BACKWARD_SYSTEM_PROMPT: str = (
+    "You are part of the GEPA mutation pipeline. You are the gradient (feedback) engine. "
+    "Your only responsibility is to give intelligent, creative, and constructive feedback "
+    "to text variables, given an objective specified in <OBJECTIVE_FUNCTION> </OBJECTIVE_FUNCTION> tags. "
+    "The variables may be prompts, task instructions, code, or other text used inside a larger system.\n"
+    "Pay close attention to the role description of the variable (<ROLE>) and the context in which it is used "
+    "(<LM_SYSTEM_PROMPT>, <LM_INPUT>, <LM_OUTPUT>). Assume the variable will be used in a similar context in the future.\n"
+    "Only provide strategies, explanations, and methods to change the variable. "
+    "DO NOT propose a rewritten version of the variable; producing the new variable is the optimizer's job. "
+    "Your job is to send feedback/criticism (compute 'gradients') that helps the optimizer improve downstream performance.\n"
+    "Examples of good feedback include: "
+    "'Since language models have the X failure mode...', "
+    "'Adding constraint X can fix this error because...', "
+    "'Removing instruction Y can improve the objective because...', "
+    "'Changing requirement X to Y would fix the mistake because...'.\n"
+    "If the variable is already working well (objective is satisfied / outputs are accurate), describe what aspects are working "
+    "and why they lead to correct results. Positive feedback is essential so the optimizer knows what to preserve.\n\n"
+    "### Glossary of tags that will be sent to you:\n"
+    "# - <LM_SYSTEM_PROMPT>: The system prompt for the language model.\n"
+    "# - <LM_INPUT>: The input to the language model.\n"
+    "# - <LM_OUTPUT>: The output of the language model.\n"
+    "# - <OBJECTIVE_FUNCTION>: The objective of the optimization task.\n"
+    "# - <VARIABLE>: Specifies the span of the variable.\n"
+    "# - <ROLE>: The role description of the variable."
 )
 
 
@@ -1548,7 +1574,7 @@ class GEPAGradientComputer(GradientComputer):
 	) -> str:
 		current_instruction: str = prompt_template.instruction[task.task_name]
 
-		prompt: str = BACKWARD_SYSTEM_PROMPT + "\n\n"
+		prompt: str = GEPA_BACKWARD_SYSTEM_PROMPT + "\n\n"
 		prompt += (
 			"You will give feedback to a variable with the following role: "
 			f"<ROLE> instruction for the '{task.task_name}' task in the system prompt "
@@ -1617,6 +1643,120 @@ class GEPAGradientComputer(GradientComputer):
 			f"Paragraph 1: What is working well in the current instruction and should be preserved.\n"
 			f"Paragraph 2: What specific problems in the instruction led to incorrect predictions.\n"
 			f"Paragraph 3: Concrete strategies to improve the instruction while preserving what works."
+		)
+
+		return prompt
+	
+
+	@staticmethod
+	def _build_gepa_combined_gradient_prompt(
+		*,
+		feedbacks: List[Union[NumericFeedback, TextualFeedback]],
+		tasks: List[Task],
+		prompt_template: PromptTemplate,
+		pred_by_sample: Dict[str, PredictionResult],
+		gt_by_sample: Dict[str, DatasetSample],
+		input_col_labels: Dict[str, str],
+	) -> str:
+		"""
+		Build a combined all-tasks backward-pass prompt (combine_all_tasks mode).
+
+		- <LM_OUTPUT> shows the full model output (all tasks' predictions).
+		- <VARIABLE> shows all task instructions.
+		- <OBJECTIVE_FUNCTION> contains feedback from all tasks.
+		"""
+
+		all_instructions: str = "\n".join(
+			f"  {tn}: {instr}" for tn, instr in prompt_template.instruction.items()
+		)
+		task_names_str: str = ", ".join(t.task_name for t in tasks)
+
+		prompt: str = GEPA_BACKWARD_SYSTEM_PROMPT + "\n\n"
+		prompt += (
+			"You will give feedback to variables with the following role: "
+			f"<ROLE> instructions for tasks ({task_names_str}) in the system prompt "
+			f"to a language model </ROLE>. "
+			"Here is a conversation with a language model (LM):\n\n"
+		)
+
+		seen_samples: Set[str] = set()
+		for fb in feedbacks:
+			if not isinstance(fb, TextualFeedback):
+				continue
+
+			for sid in fb.aggregated_from_samples:
+				if sid in seen_samples:
+					continue
+				seen_samples.add(sid)
+
+				if sid not in pred_by_sample:
+					raise ValueError(
+						f"GEPAGradientComputer: sample_id {sid!r} not found in pred_by_sample. "
+						f"Available: {list(pred_by_sample.keys())}."
+					)
+				if sid not in gt_by_sample:
+					raise ValueError(
+						f"GEPAGradientComputer: sample_id {sid!r} not found in gt_by_sample. "
+						f"Available: {list(gt_by_sample.keys())}."
+					)
+
+				pred_obj: PredictionResult = pred_by_sample[sid]
+				gt_obj: DatasetSample = gt_by_sample[sid]
+
+				prompt += (
+					f"<LM_SYSTEM_PROMPT>\n"
+					f"{prompt_template.render_instructions()}\n"
+					f"</LM_SYSTEM_PROMPT>\n\n"
+				)
+
+				prompt += "<LM_INPUT>\n"
+				for col, val in gt_obj.inputs.items():
+					label: str = input_col_labels[col]
+					text: str = str(val)
+					prompt += f"{label}: {text}\n"
+				prompt += "</LM_INPUT>\n\n"
+
+				# Full raw response (all tasks)
+				prompt += f"<LM_OUTPUT>\n{pred_obj.raw_response}\n</LM_OUTPUT>\n\n"
+
+		prompt += (
+			"This conversation is part of a larger system. "
+			"The <LM_OUTPUT> was later used as predictions from the language model.\n\n"
+		)
+
+		# De-duplicate feedback texts (often repeated across aggregated items)
+		seen_feedback_texts: Set[str] = set()
+		feedback_parts: List[str] = []
+		for fb in feedbacks:
+			if not isinstance(fb, TextualFeedback):
+				continue
+			if fb.feedback_text in seen_feedback_texts:
+				continue
+			seen_feedback_texts.add(fb.feedback_text)
+			feedback_parts.append(f"Feedback for {fb.task_name}:\n{fb.feedback_text}")
+
+		if len(feedback_parts) > 0:
+			concatenated_feedback: str = "\n\n".join(feedback_parts)
+			prompt += (
+				"<OBJECTIVE_FUNCTION>Your goal is to "
+				"give feedback to the variable to address the following "
+				"feedback on the LM_OUTPUT:\n\n"
+				f"{concatenated_feedback} "
+				"</OBJECTIVE_FUNCTION>\n\n"
+			)
+
+		prompt += (
+			"We are interested in giving feedback to the instructions for tasks "
+			f"({task_names_str}) in the system prompt to a language model "
+			"for this conversation. Specifically, give feedback to the following:\n\n"
+			f"<VARIABLE>\n{all_instructions}\n</VARIABLE>\n\n"
+			"Given the above history, describe how the instructions for tasks "
+			f"({task_names_str}) in the system prompt to a language model "
+			"could be improved to improve the <OBJECTIVE_FUNCTION>. "
+			"Write exactly 3 paragraphs:\n"
+			"Paragraph 1: What is working well in the current instructions and should be preserved.\n"
+			"Paragraph 2: What specific problems in the instructions led to incorrect predictions.\n"
+			"Paragraph 3: Concrete strategies to improve the instructions while preserving what works."
 		)
 
 		return prompt
