@@ -23,6 +23,8 @@ from typing import Any, Callable, Dict, List, Optional, Literal, Tuple, Union
 
 import numpy as np
 from morphic import Typed, validate
+from morphic.typed import format_exception_msg
+
 from pydantic import Field, PrivateAttr
 
 from ..config import promptmoo_config
@@ -582,20 +584,8 @@ class GEPASearchTree(Typed):
 
 
 # ---------------------------------------------------------------------
-# Mutation-only GEPA loop (hook-based)
+# Mutation-only GEPA loop
 # ---------------------------------------------------------------------
-#
-# The mutation loop is intentionally "hook-based": GEPA orchestrates sampling,
-# calling your mutation pipeline, and Pareto acceptance. The actual TextGrad-style
-# operators (loss → gradient → optimizer) are implemented elsewhere and injected
-# via the `mutate_fn` callable.
-#
-# Hook types (the GEPA runner only depends on these call signatures).
-# IMPORTANT: these types are strictly based on your existing data_structures.
-EvaluateFn = Callable[[PromptTemplate, Batch], np.ndarray]
-MutateFn = Callable[[PromptTemplate, Batch], Tuple[PromptTemplate, Dict[str, Any]]]
-
-
 class GEPAMutator(Typed):
 	"""
 	GEPAMutator runs one mutation operator step for GEPA using the TextGrad pipeline. 
@@ -1315,3 +1305,318 @@ Return EXACTLY ONE JSON object and nothing else, with this shape:
         lines.append("</CONTEXT>")
 
         return "\n".join(lines)
+	
+
+class GEPAGradientComputer(GradientComputer):
+	"""GEPA Gradient Computer"""
+	aliases = ["GEPA", "gepa"]
+
+	@validate
+	def compute(
+        self,
+        feedbacks: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]],
+        prompt_template: PromptTemplate,
+        tasks: List[Task],
+        llm_pool: Any,  # LLMPool protocol; see types.py
+        gradient_batch_size: int,
+        verbosity: int = 1,
+        *,
+        use_textual_feedback: bool = False,
+        predictions: Optional[List[PredictionResult]] = None,
+        ground_truths: Optional[List[DatasetSample]] = None,
+        input_col_labels: Optional[Dict[str, str]] = None,
+        gradient_task_strategy: Optional[str] = None,
+        **kwargs: Any,
+    ) -> Dict[Task, List[TextGradient]]:
+		if predictions is None:
+			raise ValueError(
+                "GEPAGradientComputer requires 'predictions' to build "
+                "backward-pass prompts with <LM_INPUT> and <LM_OUTPUT> context."
+            )
+		if ground_truths is None:
+			raise ValueError(
+                "GEPAGradientComputer requires 'ground_truths' to build "
+                "backward-pass prompts with <LM_INPUT> context."
+            )
+		
+		pred_by_sample: Dict[str, PredictionResult] = {}
+		for p in predictions:
+			pred_by_sample[p.sample_id] = p
+		
+		gt_by_sample: Dict[str, DatasetSample] = {}
+		for g in ground_truths:
+			gt_by_sample[g.sample_id] = g
+
+		if gradient_task_strategy is None:
+			raise ValueError(
+				"GEPAGradientComputer.compute: gradient_task_strategy must be "
+				"provided explicitly. Pass it from GEPA._get_algorithm_context."
+			)
+		if gradient_task_strategy not in (SEPARATE_TASKS, COMBINE_ALL_TASKS):
+			raise ValueError(
+				f"GEPAGradGradientComputer: unknown gradient_task_strategy={gradient_task_strategy!r}. "
+				f"Must be {SEPARATE_TASKS!r} or {COMBINE_ALL_TASKS!r}."
+			)
+
+		if gradient_task_strategy == COMBINE_ALL_TASKS:
+			return self._compute_combined(
+				feedbacks=feedbacks,
+				prompt_template=prompt_template,
+				tasks=tasks,
+				llm_pool=llm_pool,
+				gradient_batch_size=gradient_batch_size,
+				pred_by_sample=pred_by_sample,
+				gt_by_sample=gt_by_sample,
+				input_col_labels=prompt_template.input_col_labels,
+				verbosity=verbosity,
+			)
+		return self._compute_separate(
+			feedbacks=feedbacks,
+			prompt_template=prompt_template,
+			tasks=tasks,
+			llm_pool=llm_pool,
+			gradient_batch_size=gradient_batch_size,
+			pred_by_sample=pred_by_sample,
+			gt_by_sample=gt_by_sample,
+			input_col_labels=prompt_template.input_col_labels,
+			verbosity=verbosity,
+		)
+	
+	def _compute_separate(
+        self,
+        *,
+        feedbacks: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]],
+        prompt_template: PromptTemplate,
+        tasks: List[Task],
+        llm_pool: Any,  # LLMPool protocol; see types.py
+        gradient_batch_size: int,
+        pred_by_sample: Dict[str, PredictionResult],
+        gt_by_sample: Dict[str, DatasetSample],
+        input_col_labels: Dict[str, str],
+        verbosity: int,
+    ) -> Dict[Task, List[TextGradient]]:
+		"""Separate-tasks mode: K gradient prompts per instance."""
+		result: Dict[Task, List[TextGradient]] = {}
+
+		for task, feedback_list in feedbacks.items():
+			if len(feedback_list) == 0:
+				result[task] = []
+				continue
+
+			feedback_batches: List[List[Union[NumericFeedback, TextualFeedback]]] = (
+				self._batch_feedbacks(
+					feedbacks=feedback_list,
+					batch_size=gradient_batch_size,
+				)
+			)
+
+			prompts: List[str] = []
+			for fb_batch in feedback_batches:
+				grad_prompt: str = self._build_gepa_gradient_prompt(
+					feedbacks=fb_batch,
+					task=task,
+					prompt_template=prompt_template,
+					pred_by_sample=pred_by_sample,
+					gt_by_sample=gt_by_sample,
+					input_col_labels=input_col_labels,
+				)
+				prompts.append(grad_prompt)
+
+			gradients: List[TextGradient] = []
+			if len(prompts) > 0:
+				try:
+					prompts = apply_prompt_suffix(prompts, llm_pool)
+					responses: List[str] = llm_pool.call_llm_batch(
+						prompts=prompts, verbosity=verbosity
+					).result(timeout=promptmoo_config.defaults.batch_invocation_timeout)
+
+					for fb_batch, prompt, response in zip(
+						feedback_batches, prompts, responses
+					):
+						feedback_ids: List[str] = []
+						for fb in fb_batch:
+							if len(fb.aggregated_from_samples) > 0:
+								feedback_ids.extend(fb.aggregated_from_samples)
+
+						gradient: TextGradient = TextGradient(
+							task_name=task.task_name,
+							gradient_text=response,
+							based_on_feedbacks=feedback_ids,
+							gradient_prompt=prompt,
+						)
+						gradients.append(gradient)
+				except (RuntimeError, TimeoutError, ValueError) as e:
+					raise RuntimeError(
+						f"Failed to compute gradient for {task.task_name}:\n"
+						f"{format_exception_msg(e)}"
+					) from e
+
+			result[task] = gradients
+
+		return result
+	
+	def _compute_combined(
+        self,
+        *,
+        feedbacks: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]],
+        prompt_template: PromptTemplate,
+        tasks: List[Task],
+        llm_pool: Any,  # LLMPool protocol; see types.py
+        gradient_batch_size: int,
+        pred_by_sample: Dict[str, PredictionResult],
+        gt_by_sample: Dict[str, DatasetSample],
+        input_col_labels: Dict[str, str],
+        verbosity: int,
+    ) -> Dict[Task, List[TextGradient]]:
+		sample_to_feedbacks: Dict[str, List[TextualFeedback]] = {}
+		for task, feedback_list in feedbacks.items():
+			for fb in feedback_list:
+				if not isinstance(fb, TextualFeedback):
+					continue
+				for sid in fb.aggregated_from_samples:
+					if sid not in sample_to_feedbacks:
+						sample_to_feedbacks[sid] = []
+					sample_to_feedbacks[sid].append(fb)
+
+		if len(sample_to_feedbacks) == 0:
+			return {task: [] for task in tasks}
+
+		sample_groups: List[List[TextualFeedback]] = list(sample_to_feedbacks.values())
+
+		prompts: List[str] = []
+		for fb_group in sample_groups:
+			grad_prompt: str = self._build_gepa_combined_gradient_prompt(
+				feedbacks=fb_group,
+				tasks=tasks,
+				prompt_template=prompt_template,
+				pred_by_sample=pred_by_sample,
+				gt_by_sample=gt_by_sample,
+				input_col_labels=input_col_labels,
+			)
+			prompts.append(grad_prompt)
+
+		combined_gradients: List[TextGradient] = []
+		if len(prompts) > 0:
+			try:
+				prompts = apply_prompt_suffix(prompts, llm_pool)
+				responses: List[str] = llm_pool.call_llm_batch(
+					prompts=prompts, verbosity=verbosity
+				).result(timeout=promptmoo_config.defaults.batch_invocation_timeout)
+
+				for fb_group, prompt, response in zip(
+					sample_groups, prompts, responses
+				):
+					feedback_ids: List[str] = []
+					for fb in fb_group:
+						feedback_ids.extend(fb.aggregated_from_samples)
+
+					gradient: TextGradient = TextGradient(
+						task_name="_combined",
+						gradient_text=response,
+						based_on_feedbacks=feedback_ids,
+						gradient_prompt=prompt,
+					)
+					combined_gradients.append(gradient)
+			except (RuntimeError, TimeoutError, ValueError) as e:
+				raise RuntimeError(
+					f"Failed to compute combined gradient:\n{format_exception_msg(e)}"
+				) from e
+
+		result: Dict[Task, List[TextGradient]] = {}
+		for task in tasks:
+			result[task] = [
+				TextGradient(
+					task_name=task.task_name,
+					gradient_text=g.gradient_text,
+					based_on_feedbacks=g.based_on_feedbacks,
+					gradient_prompt=g.gradient_prompt,
+				)
+				for g in combined_gradients
+			]
+
+		return result
+	
+	@staticmethod
+	def _build_gepa_gradient_prompt(
+		*,
+		feedbacks: List[Union[NumericFeedback, TextualFeedback]],
+		task: Task,
+		prompt_template: PromptTemplate,
+		pred_by_sample: Dict[str, PredictionResult],
+		gt_by_sample: Dict[str, DatasetSample],
+		input_col_labels: Dict[str, str],
+	) -> str:
+		current_instruction: str = prompt_template.instruction[task.task_name]
+
+		prompt: str = BACKWARD_SYSTEM_PROMPT + "\n\n"
+		prompt += (
+			"You will give feedback to a variable with the following role: "
+			f"<ROLE> instruction for the '{task.task_name}' task in the system prompt "
+			f"to a language model </ROLE>. "
+			"Here is a conversation with a language model (LM):\n\n"
+		)
+
+		for fb in feedbacks:
+			if not isinstance(fb, TextualFeedback):
+				continue
+
+			sample_ids: List[str] = fb.aggregated_from_samples
+			for sid in sample_ids:
+				if sid not in pred_by_sample:
+					raise ValueError(
+						f"GEPAGradientComputer: sample_id {sid!r} not found in "
+						f"pred_by_sample. Available: {list(pred_by_sample.keys())}."
+					)
+				if sid not in gt_by_sample:
+					raise ValueError(
+						f"GEPAGradientComputer: sample_id {sid!r} not found in "
+						f"gt_by_sample. Available: {list(gt_by_sample.keys())}."
+					)
+
+				pred_obj: PredictionResult = pred_by_sample[sid]
+				gt_obj: DatasetSample = gt_by_sample[sid]
+
+				prompt += (
+					f"<LM_SYSTEM_PROMPT>\n"
+					f"{prompt_template.render_instructions(task_filter=task.task_name)}\n"
+					f"</LM_SYSTEM_PROMPT>\n\n"
+				)
+
+				prompt += "<LM_INPUT>\n"
+				for col, val in gt_obj.inputs.items():
+					label: str = input_col_labels[col]
+					text: str = str(val)
+					prompt += f"{label}: {text}\n"
+				prompt += "</LM_INPUT>\n\n"
+
+				pred_val: str = str(pred_obj.task_outputs[task.task_name])
+				prompt += (
+					f"<LM_OUTPUT>\n"
+					f"{task.task_name}: {pred_val}\n"
+					f"</LM_OUTPUT>\n\n"
+				)
+
+			prompt += (
+				"This conversation is part of a larger system. "
+				"The <LM_OUTPUT> was later used as prediction from the language model.\n\n"
+				"<OBJECTIVE_FUNCTION>Your goal is to give feedback to the variable "
+				"to address the following feedback on the LM_OUTPUT: "
+				f"{fb.feedback_text} </OBJECTIVE_FUNCTION>\n\n"
+			)
+
+		prompt += (
+			f"We are interested in giving feedback to the instruction for the "
+			f"'{task.task_name}' task in the system prompt to a language model "
+			f"for this conversation. Specifically, give feedback to the following "
+			f"span of text:\n\n"
+			f"<VARIABLE> {current_instruction} </VARIABLE>\n\n"
+			f"Given the above history, describe how the instruction for the "
+			f"'{task.task_name}' task in the system prompt to a language model "
+			f"could be improved to improve the <OBJECTIVE_FUNCTION>. "
+			f"Write exactly 3 paragraphs:\n"
+			f"Paragraph 1: What is working well in the current instruction and should be preserved.\n"
+			f"Paragraph 2: What specific problems in the instruction led to incorrect predictions.\n"
+			f"Paragraph 3: Concrete strategies to improve the instruction while preserving what works."
+		)
+
+		return prompt
