@@ -5,7 +5,7 @@ This module contains:
 - GEPANode: prompt candidate + ancestry pointers + stored per-sample objective scores
 - GEPASearchTree: genealogy container (stores *all* admitted nodes)
 - GEPAParetoFrontier: non-dominated archive + sampling distribution (default: accuracy-based)
-- GEPAMutator: hook-based mutation operator (TextGrad-style loss→gradient→optimizer is implemented
+- GEPAMutator: hook-based mutation operator 
   outside this file; this file only defines the interface points to plug that pipeline in)
 - GEPA: main optimization loop (mutation-only; merge/crossover intentionally NOT implemented)
 
@@ -18,6 +18,7 @@ Design constraints:
 """
 
 from __future__ import annotations
+import os
 
 from typing import Any, Callable, Dict, List, Optional, Literal, Tuple, Union, Set
 
@@ -38,6 +39,10 @@ from ..prompt_algorithm import PromptAlgorithm
 from ..prompt_optimizer import PromptOptimizer
 from ..prompt_template import PromptTemplate
 from ..prompt_trajectory import PromptTrajectory
+from datetime import datetime
+# (add to existing imports)
+from ..data_input import Dataset
+from ..task_predictor import TaskPredictor
 from ..types import (
     COMBINE_ALL_TASKS,
     SEPARATE_TASKS,
@@ -614,12 +619,12 @@ class GEPASearchTree(Typed):
 # ---------------------------------------------------------------------
 class GEPAMutator(Typed):
 	"""
-	GEPAMutator runs one mutation operator step for GEPA using the TextGrad pipeline. 
+	GEPAMutator runs one mutation operator step for GEPA. 
 	It predicts task outputs on a training minibatch, generates loss feedback, computes textual gradients, and optimizes the prompt to yield a new candidate.
 
 	Purpose
 	-------
-	- Encapsulate the TextGrad-style operators used to generate a mutated prompt.
+	
 	- Keep the mutation pipeline consistent across GEPA experiments and modes.
 
 	Parameters
@@ -649,7 +654,10 @@ class GEPAMutator(Typed):
 	gradient_computer: Dict[str, Any]
 	prompt_optimizer: Dict[str, Any]
 	
-
+	task_llm: Any
+	loss_llm: Optional[Any] = None
+	gradient_llm: Optional[Any] = None
+	optimizer_llm: Any
 
 	# --- Config / context ---
 	tasks: List[Task]
@@ -699,88 +707,79 @@ class GEPAMutator(Typed):
 			- PromptTemplate: the new candidate prompt produced by the optimizer
 			- metadata: debug info (predictions + feedback/gradient counts, etc.)
 		"""
+		predictor = TaskPredictor.of(self.task_predictor["name"])
+		loss_comp = LossComputer.of(self.loss_computer["name"])
+		grad_comp = GradientComputer.of(self.gradient_computer["name"])
+		optimizer = PromptOptimizer.of(self.prompt_optimizer["name"])
 
-		# ------------------------------------------------------------------
-		# Step 1) Predict on training batch
-		# ------------------------------------------------------------------
-		# Expected output: List[PredictionResult], aligned with Batch.samples by sample_id.
-		predictions: List[PredictionResult] = self.task_predictor.predict(
-			train_batch,
-			parent_prompt,
-			self.llm_pool,
-			verbosity=self.verbosity,
+		loss_llm = self.loss_llm if self.loss_llm is not None else self.task_llm
+		grad_llm = self.gradient_llm if self.gradient_llm is not None else self.optimizer_llm
+		input_col_labels = getattr(parent_prompt, "input_col_labels", None)
+
+		# Step 1) Predict on the training batch.
+		predictions: List[PredictionResult] = predictor.predict(
+			train_batch, parent_prompt, self.task_llm, verbosity=self.verbosity,
 		)
-
-		# Ground truths are already on the Batch samples (DatasetSample.ground_truths).
 		ground_truths: List[DatasetSample] = train_batch.samples
 
-		# ------------------------------------------------------------------
-		# Step 2) Compute loss feedback (numeric + textual)
-		# ------------------------------------------------------------------
-		feedbacks: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]] = self.loss_computer.compute(
+		# Step 2) Loss feedback.
+		feedbacks = loss_comp.compute(
 			predictions=predictions,
 			ground_truths=ground_truths,
 			tasks=self.tasks,
 			prompt_template=parent_prompt,
-			llm_pool=self.llm_pool,
+			llm_pool=loss_llm,
 			loss_batch_size=self.loss_batch_size,
 			verbosity=self.verbosity,
 			loss_functions=self.loss_functions,
-			input_col_labels=getattr(parent_prompt, "input_col_labels", None),
+			input_col_labels=input_col_labels,
 			loss_task_strategy=self.loss_task_strategy,
-		)
+        )
 
-		# ------------------------------------------------------------------
-		# Step 3) Compute textual gradients from feedbacks
-		# ------------------------------------------------------------------
-		gradients: Dict[Task, List[TextGradient]] = self.gradient_computer.compute(
+		# Step 3) Textual gradients.
+		gradients = grad_comp.compute(
 			feedbacks=feedbacks,
 			prompt_template=parent_prompt,
 			tasks=self.tasks,
-			llm_pool=self.llm_pool,
+			llm_pool=grad_llm,
 			gradient_batch_size=self.gradient_batch_size,
 			verbosity=self.verbosity,
 			use_textual_feedback=True,
 			predictions=predictions,
 			ground_truths=ground_truths,
-			input_col_labels=getattr(parent_prompt, "input_col_labels", None),
+			input_col_labels=input_col_labels,
 			gradient_task_strategy=self.gradient_task_strategy,
 		)
 
-		# ------------------------------------------------------------------
-		# Step 4) Optimize prompt using gradients (reflection + rewrite)
-		# ------------------------------------------------------------------
-		optimizer_result: OptimizerResult = self.prompt_optimizer.optimize(
+		# Step 4) Optimize -> new candidate prompt.
+		optimizer_result: OptimizerResult = optimizer.optimize(
 			gradients=gradients,
 			current_prompt=parent_prompt,
 			tasks=self.tasks,
-			llm_pool=self.llm_pool,
+			llm_pool=self.optimizer_llm,
 			verbosity=self.verbosity,
 			batch=train_batch,
 			predictions=predictions,
 			ground_truths=ground_truths,
-			input_col_labels=getattr(parent_prompt, "input_col_labels", None),
+			input_col_labels=input_col_labels,
 			optimizer_task_strategy=self.optimizer_task_strategy,
-		)
-
-		# Metadata is useful for tree node bookkeeping / observability.
+        )
+		
 		meta: Dict[str, Any] = {
-			"n_train_samples": len(train_batch.samples),
-			"loss_task_strategy": self.loss_task_strategy,
-			"gradient_task_strategy": self.gradient_task_strategy,
-			"optimizer_task_strategy": self.optimizer_task_strategy,
-			"n_predictions": len(predictions),
-			"n_feedback_items": int(sum(len(v) for v in feedbacks.values())),
-			"n_gradients": int(sum(len(v) for v in gradients.values())),
-		}
-
+            "n_train_samples": len(train_batch.samples),
+            "loss_task_strategy": self.loss_task_strategy,
+            "gradient_task_strategy": self.gradient_task_strategy,
+            "optimizer_task_strategy": self.optimizer_task_strategy,
+            "n_predictions": len(predictions),
+            "n_feedback_items": int(sum(len(v) for v in feedbacks.values())),
+            "n_gradients": int(sum(len(v) for v in gradients.values())),
+        }
 		return optimizer_result.new_prompt, meta
 
-
-class GEPA(Typed):
+class GEPA(PromptAlgorithm):
 	"""
 	GEPA orchestrates the mutation-only Genetic-Pareto loop over a universal eval set. 
-	It samples from the Pareto frontier, mutates prompts via TextGrad-style operators, evaluates candidates on fixed eval samples,
+	It samples from the Pareto frontier, mutates prompts, evaluates candidates on fixed eval samples,
 	and admits non-dominated prompts into the search tree.
 
 	Purpose
@@ -795,13 +794,13 @@ class GEPA(Typed):
 	frontier:
 		GEPAParetoFrontier for sampling parents.
 	mutator:
-		GEPAMutator implementing the TextGrad pipeline mutation operator.
+		GEPAMutator implementing the mutation operator.
 	evaluate_fn:
 		Callable: (prompt, eval_batch) -> predictions matrix (n_samples, n_objectives).
 
 	Algorithm:
 	1) sample a node from frontier
-	2) mutate it using mutator (TextGrad pipeline externally)
+	2) mutate it using GEPAMutator 
 	3) evaluate child on eval minibatch -> predictions matrix (n_samples, n_objectives)
 	4) try_add_candidate() with compare_against='frontier' (default)
 	5) repeat max_budget steps
@@ -810,10 +809,96 @@ class GEPA(Typed):
 	tree: GEPASearchTree
 	frontier: GEPAParetoFrontier
 	mutator: GEPAMutator
-	evaluate_fn: EvaluateFn
 
 	max_budget: int = 100
 	compare_against: str = "frontier"
+
+	# --- per-run state ---
+	_eval_batch: Optional[Batch] = PrivateAttr(default=None)
+	_ground_truth: Optional[np.ndarray] = PrivateAttr(default=None)
+	_observer: Optional[ObservabilityManager] = PrivateAttr(default=None)
+
+
+	@classmethod
+	def pre_initialize(cls, data: dict) -> None:
+		# GEPA is driven by max_budget; fill base-required fields with safe defaults
+		# so a GEPA config doesn't have to specify the linear-loop hyperparameters.
+		data.setdefault("steps", int(data.get("max_budget", 100)))
+		data.setdefault("eval_every", 1)
+		data.setdefault("batch_size", 1)
+		data.setdefault("loss_batch_size", 1)
+		data.setdefault("gradient_batch_size", 1)
+
+	# ------------------------------------------------------------------
+    # Objective matrix construction (raw values; tree does the metric step)
+    # ------------------------------------------------------------------
+	def _coerce_objective_value(self, value: Any) -> float:
+		try:
+			return float(value)
+		except (TypeError, ValueError):
+			if self.verbosity >= 3:
+				print(f"[GEPA] could not coerce objective value {value!r} to float; storing NaN.")
+			return float("nan")
+		
+	def _build_objective_matrix(
+        self, predictions: List[PredictionResult], eval_batch: Batch
+    ) -> np.ndarray:
+		pred_by_id: Dict[str, PredictionResult] = {p.sample_id: p for p in predictions}
+		matrix = np.full((len(eval_batch.samples), len(self.tasks)), np.nan, dtype=np.float64)
+		for i, sample in enumerate(eval_batch.samples):
+			pred = pred_by_id.get(sample.sample_id)
+			if pred is None:
+				raise ValueError(f"GEPA.evaluate_fn: no prediction for eval sample {sample.sample_id!r}")
+			for j, task in enumerate(self.tasks):
+				matrix[i, j] = self._coerce_objective_value(pred.task_outputs.get(task.task_name))
+		return matrix
+	
+	def _build_ground_truth_matrix(self, eval_batch: Batch) -> np.ndarray:
+		gt = np.full((len(eval_batch.samples), len(self.tasks)), np.nan, dtype=np.float64)
+		for i, sample in enumerate(eval_batch.samples):
+			for j, task in enumerate(self.tasks):
+				gt[i, j] = self._coerce_objective_value(sample.ground_truths.get(task.task_name))
+		return gt
+	
+	@validate
+	def evaluate_fn(self, prompt: PromptTemplate, eval_batch: Batch) -> np.ndarray:
+		"""Score a prompt on the universal eval batch.
+
+		Returns the raw per-task predicted *values* as an (n_samples, n_objectives)
+		matrix. Column j corresponds to self.tasks[j] and tree.metric_classes[j].
+		Normalization/metric computation happens in GEPASearchTree.
+		"""
+		predictor = TaskPredictor.of(self.task_predictor["name"])
+		predictions: List[PredictionResult] = predictor.predict(
+			eval_batch, prompt, self.task_llm, verbosity=self.verbosity,
+		)
+		return self._build_objective_matrix(predictions, eval_batch)
+
+	# ------------------------------------------------------------------
+    # Setup: fixed eval set, ground truth, frontier wiring, root seeding
+    # ------------------------------------------------------------------
+	def _setup(self, dataset: Dataset, initial_prompt: PromptTemplate) -> None:
+		if len(self.tree.metric_classes) != len(self.tasks):
+			raise ValueError(
+				f"GEPA: tree.metric_classes (len={len(self.tree.metric_classes)}) must align "
+				f"1:1 and in-order with self.tasks (len={len(self.tasks)})."
+			)
+
+		# Sample the universal eval batch ONCE and reuse it for all dominance scoring.
+		self._eval_batch = self._sample_batch(
+			data=dataset.test(), dataset=dataset, step=0, full=True
+		)
+		self._ground_truth = self._build_ground_truth_matrix(self._eval_batch)
+
+		self.tree.attach_frontier(self.frontier)
+		self.tree.set_ground_truth(self._ground_truth)
+
+		root_predictions = self.evaluate_fn(initial_prompt, self._eval_batch)
+		self.tree.add_root(
+			prompt_template=initial_prompt,
+			predictions=root_predictions,
+			metadata={"role": "root"},
+		)
 
 	@validate
 	def step(
@@ -829,7 +914,7 @@ class GEPA(Typed):
 		High-level behavior
 		-------------------
 		- Sample a parent node from the Pareto frontier.
-		- Mutate it via GEPAMutator (TextGrad pipeline).
+		- Mutate it via GEPAMutator.
 		- Evaluate the candidate on the universal eval batch and attempt admission.
 
 		Args
@@ -848,14 +933,17 @@ class GEPA(Typed):
 		"""
 		parent = self.frontier.sample()
 		if parent is None:
+			if self.verbosity >= 2:
+				print(f"[GEPA] step {step_idx}: empty frontier, nothing to mutate.")
 			return None
 
+		# Mutate the sampled parent into a child candidate prompt.
 		child_prompt, mutation_meta = self.mutator.mutate(
 			parent_prompt=parent.prompt_template,
 			train_batch=train_batch,
 		)
 
-		# Evaluate child on eval batch to get per-sample objective scores
+		# Evaluate child on the universal eval batch -> (n_samples, n_objectives).
 		child_predictions = self.evaluate_fn(child_prompt, eval_batch)
 		if not isinstance(child_predictions, np.ndarray):
 			child_predictions = np.asarray(child_predictions, dtype=np.float64)
@@ -867,7 +955,7 @@ class GEPA(Typed):
 			"mutation": mutation_meta,
 		}
 
-		return self.tree.try_add_candidate(
+		node = self.tree.try_add_candidate(
 			prompt_template=child_prompt,
 			predictions=child_predictions,
 			parent=parent,
@@ -875,6 +963,21 @@ class GEPA(Typed):
 			compare_against=self.compare_against,
 		)
 
+		if self._observer is not None:
+			self._observer.record(
+				key="gepa_step",
+				value={
+					"step": step_idx,
+					"parent_id": parent.node_id,
+					"admitted": node is not None,
+					"admitted_id": node.node_id if node is not None else None,
+					"frontier_size": self.frontier.size(),
+					"tree_size": self.tree.size,
+				},
+			)
+
+		return node
+	
 	@validate
 	def run(
 		self,
@@ -903,11 +1006,27 @@ class GEPA(Typed):
 		List[GEPANode]
 			Nodes admitted to the search tree across the run.
 		"""
+		# Sample the universal eval batch ONCE and cache it; reuse for every step so
+		# dominance comparisons across all nodes stay on identical samples.
+		eval_batch: Batch = eval_batch_fn(0)
+		self._eval_batch = eval_batch
+
+		# Ground truth must be aligned to the (fixed) eval batch before any admission.
+		if self._ground_truth is None:
+			self._ground_truth = self._build_ground_truth_matrix(eval_batch)
+			self.tree.set_ground_truth(self._ground_truth)
+		self.tree.attach_frontier(self.frontier)
+
+		# Without a seeded root/frontier, every step() is a no-op; fail loudly instead.
+		if self.frontier.size() == 0 and self.tree.root is None:
+			raise ValueError(
+				"GEPA.run: frontier is empty and no root node exists. Seed the search "
+				"tree with an evaluated initial prompt (tree.add_root(...)) before run()."
+			)
+
 		admitted: List[GEPANode] = []
 		for step_idx in range(int(self.max_budget)):
 			train_batch = train_batch_fn(step_idx)
-			eval_batch = eval_batch_fn(step_idx)
-
 			new_node = self.step(
 				step_idx=step_idx,
 				train_batch=train_batch,
@@ -917,6 +1036,36 @@ class GEPA(Typed):
 				admitted.append(new_node)
 
 		return admitted
+	
+	# ------------------------------------------------------------------
+    # ABC contract (GEPA keeps its own loop; these just satisfy the base)
+    # ------------------------------------------------------------------
+	def _get_algorithm_context(self, step: int, batch: Optional[Batch] = None) -> Dict[str, Any]:
+		return {
+			"loss_task_strategy": self.mutator.loss_task_strategy,
+			"gradient_task_strategy": self.mutator.gradient_task_strategy,
+			"optimizer_task_strategy": self.mutator.optimizer_task_strategy,
+			"loss_functions": self.mutator.loss_functions,
+		}
+
+	def _update_state(self, *args: Any, **kwargs: Any) -> None:
+		# GEPA state lives in the tree/frontier, updated in step(); nothing to do here.
+		return None
+
+	def _serialize_algorithm_context(self, *, step: int) -> Dict[str, Any]:
+		ctx = self._get_algorithm_context(step)
+		ctx.pop("loss_functions", None)  # not reliably JSON-serializable
+		return {"step": step, **ctx}
+
+	def _serialize_algorithm_state(self) -> Dict[str, Any]:
+		return {
+			"tree_size": self.tree.size,
+			"frontier_size": self.frontier.size(),
+			"frontier_node_ids": [n.node_id for n in self.frontier.nodes],
+			"frontier_metric_vectors": {
+				n.node_id: self.tree.metric_vector(n).tolist() for n in self.frontier.nodes
+			},
+		}
 
 
 # ---------------------------------------------------------------------
@@ -970,7 +1119,7 @@ class GEPAOptimizer(PromptOptimizer):
     """
     GEPA-specific Prompt Optimizer.
 
-    Design goal (matching TextGrad style):
+    Design goal:
     - Uses the same PromptOptimizer base contract:
         optimize() -> calls create_meta_prompt() -> llm -> parse_meta_prompt_response()
     - Supports the same optimizer_task_strategy knob:
@@ -1332,7 +1481,6 @@ Return EXACTLY ONE JSON object and nothing else, with this shape:
 
         return "\n".join(lines)
 	
-
 class GEPAGradientComputer(GradientComputer):
 	"""GEPA Gradient Computer"""
 	aliases = ["GEPA", "gepa"]
@@ -1760,3 +1908,411 @@ class GEPAGradientComputer(GradientComputer):
 		)
 
 		return prompt
+	
+class GEPALossComputer(LossComputer):
+    """GEPA-specific Loss Computer.
+
+    Produces per-instance textual feedback (the <OBJECTIVE_FUNCTION> signal used
+    downstream by GEPAGradientComputer).
+
+    Multi-task strategy (loss_task_strategy):
+      - "separate_tasks" (default): K independent loss calls per instance.
+      - "combine_all_tasks": 1 loss call per instance covering all tasks.
+
+    Notes:
+      - This expects loss_batch_size=1.
+    """
+
+    aliases = ["gepa"]
+
+    @validate
+    def compute(
+        self,
+        predictions: List[PredictionResult],
+        ground_truths: List[DatasetSample],
+        tasks: List[Task],
+        prompt_template: PromptTemplate,
+        llm_pool: Optional[Any],
+        loss_batch_size: int,
+        verbosity: int = 1,
+        *,
+        loss_functions: Optional[Dict[str, Dict[str, Any]]] = None,
+        input_col_labels: Optional[Dict[str, str]] = None,
+        loss_task_strategy: Optional[str] = None,
+        **kwargs: Any,
+    ) -> Dict[Task, List[Union[NumericFeedback, TextualFeedback]]]:
+        if llm_pool is None:
+            raise ValueError(
+                "GEPALossComputer requires an LLM pool for textual feedback generation"
+            )
+        if loss_functions is None:
+            raise ValueError(f"{self.__class__.__name__}.compute() requires 'loss_functions'")
+        if loss_task_strategy is None:
+            raise ValueError(
+                "GEPALossComputer.compute: loss_task_strategy must be provided explicitly."
+            )
+        if loss_task_strategy not in (SEPARATE_TASKS, COMBINE_ALL_TASKS):
+            raise ValueError(
+                f"GEPALossComputer: unknown loss_task_strategy={loss_task_strategy!r}. "
+                f"Must be {SEPARATE_TASKS!r} or {COMBINE_ALL_TASKS!r}."
+            )
+
+        resolved_input_col_labels: Dict[str, str] = (
+            input_col_labels if input_col_labels is not None else prompt_template.input_col_labels
+        )
+
+        if loss_task_strategy == COMBINE_ALL_TASKS:
+            return self._compute_combined(
+                predictions=predictions,
+                ground_truths=ground_truths,
+                tasks=tasks,
+                llm_pool=llm_pool,
+                loss_batch_size=loss_batch_size,
+                loss_functions=loss_functions,
+                input_col_labels=resolved_input_col_labels,
+                verbosity=verbosity,
+            )
+
+        return self._compute_separate(
+            predictions=predictions,
+            ground_truths=ground_truths,
+            tasks=tasks,
+            llm_pool=llm_pool,
+            loss_batch_size=loss_batch_size,
+            loss_functions=loss_functions,
+            input_col_labels=resolved_input_col_labels,
+            verbosity=verbosity,
+        )
+
+    def _compute_separate(
+        self,
+        *,
+        predictions: List[PredictionResult],
+        ground_truths: List[DatasetSample],
+        tasks: List[Task],
+        llm_pool: Any,
+        loss_batch_size: int,
+        loss_functions: Dict[str, Any],
+        input_col_labels: Dict[str, str],
+        verbosity: int,
+    ) -> Dict[Task, List[Union[NumericFeedback, TextualFeedback]]]:
+        """Separate-tasks mode: K independent loss calls per instance."""
+
+        result: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]] = {}
+
+        for task in tasks:
+            task_name: str = task.task_name
+            if task_name not in loss_functions:
+                if verbosity >= 2:
+                    print(f"Task {task_name} not found in loss_functions")
+                continue
+
+            task_batches = LossComputer.batch_predictions(
+                predictions=predictions,
+                ground_truths=ground_truths,
+                task=task,
+                batch_size=loss_batch_size,
+            )
+
+            feedback_items: List[Union[NumericFeedback, TextualFeedback]] = []
+            loss_fn_config: Dict[str, Any] = loss_functions[task_name]
+
+            # numeric loss (optional)
+            for pred_batch, gt_batch in task_batches:
+                numeric: Optional[NumericFeedback] = self._compute_numeric_loss(
+                    predictions=pred_batch,
+                    ground_truths=gt_batch,
+                    task=task,
+                    loss_fn_config=loss_fn_config,
+                )
+                if numeric is not None:
+                    feedback_items.append(numeric)
+
+            # textual loss (LLM)
+            prompts: List[str] = []
+            for pred_batch, gt_batch in task_batches:
+                prompts.append(
+                    self._build_gepa_feedback_prompt(
+                        predictions=pred_batch,
+                        ground_truths=gt_batch,
+                        task=task,
+                        input_col_labels=input_col_labels,
+                    )
+                )
+
+            if len(prompts) > 0:
+                try:
+                    prompts = apply_prompt_suffix(prompts, llm_pool)
+                    responses: List[str] = llm_pool.call_llm_batch(
+                        prompts=prompts, verbosity=verbosity
+                    ).result(timeout=promptmoo_config.defaults.batch_invocation_timeout)
+
+                    for (pred_batch, _gt_batch), prompt, response in zip(
+                        task_batches, prompts, responses
+                    ):
+                        sample_ids: List[str] = [p.sample_id for p in pred_batch]
+                        feedback_items.append(
+                            TextualFeedback(
+                                task_name=task.task_name,
+                                feedback_text=response,
+                                aggregated_from_samples=sample_ids,
+                                feedback_prompt=prompt,
+                            )
+                        )
+
+                except (RuntimeError, TimeoutError, ValueError) as e:
+                    raise RuntimeError(
+                        "GEPALossComputer: textual feedback LLM call failed for "
+                        f"task {task.task_name}:\n{format_exception_msg(e)}"
+                    ) from e
+
+            result[task] = feedback_items
+
+        return result
+
+    def _compute_combined(
+        self,
+        *,
+        predictions: List[PredictionResult],
+        ground_truths: List[DatasetSample],
+        tasks: List[Task],
+        llm_pool: Any,
+        loss_batch_size: int,
+        loss_functions: Dict[str, Any],
+        input_col_labels: Dict[str, str],
+        verbosity: int,
+    ) -> Dict[Task, List[Union[NumericFeedback, TextualFeedback]]]:
+        """Combine-all-tasks mode: 1 loss call per instance covering all tasks."""
+
+        active_tasks: List[Task] = [t for t in tasks if t.task_name in loss_functions]
+        if len(active_tasks) == 0:
+            return {}
+
+        # Reuse batching helper (it only needs sample_ids alignment)
+        task_batches = LossComputer.batch_predictions(
+            predictions=predictions,
+            ground_truths=ground_truths,
+            task=active_tasks[0],
+            batch_size=loss_batch_size,
+        )
+
+        prompts: List[str] = []
+        for pred_batch, gt_batch in task_batches:
+            prompts.append(
+                self._build_gepa_combined_feedback_prompt(
+                    predictions=pred_batch,
+                    ground_truths=gt_batch,
+                    tasks=active_tasks,
+                    input_col_labels=input_col_labels,
+                )
+            )
+
+        combined_feedbacks: List[TextualFeedback] = []
+        if len(prompts) > 0:
+            try:
+                prompts = apply_prompt_suffix(prompts, llm_pool)
+                responses: List[str] = llm_pool.call_llm_batch(
+                    prompts=prompts, verbosity=verbosity
+                ).result(timeout=promptmoo_config.defaults.batch_invocation_timeout)
+
+                for (pred_batch, _gt_batch), prompt, response in zip(
+                    task_batches, prompts, responses
+                ):
+                    sample_ids: List[str] = [p.sample_id for p in pred_batch]
+                    combined_feedbacks.append(
+                        TextualFeedback(
+                            task_name="_combined",
+                            feedback_text=response,
+                            aggregated_from_samples=sample_ids,
+                            feedback_prompt=prompt,
+                        )
+                    )
+
+            except (RuntimeError, TimeoutError, ValueError) as e:
+                raise RuntimeError(
+                    "GEPALossComputer: combined textual feedback LLM call failed:\n"
+                    f"{format_exception_msg(e)}"
+                ) from e
+
+        # Copy combined textual feedback to each task key + attach per-task numeric
+        result: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]] = {}
+        for task in active_tasks:
+            task_items: List[Union[NumericFeedback, TextualFeedback]] = []
+            loss_fn_config: Dict[str, Any] = loss_functions[task.task_name]
+
+            for pred_batch, gt_batch in task_batches:
+                numeric: Optional[NumericFeedback] = self._compute_numeric_loss(
+                    predictions=pred_batch,
+                    ground_truths=gt_batch,
+                    task=task,
+                    loss_fn_config=loss_fn_config,
+                )
+                if numeric is not None:
+                    task_items.append(numeric)
+
+            task_items.extend(
+                TextualFeedback(
+                    task_name=task.task_name,
+                    feedback_text=fb.feedback_text,
+                    aggregated_from_samples=fb.aggregated_from_samples,
+                    feedback_prompt=fb.feedback_prompt,
+                )
+                for fb in combined_feedbacks
+            )
+
+            result[task] = task_items
+
+        return result
+
+    # ------------------------------------------------------------------
+    # Prompt builders 
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _build_gepa_feedback_prompt(
+        *,
+        predictions: List[PredictionResult],
+        ground_truths: List[DatasetSample],
+        task: Task,
+        input_col_labels: Dict[str, str],
+    ) -> str:
+        """Per-instance, per-task loss backward prompt (separate_tasks mode).
+
+        IMPORTANT: Like TextGradLossComputer, this does NOT show the prompt
+        template / instructions; it only shows prediction + ground truth + a
+        deterministic comparison result.
+        """
+
+        task_name: str = task.task_name
+        prompt: str = GEPA_BACKWARD_SYSTEM_PROMPT + "\n\n"
+        prompt += (
+            "You will give feedback to a variable with the following role: "
+            f"<ROLE> prediction from the language model for the task: {task_name} </ROLE>. "
+            "Here is an evaluation of the variable using a comparison function:\n\n"
+        )
+
+        for pred, gt in zip(predictions, ground_truths):
+            pred_val: str = str(pred.task_outputs[task_name])
+            gt_val: str = str(gt.ground_truths[task_name])
+
+            is_correct: bool = pred_val == gt_val
+            if is_correct:
+                result_str: str = "CORRECT"
+            else:
+                try:
+                    difference: float = abs(float(pred_val) - float(gt_val))
+                    result_str = f"INCORRECT (difference: {difference:.2f})"
+                except (ValueError, TypeError):
+                    result_str = "INCORRECT"
+
+            prompt += (
+                f"Function purpose: Check if the model's prediction matches "
+                f"the ground truth for {task_name}.\n\n"
+                f"<INPUTS_TO_FUNCTION>\n"
+                f"**Model prediction ({task_name})**: {pred_val}\n"
+                f"**Ground truth ({task_name})**: {gt_val}\n"
+                f"</INPUTS_TO_FUNCTION>\n\n"
+                f"<OUTPUT_OF_FUNCTION> {result_str} </OUTPUT_OF_FUNCTION>\n\n"
+            )
+
+        prompt += (
+            "<OBJECTIVE_FUNCTION>Your goal is to give feedback and criticism "
+            "to the variable given the above evaluation output. "
+            "Our only goal is to improve the above metric, and nothing else. "
+            "</OBJECTIVE_FUNCTION>\n\n"
+        )
+
+        pred_values_str: str = str(predictions[0].task_outputs[task_name])
+        prompt += (
+            "We are interested in giving feedback to the prediction from the "
+            f"language model for the task: {task_name} for this conversation. "
+            "Specifically, give feedback to the following span of text:\n\n"
+            f"<VARIABLE> {pred_values_str} </VARIABLE>\n\n"
+            "Given the above evaluation, describe how the prediction could be improved "
+            "to improve the <OBJECTIVE_FUNCTION>. "
+            "If the prediction is correct, describe why it is correct. "
+            "If incorrect, describe specifically what went wrong and what the correct "
+            "prediction should look like. Be concise."
+        )
+
+        return prompt
+
+    @staticmethod
+    def _build_gepa_combined_feedback_prompt(
+        *,
+        predictions: List[PredictionResult],
+        ground_truths: List[DatasetSample],
+        tasks: List[Task],
+        input_col_labels: Dict[str, str],
+    ) -> str:
+        """Per-instance, all-tasks loss backward prompt (combine_all_tasks mode)."""
+
+        task_names_str: str = ", ".join(t.task_name for t in tasks)
+        prompt: str = GEPA_BACKWARD_SYSTEM_PROMPT + "\n\n"
+        prompt += (
+            "You will give feedback to a variable with the following role: "
+            f"<ROLE> predictions from the language model for tasks: {task_names_str} </ROLE>. "
+            "Here is an evaluation of the variable using a comparison function:\n\n"
+        )
+
+        for pred, gt in zip(predictions, ground_truths):
+            prompt += (
+                "Function purpose: Check if the model's predictions match "
+                "the ground truth for each task.\n\n"
+            )
+
+            prompt += "<INPUTS_TO_FUNCTION>\n"
+            prompt += "**Model predictions**:\n"
+            for task in tasks:
+                pred_val: str = str(pred.task_outputs[task.task_name])
+                prompt += f"  {task.task_name}: {pred_val}\n"
+
+            prompt += "\n**Ground truths**:\n"
+            for task in tasks:
+                gt_val: str = str(gt.ground_truths[task.task_name])
+                prompt += f"  {task.task_name}: {gt_val}\n"
+            prompt += "</INPUTS_TO_FUNCTION>\n\n"
+
+            prompt += "<OUTPUT_OF_FUNCTION>\n"
+            num_correct: int = 0
+            for task in tasks:
+                p_val: str = str(pred.task_outputs[task.task_name])
+                g_val: str = str(gt.ground_truths[task.task_name])
+                is_correct: bool = p_val == g_val
+                if is_correct:
+                    prompt += f"  {task.task_name}: CORRECT\n"
+                    num_correct += 1
+                else:
+                    try:
+                        difference: float = abs(float(p_val) - float(g_val))
+                        prompt += f"  {task.task_name}: INCORRECT (difference: {difference:.2f})\n"
+                    except (ValueError, TypeError):
+                        prompt += f"  {task.task_name}: INCORRECT\n"
+            prompt += f"  Overall: {num_correct} of {len(tasks)} correct.\n"
+            prompt += "</OUTPUT_OF_FUNCTION>\n\n"
+
+        prompt += (
+            "<OBJECTIVE_FUNCTION>Your goal is to give feedback and criticism "
+            "to the variable given the above evaluation output. "
+            "Our only goal is to improve the above metric, and nothing else. "
+            "</OBJECTIVE_FUNCTION>\n\n"
+        )
+
+        pred_values: List[str] = [
+            f"  {t.task_name}: {predictions[0].task_outputs[t.task_name]}" for t in tasks
+        ]
+        pred_values_str: str = "\n".join(pred_values)
+
+        prompt += (
+            "We are interested in giving feedback to the predictions from the "
+            f"language model for tasks: {task_names_str} for this conversation. "
+            "Specifically, give feedback to the following span of text:\n\n"
+            f"<VARIABLE>\n{pred_values_str}\n</VARIABLE>\n\n"
+            "Given the above evaluation, describe how the predictions could be improved "
+            "to improve the <OBJECTIVE_FUNCTION>. "
+            "For each task, if the prediction is correct, describe why it is correct. "
+            "If incorrect, describe specifically what went wrong and what the correct prediction "
+            "should look like. Be concise."
+        )
+
+        return prompt
