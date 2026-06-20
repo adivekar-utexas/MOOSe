@@ -23,10 +23,12 @@ import os
 from typing import Any, Callable, Dict, List, Optional, Literal, Tuple, Union, Set
 
 import numpy as np
+import pandas as pd
 from morphic import Typed, validate
 from morphic.typed import format_exception_msg
 
 from pydantic import Field, PrivateAttr
+from concurry import ProgressBar
 
 from ..config import promptmoo_config
 
@@ -906,10 +908,10 @@ class GEPA(PromptAlgorithm):
 		*,
 		step_idx: int,
 		train_batch: Batch,
-		eval_batch: Batch,
+		eval_batch: Optional[Batch] = None,
 	) -> Optional[GEPANode]:
 		"""
-		Run one GEPA step: sample → mutate → eval → admit.
+		Run one GEPA step: sample -> mutate -> eval -> admit.
 
 		High-level behavior
 		-------------------
@@ -924,31 +926,36 @@ class GEPA(PromptAlgorithm):
 		train_batch:
 			Training batch for mutation operator.
 		eval_batch:
-			Universal eval batch used for dominance scoring.
+			Universal eval batch used for dominance scoring. Defaults to the
+			cached batch sampled during train()/_setup when not provided.
 
 		Returns
 		-------
 		Optional[GEPANode]
 			Newly admitted node, or None if rejected.
 		"""
+		eval_batch = eval_batch if eval_batch is not None else self._eval_batch
+		if eval_batch is None:
+			raise ValueError(
+				"GEPA.step: no eval batch available. Call train() (which runs "
+				"_setup and caches the universal eval batch) before stepping."
+			)
+
 		parent = self.frontier.sample()
 		if parent is None:
 			if self.verbosity >= 2:
 				print(f"[GEPA] step {step_idx}: empty frontier, nothing to mutate.")
 			return None
 
-		# Mutate the sampled parent into a child candidate prompt.
 		child_prompt, mutation_meta = self.mutator.mutate(
 			parent_prompt=parent.prompt_template,
 			train_batch=train_batch,
 		)
 
-		# Evaluate child on the universal eval batch -> (n_samples, n_objectives).
 		child_predictions = self.evaluate_fn(child_prompt, eval_batch)
 		if not isinstance(child_predictions, np.ndarray):
 			child_predictions = np.asarray(child_predictions, dtype=np.float64)
 
-		# Admit if non-dominated (default: w.r.t. frontier)
 		meta: Dict[str, Any] = {
 			"step": step_idx,
 			"parent_id": parent.node_id,
@@ -977,65 +984,138 @@ class GEPA(PromptAlgorithm):
 			)
 
 		return node
-	
+		
 	@validate
-	def run(
+	def train(
 		self,
-		*,
-		train_batch_fn: Callable[[int], Batch],
-		eval_batch_fn: Callable[[int], Batch],
-	) -> List[GEPANode]:
+		dataset: Dataset,
+		initial_prompt: PromptTemplate,
+		output_dir: Optional[str] = None,
+		start_step: int = 1,
+	) -> Dict[str, Any]:
+		"""Main entry point, consistent with PromptAlgorithm.train().
+
+		GEPA does not use the linear predict/loss/gradient/optimize loop; instead
+		each \"step\" samples a frontier parent, mutates it, evaluates on the fixed
+		universal eval batch, and attempts Pareto admission. The signature matches
+		the base class so GEPA can be driven exactly like the other algorithms
+		(no train_batch_fn / eval_batch_fn).
+
+		Args:
+			dataset: Dataset object with train/test data.
+			initial_prompt: Initial prompt template (seeds the root node).
+			output_dir: Optional output directory (auto-generated if None).
+			start_step: Accepted for API parity; GEPA does not support mid-run
+				resume, so a value > 1 is logged and otherwise ignored.
+
+		Returns:
+			Dict with run_id, run_config, output_dir, final_prompt (best frontier
+			node), admitted_nodes, frontier_nodes, and run_logs.
 		"""
-		Run GEPA for `max_budget` mutation steps.
+		run_id: str = datetime.now().strftime("%Y%m%d_%H%M%S")
 
-		High-level behavior
-		-------------------
-		- Sample training batches for mutation and eval batches for scoring per step.
-		- Execute `step(...)` repeatedly and collect admitted nodes.
-		- Return all nodes admitted to the genealogy (frontier membership is separate).
+		if output_dir is None:
+			output_dir = (
+				f"outputs/{self.class_name}_{dataset.dataset_name}_{self.name}_{run_id}"
+			)
+		os.makedirs(output_dir, exist_ok=True)
+		if self.verbosity >= 1:
+			print(f"Output directory: {output_dir}")
 
-		Args
-		----
-		train_batch_fn:
-			Callable that returns a training Batch for the given step.
-		eval_batch_fn:
-			Callable that returns the universal eval Batch for the given step.
+		if start_step > 1 and self.verbosity >= 1:
+			print(f"[GEPA] start_step={start_step} ignored (resume not supported).")
 
-		Returns
-		-------
-		List[GEPANode]
-			Nodes admitted to the search tree across the run.
-		"""
-		# Sample the universal eval batch ONCE and cache it; reuse for every step so
-		# dominance comparisons across all nodes stay on identical samples.
-		eval_batch: Batch = eval_batch_fn(0)
-		self._eval_batch = eval_batch
+		run_config: Dict[str, Any] = self._build_run_config(
+			initial_prompt=initial_prompt, start_step=start_step
+		)
+		observer: ObservabilityManager = ObservabilityManager(
+			output_dir=output_dir, verbosity=self.verbosity
+		)
+		observer.log_config(run_config)
+		self._observer = observer
 
-		# Ground truth must be aligned to the (fixed) eval batch before any admission.
-		if self._ground_truth is None:
-			self._ground_truth = self._build_ground_truth_matrix(eval_batch)
-			self.tree.set_ground_truth(self._ground_truth)
-		self.tree.attach_frontier(self.frontier)
+		self._input_col_labels = dataset.input_col_labels
+		self._task_demonstrations = []
 
-		# Without a seeded root/frontier, every step() is a no-op; fail loudly instead.
-		if self.frontier.size() == 0 and self.tree.root is None:
-			raise ValueError(
-				"GEPA.run: frontier is empty and no root node exists. Seed the search "
-				"tree with an evaluated initial prompt (tree.add_root(...)) before run()."
+		# Fixed eval set, ground truth, frontier wiring, root seeding.
+		self._setup(dataset, initial_prompt)
+
+		# Step 0 baseline: the root prompt was evaluated during _setup.
+		root = self.tree.root
+		if root is not None:
+			observer.record(
+				key="gepa_root",
+				value={
+					"node_id": root.node_id,
+					"metric_vector": self.tree.metric_vector(root).tolist(),
+				},
 			)
 
+		train_data: pd.DataFrame = dataset.train()
 		admitted: List[GEPANode] = []
-		for step_idx in range(int(self.max_budget)):
-			train_batch = train_batch_fn(step_idx)
-			new_node = self.step(
-				step_idx=step_idx,
-				train_batch=train_batch,
-				eval_batch=eval_batch,
-			)
-			if new_node is not None:
-				admitted.append(new_node)
+		current_step: int = 0
+		try:
+			for step in ProgressBar(
+				list(range(1, int(self.max_budget) + 1)),
+				desc="GEPA Progress",
+				disable=self.verbosity == 1,
+				style="notebook",
+			):
+				current_step = step
+				observer.log_step_start(step)
 
-		return admitted
+				train_batch: Batch = self._sample_batch(
+					data=train_data, dataset=dataset, step=step
+				)
+				node = self.step(
+					step_idx=step,
+					train_batch=train_batch,
+					eval_batch=self._eval_batch,
+				)
+				if node is not None:
+					admitted.append(node)
+
+				self._record_algorithm_state(observer=observer)
+				observer.log_step_end(step)
+
+			observer.finalize()
+		except Exception as e:
+			observer.log_error(current_step, format_exception_msg(e))
+			raise
+
+		best_node = self._select_best_node()
+		final_prompt = best_node.prompt_template if best_node is not None else initial_prompt
+
+		run_logs = None
+		try:
+			run_logs = ObservabilityManager.read_run_logs(output_dir)
+		except (IOError, FileNotFoundError, OSError):
+			pass
+
+		if self.verbosity >= 1:
+			print(f"\nGEPA complete! Frontier size={self.frontier.size()}, "
+				f"admitted={len(admitted)}. Results: {output_dir}")
+
+		return {
+			"run_id": run_id,
+			"run_config": run_config,
+			"output_dir": output_dir,
+			"final_prompt": final_prompt,
+			"admitted_nodes": admitted,
+			"frontier_nodes": self.frontier.nodes,
+			"run_logs": run_logs,
+		}
+
+
+	def _select_best_node(self) -> Optional[GEPANode]:
+		"""Pick the frontier node with the highest mean normalized metric vector."""
+		candidates = self.frontier.nodes or self.tree.nodes
+		if not candidates:
+			return None
+		return max(
+			candidates,
+			key=lambda n: float(np.mean(self.tree.metric_vector(n))),
+		)
 	
 	# ------------------------------------------------------------------
     # ABC contract (GEPA keeps its own loop; these just satisfy the base)
