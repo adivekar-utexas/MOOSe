@@ -73,7 +73,7 @@ LLM_CONFIGS = {
         "provider_order": {},
 
         # One shared API base for all DeepSeek OpenCode-Go endpoints
-        "api_base": "https://opencode.ai/zen/go/v1",  # "https://adivekar-server.tailfcaae5.ts.net/1c32-018b-e83f/v1",
+        "api_base": "https://adivekar-server.tailfcaae5.ts.net/1c32-018b-e83f/v1",  # "https://adivekar-server.tailfcaae5.ts.net/1c32-018b-e83f/v1",
         "load_balancing": "RoundRobin",
         "endpoint_env_vars": ["AG0", "AG1", "AG2", "AG3", "AG4", "AG5"],
 
@@ -130,7 +130,7 @@ LLM_CONFIGS = {
         "provider_order": {},
 
         # One shared API base for all DeepSeek OpenCode-Go endpoints
-        "api_base": "http://localhost:20128/v1",  # "https://adivekar-server.tailfcaae5.ts.net/1c32-018b-e83f/v1",
+        "api_base": "https://adivekar-server.tailfcaae5.ts.net/1c32-018b-e83f/v1",  # "https://adivekar-server.tailfcaae5.ts.net/1c32-018b-e83f/v1",
         "load_balancing": "RoundRobin",
         "endpoint_env_vars": ["AG0", "AG1", "AG2"],
 

@@ -21,7 +21,7 @@ import pandas as pd
 from dotenv import load_dotenv
 
 load_dotenv("_env")
-assert os.getenv("OMNIROUTE_API_KEY") not in {"", None}
+assert os.getenv("AG0") not in {"", None}
 # ================================
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "expt"))
@@ -114,7 +114,7 @@ def run_single(
     from dotenv import load_dotenv
 
     load_dotenv()
-    api_key: str = os.environ["OMNIROUTE_API_KEY"]
+    api_key: str = os.environ["AG0"]
 
 
     from runner import (

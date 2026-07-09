@@ -1,0 +1,52 @@
+name: Local Config
+version: 1.0.0
+schema: v1
+models:
+  - name: local-coder
+    provider: openai
+    model: qwen2.5-coder:7b
+    defaultCompletionOptions:
+      contextLength: 120000
+      maxTokens: 4000
+    apiBase: "http://127.0.0.1:11434/v1"
+    apiKey: "ollama"
+    roles:
+      - chat
+      - edit
+      - apply
+  - name: local-fast
+    provider: openai
+    model: qwen2.5-coder:7b
+    defaultCompletionOptions:
+      contextLength: 120000
+      maxTokens: 2000
+    apiBase: "http://127.0.0.1:11434/v1"
+    apiKey: "ollama"
+    roles:
+      - chat
+      - edit
+      - apply
+  - name: local-reason
+    provider: openai
+    model: qwen2.5-coder:7b
+    defaultCompletionOptions:
+      contextLength: 120000
+      maxTokens: 4000
+    apiBase: "http://127.0.0.1:11434/v1"
+    apiKey: "ollama"
+    roles:
+      - chat
+      - edit
+      - apply
+  - name: local-max
+    provider: openai
+    model: qwen2.5-coder:7b
+    defaultCompletionOptions:
+      contextLength: 120000
+      maxTokens: 8000
+    apiBase: "http://127.0.0.1:11434/v1"
+    apiKey: "ollama"
+    roles:
+      - chat
+      - edit
+      - apply
