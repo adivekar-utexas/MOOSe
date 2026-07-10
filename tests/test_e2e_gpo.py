@@ -14,7 +14,7 @@ Usage:
     pytest tests/test_e2e_gpo.py -s -v --timeout=900
     E2E_LLM_FAMILY=qwen3 pytest tests/test_e2e_gpo.py -s -v --timeout=900
 
-Requires OMNIROUTE_API_KEY in .env.
+Requires one of the configured DeepSeek endpoint env vars in .env.
 """
 
 import json
@@ -33,9 +33,10 @@ from tests.conftest import skip_no_api_key
 
 STEPS = 12
 BATCH_SIZE = 8
-EVAL_EVERY = 3
+EVAL_EVERY = 1
 LLM_FAMILY = os.environ.get("E2E_LLM_FAMILY", "DeepSeek")
 OUTPUT_BASE = Path(__file__).parent / "e2e_outputs" / "gpo"
+
 
 
 def _register_model_pricing(llm_family: str) -> None:
@@ -181,17 +182,30 @@ def _run_one_config(*, config_name: str, api_key: str, dataset: Any, tasks: List
             optimizer_llm.stop()
 
 
-@skip_no_api_key
 class TestGPOE2E:
     """Run the real GPO pipeline and capture prompt artifacts."""
 
     @pytest.fixture(scope="class")
     def api_key(self):
-        key = os.environ.get("OPENROUTER_API_KEY")
-        print(f"  OPENROUTER_API_KEY: {key}")
-        if key is None or len(key) == 0:
-            pytest.skip("OPENROUTER_API_KEY not set")
-        return key
+        from runner import LLM_CONFIGS
+
+        cfg = LLM_CONFIGS.get(LLM_FAMILY)
+        if cfg is None:
+            raise ValueError(f"Unknown LLM family: {LLM_FAMILY}")
+
+        api_key = None
+        for env_name in cfg.get("endpoint_env_vars", []):
+            key = os.environ.get(env_name)
+            if key:
+                api_key = key
+                print(f"  Using {env_name} from DeepSeek endpoint env vars")
+                break
+
+        if api_key is None or len(api_key) == 0:
+            pytest.skip(
+                f"No DeepSeek endpoint API key found in {cfg.get('endpoint_env_vars', [])}"
+            )
+        return api_key
 
     @pytest.fixture(scope="class")
     def summeval_dataset(self):

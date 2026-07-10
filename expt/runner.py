@@ -20,6 +20,8 @@ import warnings
 from typing import Any, Dict, List, Optional, Tuple
 
 import litellm
+
+litellm.set_verbose = True
 from concurry import CallLimit, LimitSet, RateLimit, ResourceLimit, Worker, RateLimitAlgorithm
 from concurry.core.limit.limit_set import BaseLimitSet
 from morphic import validate
@@ -27,7 +29,7 @@ from morphic.typed import format_exception_msg
 from slowburn import SlowBurnLLM, create_llm, CostLimit
 from dotenv import load_dotenv
 
-load_dotenv("_env")
+load_dotenv(".env")
 
 warnings.filterwarnings(
     "ignore", message="coroutine .* was never awaited", category=RuntimeWarning
@@ -179,7 +181,7 @@ QWEN_NO_THINK_SUFFIX = "\n/no_think"
 
 def _require_env(name: str) -> str:
     v = os.getenv(name)
-    # print(f"Fetched env name: {name}")
+    # print(f"Fetched env name: {name} | key: {v}")
     if not v:
         print(f"Missing env var: {name}")
         raise ValueError(f"Missing env var: {name}")
@@ -236,7 +238,8 @@ def build_balancing_pool_from_config(
     ]
 
     litellm_params={
-            "extra_body": {"thinking": {"type": "disabled"}},
+            # "extra_body": {"thinking": {"type": "disabled"}},
+            'extra_body' : {"reasoning": {"enabled": False}},
         }
 
     return create_llm(
@@ -282,7 +285,7 @@ def _detect_reasoning_family(model_name: str) -> Optional[str]:
 
 #     return {
 #         "api_base": api_base,
-#         "extra_body": {"thinking": {"type": "disabled"}},
+#         "extra_body": {"enable_thinking": False},
 #     }
 
 
@@ -401,7 +404,7 @@ def create_task_llm(
         role="task_model",
         max_tokens=max_tokens,
         timeout=timeout,
-        temperature=resolved_temperature
+        temperature=resolved_temperature,
     )
 
     try:
