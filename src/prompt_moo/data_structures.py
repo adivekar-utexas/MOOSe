@@ -16,6 +16,7 @@ This module contains:
 """
 
 from typing import Any, Dict, List, Optional
+from pydantic import Field, PrivateAttr
 
 from morphic import Typed
 
@@ -55,6 +56,126 @@ class Task(Typed):  # Subclassing Typed makes Task immutable
 
     def __str__(self) -> str:
         return f"Task name: {self.task_name}\nTask description: {self.task_description}\nTask instruction: {self.task_instruction}"
+    
+# ---------------------------------------------------------------------------
+#  EvoPrompt Data Structures
+# --------------------------------------------------------------------------    
+class EvoPromptPopulationMember(Typed):
+    """A single member of the EvoPrompt evolutionary population.
+
+    Modelled after ``GEPANode``: stores the full ``PromptTemplate``, a
+    list of per-objective ``Metric`` instances, and an aggregate fitness
+    score.  Each entry in ``performance_list`` is a ``Metric`` subclass
+    instance (e.g. ``Accuracy(value=0.85)``) carrying its own
+    ``optimization_direction`` and ``normalized_score``.
+
+    Purpose
+    -------
+    - Persist a prompt candidate together with its evaluated objective metrics.
+    - Cache per-objective ``Metric`` results so repeated evaluations are avoided.
+    - Provide the fitness scalar needed by selection operators.
+
+    Parameters
+    ----------
+    member_id:
+        Unique identifier within the population.
+    prompt_template:
+        The full prompt (skeleton + instruction) for this candidate.
+    performance_list:
+        Per-objective (per-task) ``Metric`` instances cached after
+        evaluation.  Each element corresponds to one task's metric, in
+        the same order as the algorithm's ``tasks`` list.
+    metadata:
+        Optional arbitrary key-value data (e.g., step, parent ids).
+
+    Private attrs
+    -------------
+    _fitness_score:
+        The aggregate fitness (average of ``Metric.normalized_score``
+        across ``performance_list``).  Higher is always better.
+        Computed automatically by ``pre_initialize``.
+    """
+
+    member_id: int
+    prompt_template: Any  # PromptTemplate — string annotation avoids circular import
+    performance_list: List[Any] = Field(default_factory=list)  # List[Metric]
+    metadata: Dict[str, Any] = Field(default_factory=dict)
+
+    _fitness_score: float = PrivateAttr(default=0.0)
+
+    @classmethod
+    def pre_initialize(cls, data: dict) -> None:
+        """Compute ``_fitness_score`` from ``performance_list``.
+
+        Averages ``metric.normalized_score`` across all entries.
+        A missing or empty ``performance_list`` yields a fitness of 0.0.
+        """
+        perf = data.get("performance_list", [])
+        if len(perf) > 0:
+            data["_fitness_score"] = sum(
+                m.normalized_score for m in perf
+            ) / len(perf)
+        else:
+            data["_fitness_score"] = 0.0
+
+    # ------------------------------------------------------------------
+    # Properties
+    # ------------------------------------------------------------------
+
+    @property
+    def fitness_score(self) -> float:
+        """Aggregate fitness (average of ``Metric.normalized_score``).
+
+        Higher is always better — ``normalized_score`` is already oriented
+        regardless of the metric's ``optimization_direction``.
+        """
+        return self._fitness_score
+
+    @property
+    def instructions(self) -> Dict[str, str]:
+        """Convenience accessor: ``{task_name: instruction}`` from the template."""
+        return dict(self.prompt_template.instruction)
+
+    @property
+    def n_objectives(self) -> int:
+        """Number of cached objective metrics."""
+        return len(self.performance_list)
+
+    def __repr__(self) -> str:
+        return (
+            f"EvoPromptPopulationMember(id={self.member_id}, "
+            f"fitness={self._fitness_score:.4f}, "
+            f"n_objectives={self.n_objectives})"
+        )
+
+    
+class DETriplet(Typed):
+    """Three distinct population members for a DE mutation step.
+
+    In the standard DE formula ``v = P_base + F·(P_r1 − P_r2)``,
+    the three roles are:
+
+    - **base** (``P_base``): the target vector that will be replaced if the
+      trial vector scores higher.  The LLM incorporates the mutated
+      differences into this prompt.
+    - **r1** (``P_r1``): first random donor used to compute the difference.
+    - **r2** (``P_r2``): second random donor used to compute the difference.
+
+    Attributes:
+        base_idx: Index of *base* in the population list.
+        r1_idx: Index of *r1* in the population list.
+        r2_idx: Index of *r2* in the population list.
+        base: The base population member.
+        r1: First random donor.
+        r2: Second random donor.
+    """
+
+    base_idx: int
+    r1_idx: int
+    r2_idx: int
+    base: EvoPromptPopulationMember
+    r1: EvoPromptPopulationMember
+    r2: EvoPromptPopulationMember
 
 
 class DatasetSample(Typed):
