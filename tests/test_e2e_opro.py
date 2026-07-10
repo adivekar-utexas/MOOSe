@@ -38,6 +38,25 @@ LLM_FAMILY = os.environ.get("E2E_LLM_FAMILY", "DeepSeek")
 OUTPUT_BASE = Path(__file__).parent / "e2e_outputs" / "opro"
 
 
+def _register_model_pricing(llm_family: str) -> None:
+    """Register pricing metadata for the configured LLM family before workers start."""
+    import litellm
+
+    from runner import LLM_CONFIGS
+
+    llm_cfg = LLM_CONFIGS[llm_family]
+    for key in ["task_model", "loss_model", "gradient_model", "optimizer_model"]:
+        model_cfg = llm_cfg[key]
+        litellm.register_model(
+            {
+                model_cfg["name"]: {
+                    "input_cost_per_token": model_cfg["input_cost_per_token"],
+                    "output_cost_per_token": model_cfg["output_cost_per_token"],
+                }
+            }
+        )
+
+
 def _extract_prompts_from_run(*, output_dir: str, num_steps: int) -> str:
     """Read run logs and extract the main LLM prompts into a markdown report."""
     from prompt_moo.observability import ObservabilityManager
@@ -118,6 +137,8 @@ def _run_one_config(*, config_name: str, api_key: str, dataset: Any, tasks: List
     if os.path.exists(output_dir):
         shutil.rmtree(output_dir)
     os.makedirs(output_dir, exist_ok=True)
+
+    _register_model_pricing(LLM_FAMILY)
 
     with temp_config(substep_delay=1.0, verbosity=2):
         initial_prompt = get_initial_prompt(dataset=dataset, tasks=tasks)
