@@ -173,6 +173,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
         default=None
     )  # Dict[str, TaskOutputSpec]
     _fixed_batch: Optional[Batch] = PrivateAttr(default=None)
+    _output_dir: Optional[str] = PrivateAttr(default=None)
 
     @validate
     def train(
@@ -222,6 +223,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
                 f"outputs/{self.class_name}_{dataset.dataset_name}_{self.name}_{run_id}"
             )
         os.makedirs(output_dir, exist_ok=True)
+        self._output_dir = output_dir
         if self.verbosity >= 1:
             print(f"Output directory: {output_dir}")
 
@@ -473,11 +475,12 @@ class PromptAlgorithm(Typed, Registry, ABC):
                     f"Failed to read run logs from {output_dir!r}:\n"
                     f"{format_exception_msg(e)}"
                 ) from e
+            final_prompt: PromptTemplate = self._get_final_prompt(current_prompt)
             return {
                 "run_id": run_id,
                 "run_config": run_config,
                 "output_dir": output_dir,
-                "final_prompt": current_prompt,
+                "final_prompt": final_prompt,
                 "run_logs": run_logs,
             }
         except Exception as e:
@@ -547,6 +550,24 @@ class PromptAlgorithm(Typed, Registry, ABC):
             initial_prompt: The initial prompt template.
         """
         pass
+
+    def _get_final_prompt(
+        self, current_prompt: PromptTemplate
+    ) -> PromptTemplate:
+        """Hook to determine the final prompt returned by ``train()``.
+
+        The default implementation returns ``current_prompt`` (the last
+        prompt accepted during the optimization loop).  Subclasses may
+        override to return a different prompt — e.g. the fittest member
+        of an evolutionary population.
+
+        Args:
+            current_prompt: The prompt at the end of the optimization loop.
+
+        Returns:
+            The prompt to include as ``final_prompt`` in the train result.
+        """
+        return current_prompt
 
     def _should_accept_prompt_update(
         self,

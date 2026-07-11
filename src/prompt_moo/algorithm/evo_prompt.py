@@ -38,6 +38,7 @@ Module contents:
 
 import json
 import math
+import os
 import random as _random
 import warnings
 from typing import (
@@ -51,6 +52,7 @@ from typing import (
     Union,
 )
 
+import pandas as pd
 from morphic import Typed, validate
 from pydantic import Field, PrivateAttr
 
@@ -805,6 +807,13 @@ class EvoPrompt(PromptAlgorithm):
     # can read it directly.
     population: List[EvoPromptPopulationMember] = Field(default_factory=list)
 
+    # --- Private mutable state for snp_log tracking ---
+    _last_selected_parents: Optional[List[EvoPromptPopulationMember]] = PrivateAttr(
+        default=None
+    )
+    _last_selected_triplet: Optional[DETriplet] = PrivateAttr(default=None)
+    _last_new_prompt: Optional[Any] = PrivateAttr(default=None)
+
     def add_or_replace(self, member: EvoPromptPopulationMember) -> bool:
         """Add *member* to the population, enforcing the top-K cap.
 
@@ -828,6 +837,111 @@ class EvoPrompt(PromptAlgorithm):
             self.population[weakest_idx] = member
             return True
         return False
+
+    # ------------------------------------------------------------------
+    # Final prompt selection
+    # ------------------------------------------------------------------
+
+    def _get_final_prompt(self, current_prompt: PromptTemplate) -> PromptTemplate:
+        """Return the fittest prompt from the population.
+
+        Overrides the base-class hook so that ``train()`` returns the
+        prompt with the highest fitness score rather than the last
+        accepted prompt.
+        """
+        if len(self.population) == 0:
+            return current_prompt
+        fittest: EvoPromptPopulationMember = max(
+            self.population, key=lambda m: m.fitness_score
+        )
+        return fittest.prompt_template
+
+    # ------------------------------------------------------------------
+    # Snapshot logging (snp_logs)
+    # ------------------------------------------------------------------
+
+    def _write_snp_log(self, *, step: int) -> None:
+        """Write a population snapshot parquet to ``snp_logs/step_NNNN.parquet``.
+
+        Each row is one population member at the given step.  Step-level
+        columns (strategy, selected parents/triplet, new prompt) are
+        repeated for every row.
+
+        Args:
+            step: The step number (0 for initial seeding).
+        """
+        if self._output_dir is None:
+            return
+
+        snp_dir: str = os.path.join(self._output_dir, "snp_logs")
+        os.makedirs(snp_dir, exist_ok=True)
+
+        # Resolve the fitness metric name (same for all members).
+        fitness_name: str = "unknown"
+        if len(self.tasks) > 0:
+            fitness_name = self._resolve_fitness_metric_name(self.tasks[0].task_name)
+
+        # Build step-level columns from cached selection info.
+        parent_a_text: Optional[str] = None
+        parent_b_text: Optional[str] = None
+        triplet_base: Optional[str] = None
+        triplet_r1: Optional[str] = None
+        triplet_r2: Optional[str] = None
+        new_prompt_text: Optional[str] = None
+
+        if self._last_selected_parents is not None and len(self._last_selected_parents) >= 2:
+            parent_a_text = self._last_selected_parents[0].prompt_template.render_instructions()
+            parent_b_text = self._last_selected_parents[1].prompt_template.render_instructions()
+
+        if self._last_selected_triplet is not None:
+            triplet_base = self._last_selected_triplet.base.prompt_template.render_instructions()
+            triplet_r1 = self._last_selected_triplet.r1.prompt_template.render_instructions()
+            triplet_r2 = self._last_selected_triplet.r2.prompt_template.render_instructions()
+
+        if self._last_new_prompt is not None:
+            new_prompt_text = self._last_new_prompt.render_instructions()
+
+        rows: List[Dict[str, Any]] = []
+        for member in self.population:
+            rows.append({
+                "step": step,
+                "member_id": member.member_id,
+                "prompt": member.prompt_template.render_instructions(),
+                "fitness_score": member.fitness_score,
+                "fitness_score_name": fitness_name,
+                "strategy": self.strategy,
+                "selected_parent_a": parent_a_text,
+                "selected_parent_b": parent_b_text,
+                "selected_triplet_base": triplet_base,
+                "selected_triplet_r1": triplet_r1,
+                "selected_triplet_r2": triplet_r2,
+                "new_updated_prompt": new_prompt_text,
+            })
+
+        new_df = pd.DataFrame(rows)
+        path = os.path.join(snp_dir, f"step_{step:04d}.parquet")
+
+        # If a snapshot for this step already exists (e.g. this method is
+        # called more than once per step), concatenate the new rows with
+        # the existing ones rather than overwriting — otherwise the prior
+        # rows would be lost.
+        if os.path.exists(path):
+            try:
+                existing_df = pd.read_parquet(path, engine="pyarrow")
+                new_df = pd.concat([existing_df, new_df], ignore_index=True)
+            except Exception as exc:
+                warnings.warn(
+                    f"EvoPrompt._write_snp_log: failed to read existing "
+                    f"snapshot at {path} ({exc}); overwriting with new rows.",
+                    stacklevel=2,
+                )
+
+        new_df.to_parquet(path, engine="pyarrow")
+        if self.verbosity >= 2:
+            print(
+                f"[EvoPrompt] snp_log → {path} "
+                f"({len(new_df)} members, {len(rows)} new)"
+            )
 
     @classmethod
     def pre_initialize(cls, data: dict) -> None:
@@ -1008,6 +1122,14 @@ class EvoPrompt(PromptAlgorithm):
                 for i, m in enumerate(self.population):
                     print(f"  [{i}] {m}")
 
+        # Write the initial population snapshot (step 0) to snp_logs.
+        # At step 0 there is no selection (no crossover / no DE triplet),
+        # so parents and new_prompt columns are left as None.
+        self._last_selected_parents = None
+        self._last_selected_triplet = None
+        self._last_new_prompt = None
+        self._write_snp_log(step=0)
+
     # ------------------------------------------------------------------
     # Abstract method implementations
     # ------------------------------------------------------------------
@@ -1186,6 +1308,9 @@ class EvoPrompt(PromptAlgorithm):
             )
             for i, m in enumerate(self.population):
                 print(f"  [{i}] {m}")
+
+        # Write this step's population snapshot to snp_logs.
+        self._write_snp_log(step=step)
 
     # ------------------------------------------------------------------
     # _run_optimize: GA crossover/mutation, DE pipeline
@@ -1387,6 +1512,11 @@ class EvoPrompt(PromptAlgorithm):
                 if self.verbosity >= 2:
                     print(f"  [GA] Mutation failed, keeping crossover result: {exc}")
 
+        # Store selection info for snp_log
+        self._last_selected_parents = [parent_a, parent_b]
+        self._last_selected_triplet = None
+        self._last_new_prompt = new_prompt
+
         return new_prompt, meta_prompt, raw_response, None, None
 
     def _run_optimize_de(
@@ -1466,6 +1596,11 @@ class EvoPrompt(PromptAlgorithm):
         if self.verbosity >= 2:
             print(f"  [DE] Incorporated into base prompt")
 
+        # Store selection info for snp_log
+        self._last_selected_parents = None
+        self._last_selected_triplet = triplet
+        self._last_new_prompt = new_prompt
+
         return new_prompt, meta_prompt, raw_response, None, None
 
     def _serialize_algorithm_context(self, *, step: int) -> Dict[str, Any]:
@@ -1506,4 +1641,3 @@ class EvoPrompt(PromptAlgorithm):
                 for m in self.population
             ],
         }
-
