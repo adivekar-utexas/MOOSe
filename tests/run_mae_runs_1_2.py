@@ -20,6 +20,7 @@ import pandas as pd
 # ================================
 from dotenv import load_dotenv
 
+
 load_dotenv("_env")
 assert os.getenv("AG0") not in {"", None}
 # ================================
@@ -37,8 +38,8 @@ METRIC_NAMES: List[str] = [
     "KendallTau",
 ]
 
-STEPS: int = 1
-BATCH_SIZE: int = 3
+STEPS: int = 8
+BATCH_SIZE: int = 8
 LLM_FAMILY: str = "DeepSeek"
 DATE_PREFIX: str = "26May2026"
 RUNS: List[int] = [1]
@@ -97,6 +98,7 @@ def run_single(
 ) -> str:
     import litellm
     from runner import LLM_CONFIGS
+    from runner import get_initial_prompt, get_task_losses
 
     llm_cfg = LLM_CONFIGS[LLM_FAMILY]
 
@@ -123,8 +125,10 @@ def run_single(
         create_optimizer_llm,
         create_task_llm,
         get_initial_prompt,
+        get_task_losses,
+        initialize_prompt_population,
     )
-    from prompt_moo.algorithm import TextGrad
+    from prompt_moo.algorithm import TextGrad, GPO, OPRO, EvoPrompt
     from prompt_moo.config import temp_config
 
     import dataset as ds_module
@@ -151,30 +155,73 @@ def run_single(
 
     with temp_config(substep_delay=1.0, verbosity=1):
         initial_prompt = get_initial_prompt(dataset=dataset, tasks=tasks)
+        evoprompt_initial_prompts = initialize_prompt_population(
+            n=5,
+            dataset_name=dataset_class_name,
+            dataset=dataset,
+        )
         task_llm = create_task_llm(llm=LLM_FAMILY)
         optimizer_llm = create_optimizer_llm(llm=LLM_FAMILY)
         gradient_llm = create_gradient_llm(llm=LLM_FAMILY)
         loss_llm = create_loss_llm(llm=LLM_FAMILY)
 
         try:
-            algo = TextGrad(
+            # algo = TextGrad(
+            #     task_llm=task_llm,
+            #     gradient_llm=gradient_llm,
+            #     optimizer_llm=optimizer_llm,
+            #     loss_llm=loss_llm,
+            #     tasks=tasks,
+            #     steps=STEPS,
+            #     batch_size=BATCH_SIZE,
+            #     eval_every=1,
+            #     eval_initial_prompt=True,
+            #     eval_first_step=True,
+            #     eval_last_step=True,
+            #     name=job_name,
+            #     verbosity=2,
+            #     validation_metric="mae",
+            #     **COMMON_PARAMS,
+            #     **mode_config,
+            # )
+            # algo = GPO(
+            #     task_llm=task_llm,
+            #     optimizer_llm=optimizer_llm,
+            #     task_losses=get_task_losses(dataset=dataset, tasks=tasks),
+            #     tasks=tasks,
+            #     steps=STEPS,
+            #     batch_size=BATCH_SIZE,
+            #     eval_every=1,
+            #     name=f"gpo_e2e_{job_name}",
+            #     verbosity=2,
+            # )
+            # algo = OPRO(
+            #     task_llm=task_llm,
+            #     optimizer_llm=optimizer_llm,
+            #     task_losses=get_task_losses(dataset=dataset, tasks=tasks),
+            #     tasks=tasks,
+            #     steps=STEPS,
+            #     batch_size=BATCH_SIZE,
+            #     eval_every=1,
+            #     name=f"opro_e2e_{job_name}",
+            #     verbosity=2,
+            # )
+
+            algo = EvoPrompt(
                 task_llm=task_llm,
-                gradient_llm=gradient_llm,
                 optimizer_llm=optimizer_llm,
-                loss_llm=loss_llm,
+                strategy="ga",
+                initial_prompts=evoprompt_initial_prompts,
+                dataset_name=dataset_class_name,
+                task_losses=get_task_losses(dataset=dataset, tasks=tasks),
                 tasks=tasks,
                 steps=STEPS,
                 batch_size=BATCH_SIZE,
                 eval_every=1,
-                eval_initial_prompt=True,
-                eval_first_step=True,
-                eval_last_step=True,
-                name=job_name,
-                verbosity=2,
-                validation_metric="mae",
-                **COMMON_PARAMS,
-                **mode_config,
+                name=f"evoprompt_e2e_{job_name}",
+                verbosity=1,
             )
+
             algo.train(
                 dataset=dataset,
                 initial_prompt=initial_prompt,
@@ -248,7 +295,8 @@ def build_jobs(ds_config: Dict[str, Any]) -> List[JobSpec]:
     for run_n in RUNS:
         for mode_name in ["SSC"]:  # , "CCC", "SSS", , "SCC"
             job_name: str = (
-                f"TextGrad-{ds_name}-{DATE_PREFIX}-{mode_name}-val=mae-run_{run_n}"
+                # f"TextGrad-{ds_name}-{DATE_PREFIX}-{mode_name}-val=mae-run_{run_n}"
+                f"EvoPrompt-{ds_name}-{DATE_PREFIX}-{mode_name}-val=ga-run_{run_n}"
             )
             jobs.append((job_name, MODE_CONFIGS[mode_name], None, all_tasks))
 

@@ -31,9 +31,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from tests.conftest import skip_no_api_key
 
-STEPS = 2
-BATCH_SIZE = 2
-EVAL_EVERY = 99999
+STEPS = 12
+BATCH_SIZE = 8
+EVAL_EVERY = 1
 LLM_FAMILY = os.environ.get("E2E_LLM_FAMILY", "DeepSeek")
 OUTPUT_BASE = Path(__file__).parent / "e2e_outputs" / "opro"
 
@@ -200,7 +200,7 @@ class TestOPROE2E:
 
         return SummEval(data_dir="expt")
 
-    @pytest.mark.timeout(900)
+    @pytest.mark.timeout(3600)
     def test_opro_real_run(self, api_key, summeval_dataset):
         tasks = summeval_dataset.tasks
         print(f"\n{'#' * 60}")

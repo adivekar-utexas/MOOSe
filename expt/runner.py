@@ -17,7 +17,7 @@ import random
 # stale reference. The only fix that reaches all call sites is to patch the
 # CLASS METHOD so every instance (past and future) becomes a no-op.
 import warnings
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Literal, Optional, Tuple
 
 import litellm
 
@@ -702,6 +702,176 @@ def get_task_losses(
         task_names = {t.task_name for t in tasks}
         return {k: v for k, v in all_losses.items() if k in task_names}
     return all_losses
+
+
+# ---------------------------------------------------------------------
+# EvoPrompt: hardcoded seed prompt populations per dataset
+# ---------------------------------------------------------------------
+
+
+_SUMMEVAL_SEED_PROMPTS: List[Dict[str, str]] = [
+    # 1. Default — matches `Task.task_instruction` exactly.
+    {
+        "fluency": "Rate from 1 to 5.",
+        "relevance": "Rate from 1 to 5.",
+        "coherence": "Rate from 1 to 5.",
+        "consistency": "Rate from 1 to 5.",
+    },
+    # 2. Verbose / explicit — names the quality dimension per task.
+    {
+        "fluency": (
+            "Evaluate the fluency and readability of the summary. "
+            "Assign an integer from 1 to 5, where 1 is incomprehensible "
+            "and 5 is polished prose."
+        ),
+        "relevance": (
+            "Evaluate whether the summary captures the most important "
+            "information from the source text. Assign an integer from 1 "
+            "to 5, where 1 misses the main point and 5 is fully relevant."
+        ),
+        "coherence": (
+            "Evaluate the logical structure and organization of the "
+            "summary. Assign an integer from 1 to 5, where 1 is "
+            "incoherent and 5 has clear, logical flow."
+        ),
+        "consistency": (
+            "Evaluate whether the summary is factually consistent with "
+            "the source text. Assign an integer from 1 to 5, where 1 has "
+            "major contradictions and 5 is fully consistent."
+        ),
+    },
+    # 3. Calibrated / severity-anchored — instructs the LLM to weigh
+    #    strengths vs. flaws.
+    {
+        "fluency": (
+            "Rate the fluency of the summary from 1 to 5. Consider any "
+            "awkward phrasing, grammar errors, or unclear passages as "
+            "flaws. A clean, easy-to-read summary merits a 5."
+        ),
+        "relevance": (
+            "Rate the relevance of the summary from 1 to 5. A summary "
+            "that omits key information from the source text or includes "
+            "irrelevant content should be rated lower."
+        ),
+        "coherence": (
+            "Rate the coherence of the summary from 1 to 5. A coherent "
+            "summary presents ideas in a logical order with smooth "
+            "transitions; an incoherent one jumps around or contradicts "
+            "itself."
+        ),
+        "consistency": (
+            "Rate the consistency of the summary with the source text "
+            "from 1 to 5. Any factual contradiction with the source "
+            "text should lower the score."
+        ),
+    },
+    # 4. Short imperative — terse one-liner per task.
+    {
+        "fluency": "Score the fluency of the summary 1-5.",
+        "relevance": "Score the relevance of the summary 1-5.",
+        "coherence": "Score the coherence of the summary 1-5.",
+        "consistency": "Score the consistency of the summary 1-5.",
+    },
+    # 5. Calibrator-first — explicitly asks for careful consideration.
+    {
+        "fluency": (
+            "Carefully read the summary and consider its fluency. "
+            "Output a single integer score between 1 and 5."
+        ),
+        "relevance": (
+            "Carefully read both the source text and the summary, and "
+            "consider how relevant the summary is. Output a single "
+            "integer score between 1 and 5."
+        ),
+        "coherence": (
+            "Carefully read the summary and consider how well-organized "
+            "and logically structured it is. Output a single integer "
+            "score between 1 and 5."
+        ),
+        "consistency": (
+            "Carefully compare the summary against the source text and "
+            "judge its factual consistency. Output a single integer "
+            "score between 1 and 5."
+        ),
+    },
+]
+
+
+@validate
+def initialize_prompt_population(
+    n: int,
+    dataset_name: Literal["SummEval", "BRIGHTER"],
+    *,
+    dataset: Dataset,
+) -> List[PromptTemplate]:
+    """Build a hardcoded list of ``n`` seed ``PromptTemplate`` instances.
+
+    Used to seed the EvoPrompt algorithm's population.  The skeleton,
+    task list, input column labels, and task output formats are
+    populated from ``dataset``; only the per-task ``instruction`` text
+    varies across the returned prompts.
+
+    The returned list has length ``n``; if ``n`` exceeds the number of
+    hardcoded seeds for the dataset, the seed list is cycled (with
+    deep-copies) to fill the quota.
+
+    Args:
+        n: Number of seed prompts to return.
+        dataset_name: Which dataset's seed list to use.  Currently
+            ``"SummEval"`` is supported; ``"BRIGHTER"`` is not yet
+            implemented.
+        dataset: Dataset instance used to build each ``PromptTemplate``
+            (skeleton, task_output_formats, input_col_labels).
+
+    Returns:
+        List of ``n`` distinct ``PromptTemplate`` instances.
+
+    Raises:
+        NotImplementedError: If ``dataset_name == "BRIGHTER"``.
+    """
+    if n <= 0:
+        raise ValueError(
+            f"initialize_prompt_population: n must be > 0, got {n}."
+        )
+
+    tasks: List[Task] = dataset.tasks
+    skeleton: str = build_prompt_skeleton(dataset=dataset, tasks=tasks)
+    task_output_formats: Dict[str, str] = _build_task_output_formats(
+        dataset=dataset, tasks=tasks,
+    )
+
+    if dataset_name == "SummEval":
+        seeds: List[Dict[str, str]] = _SUMMEVAL_SEED_PROMPTS
+    elif dataset_name == "BRIGHTER":
+        raise NotImplementedError(
+            "initialize_prompt_population: BRIGHTER seed prompts are not "
+            "yet implemented. Add a _BRIGHTER_SEED_PROMPTS list in "
+            "runner.py and extend the dispatch below."
+        )
+    else:
+        raise ValueError(
+            f"initialize_prompt_population: unknown dataset_name "
+            f"{dataset_name!r}. Must be 'SummEval' or 'BRIGHTER'."
+        )
+
+    population: List[PromptTemplate] = []
+    for i in range(n):
+        seed: Dict[str, str] = seeds[i % len(seeds)]
+        # Filter seed instructions to the tasks actually in the dataset
+        # (preserve the order of ``tasks``).
+        instruction: Dict[str, str] = {
+            t.task_name: seed[t.task_name] for t in tasks
+        }
+        population.append(
+            PromptTemplate(
+                skeleton=skeleton,
+                instruction=instruction,
+                tasks=list(tasks),
+                input_col_labels=dataset.input_col_labels,
+                task_output_formats=dict(task_output_formats),
+            )
+        )
+    return population
 
 
 @validate

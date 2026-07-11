@@ -8,10 +8,12 @@ from .gpo import GPO
 from .opro import OPRO
 from .pe2 import PE2
 from .textgrad import TextGrad
+from .evo_prompt import EvoPrompt
 
 __all__ = [
     "OPRO",
     "GPO",
     "PE2",
     "TextGrad",
+    "EvoPrompt",
 ]

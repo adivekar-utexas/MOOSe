@@ -105,18 +105,30 @@ class EvoPromptPopulationMember(Typed):
 
     @classmethod
     def pre_initialize(cls, data: dict) -> None:
+        """Pre-init hook (no longer mutates ``data``).
+
+        ``_fitness_score`` is a ``PrivateAttr`` and must NOT appear in the
+        data dict passed to ``__init__`` (the model is ``extra="forbid"``).
+        It is computed after construction in :meth:`post_initialize`.
+        """
+        return
+
+    def post_initialize(self) -> None:
         """Compute ``_fitness_score`` from ``performance_list``.
 
-        Averages ``metric.normalized_score`` across all entries.
-        A missing or empty ``performance_list`` yields a fitness of 0.0.
+        Averages ``metric.normalized_score`` across all entries.  A
+        missing or empty ``performance_list`` yields a fitness of 0.0.
+        Uses ``object.__setattr__`` to bypass the frozen model when
+        writing the private attribute.
         """
-        perf = data.get("performance_list", [])
+        perf = self.performance_list or []
         if len(perf) > 0:
-            data["_fitness_score"] = sum(
+            score: float = sum(
                 m.normalized_score for m in perf
             ) / len(perf)
         else:
-            data["_fitness_score"] = 0.0
+            score = 0.0
+        object.__setattr__(self, "_fitness_score", score)
 
     # ------------------------------------------------------------------
     # Properties

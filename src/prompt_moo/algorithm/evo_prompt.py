@@ -36,6 +36,7 @@ Module contents:
     EvoPromptGradientComputer — deterministic score summary (no LLM).
 """
 
+import json
 import math
 import random as _random
 import warnings
@@ -67,10 +68,12 @@ from ..data_structures import (
 from ..config import promptmoo_config
 from ..gradient_computer import GradientComputer
 from ..llm_utils import apply_prompt_suffix
+from ..loss_computer import LossComputer
 from ..metrics import Metric
 from ..prompt_algorithm import PromptAlgorithm
 from ..prompt_optimizer import PromptOptimizer
 from ..prompt_template import PromptTemplate
+from ..task_predictor import TaskPredictor
 from ..prompt_trajectory import (
     PromptTrajectory,
     TrajectoryElement,
@@ -83,11 +86,10 @@ from ..types import extract_instructions_json
 
 
 class EvoPromptSampler(Typed):
-    """Samples and manages the top-K population for EvoPrompt.
+    """Stateless sampling utilities for EvoPrompt.
 
-    At any time the sampler keeps at most *K* members — the top-K most
-    fit prompts.  *K* is set from the length of the user's initial
-    ``List[PromptTemplate]`` and never changes.
+    Purely a namespace for selection strategies — carries **no population**.
+    The caller passes the population list to each method.
 
     Two selection strategies:
 
@@ -102,61 +104,27 @@ class EvoPromptSampler(Typed):
 
     Attributes:
         strategy: ``"ga"`` for roulette wheel or ``"de"`` for uniform random.
-        capacity: Maximum number of members (K).  Derived from the length
-            of the user's initial prompt list.
-        population: Current top-K evaluated prompt candidates.
         temperature: Softmax temperature for GA selection (ignored for DE).
     """
 
     strategy: Literal["ga", "de"]
-    capacity: int
-    population: List[EvoPromptPopulationMember] = Field(default_factory=list)
     temperature: float = 1.0
 
     # ------------------------------------------------------------------
-    # Population management
-    # ------------------------------------------------------------------
-
-    def add_or_replace(self, member: EvoPromptPopulationMember) -> bool:
-        """Add *member* to the population, enforcing the top-K cap.
-
-        If the population has fewer than ``capacity`` members, the member
-        is added unconditionally.  Otherwise the weakest member (lowest
-        ``fitness_score``) is replaced *only if* the new member is fitter.
-
-        Returns:
-            ``True`` if the member was admitted (added or replaced a weaker
-            member), ``False`` if it was discarded.
-        """
-        if len(self.population) < self.capacity:
-            self.population.append(member)
-            return True
-
-        # Find weakest
-        weakest_idx = min(
-            range(len(self.population)),
-            key=lambda i: self.population[i].fitness_score,
-        )
-        if member.fitness_score > self.population[weakest_idx].fitness_score:
-            self.population[weakest_idx] = member
-            return True
-        return False
-
-    # ------------------------------------------------------------------
-    # Public API
+    # Public API — population is always passed in
     # ------------------------------------------------------------------
 
     def sample_parents(
         self,
+        population: List[EvoPromptPopulationMember],
         n: int = 2,
         *,
         exclude: Optional[int] = None,
     ) -> List[EvoPromptPopulationMember]:
-        """Sample *n* distinct parents from the population.
-
-        Delegates to the strategy-specific private method.
+        """Sample *n* distinct parents from *population*.
 
         Args:
+            population: Current population to sample from.
             n: Number of parents to select.
             exclude: Optional index to exclude (e.g. the base prompt in DE
                 so it is not also selected as ``P_r1`` or ``P_r2``).
@@ -167,32 +135,38 @@ class EvoPromptSampler(Typed):
         Raises:
             ValueError: If the eligible population is smaller than *n*.
         """
-        eligible: int = len(self.population) - (1 if exclude is not None else 0)
+        eligible: int = len(population) - (1 if exclude is not None else 0)
         if eligible < n:
             raise ValueError(
                 f"EvoPromptSampler.sample_parents: need {n} parents but only "
                 f"{eligible} eligible member(s) in population of size "
-                f"{len(self.population)} (excluding index {exclude})."
+                f"{len(population)} (excluding index {exclude})."
             )
 
         if self.strategy == "ga":
-            indices: List[int] = self._roulette_wheel_indices(n, exclude=exclude)
+            indices: List[int] = self._roulette_wheel_indices(population, n, exclude=exclude)
         elif self.strategy == "de":
-            indices = self._uniform_random_indices(n, exclude=exclude)
+            indices = self._uniform_random_indices(population, n, exclude=exclude)
         else:
             raise ValueError(
                 f"EvoPromptSampler: unknown strategy {self.strategy!r}. "
                 f"Must be 'ga' or 'de'."
             )
 
-        return [self.population[i] for i in indices]
+        return [population[i] for i in indices]
 
-    def sample_de_triplet(self) -> DETriplet:
+    def sample_de_triplet(
+        self,
+        population: List[EvoPromptPopulationMember],
+    ) -> DETriplet:
         """Sample three distinct members for a DE mutation step.
 
         Draws three unique indices uniformly at random, then assigns the
         first as *base* (``P_base``), the second as ``P_r1``, and the third
         as ``P_r2``.
+
+        Args:
+            population: Current population to sample from.
 
         Returns:
             ``DETriplet`` with ``base_idx``, ``r1_idx``, ``r2_idx`` and
@@ -201,35 +175,21 @@ class EvoPromptSampler(Typed):
         Raises:
             ValueError: If the population has fewer than 3 members.
         """
-        if len(self.population) < 3:
+        if len(population) < 3:
             raise ValueError(
                 f"EvoPromptSampler.sample_de_triplet: DE requires at least 3 "
-                f"population members, got {len(self.population)}."
+                f"population members, got {len(population)}."
             )
 
-        indices: List[int] = _random.sample(range(len(self.population)), 3)
+        indices: List[int] = _random.sample(range(len(population)), 3)
         return DETriplet(
             base_idx=indices[0],
             r1_idx=indices[1],
             r2_idx=indices[2],
-            base=self.population[indices[0]],
-            r1=self.population[indices[1]],
-            r2=self.population[indices[2]],
+            base=population[indices[0]],
+            r1=population[indices[1]],
+            r2=population[indices[2]],
         )
-
-    def fitness_ranking(self) -> List[int]:
-        """Return population indices sorted by descending fitness.
-
-        Useful for GA's survival selection (merge old + new, keep top-*N*).
-
-        Returns:
-            List of indices into ``self.population``, best fitness first.
-        """
-        indexed: List[Tuple[int, float]] = [
-            (i, m.fitness_score) for i, m in enumerate(self.population)
-        ]
-        indexed.sort(key=lambda pair: pair[1], reverse=True)
-        return [i for i, _ in indexed]
 
     # ------------------------------------------------------------------
     # Private: strategy-specific index sampling
@@ -237,30 +197,24 @@ class EvoPromptSampler(Typed):
 
     def _roulette_wheel_indices(
         self,
+        population: List[EvoPromptPopulationMember],
         n: int,
         *,
         exclude: Optional[int] = None,
     ) -> List[int]:
         """GA selection: softmax-weighted sampling without replacement.
 
-        Computes fitness for each eligible member, converts to
-        selection probabilities via softmax (parameterised by
-        ``self.temperature``), then samples *n* distinct indices without
-        replacement.
-
-        A numerically stable softmax is used: ``exp(f - f_max) / Z``.
-
         Args:
+            population: Current population.
             n: Number of indices to sample.
             exclude: Index to exclude from the candidate pool.
 
         Returns:
-            List of *n* distinct integer indices into ``self.population``.
+            List of *n* distinct integer indices into *population*.
         """
-        # Build candidate pool
         candidates: List[int] = []
         fitness_values: List[float] = []
-        for i, member in enumerate(self.population):
+        for i, member in enumerate(population):
             if i == exclude:
                 continue
             candidates.append(i)
@@ -269,7 +223,6 @@ class EvoPromptSampler(Typed):
         if len(candidates) == 0:
             return []
 
-        # Softmax with temperature
         temp: float = max(self.temperature, 1e-8)
         scaled: List[float] = [f / temp for f in fitness_values]
         max_scaled: float = max(scaled)
@@ -277,23 +230,19 @@ class EvoPromptSampler(Typed):
         total: float = sum(exp_values)
         probabilities: List[float] = [e / total for e in exp_values]
 
-        # Sample without replacement
         selected: List[int] = []
         remaining_candidates: List[int] = list(candidates)
         remaining_probs: List[float] = list(probabilities)
 
         for _ in range(n):
-            # Re-normalize after each draw
             prob_sum: float = sum(remaining_probs)
             if prob_sum <= 1e-12:
-                # Degenerate: all fitness ≈ equal → uniform
                 norm_probs: List[float] = [
                     1.0 / len(remaining_candidates)
                 ] * len(remaining_candidates)
             else:
                 norm_probs = [p / prob_sum for p in remaining_probs]
 
-            # Weighted random choice
             r: float = _random.random()
             cumulative: float = 0.0
             chosen_local: int = 0
@@ -311,6 +260,7 @@ class EvoPromptSampler(Typed):
 
     def _uniform_random_indices(
         self,
+        population: List[EvoPromptPopulationMember],
         n: int,
         *,
         exclude: Optional[int] = None,
@@ -318,14 +268,15 @@ class EvoPromptSampler(Typed):
         """DE selection: uniform random sampling without replacement.
 
         Args:
+            population: Current population.
             n: Number of indices to sample.
             exclude: Index to exclude from the candidate pool.
 
         Returns:
-            List of *n* distinct integer indices into ``self.population``.
+            List of *n* distinct integer indices into *population*.
         """
         candidates: List[int] = [
-            i for i in range(len(self.population)) if i != exclude
+            i for i in range(len(population)) if i != exclude
         ]
         return _random.sample(candidates, n)
 
@@ -336,18 +287,14 @@ class EvoPromptSampler(Typed):
 
 
 class EvoPromptGradientComputer(GradientComputer):
-    """EvoPrompt gradient computer.
+    """EvoPrompt gradient computer — deterministic score summary only.
 
-    Behaviour depends on the evolutionary strategy:
+    Produces one ``TextGradient`` per task containing the average numeric
+    score from the feedbacks.  No LLM calls are made; the optimizer
+    infers improvement direction from the population fitness.
 
-    **GA**: Deterministic score summary (no LLM calls).  Produces one
-    ``TextGradient`` per task containing the average numeric score.
-    The optimizer infers improvement direction from the population fitness.
-
-    **DE**: LLM-based difference extraction.  Samples two random prompts
-    (P_r1, P_r2) from the population and asks the LLM to identify the
-    different parts between them.  The resulting JSON dict is the analog
-    of *P_r1 − P_r2* in the standard DE formula.
+    For **DE** difference extraction (LLM-based), see
+    ``EvoPromptOptimizer.extract_differences()``.
 
     Aliases: ``"evo_prompt"``, ``"evoprompt"``.
     """
@@ -355,16 +302,16 @@ class EvoPromptGradientComputer(GradientComputer):
     aliases = ["evo_prompt", "evoprompt"]
 
     # ------------------------------------------------------------------
-    # GA: score summary (no LLM)
+    # Score summary (no LLM) — used by both GA and DE
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _compute_ga_summary(
+    def _compute_score_summary(
         *,
         feedbacks: Dict[Task, List[Union[NumericFeedback, TextualFeedback]]],
         tasks: List[Task],
     ) -> Dict[Task, List[TextGradient]]:
-        """GA gradient: deterministic score summary, no LLM calls."""
+        """Deterministic score summary, no LLM calls."""
         result: Dict[Task, List[TextGradient]] = {}
         for task, feedback_list in feedbacks.items():
             scores = [
@@ -381,39 +328,6 @@ class EvoPromptGradientComputer(GradientComputer):
             else:
                 result[task] = []
         return result
-
-    # ------------------------------------------------------------------
-    # DE: LLM-based difference extraction
-    # ------------------------------------------------------------------
-
-    @staticmethod
-    def _build_diff_prompt(
-        *,
-        prompt_a: PromptTemplate,
-        prompt_b: PromptTemplate,
-    ) -> str:
-        """Build the difference-extraction meta-prompt for DE.
-
-        Asks the LLM to compare two prompts and return a JSON dict mapping
-        differing parts of Prompt 1 to their counterparts in Prompt 2.
-        This is the analog of *P_r1 − P_r2* in standard DE.
-        """
-        return (
-            "We have 2 prompts for the same task that will be given to you, "
-            "you need to analyze both the prompts and find differences "
-            "between the prompts.\n\n"
-            "## Prompt 1:\n"
-            f"{prompt_a.render_instructions()}\n\n"
-            "## Prompt 2:\n"
-            f"{prompt_b.render_instructions()}\n\n"
-            "Return the different parts of the prompts from both prompts "
-            "in a JSON Format:\n\n"
-            "{\n"
-            '  "Part-of-Prompt_1": "Corresponding Part of Prompt 2",\n'
-            '  "Part-of-Prompt_1": "Corresponding Part of Prompt 2"\n'
-            "}\n\n"
-            "DO NOT include any explanations or text outside the JSON."
-        )
 
     @validate
     def compute(
@@ -432,52 +346,12 @@ class EvoPromptGradientComputer(GradientComputer):
         gradient_task_strategy: Optional[str] = None,
         **kwargs: Any,
     ) -> Dict[Task, List[TextGradient]]:
-        """Compute gradients — strategy-dependent.
+        """Compute gradients — deterministic score summary (no LLM).
 
-        For **GA**: returns deterministic score summary (no LLM).
-
-        For **DE**: samples two random population members, calls the LLM
-        to extract differences, and returns the result as a ``TextGradient``
-        whose ``gradient_text`` is the JSON dict of differences.
-
-        kwargs must contain:
-        - ``strategy``: ``"ga"`` or ``"de"``
-        - ``sampler``: ``EvoPromptSampler`` (for DE sampling)
+        Returns one ``TextGradient`` per task with the average numeric
+        score.  Strategy-independent: both GA and DE use this summary.
         """
-        strategy: str = kwargs.get("strategy", "ga")
-
-        if strategy == "ga":
-            return self._compute_ga_summary(feedbacks=feedbacks, tasks=tasks)
-
-        # --- DE: LLM-based difference extraction ---
-        sampler: Optional[EvoPromptSampler] = kwargs.get("sampler")
-        if sampler is None or len(sampler.population) < 2:
-            # Fall back to GA summary if population too small
-            return self._compute_ga_summary(feedbacks=feedbacks, tasks=tasks)
-
-        parents = sampler.sample_parents(2)
-        prompt_a, prompt_b = parents[0].prompt_template, parents[1].prompt_template
-
-        diff_prompt: str = self._build_diff_prompt(
-            prompt_a=prompt_a, prompt_b=prompt_b,
-        )
-        prompts_to_send = apply_prompt_suffix([diff_prompt], llm_pool)
-        responses = llm_pool.call_llm_batch(
-            prompts=prompts_to_send,
-            verbosity=verbosity,
-        ).result(timeout=promptmoo_config.defaults.batch_invocation_timeout)
-
-        diff_text: str = responses[0] if len(responses) > 0 else "{}"
-
-        result: Dict[Task, List[TextGradient]] = {}
-        for task in tasks:
-            result[task] = [TextGradient(
-                task_name=task.task_name,
-                gradient_text=diff_text,
-                based_on_feedbacks=[],
-                gradient_prompt=diff_prompt,
-            )]
-        return result
+        return self._compute_score_summary(feedbacks=feedbacks, tasks=tasks)
 
 
 # ---------------------------------------------------------------------
@@ -496,12 +370,13 @@ class EvoPromptOptimizer(PromptOptimizer):
 
     **DE operations:**
 
-    - *Mutate differences*: Given the JSON differences extracted by the
-      gradient computer, ask the LLM to mutate them (analog of scaling
-      factor *F*).
-    - *Incorporate*: Take the mutated differences and the base prompt,
-      ask the LLM to build a new prompt incorporating them (analog of
-      *P_base + F·(P_r1 − P_r2)*).
+    - *Extract differences* (step 1): Given two prompts P_r1 and P_r2,
+      ask the LLM to identify the differing parts (analog of P_r1 − P_r2).
+    - *Mutate differences* (step 2): Ask the LLM to mutate the extracted
+      differences (analog of scaling factor F).
+    - *Incorporate* (step 3): Take the mutated differences and the base
+      prompt, ask the LLM to build a new prompt incorporating them
+      (analog of P_base + F·(P_r1 − P_r2)).
 
     Aliases: ``"evo_prompt"``, ``"evoprompt"``.
     """
@@ -518,18 +393,36 @@ class EvoPromptOptimizer(PromptOptimizer):
         parent_a: PromptTemplate,
         parent_b: PromptTemplate,
     ) -> str:
-        """GA crossover: combine two parent prompts."""
+        """GA crossover: combine two parent prompts.
+
+        Shows only the per-task instruction lines, not the full skeleton.
+        Returns a prompt that asks for a clean JSON object.
+        """
+        lines_a = "\n".join(
+            f"- {t.task_name}: {parent_a.instruction[t.task_name]}"
+            for t in parent_a.tasks
+        )
+        lines_b = "\n".join(
+            f"- {t.task_name}: {parent_b.instruction[t.task_name]}"
+            for t in parent_b.tasks
+        )
+        task_names_json = json.dumps([t.task_name for t in parent_a.tasks])
         return (
             "You are a serial Prompt Optimizer. Your task is to combine "
-            "two prompts into a single new prompt that inherits the best "
-            "qualities of each.\n\n"
-            "## Prompt A:\n"
-            f"{parent_a.render_instructions()}\n\n"
-            "## Prompt B:\n"
-            f"{parent_b.render_instructions()}\n\n"
-            "Create a new prompt that combines the strongest elements of "
-            "both prompts above. Return ONLY the improved instruction text, "
-            "with no extra commentary."
+            "two sets of per-task instructions into a single improved set "
+            "that inherits the best qualities of each.\n\n"
+            "## Instructions A:\n"
+            f"{lines_a}\n\n"
+            "## Instructions B:\n"
+            f"{lines_b}\n\n"
+            "Create a new set of instructions that combines the strongest "
+            "elements of both above. Return ONLY a JSON object mapping "
+            f"each task name (one of {task_names_json}) to its instruction "
+            "text. Do NOT include the output format or skeleton — just the "
+            "instruction text per task.\n\n"
+            "Example response format:\n"
+            "{\"task_a\": \"improved instruction text...\", "
+            "\"task_b\": \"other improved text...\"}"
         )
 
     @staticmethod
@@ -537,15 +430,25 @@ class EvoPromptOptimizer(PromptOptimizer):
         *,
         parent: PromptTemplate,
     ) -> str:
-        """GA mutation: introduce a random variation."""
+        """GA mutation: introduce a random variation.
+
+        Shows only the per-task instruction lines, not the full skeleton.
+        """
+        task_names_json = json.dumps([t.task_name for t in parent.tasks])
+        lines = "\n".join(
+            f"- {t.task_name}: {parent.instruction[t.task_name]}"
+            for t in parent.tasks
+        )
         return (
             "You are a serial Prompt Optimizer. Your task is to alter the "
-            "following prompt slightly, introducing a creative variation "
-            "that may improve its performance.\n\n"
-            "## Original Prompt:\n"
-            f"{parent.render_instructions()}\n\n"
-            "Produce a modified version of the prompt. Return ONLY the "
-            "modified instruction text, with no extra commentary."
+            "following per-task instructions slightly, introducing a "
+            "creative variation that may improve performance.\n\n"
+            "## Original Instructions:\n"
+            f"{lines}\n\n"
+            "Produce a modified version of the instructions. Return ONLY "
+            f"a JSON object mapping each task name (one of {task_names_json}) "
+            "to its modified instruction text. Do NOT include the output "
+            "format or skeleton — just the instruction text per task."
         )
 
     @staticmethod
@@ -708,6 +611,68 @@ class EvoPromptOptimizer(PromptOptimizer):
     # DE pipeline helpers (called by EvoPrompt._run_optimize)
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def _build_diff_prompt(
+        *,
+        prompt_a: PromptTemplate,
+        prompt_b: PromptTemplate,
+    ) -> str:
+        """Build the difference-extraction meta-prompt for DE step 1.
+
+        Asks the LLM to compare two prompts and return a JSON dict mapping
+        differing parts of Prompt 1 to their counterparts in Prompt 2.
+        This is the analog of *P_r1 − P_r2* in standard DE.
+        """
+        return (
+            "We have 2 prompts for the same task that will be given to you, "
+            "you need to analyze both the prompts and find differences "
+            "between the prompts.\n\n"
+            "## Prompt 1:\n"
+            f"{prompt_a.render_instructions()}\n\n"
+            "## Prompt 2:\n"
+            f"{prompt_b.render_instructions()}\n\n"
+            "Return the different parts of the prompts from both prompts "
+            "in a JSON Format:\n\n"
+            "{\n"
+            '  "Part-of-Prompt_1": "Corresponding Part of Prompt 2",\n'
+            '  "Part-of-Prompt_1": "Corresponding Part of Prompt 2"\n'
+            "}\n\n"
+            "DO NOT include any explanations or text outside the JSON."
+        )
+
+    def extract_differences(
+        self,
+        *,
+        prompt_a: PromptTemplate,
+        prompt_b: PromptTemplate,
+        llm_pool: Any,
+        verbosity: int = 1,
+    ) -> str:
+        """DE step 1: extract differences between two prompts via LLM.
+
+        The analog of *P_r1 − P_r2* in standard DE.  Asks the LLM to
+        identify differing parts and return them as a JSON dict.
+
+        Args:
+            prompt_a: First prompt (P_r1).
+            prompt_b: Second prompt (P_r2).
+            llm_pool: LLM pool for calling the optimizer LLM.
+            verbosity: Logging level.
+
+        Returns:
+            JSON string of differences (keys from prompt_a, values from
+            prompt_b).
+        """
+        diff_prompt: str = self._build_diff_prompt(
+            prompt_a=prompt_a, prompt_b=prompt_b,
+        )
+        prompts = apply_prompt_suffix([diff_prompt], llm_pool)
+        responses = llm_pool.call_llm_batch(
+            prompts=prompts,
+            verbosity=verbosity,
+        ).result(timeout=promptmoo_config.defaults.batch_invocation_timeout)
+        return responses[0] if len(responses) > 0 else "{}"
+
     def mutate_differences(
         self,
         *,
@@ -802,7 +767,16 @@ class EvoPrompt(PromptAlgorithm):
     strategy: Literal["ga", "de"] = "ga"
 
     # Seed prompts — population size K = len(initial_prompts).
-    initial_prompts: List[Any] = Field(default_factory=list)  # List[PromptTemplate]
+    initial_prompts: List[PromptTemplate] = Field(default_factory=list)  # List[PromptTemplate]
+
+    # Optional dataset name — used to pick the default fitness metric
+    # (see :attr:`DEFAULT_FITNESS_METRIC`).
+    dataset_name: Optional[str] = None
+
+    # Per-task fitness metric overrides: ``{task_name: metric_name}``.
+    # Takes precedence over :attr:`DEFAULT_FITNESS_METRIC` and
+    # :attr:`task_losses` in :meth:`_resolve_fitness_metric_name`.
+    fitness_metric_overrides: Dict[str, str] = Field(default_factory=dict)
 
     # Components
     loss_computer: Dict[str, Any] = Field(
@@ -826,30 +800,34 @@ class EvoPrompt(PromptAlgorithm):
     task_llm_temperature: Optional[float] = Field(default=0.0, ge=0.0, le=2.0)
     optimizer_llm_temperature: Optional[float] = Field(default=1.0, ge=0.0, le=2.0)
 
-    # Population and sampler (mutable per-run state)
-    _population: List[EvoPromptPopulationMember] = PrivateAttr(
-        default_factory=list
-    )
-    _sampler: Optional[EvoPromptSampler] = PrivateAttr(default=None)
+    # Population — the single source of truth for all prompt candidates.
+    # Public so that pipeline components (gradient computer, optimizer)
+    # can read it directly.
+    population: List[EvoPromptPopulationMember] = Field(default_factory=list)
 
-    @property
-    def population(self) -> List[EvoPromptPopulationMember]:
-        """Current population of evaluated prompt candidates."""
-        return self._population
+    def add_or_replace(self, member: EvoPromptPopulationMember) -> bool:
+        """Add *member* to the population, enforcing the top-K cap.
 
-    @property
-    def sampler(self) -> EvoPromptSampler:
-        """Lazy-initialized sampler with capacity = len(initial_prompts).
+        Operates directly on :attr:`population`.  If the population has
+        fewer than ``len(initial_prompts)`` members, the member is added
+        unconditionally.  Otherwise the weakest member is replaced *only
+        if* the new member is fitter.
 
-        Re-created when the population reference changes (e.g. after pruning).
+        Returns:
+            ``True`` if the member was admitted, ``False`` if discarded.
         """
-        if self._sampler is None or self._sampler.population is not self._population:
-            self._sampler = EvoPromptSampler(
-                strategy=self.strategy,
-                capacity=len(self.initial_prompts),
-                population=self._population,
-            )
-        return self._sampler
+        cap: int = len(self.initial_prompts)
+        if len(self.population) < cap:
+            self.population.append(member)
+            return True
+        weakest_idx: int = min(
+            range(len(self.population)),
+            key=lambda i: self.population[i].fitness_score,
+        )
+        if member.fitness_score > self.population[weakest_idx].fitness_score:
+            self.population[weakest_idx] = member
+            return True
+        return False
 
     @classmethod
     def pre_initialize(cls, data: dict) -> None:
@@ -902,6 +880,135 @@ class EvoPrompt(PromptAlgorithm):
             )
 
     # ------------------------------------------------------------------
+    # Seed population from initial_prompts
+    # ------------------------------------------------------------------
+
+    def _before_train(
+        self,
+        *,
+        dataset: Any,
+        initial_prompt: PromptTemplate,
+    ) -> None:
+        """Evaluate each seed prompt on the val/test set and add it to the population.
+
+        Called once at the start of ``train()`` before the optimization
+        loop.  Each prompt in ``self.initial_prompts`` is evaluated on the
+        validation/test split and wrapped as an ``EvoPromptPopulationMember``
+        with the configured fitness metric (MAE for SummEval by default).
+        """
+        if len(self.initial_prompts) == 0:
+            if self.verbosity >= 1:
+                print("[EvoPrompt] No initial_prompts; skipping population seed.")
+            return
+
+        import pandas as pd
+
+        predictor = TaskPredictor.of(self.task_predictor["name"])
+        loss_comp = LossComputer.of(self.loss_computer["name"])
+
+        # Evaluate on the val/test set (not the training set).
+        val_data: pd.DataFrame = dataset.test()
+        seed_batch: Batch = self._sample_batch(
+            data=val_data, dataset=dataset, step=0, full=True,
+        )
+
+        # Build the loss-function config used for numeric-only evaluation.
+        loss_functions: Dict[str, Dict[str, Any]] = {}
+        for task in self.tasks:
+            if task.task_name in self.task_losses:
+                loss_functions[task.task_name] = self._build_loss_fn_config(
+                    task_name=task.task_name,
+                    use_textual=False,
+                )
+            else:
+                raise ValueError(
+                    f"Unsupported task: {task.task_name}. "
+                    f"Add it to task_losses."
+                )
+        seed_context: Dict[str, Any] = {
+            "loss_functions": loss_functions,
+            "task_demonstrations": [],
+        }
+
+        if self.verbosity >= 1:
+            print(
+                f"\n[EvoPrompt] Seeding population with "
+                f"{len(self.initial_prompts)} initial prompt(s) on "
+                f"{len(seed_batch.samples)} val samples..."
+            )
+
+        for idx, seed_prompt in enumerate(self.initial_prompts):
+            try:
+                # 1. Predict
+                predictions = predictor.predict(
+                    seed_batch,
+                    seed_prompt,
+                    self.task_llm,
+                    verbosity=self.verbosity,
+                    **seed_context,
+                )
+
+                # 2. Compute numeric losses
+                feedbacks = loss_comp.compute(
+                    predictions=predictions,
+                    ground_truths=seed_batch.samples,
+                    tasks=self.tasks,
+                    prompt_template=seed_prompt,
+                    llm_pool=None,
+                    loss_batch_size=self.loss_batch_size,
+                    verbosity=self.verbosity,
+                    **seed_context,
+                )
+
+                # 3. Wrap as EvoPromptPopulationMember
+                performance: List[Metric] = []
+                for task in self.tasks:
+                    task_fbs = [
+                        fb for fb in feedbacks.get(task, [])
+                        if isinstance(fb, NumericFeedback)
+                    ]
+                    if len(task_fbs) > 0:
+                        performance.append(
+                            self._to_fitness_metric(task_fbs[0].metric, task.task_name)
+                        )
+                    else:
+                        metric_name = self._resolve_fitness_metric_name(task.task_name)
+                        metric_cls = Metric.get_subclass(metric_name)
+                        performance.append(metric_cls(value=0.0))
+
+                member = EvoPromptPopulationMember(
+                    member_id=len(self.population),
+                    prompt_template=seed_prompt,
+                    performance_list=performance,
+                    metadata={"seed_index": idx, "source": "initial_prompt"},
+                )
+                self.add_or_replace(member)
+
+                if self.verbosity >= 1:
+                    print(
+                        f"  [EvoPrompt] Seed {idx + 1}/{len(self.initial_prompts)} "
+                        f"added — fitness={member.fitness_score:.4f}"
+                    )
+            except Exception as exc:
+                import traceback
+                warnings.warn(
+                    f"EvoPrompt: seed prompt {idx + 1}/{len(self.initial_prompts)} "
+                    f"failed evaluation: {exc}",
+                    stacklevel=2,
+                )
+                if self.verbosity >= 2:
+                    traceback.print_exc()
+
+        if self.verbosity >= 1:
+            print(
+                f"[EvoPrompt] Population seeded: {len(self.population)} "
+                f"members (capacity={len(self.initial_prompts)})"
+            )
+            if self.verbosity >= 2:
+                for i, m in enumerate(self.population):
+                    print(f"  [{i}] {m}")
+
+    # ------------------------------------------------------------------
     # Abstract method implementations
     # ------------------------------------------------------------------
 
@@ -927,12 +1034,59 @@ class EvoPrompt(PromptAlgorithm):
                 )
 
         return {
-            "population": self._population,
-            "sampler": self.sampler,
+            "population": self.population,
+            "sampler": EvoPromptSampler(strategy=self.strategy),
             "strategy": self.strategy,
             "loss_functions": loss_functions,
             "task_demonstrations": self._require_task_demonstrations(),
         }
+
+    # ------------------------------------------------------------------
+    # Fitness metric resolution
+    # ------------------------------------------------------------------
+
+    #: Default ``{dataset_name: metric_name}`` used to pick the metric
+    #: cached in ``EvoPromptPopulationMember.performance_list`` (and thus
+    #: the scalar ``_fitness_score``) for each task.  Higher is always
+    #: better because ``Metric.normalized_score`` orients the value.
+    DEFAULT_FITNESS_METRIC: ClassVar[Dict[str, str]] = {
+        "SummEval": "mae",
+    }
+
+    def _resolve_fitness_metric_name(self, task_name: str) -> str:
+        """Pick the metric class used in ``performance_list`` for ``task_name``.
+
+        Order of precedence:
+        1. ``task_name`` in :attr:`fitness_metric_overrides` (per-task override)
+        2. ``self.dataset_name`` in :attr:`DEFAULT_FITNESS_METRIC` (per-dataset)
+        3. ``self.task_losses[task_name]`` (the algorithm's configured loss)
+        4. ``"accuracy"`` (last-resort fallback)
+        """
+        if task_name in self.fitness_metric_overrides:
+            return self.fitness_metric_overrides[task_name]
+        dataset_name: str = self.dataset_name or ""
+        if dataset_name in self.DEFAULT_FITNESS_METRIC:
+            return self.DEFAULT_FITNESS_METRIC[dataset_name]
+        if task_name in self.task_losses:
+            return self.task_losses[task_name]
+        return "accuracy"
+
+    def _to_fitness_metric(self, fb_metric: Metric, task_name: str) -> Metric:
+        """Re-cast ``fb_metric`` to the fitness metric class for ``task_name``.
+
+        The original ``value`` is preserved so the cached performance
+        entry reflects the same evaluation result.  Only the metric
+        class (and thus ``optimization_direction`` / ``normalized_score``)
+        changes.
+        """
+        fitness_name: str = self._resolve_fitness_metric_name(task_name)
+        if fb_metric.name == fitness_name:
+            return fb_metric
+        fitness_cls = Metric.get_subclass(fitness_name)
+        try:
+            return fitness_cls(value=fb_metric.value)
+        except Exception:
+            return fitness_cls(value=0.0)
 
     def _before_optimize(
         self,
@@ -948,6 +1102,11 @@ class EvoPrompt(PromptAlgorithm):
         (optimize).  Creates an ``EvoPromptPopulationMember`` from the
         current prompt's per-task ``Metric`` instances and admits it via
         the sampler's ``add_or_replace`` (top-K cap).
+
+        The metric cached in ``performance_list`` is the configured
+        *fitness* metric (MAE for SummEval by default), not the raw
+        loss metric.  This makes the ``_fitness_score`` align with the
+        validation metric used in evaluation.
         """
         # Build per-objective Metric list (one per task)
         performance: List[Metric] = []
@@ -957,22 +1116,22 @@ class EvoPrompt(PromptAlgorithm):
                 if isinstance(fb, NumericFeedback)
             ]
             if len(task_fbs) > 0:
-                performance.append(task_fbs[0].metric)
+                performance.append(
+                    self._to_fitness_metric(task_fbs[0].metric, task.task_name)
+                )
             else:
-                # Fallback: zero-valued metric matching the configured metric
-                metric_name = self.task_losses.get(task.task_name, "accuracy")
+                # Fallback: zero-valued fitness metric for this task
+                metric_name = self._resolve_fitness_metric_name(task.task_name)
                 metric_cls = Metric.get_subclass(metric_name)
                 performance.append(metric_cls(value=0.0))
 
         member = EvoPromptPopulationMember(
-            member_id=len(self._population),
+            member_id=len(self.population),
             prompt_template=current_prompt,
             performance_list=performance,
             metadata={"step": step},
         )
-        self.sampler.add_or_replace(member)
-        # Keep _population in sync (sampler.population IS self._population)
-        self._sampler = None  # force re-creation on next access
+        self.add_or_replace(member)
 
     def _update_state(
         self,
@@ -987,8 +1146,8 @@ class EvoPrompt(PromptAlgorithm):
         """Update population after an optimization step.
 
         Each evaluated candidate is wrapped as an ``EvoPromptPopulationMember``
-        with ``Metric`` instances in ``performance_list`` and admitted via the
-        sampler's ``add_or_replace`` (top-K cap enforced for both GA and DE).
+        with ``Metric`` instances in ``performance_list`` and admitted via
+        :meth:`add_or_replace` (top-K cap enforced for both GA and DE).
         """
         if all_candidates is not None and all_candidate_scores is not None:
             for cand, cand_scores in zip(all_candidates, all_candidate_scores):
@@ -1001,35 +1160,318 @@ class EvoPrompt(PromptAlgorithm):
                         if isinstance(fb, NumericFeedback)
                     ]
                     if len(metrics) > 0:
-                        performance.append(metrics[0])
+                        # Cast to the configured fitness metric so the
+                        # _fitness_score aligns with the validation metric
+                        # (MAE for SummEval, accuracy otherwise).
+                        performance.append(
+                            self._to_fitness_metric(metrics[0], task.task_name)
+                        )
                     else:
-                        metric_name = self.task_losses.get(task.task_name, "accuracy")
+                        metric_name = self._resolve_fitness_metric_name(task.task_name)
                         metric_cls = Metric.get_subclass(metric_name)
                         performance.append(metric_cls(value=0.0))
 
                 member = EvoPromptPopulationMember(
-                    member_id=len(self._population),
+                    member_id=len(self.population),
                     prompt_template=cand,
                     performance_list=performance,
                     metadata={"step": step, "source": "candidate"},
                 )
-                self.sampler.add_or_replace(member)
-
-        # Invalidate sampler cache to pick up any changes
-        self._sampler = None
+                self.add_or_replace(member)
 
         if self.verbosity >= 2:
             cap = len(self.initial_prompts)
             print(
-                f"\n[EvoPrompt Debug] Population ({len(self._population)}/{cap}):"
+                f"\n[EvoPrompt Debug] Population ({len(self.population)}/{cap}):"
             )
-            for i, m in enumerate(self._population):
+            for i, m in enumerate(self.population):
                 print(f"  [{i}] {m}")
+
+    # ------------------------------------------------------------------
+    # _run_optimize: GA crossover/mutation, DE pipeline
+    # ------------------------------------------------------------------
+
+    def _run_optimize(
+        self,
+        *,
+        optimizer: PromptOptimizer,
+        gradients: Dict[Task, List[TextGradient]],
+        current_prompt: PromptTemplate,
+        batch: Batch,
+        step: int,
+    ) -> Tuple[
+        PromptTemplate,
+        str,
+        str,
+        Optional[List[PromptTemplate]],
+        Optional[List[Dict[Task, List[NumericFeedback]]]],
+    ]:
+        """EvoPrompt-specific optimization step.
+
+        For **GA**: selects two parents via roulette wheel, performs
+        LLM-based crossover, and optionally LLM-based mutation.
+
+        For **DE**: samples a DE triplet, extracts differences (step 1),
+        mutates differences (step 2), and incorporates into the base
+        prompt (step 3).
+
+        Returns:
+            ``(new_prompt, meta_prompt, raw_response, None, None)``
+        """
+        if self.strategy == "ga":
+            return self._run_optimize_ga(
+                optimizer=optimizer,
+                current_prompt=current_prompt,
+                step=step,
+            )
+        elif self.strategy == "de":
+            return self._run_optimize_de(
+                optimizer=optimizer,
+                current_prompt=current_prompt,
+                step=step,
+            )
+        else:
+            raise ValueError(
+                f"EvoPrompt: unknown strategy {self.strategy!r}. "
+                f"Must be 'ga' or 'de'."
+            )
+
+    def _call_optimizer_llm(
+        self,
+        *,
+        meta_prompt: str,
+        optimizer: PromptOptimizer,
+        tasks: List[Task],
+    ) -> Dict[str, str]:
+        """Call the optimizer LLM and parse the response into instructions."""
+        prompts_to_send = apply_prompt_suffix([meta_prompt], self.optimizer_llm)
+        task_names: List[str] = [t.task_name for t in tasks]
+
+        def _validator(response_text: str) -> Dict[str, str]:
+            parsed: Dict[str, str] = optimizer.parse_meta_prompt_response(
+                response=response_text, tasks=tasks,
+            )
+            if not isinstance(parsed, dict) or len(parsed) == 0:
+                raise ValueError("Parsed instructions dict is empty")
+            if len(set(task_names) & set(parsed.keys())) == 0:
+                raise ValueError(
+                    f"No expected task names found in parsed instructions. "
+                    f"Expected: {task_names}, got: {list(parsed.keys())}"
+                )
+            return parsed
+
+        responses = self.optimizer_llm.call_llm_batch(
+            prompts=prompts_to_send,
+            verbosity=self.verbosity,
+            validator=_validator,
+        ).result(timeout=promptmoo_config.defaults.batch_invocation_timeout)
+        if len(responses) == 0:
+            raise RuntimeError("EvoPrompt: no responses from optimizer LLM")
+        return responses[0]
+
+    def _build_prompt_from_instructions(
+        self,
+        *,
+        current_prompt: PromptTemplate,
+        instructions: Dict[str, str],
+    ) -> PromptTemplate:
+        """Build a new PromptTemplate from the parsed instruction dict."""
+        updated_tasks: List[Task] = []
+        for task in self.tasks:
+            new_instr: Optional[str] = instructions.get(task.task_name)
+            if new_instr is None:
+                raise ValueError(
+                    f"EvoPrompt: optimizer LLM did not produce instruction "
+                    f"for task '{task.task_name}'. "
+                    f"Received instructions for: {list(instructions.keys())}"
+                )
+            updated_tasks.append(
+                Task(
+                    task_name=task.task_name,
+                    task_description=task.task_description,
+                    task_instruction=new_instr,
+                    gt_col=task.gt_col,
+                )
+            )
+        return PromptTemplate(
+            skeleton=current_prompt.skeleton,
+            instruction=instructions,
+            tasks=updated_tasks,
+            input_col_labels=current_prompt.input_col_labels,
+            task_output_formats=current_prompt.task_output_formats,
+        )
+
+    def _run_optimize_ga(
+        self,
+        *,
+        optimizer: PromptOptimizer,
+        current_prompt: PromptTemplate,
+        step: int,
+    ) -> Tuple[
+        PromptTemplate, str, str,
+        Optional[List[PromptTemplate]],
+        Optional[List[Dict[Task, List[NumericFeedback]]]],
+    ]:
+        """GA optimization: crossover + optional mutation.
+
+        1. Select two parents via roulette wheel.
+        2. Crossover: ask the LLM to combine them into a new prompt.
+        3. With 50% probability, mutate the result.
+        4. Return the new prompt (or the mutated version if applied).
+        """
+        population = self.population
+        if len(population) < 2:
+            raise RuntimeError(
+                f"EvoPrompt GA: need >= 2 population members for crossover, "
+                f"got {len(population)}."
+            )
+
+        # Select two parents via roulette wheel
+        sampler = EvoPromptSampler(strategy=self.strategy)
+        parents: List[EvoPromptPopulationMember] = sampler.sample_parents(population, 2)
+        parent_a, parent_b = parents[0], parents[1]
+
+        if self.verbosity >= 2:
+            print(f"  [GA] Selected parents: {parent_a} × {parent_b}")
+
+        # Crossover
+        crossover_prompt: str = optimizer.create_meta_prompt(
+            gradients={},
+            current_prompt=current_prompt,
+            tasks=self.tasks,
+            operation="crossover",
+            parent_a=parent_a.prompt_template,
+            parent_b=parent_b.prompt_template,
+        )
+        crossover_instructions: Dict[str, str] = self._call_optimizer_llm(
+            meta_prompt=crossover_prompt,
+            optimizer=optimizer,
+            tasks=self.tasks,
+        )
+        new_prompt: PromptTemplate = self._build_prompt_from_instructions(
+            current_prompt=current_prompt,
+            instructions=crossover_instructions,
+        )
+        meta_prompt: str = crossover_prompt
+        raw_response: str = str(crossover_instructions)
+
+        if self.verbosity >= 2:
+            print(f"  [GA] Crossover produced new prompt")
+
+        # Optional mutation (50% probability)
+        if _random.random() < 0.5:
+            mut_parent_idx: int = _random.randint(0, len(population) - 1)
+            mut_parent: EvoPromptPopulationMember = population[mut_parent_idx]
+            mutation_prompt: str = optimizer.create_meta_prompt(
+                gradients={},
+                current_prompt=new_prompt,
+                tasks=self.tasks,
+                operation="mutation",
+                parent=mut_parent.prompt_template,
+            )
+            try:
+                mutation_instructions: Dict[str, str] = self._call_optimizer_llm(
+                    meta_prompt=mutation_prompt,
+                    optimizer=optimizer,
+                    tasks=self.tasks,
+                )
+                new_prompt = self._build_prompt_from_instructions(
+                    current_prompt=new_prompt,
+                    instructions=mutation_instructions,
+                )
+                meta_prompt = mutation_prompt
+                raw_response = str(mutation_instructions)
+                if self.verbosity >= 2:
+                    print(f"  [GA] Mutation applied on top of crossover")
+            except (ValueError, RuntimeError) as exc:
+                if self.verbosity >= 2:
+                    print(f"  [GA] Mutation failed, keeping crossover result: {exc}")
+
+        return new_prompt, meta_prompt, raw_response, None, None
+
+    def _run_optimize_de(
+        self,
+        *,
+        optimizer: PromptOptimizer,
+        current_prompt: PromptTemplate,
+        step: int,
+    ) -> Tuple[
+        PromptTemplate, str, str,
+        Optional[List[PromptTemplate]],
+        Optional[List[Dict[Task, List[NumericFeedback]]]],
+    ]:
+        """DE optimization: extract differences → mutate → incorporate.
+
+        1. Sample a DE triplet (P_base, P_r1, P_r2).
+        2. Extract differences between P_r1 and P_r2 (step 1).
+        3. Mutate the differences (step 2).
+        4. Incorporate mutated differences into P_base (step 3).
+        """
+        population = self.population
+        if len(population) < 3:
+            raise RuntimeError(
+                f"EvoPrompt DE: need >= 3 population members, "
+                f"got {len(population)}."
+            )
+
+        sampler = EvoPromptSampler(strategy=self.strategy)
+        triplet: DETriplet = sampler.sample_de_triplet(population)
+        if self.verbosity >= 2:
+            print(
+                f"  [DE] Triplet: base={triplet.base}, "
+                f"r1={triplet.r1}, r2={triplet.r2}"
+            )
+
+        # Step 1: Extract differences (P_r1 − P_r2)
+        differences_json: str = optimizer.extract_differences(
+            prompt_a=triplet.r1.prompt_template,
+            prompt_b=triplet.r2.prompt_template,
+            llm_pool=self.optimizer_llm,
+            verbosity=self.verbosity,
+        )
+        if self.verbosity >= 2:
+            print(f"  [DE] Extracted differences: {differences_json[:200]}...")
+
+        # Step 2: Mutate differences (analog of scaling factor F)
+        mutated_diffs: List[str] = optimizer.mutate_differences(
+            differences_json=differences_json,
+            llm_pool=self.optimizer_llm,
+            verbosity=self.verbosity,
+        )
+        if self.verbosity >= 2:
+            print(f"  [DE] Mutated differences ({len(mutated_diffs)} items)")
+
+        # Step 3: Incorporate mutated differences into base prompt
+        incorporation_instructions: Dict[str, str] = optimizer.incorporate_into_base(
+            base_prompt=triplet.base.prompt_template,
+            mutated_differences=mutated_diffs,
+            llm_pool=self.optimizer_llm,
+            tasks=self.tasks,
+            verbosity=self.verbosity,
+        )
+        new_prompt: PromptTemplate = self._build_prompt_from_instructions(
+            current_prompt=current_prompt,
+            instructions=incorporation_instructions,
+        )
+
+        # Build a meta_prompt string for logging
+        meta_prompt: str = (
+            f"[DE] base={triplet.base.prompt_template.render_instructions()}\n"
+            f"[DE] differences={differences_json}\n"
+            f"[DE] mutated={mutated_diffs}\n"
+            f"[DE] result={incorporation_instructions}"
+        )
+        raw_response: str = str(incorporation_instructions)
+
+        if self.verbosity >= 2:
+            print(f"  [DE] Incorporated into base prompt")
+
+        return new_prompt, meta_prompt, raw_response, None, None
 
     def _serialize_algorithm_context(self, *, step: int) -> Dict[str, Any]:
         """Serialize algorithm context for observability logging."""
         return {
-            "population_size": len(self._population),
+            "population_size": len(self.population),
             "population_capacity": len(self.initial_prompts),
             "strategy": self.strategy,
             "loss_functions": {
@@ -1041,7 +1483,7 @@ class EvoPrompt(PromptAlgorithm):
                 if task.task_name in self.task_losses
             },
             "population_fitness": [
-                m.fitness_score for m in self._population
+                m.fitness_score for m in self.population
             ],
         }
 
@@ -1049,7 +1491,7 @@ class EvoPrompt(PromptAlgorithm):
         """Serialize algorithm state for observability logging."""
         return {
             "strategy": self.strategy,
-            "population_size": len(self._population),
+            "population_size": len(self.population),
             "population_capacity": len(self.initial_prompts),
             "population": [
                 {
@@ -1061,7 +1503,7 @@ class EvoPrompt(PromptAlgorithm):
                         for met in m.performance_list
                     ],
                 }
-                for m in self._population
+                for m in self.population
             ],
         }
 
