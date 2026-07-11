@@ -38,7 +38,7 @@ METRIC_NAMES: List[str] = [
     "KendallTau",
 ]
 
-STEPS: int = 8
+STEPS: int = 3
 BATCH_SIZE: int = 8
 LLM_FAMILY: str = "DeepSeek"
 DATE_PREFIX: str = "26May2026"

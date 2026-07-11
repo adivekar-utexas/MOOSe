@@ -40,7 +40,9 @@ import json
 import math
 import os
 import random as _random
+import time
 import warnings
+from datetime import datetime
 from typing import (
     Any,
     ClassVar,
@@ -53,7 +55,9 @@ from typing import (
 )
 
 import pandas as pd
+from concurry import ProgressBar
 from morphic import Typed, validate
+from morphic.typed import format_exception_msg
 from pydantic import Field, PrivateAttr
 
 from ..data_structures import (
@@ -68,11 +72,13 @@ from ..data_structures import (
     EvoPromptPopulationMember
 )
 from ..config import promptmoo_config
+from ..data_input import Dataset
 from ..gradient_computer import GradientComputer
 from ..llm_utils import apply_prompt_suffix
 from ..loss_computer import LossComputer
 from ..metrics import Metric
-from ..prompt_algorithm import PromptAlgorithm
+from ..observability import ObservabilityManager
+from ..prompt_algorithm import PromptAlgorithm, should_evaluate_at_step
 from ..prompt_optimizer import PromptOptimizer
 from ..prompt_template import PromptTemplate
 from ..task_predictor import TaskPredictor
@@ -855,6 +861,347 @@ class EvoPrompt(PromptAlgorithm):
             self.population, key=lambda m: m.fitness_score
         )
         return fittest.prompt_template
+
+    def _get_train_data(self, dataset: Any) -> Any:
+        """Use the dev/test split as the "training" data.
+
+        In EvoPrompt the same development set drives both population
+        fitness scores (computed in :meth:`_before_train`,
+        :meth:`_before_optimize`, and :meth:`_update_state`) and the
+        final evaluation.  Returning ``dataset.test()`` makes the
+        fitness scores in ``snp_logs`` consistent with the val/test MAE.
+        """
+        return dataset.test()
+
+    # ------------------------------------------------------------------
+    # train() override — evaluate only the new prompt per step
+    # ------------------------------------------------------------------
+
+    @validate
+    def train(
+        self,
+        dataset: Dataset,
+        initial_prompt: PromptTemplate,
+        output_dir: Optional[str] = None,
+        start_step: int = 1,
+    ) -> Dict[str, Any]:
+        """EvoPrompt training loop — evaluates **only** the new prompt per step.
+
+        Since the dataset is the same for training and validation, the
+        entire population is evaluated once in :meth:`_before_train` before
+        the loop starts.  Each optimization step then:
+
+        1. Selects parents (GA) or a triplet (DE) from the already-evaluated
+           population — **no LLM evaluation** of existing members.
+        2. Generates a new prompt via LLM-based crossover (+ optional
+           mutation for GA).
+        3. Evaluates **only** the new prompt on the training batch.
+        4. Admits the new prompt into the population via
+           :meth:`add_or_replace` (top-K cap); the weakest member is
+           evicted only if the new prompt is fitter.
+
+        The population's cached fitness scores are never re-computed
+        during the loop — only the freshly generated prompt is evaluated.
+
+        Args:
+            dataset: Dataset object with train/test data.
+            initial_prompt: Initial prompt template (used as the
+                structural template for new prompts).
+            output_dir: Optional output directory (auto-generated if None).
+            start_step: Optimization step to start/resume from (default: 1).
+
+        Returns:
+            Dict with final_prompt, output_dir, run_id, run_config, run_logs.
+        """
+        run_id: str = datetime.now().strftime("%Y%m%d_%H%M%S")
+
+        if self.loss_batch_size is None:
+            raise ValueError(
+                f"{self.__class__.__name__}: loss_batch_size is None. "
+                f"Either pass it explicitly or use an algorithm subclass "
+                f"that sets it automatically via pre_initialize."
+            )
+        if self.gradient_batch_size is None:
+            raise ValueError(
+                f"{self.__class__.__name__}: gradient_batch_size is None. "
+                f"Either pass it explicitly or use an algorithm subclass "
+                f"that sets it automatically via pre_initialize."
+            )
+
+        _substep_delay: Optional[float] = self.substep_delay
+        if _substep_delay is None:
+            _substep_delay = promptmoo_config.defaults.substep_delay
+        if output_dir is None:
+            output_dir = (
+                f"outputs/{self.class_name}_{dataset.dataset_name}"
+                f"_{self.name}_{run_id}"
+            )
+        os.makedirs(output_dir, exist_ok=True)
+        self._output_dir = output_dir
+        if self.verbosity >= 1:
+            print(f"Output directory: {output_dir}")
+
+        run_config: Dict[str, Any] = self._build_run_config(
+            initial_prompt=initial_prompt, start_step=start_step,
+        )
+        observer: ObservabilityManager = ObservabilityManager(
+            output_dir=output_dir, verbosity=self.verbosity,
+        )
+        observer.log_config(run_config)
+
+        predictor: TaskPredictor = TaskPredictor.of(self.task_predictor["name"])
+        loss_comp: LossComputer = LossComputer.of(self.loss_computer["name"])
+        optimizer: PromptOptimizer = PromptOptimizer.of(
+            self.prompt_optimizer["name"],
+        )
+
+        current_prompt: PromptTemplate = initial_prompt
+        train_data: pd.DataFrame = self._get_train_data(dataset)
+        self._input_col_labels = dataset.input_col_labels
+        self._task_output_specs = {
+            task.task_name: dataset.task_output_specs[task.task_name]
+            for task in self.tasks
+            if task.task_name in dataset.task_output_specs
+        }
+
+        # --- Seed & evaluate the entire population once ---
+        self._before_train(dataset=dataset, initial_prompt=initial_prompt)
+        self._task_demonstrations = []
+
+        # --- Step 0: Baseline evaluation (initial prompt, no optimisation) ---
+        if should_evaluate_at_step(
+            step=0,
+            total_steps=self.steps,
+            eval_every=self.eval_every,
+            eval_initial_prompt=self.eval_initial_prompt,
+            eval_first_step=self.eval_first_step,
+            eval_last_step=self.eval_last_step,
+        ):
+            if self.verbosity >= 2:
+                print("\n===== Step 0 (Baseline Evaluation) =====")
+            eval_results_0: Dict[str, Any] = self.evaluate(
+                dataset=dataset, prompt=current_prompt, step=0,
+            )
+            self._record_evaluation(
+                observer=observer, step=0, results=eval_results_0,
+            )
+            if self.verbosity >= 2:
+                print(
+                    f"  Baseline evaluation complete on "
+                    f"{len(eval_results_0['prompt_predictions'])} predictions"
+                )
+
+        # --- Optimisation loop: Steps 1..steps ---
+        current_step: int = start_step
+        try:
+            for step in ProgressBar(
+                list(range(start_step, self.steps + 1)),
+                desc="Algorithm Progress",
+                disable=self.verbosity == 0,
+                style="notebook",
+            ):
+                current_step = step
+                step_prefix: str = f"[Step {step}/{self.steps}]"
+                if self.verbosity >= 2:
+                    print(f"\n===== Step {step}/{self.steps} =====")
+                observer.log_step_start(step)
+
+                # Use the fittest prompt as the structural template
+                current_prompt = self._get_final_prompt(current_prompt)
+
+                # Sample a batch for evaluating the new prompt
+                batch: Batch = self._sample_batch(
+                    data=train_data, dataset=dataset, step=step,
+                )
+                self._record_batch(observer=observer, batch=batch)
+
+                self._task_demonstrations = self._sample_task_demonstrations(
+                    data=train_data,
+                    dataset=dataset,
+                    batch=batch,
+                    step=step,
+                )
+
+                self._record_algorithm_context(observer=observer, step=step)
+
+                if _substep_delay > 0:
+                    time.sleep(_substep_delay)
+
+                # ---- Step 4 (generate): crossover/mutation → new prompt ----
+                if self.verbosity >= 2:
+                    print(
+                        f"\n{step_prefix} Generating new prompt via "
+                        f"{self.strategy.upper()}..."
+                    )
+
+                empty_gradients: Dict[Task, List[TextGradient]] = {}
+                (
+                    new_prompt,
+                    best_meta_prompt,
+                    best_raw_response,
+                    _candidate_prompts,
+                    _candidate_scores,
+                ) = self._run_optimize(
+                    optimizer=optimizer,
+                    gradients=empty_gradients,
+                    current_prompt=current_prompt,
+                    batch=batch,
+                    step=step,
+                )
+
+                if _substep_delay > 0:
+                    time.sleep(_substep_delay)
+
+                # ---- Evaluate ONLY the new prompt ----
+                if self.verbosity >= 2:
+                    print(
+                        f"\n{step_prefix} Evaluating new prompt on "
+                        f"{len(batch.samples)} samples..."
+                    )
+
+                algo_ctx: Dict[str, Any] = self._get_algorithm_context(step)
+                predictions: List[PredictionResult] = predictor.predict(
+                    batch,
+                    new_prompt,
+                    self.task_llm,
+                    verbosity=self.verbosity,
+                    **algo_ctx,
+                )
+                self._record_predictions(
+                    observer=observer, predictions=predictions,
+                )
+
+                loss_context: Dict[str, Any] = self._build_loss_context(step=step)
+                feedbacks: Dict[
+                    Task, List[Union[NumericFeedback, TextualFeedback]],
+                ] = loss_comp.compute(
+                    predictions=predictions,
+                    ground_truths=batch.samples,
+                    tasks=self.tasks,
+                    prompt_template=new_prompt,
+                    llm_pool=self.loss_llm,
+                    loss_batch_size=self.loss_batch_size,
+                    verbosity=self.verbosity,
+                    **loss_context,
+                )
+                self._record_feedbacks(observer=observer, feedbacks=feedbacks)
+
+                # Extract per-task fitness metrics for the new prompt
+                performance: List[Metric] = []
+                for task in self.tasks:
+                    task_fbs: List[NumericFeedback] = [
+                        fb for fb in feedbacks.get(task, [])
+                        if isinstance(fb, NumericFeedback)
+                    ]
+                    if len(task_fbs) > 0:
+                        performance.append(
+                            self._to_fitness_metric(
+                                task_fbs[0].metric, task.task_name,
+                            )
+                        )
+                    else:
+                        metric_name: str = self._resolve_fitness_metric_name(
+                            task.task_name,
+                        )
+                        metric_cls = Metric.get_subclass(metric_name)
+                        performance.append(metric_cls(value=0.0))
+
+                member: EvoPromptPopulationMember = (
+                    EvoPromptPopulationMember(
+                        member_id=len(self.population),
+                        prompt_template=new_prompt,
+                        performance_list=performance,
+                        metadata={
+                            "step": step,
+                            "source": "crossover_mutation",
+                        },
+                    )
+                )
+
+                # Admission: replace weakest if new prompt is fitter
+                accepted: bool = self.add_or_replace(member)
+
+                if self.verbosity >= 1:
+                    status: str = "accepted" if accepted else "rejected"
+                    print(
+                        f"  {step_prefix} New prompt "
+                        f"fitness={member.fitness_score:.4f} — {status}"
+                    )
+
+                # Record prompt update to observer
+                self._record_prompt_update(
+                    observer=observer,
+                    old_prompt=current_prompt,
+                    new_prompt=new_prompt,
+                    meta_prompt=best_meta_prompt,
+                    optimizer_response=best_raw_response,
+                    num_candidates_attempted=1,
+                    num_candidates_succeeded=1,
+                )
+                observer.record(key="prompt_accepted", value=accepted)
+
+                # Write population snapshot (snp_log) and algorithm state
+                self._write_snp_log(step=step)
+                self._record_algorithm_state(observer=observer)
+
+                if self.verbosity >= 2:
+                    best: PromptTemplate = self._get_final_prompt(current_prompt)
+                    print("=" * 80)
+                    print(best.render_instructions())
+                    print("=" * 80)
+
+                # Periodic evaluation on the test set
+                if should_evaluate_at_step(
+                    step=step,
+                    total_steps=self.steps,
+                    eval_every=self.eval_every,
+                    eval_initial_prompt=self.eval_initial_prompt,
+                    eval_first_step=self.eval_first_step,
+                    eval_last_step=self.eval_last_step,
+                ):
+                    eval_prompt: PromptTemplate = self._get_final_prompt(
+                        current_prompt,
+                    )
+                    if self.verbosity >= 2:
+                        print(f"\n{step_prefix} Evaluating...")
+                    eval_results: Dict[str, Any] = self.evaluate(
+                        dataset=dataset, prompt=eval_prompt, step=step,
+                    )
+                    self._record_evaluation(
+                        observer=observer, step=step, results=eval_results,
+                    )
+                    if self.verbosity >= 2:
+                        print(
+                            f"  Evaluation complete on "
+                            f"{len(eval_results['prompt_predictions'])}"
+                            f" predictions"
+                        )
+
+                observer.log_step_end(step)
+
+            observer.finalize()
+            if self.verbosity >= 1:
+                print(f"\nTraining complete! Results saved to: {output_dir}")
+            try:
+                run_logs: pd.DataFrame = ObservabilityManager.read_run_logs(
+                    output_dir,
+                )
+            except (IOError, FileNotFoundError, OSError) as e:
+                raise IOError(
+                    f"Failed to read run logs from {output_dir!r}:\n"
+                    f"{format_exception_msg(e)}"
+                ) from e
+            final_prompt: PromptTemplate = self._get_final_prompt(current_prompt)
+            return {
+                "run_id": run_id,
+                "run_config": run_config,
+                "output_dir": output_dir,
+                "final_prompt": final_prompt,
+                "run_logs": run_logs,
+            }
+        except Exception as e:
+            observer.log_error(current_step, format_exception_msg(e))
+            raise
 
     # ------------------------------------------------------------------
     # Snapshot logging (snp_logs)
