@@ -43,6 +43,7 @@ BATCH_SIZE: int = 8
 LLM_FAMILY: str = "DeepSeek"
 DATE_PREFIX: str = "26May2026"
 RUNS: List[int] = [1]
+EVO_PROMPT_STRATEGY: str = "de" 
 
 CCC_CONFIG: Dict[str, str] = {
     "loss_task_strategy": "combine_all_tasks",
@@ -210,7 +211,7 @@ def run_single(
             algo = EvoPrompt(
                 task_llm=task_llm,
                 optimizer_llm=optimizer_llm,
-                strategy="ga",
+                strategy=EVO_PROMPT_STRATEGY,
                 initial_prompts=evoprompt_initial_prompts,
                 dataset_name=dataset_class_name,
                 task_losses=get_task_losses(dataset=dataset, tasks=tasks),
@@ -296,7 +297,7 @@ def build_jobs(ds_config: Dict[str, Any]) -> List[JobSpec]:
         for mode_name in ["SSC"]:  # , "CCC", "SSS", , "SCC"
             job_name: str = (
                 # f"TextGrad-{ds_name}-{DATE_PREFIX}-{mode_name}-val=mae-run_{run_n}"
-                f"EvoPrompt-{ds_name}-{DATE_PREFIX}-{mode_name}-val=ga-run_{run_n}"
+                f"EvoPrompt-{ds_name}-{DATE_PREFIX}-{mode_name}-val={EVO_PROMPT_STRATEGY}-run_{run_n}"
             )
             jobs.append((job_name, MODE_CONFIGS[mode_name], None, all_tasks))
 

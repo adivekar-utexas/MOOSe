@@ -490,11 +490,18 @@ class EvoPromptOptimizer(PromptOptimizer):
         """DE step 3: incorporate mutated differences into the base prompt.
 
         The analog of *P_base + F·(P_r1 − P_r2)*.
-        Returns a prompt asking the LLM to build a new instruction.
+        Returns a prompt asking the LLM to build new per-task instructions.
         """
         diff_lines = "\n".join(
             f"{i + 1}. {d}" for i, d in enumerate(mutated_differences)
         )
+        # Build a list of task names for the expected JSON format.
+        task_names = [t.task_name for t in base_prompt.tasks]
+        expected_json = "{\n" + ",\n".join(
+            f'  "{name}": "<improved instruction for {name}>"'
+            for name in task_names
+        ) + "\n}"
+
         return (
             "You are a serial Prompt Optimizer and your task is to take "
             "the base prompt and the mutated differences, and build a new "
@@ -505,8 +512,13 @@ class EvoPromptOptimizer(PromptOptimizer):
             "## Mutated Differences\n"
             f"{diff_lines}\n\n"
             "Create a new improved prompt that incorporates the mutated "
-            "differences into the base prompt. Return ONLY the improved "
-            "instruction text, with no extra commentary."
+            "differences into the base prompt.\n\n"
+            "Return ONLY a JSON object mapping each task name to its "
+            "improved instruction string.  Do NOT return the output format "
+            "or scoring rubric — return the actual instruction text for "
+            "each task.\n\n"
+            f"{expected_json}\n\n"
+            "Do NOT include any explanations or text outside the JSON."
         )
 
     @staticmethod
@@ -813,12 +825,21 @@ class EvoPrompt(PromptAlgorithm):
     # can read it directly.
     population: List[EvoPromptPopulationMember] = Field(default_factory=list)
 
-    # --- Private mutable state for snp_log tracking ---
+    # --- Private mutable state for snp_log / run_log tracking ---
     _last_selected_parents: Optional[List[EvoPromptPopulationMember]] = PrivateAttr(
         default=None
     )
     _last_selected_triplet: Optional[DETriplet] = PrivateAttr(default=None)
     _last_new_prompt: Optional[Any] = PrivateAttr(default=None)
+    # DE-only: cached outputs of the 3 DE pipeline stages, recorded into
+    # run_logs/step_NNNN.parquet as ``differences_json``, ``mutated_diffs``,
+    # and ``incorporation_instructions`` columns so the full DE trajectory
+    # is inspectable after a run.
+    _last_differences_json: Optional[str] = PrivateAttr(default=None)
+    _last_mutated_diffs: Optional[List[str]] = PrivateAttr(default=None)
+    _last_incorporation_instructions: Optional[Dict[str, str]] = PrivateAttr(
+        default=None
+    )
 
     def add_or_replace(self, member: EvoPromptPopulationMember) -> bool:
         """Add *member* to the population, enforcing the top-K cap.
@@ -1139,6 +1160,25 @@ class EvoPrompt(PromptAlgorithm):
                     num_candidates_succeeded=1,
                 )
                 observer.record(key="prompt_accepted", value=accepted)
+
+                # DE-specific: record the full DE pipeline outputs so each
+                # step_NNNN.parquet row in run_logs has the differences
+                # JSON, mutated diffs, and parsed incorporation instructions
+                # in dedicated columns (in addition to the concatenated
+                # meta_prompt string). For GA, these are None and the
+                # columns are still emitted (so schema is consistent).
+                observer.record(
+                    key="differences_json",
+                    value=self._last_differences_json,
+                )
+                observer.record(
+                    key="mutated_diffs",
+                    value=self._last_mutated_diffs,
+                )
+                observer.record(
+                    key="incorporation_instructions",
+                    value=self._last_incorporation_instructions,
+                )
 
                 # Write population snapshot (snp_log) and algorithm state
                 self._write_snp_log(step=step)
@@ -1475,6 +1515,9 @@ class EvoPrompt(PromptAlgorithm):
         self._last_selected_parents = None
         self._last_selected_triplet = None
         self._last_new_prompt = None
+        self._last_differences_json = None
+        self._last_mutated_diffs = None
+        self._last_incorporation_instructions = None
         self._write_snp_log(step=0)
 
     # ------------------------------------------------------------------
@@ -1859,10 +1902,14 @@ class EvoPrompt(PromptAlgorithm):
                 if self.verbosity >= 2:
                     print(f"  [GA] Mutation failed, keeping crossover result: {exc}")
 
-        # Store selection info for snp_log
+        # Store selection info for snp_log + run_log tracking
         self._last_selected_parents = [parent_a, parent_b]
         self._last_selected_triplet = None
         self._last_new_prompt = new_prompt
+        # GA does not produce DE outputs — clear any stale DE cache
+        self._last_differences_json = None
+        self._last_mutated_diffs = None
+        self._last_incorporation_instructions = None
 
         return new_prompt, meta_prompt, raw_response, None, None
 
@@ -1943,10 +1990,13 @@ class EvoPrompt(PromptAlgorithm):
         if self.verbosity >= 2:
             print(f"  [DE] Incorporated into base prompt")
 
-        # Store selection info for snp_log
+        # Store selection info for snp_log + run_log tracking
         self._last_selected_parents = None
         self._last_selected_triplet = triplet
         self._last_new_prompt = new_prompt
+        self._last_differences_json = differences_json
+        self._last_mutated_diffs = mutated_diffs
+        self._last_incorporation_instructions = incorporation_instructions
 
         return new_prompt, meta_prompt, raw_response, None, None
 
