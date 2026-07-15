@@ -883,17 +883,6 @@ class EvoPrompt(PromptAlgorithm):
         )
         return fittest.prompt_template
 
-    def _get_train_data(self, dataset: Any) -> Any:
-        """Use the dev/test split as the "training" data.
-
-        In EvoPrompt the same development set drives both population
-        fitness scores (computed in :meth:`_before_train`,
-        :meth:`_before_optimize`, and :meth:`_update_state`) and the
-        final evaluation.  Returning ``dataset.test()`` makes the
-        fitness scores in ``snp_logs`` consistent with the val/test MAE.
-        """
-        return dataset.test()
-
     # ------------------------------------------------------------------
     # train() override — evaluate only the new prompt per step
     # ------------------------------------------------------------------
@@ -908,9 +897,9 @@ class EvoPrompt(PromptAlgorithm):
     ) -> Dict[str, Any]:
         """EvoPrompt training loop — evaluates **only** the new prompt per step.
 
-        Since the dataset is the same for training and validation, the
-        entire population is evaluated once in :meth:`_before_train` before
-        the loop starts.  Each optimization step then:
+        The entire population is evaluated once on the **training** split in
+        :meth:`_before_train` before the loop starts.  Each optimization
+        step then:
 
         1. Selects parents (GA) or a triplet (DE) from the already-evaluated
            population — **no LLM evaluation** of existing members.
@@ -921,8 +910,11 @@ class EvoPrompt(PromptAlgorithm):
            :meth:`add_or_replace` (top-K cap); the weakest member is
            evicted only if the new prompt is fitter.
 
-        The population's cached fitness scores are never re-computed
-        during the loop — only the freshly generated prompt is evaluated.
+        Population fitness scores are driven exclusively by the training
+        data.  The base class ``evaluate()`` (called for periodic / final
+        evaluation) always uses the **test** split, so the returned
+        ``final_prompt`` is the one with the highest training fitness,
+        evaluated on held-out data.
 
         Args:
             dataset: Dataset object with train/test data.
@@ -977,7 +969,7 @@ class EvoPrompt(PromptAlgorithm):
         )
 
         current_prompt: PromptTemplate = initial_prompt
-        train_data: pd.DataFrame = self._get_train_data(dataset)
+        train_data: pd.DataFrame = dataset.train()
         self._input_col_labels = dataset.input_col_labels
         self._task_output_specs = {
             task.task_name: dataset.task_output_specs[task.task_name]
@@ -1394,7 +1386,7 @@ class EvoPrompt(PromptAlgorithm):
 
         Called once at the start of ``train()`` before the optimization
         loop.  Each prompt in ``self.initial_prompts`` is evaluated on the
-        validation/test split and wrapped as an ``EvoPromptPopulationMember``
+        **training** split and wrapped as an ``EvoPromptPopulationMember``
         with the configured fitness metric (MAE for SummEval by default).
         """
         if len(self.initial_prompts) == 0:
@@ -1407,10 +1399,10 @@ class EvoPrompt(PromptAlgorithm):
         predictor = TaskPredictor.of(self.task_predictor["name"])
         loss_comp = LossComputer.of(self.loss_computer["name"])
 
-        # Evaluate on the val/test set (not the training set).
-        val_data: pd.DataFrame = dataset.test()
+        # Evaluate on the training set to seed population fitness.
+        train_data: pd.DataFrame = dataset.train()
         seed_batch: Batch = self._sample_batch(
-            data=val_data, dataset=dataset, step=0, full=True,
+            data=train_data, dataset=dataset, step=0, full=True,
         )
 
         # Build the loss-function config used for numeric-only evaluation.

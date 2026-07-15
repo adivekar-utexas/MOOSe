@@ -243,7 +243,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
         optimizer: PromptOptimizer = PromptOptimizer.of(self.prompt_optimizer["name"])
 
         current_prompt: PromptTemplate = initial_prompt
-        train_data: pd.DataFrame = self._get_train_data(dataset)
+        train_data: pd.DataFrame = dataset.train()
         self._input_col_labels = dataset.input_col_labels
         self._task_output_specs = {
             task.task_name: dataset.task_output_specs[task.task_name]
@@ -534,16 +534,6 @@ class PromptAlgorithm(Typed, Registry, ABC):
     # ------------------------------------------------------------------
     # Hooks: subclasses MAY override for algorithm-specific behavior
     # ------------------------------------------------------------------
-    def _get_train_data(self, dataset: Dataset) -> pd.DataFrame:
-        """Hook to select the data used for per-step batch sampling.
-
-        Default returns ``dataset.train()``.  Algorithms that optimise
-        directly on a development / test set (e.g. EvoPrompt, where the
-        same dev set drives both fitness scores and final evaluation)
-        override this to return ``dataset.test()``.
-        """
-        return dataset.train()
-
     def _before_train(
         self,
         *,
