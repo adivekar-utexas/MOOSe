@@ -266,28 +266,6 @@ def _detect_reasoning_family(model_name: str) -> Optional[str]:
         return "anthropic"
     return None
 
-# def _build_litellm_params(
-#     *,
-#     llm: str,
-#     providers: Optional[List[str]],
-#     model_name: str,
-#     reasoning: bool,
-# ) -> Dict[str, Any]:
-#     """
-#     Build litellm_params.
-
-#     - Uses LLM_CONFIGS[llm]["api_base"] if present (e.g., OpenCode-Go endpoint).
-#     - Falls back to OMNIROUTE_API_BASE otherwise.
-#     - Disables thinking via extra_body.
-#     """
-#     cfg = LLM_CONFIGS.get(llm, {})
-#     api_base = cfg.get("api_base") or os.getenv("OMNIROUTE_API_BASE")
-
-#     return {
-#         "api_base": api_base,
-#         "extra_body": {"enable_thinking": False},
-#     }
-
 
 def _get_prompt_suffix(*, model_name: str, reasoning: bool) -> str:
     """Return a prompt suffix to append to every user message for this worker.

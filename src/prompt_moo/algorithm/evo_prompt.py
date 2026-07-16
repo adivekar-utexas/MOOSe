@@ -1209,6 +1209,28 @@ class EvoPrompt(PromptAlgorithm):
                             f" predictions"
                         )
 
+                # ---- Evaluate fittest prompt on test set ----
+                eval_fittest_prompt: PromptTemplate = self._get_final_prompt(
+                    current_prompt,
+                )
+                if self.verbosity >= 2:
+                    print(
+                        f"\n{step_prefix} Evaluating fittest prompt "
+                        f"on test set..."
+                    )
+                eval_step_results: Dict[str, Any] = self.evaluate(
+                    dataset=dataset, prompt=eval_fittest_prompt, step=step,
+                )
+                self._record_evaluation(
+                    observer=observer, step=step, results=eval_step_results,
+                )
+                if self.verbosity >= 2:
+                    print(
+                        f"  Test evaluation complete on "
+                        f"{len(eval_step_results['prompt_predictions'])}"
+                        f" predictions"
+                    )
+
                 observer.log_step_end(step)
 
             observer.finalize()
@@ -1282,7 +1304,7 @@ class EvoPrompt(PromptAlgorithm):
 
         rows: List[Dict[str, Any]] = []
         for member in self.population:
-            rows.append({
+            row: Dict[str, Any] = {
                 "step": step,
                 "member_id": member.member_id,
                 "prompt": member.prompt_template.render_instructions(),
@@ -1295,7 +1317,21 @@ class EvoPrompt(PromptAlgorithm):
                 "selected_triplet_r1": triplet_r1,
                 "selected_triplet_r2": triplet_r2,
                 "new_updated_prompt": new_prompt_text,
-            })
+            }
+            # Per-objective fitness: log each task's metric value and
+            # normalized_score keyed by the ground-truth column name.
+            for task_idx, task in enumerate(self.tasks):
+                gt_col: str = task.gt_col
+                if task_idx < len(member.performance_list):
+                    metric: Metric = member.performance_list[task_idx]
+                    row[f"fitness_score_{gt_col}"] = metric.value
+                    row[f"fitness_score_{gt_col}_normalized"] = metric.normalized_score
+                    row[f"fitness_metric_name_{gt_col}"] = metric.name
+                else:
+                    row[f"fitness_score_{gt_col}"] = 0.0
+                    row[f"fitness_score_{gt_col}_normalized"] = 0.0
+                    row[f"fitness_metric_name_{gt_col}"] = fitness_name
+            rows.append(row)
 
         new_df = pd.DataFrame(rows)
         path = os.path.join(snp_dir, f"step_{step:04d}.parquet")
@@ -1549,31 +1585,25 @@ class EvoPrompt(PromptAlgorithm):
     # Fitness metric resolution
     # ------------------------------------------------------------------
 
-    #: Default ``{dataset_name: metric_name}`` used to pick the metric
-    #: cached in ``EvoPromptPopulationMember.performance_list`` (and thus
-    #: the scalar ``_fitness_score``) for each task.  Higher is always
-    #: better because ``Metric.normalized_score`` orients the value.
-    DEFAULT_FITNESS_METRIC: ClassVar[Dict[str, str]] = {
-        "SummEval": "mae",
-    }
+    #: Default fitness metric for all datasets.  Higher is always better
+    #: because ``Metric.normalized_score`` orients the value.  MAE is the
+    #: natural error metric for ordinal scales (Likert 1-5, etc.) where
+    #: the distance between classes matters.
+    DEFAULT_FITNESS_METRIC_NAME: ClassVar[str] = "mae"
 
     def _resolve_fitness_metric_name(self, task_name: str) -> str:
         """Pick the metric class used in ``performance_list`` for ``task_name``.
 
         Order of precedence:
         1. ``task_name`` in :attr:`fitness_metric_overrides` (per-task override)
-        2. ``self.dataset_name`` in :attr:`DEFAULT_FITNESS_METRIC` (per-dataset)
-        3. ``self.task_losses[task_name]`` (the algorithm's configured loss)
-        4. ``"accuracy"`` (last-resort fallback)
+        2. ``self.task_losses[task_name]`` (the algorithm's configured loss)
+        3. ``DEFAULT_FITNESS_METRIC_NAME`` — ``"mae"`` (default for all datasets)
         """
         if task_name in self.fitness_metric_overrides:
             return self.fitness_metric_overrides[task_name]
-        dataset_name: str = self.dataset_name or ""
-        if dataset_name in self.DEFAULT_FITNESS_METRIC:
-            return self.DEFAULT_FITNESS_METRIC[dataset_name]
         if task_name in self.task_losses:
             return self.task_losses[task_name]
-        return "accuracy"
+        return self.DEFAULT_FITNESS_METRIC_NAME
 
     def _to_fitness_metric(self, fb_metric: Metric, task_name: str) -> Metric:
         """Re-cast ``fb_metric`` to the fitness metric class for ``task_name``.

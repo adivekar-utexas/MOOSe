@@ -177,22 +177,6 @@ def _parse_json_robust(json_str: str, *, raw_response: str) -> dict:
     sanitized = _TEMPLATE_PLACEHOLDER_RE.sub(_replace_placeholder, fallback)
     try:
         return json.loads(sanitized)
-    except json.JSONDecodeError:
-        pass
-
-    # Replace bare pipe-delimited value sets like 1|2|3|4|5
-    # (no angle brackets — commonly echoed by LLMs from SummEval-style
-    # output templates such as {"fluency": 1|2|3|4|5}).
-    # Matches a number followed by one or more |number segments.
-    _BARE_PIPE_RE = re.compile(r"\b(\d+(?:\|\d+)+)\b")
-
-    def _replace_bare_pipe(match: re.Match) -> str:
-        options = match.group(1).split("|")
-        return options[0].strip()
-
-    sanitized2 = _BARE_PIPE_RE.sub(_replace_bare_pipe, sanitized)
-    try:
-        return json.loads(sanitized2)
     except json.JSONDecodeError as e:
         raise ValueError(
             f"Failed to parse JSON: {format_exception_msg(e)}\n"
