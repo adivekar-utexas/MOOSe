@@ -28,7 +28,7 @@ Two evolutionary strategies are supported:
 
 Module contents:
     EvoPromptPopulationMember — prompt candidate + fitness score + per-objective
-        performance cache (modelled after GEPANode).
+        performance cache.
     DETriplet — three distinct population members for a DE mutation step.
     EvoPromptSampler — selection operators (roulette wheel for GA, uniform for DE).
     EvoPrompt — main algorithm class.

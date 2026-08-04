@@ -15,6 +15,7 @@ Examples:
 """
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -23,8 +24,14 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
 from dataset import BRIGHTER, SummEval, WildGuard
 
+EXPT_DIR = Path(__file__).resolve().parent
 
-def setup_dataset(dataset_name: str, base_dir: str = ".") -> None:
+
+def setup_dataset(
+    dataset_name: str,
+    base_dir: str | None = None,
+    require_login: bool = False,
+) -> None:
     """Setup a specific dataset."""
     dataset_map = {
         "SummEval": SummEval,
@@ -37,13 +44,14 @@ def setup_dataset(dataset_name: str, base_dir: str = ".") -> None:
         print(f"   Available: {', '.join(dataset_map.keys())}")
         return False
 
+    base_dir = os.path.abspath(base_dir or EXPT_DIR)
     dataset_cls = dataset_map[dataset_name]
 
     try:
         print(f"\n{'=' * 60}")
         print(f"Setting up {dataset_name}...")
         print(f"{'=' * 60}")
-        dataset_cls.setup(base_dir=base_dir)
+        dataset_cls.setup(base_dir=base_dir, require_login=require_login)
         print(f"✅ {dataset_name} setup complete!")
         return True
     except Exception as e:
@@ -67,8 +75,13 @@ def main():
     )
     parser.add_argument(
         "--base-dir",
-        default=".",
-        help="Base directory to save datasets (default: current directory)",
+        default=str(EXPT_DIR),
+        help="Base directory to save datasets (default: the expt directory)",
+    )
+    parser.add_argument(
+        "--require-login",
+        action="store_true",
+        help="Require Hugging Face login for datasets that need authenticated access",
     )
 
     args = parser.parse_args()
@@ -80,7 +93,11 @@ def main():
 
     results = {}
     for dataset_name in args.datasets:
-        success = setup_dataset(dataset_name, args.base_dir)
+        success = setup_dataset(
+            dataset_name,
+            args.base_dir,
+            require_login=args.require_login,
+        )
         results[dataset_name] = success
 
     print(f"\n{'=' * 60}")

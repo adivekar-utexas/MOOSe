@@ -83,11 +83,6 @@ DATASET_CONFIGS: List[Dict[str, Any]] = [
         "dataset_class": "SummEval",
         "all_task_names": ["fluency", "relevance", "coherence", "consistency"],
     },
-    # {
-    #     "name": "BRIGHTER",
-    #     "dataset_class": "BRIGHTER",
-    #     "all_task_names": ["anger", "fear", "joy", "sadness", "surprise"],
-    # },
 ]
 
 

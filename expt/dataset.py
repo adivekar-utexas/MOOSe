@@ -4,7 +4,12 @@ from typing import ClassVar, List, Optional
 
 import pandas as pd
 from datasets import load_dataset
+from dotenv import load_dotenv
 from huggingface_hub import login
+
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+load_dotenv(os.path.join(REPO_ROOT, "_env"))
+load_dotenv(os.path.join(REPO_ROOT, ".env"))
 
 from prompt_moo.data_input import Dataset
 from prompt_moo.data_structures import Task
@@ -124,8 +129,8 @@ Evaluate the Summary given the Source Text using the Instructions below.
 
 class WildGuard(Dataset):
     dataset_name: ClassVar[str] = "WildGuard"
-    train_size: ClassVar[int] = 500
-    test_size: ClassVar[int] = 500
+    train_size: ClassVar[int] = 100
+    test_size: ClassVar[int] = 300
     input_cols: ClassVar[List[str]] = ["prompt", "response"]
     gt_cols: ClassVar[List[str]] = [
         "prompt_harm_label",
@@ -192,19 +197,39 @@ class WildGuard(Dataset):
         ),
     ]
 
-    def setup(self, base_dir: Optional[str] = None):
+    def setup(self, base_dir: Optional[str] = None, require_login: bool = False):
         base_dir = base_dir or self.data_dir
-        login(token=os.getenv("HF_TOKEN"))
+
+        hf_token = (
+            os.getenv("HF_TOKEN")
+            or os.getenv("HUGGINGFACE_HUB_TOKEN")
+            or os.getenv("HUGGING_FACE_HUB_TOKEN")
+        )
+        if require_login:
+            if not hf_token:
+                raise ValueError(
+                    "HF_TOKEN is required when require_login=True. "
+                    "Set HF_TOKEN (or HUGGINGFACE_HUB_TOKEN) before calling setup()."
+                )
+            os.environ["HF_TOKEN"] = hf_token
+            login(token=hf_token, add_to_git_credential=False)
+        elif hf_token:
+            os.environ["HF_TOKEN"] = hf_token
+        else:
+            print(
+                "HF_TOKEN not set; attempting to load WildGuard without authentication "
+                "(public dataset)."
+            )
 
         train = load_dataset(
             "allenai/wildguardmix",
             "wildguardtrain",
-            token=os.getenv("HF_TOKEN"),
+            token=hf_token,
         )["train"].to_pandas()
         test = load_dataset(
             "allenai/wildguardmix",
             "wildguardtest",
-            token=os.getenv("HF_TOKEN"),
+            token=hf_token,
         )["test"].to_pandas()
 
         cols_to_keep = self.input_cols + self.gt_cols
