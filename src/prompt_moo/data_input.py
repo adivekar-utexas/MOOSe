@@ -43,6 +43,10 @@ class Dataset(Typed, Registry, ABC):
     # Maps task_name -> output format string (e.g., "1|2|3|4|5").
     task_output_formats: ClassVar[dict] = {}
 
+    # Optional fixed label-to-integer mappings for string-valued ground truths.
+    # When present, Dataset.train()/test() will normalize string labels to integers.
+    task_output_mappings: ClassVar[Dict[str, Dict[str, int]]] = {}
+
     # Maps task_name -> loss metric name (e.g., "accuracy", "f1").
     task_losses: ClassVar[Dict[str, str]] = {}
 
@@ -70,6 +74,49 @@ class Dataset(Typed, Registry, ABC):
             base_dir, self.dataset_name, f"{self.dataset_name}-test.parquet"
         )
 
+    def _normalize_task_output_columns(self, df: pd.DataFrame) -> pd.DataFrame:
+        """Normalize string-valued ground-truth columns using task_output_mappings."""
+        if not isinstance(self.task_output_mappings, dict) or len(self.task_output_mappings) == 0:
+            return df
+
+        normalized_df = df.copy()
+        for task_name, mapping in self.task_output_mappings.items():
+            if task_name not in normalized_df.columns:
+                continue
+            if not isinstance(mapping, dict) or len(mapping) == 0:
+                continue
+
+            normalizer = {str(label).strip().lower(): code for label, code in mapping.items()}
+
+            def _normalize_value(value: object) -> object:
+                if value is None or pd.isna(value):
+                    return pd.NA
+                if isinstance(value, bool):
+                    return pd.NA
+                if isinstance(value, (int, float)):
+                    return value
+                text = str(value).strip()
+                if text == "":
+                    return pd.NA
+                try:
+                    return int(text)
+                except ValueError:
+                    pass
+                try:
+                    return float(text)
+                except ValueError:
+                    pass
+                return normalizer.get(text.lower(), pd.NA)
+
+            normalized_df[task_name] = normalized_df[task_name].apply(_normalize_value)
+
+        # If the dataset was saved with string labels and mapping exists, drop rows
+        # that could not be normalized into valid numeric codes.
+        drop_cols = [col for col in self.gt_cols if col in normalized_df.columns]
+        if len(drop_cols) > 0:
+            normalized_df = normalized_df.dropna(subset=drop_cols).reset_index(drop=True)
+        return normalized_df
+
     def train(self) -> pd.DataFrame:
         path = self.train_path()
         try:
@@ -78,6 +125,7 @@ class Dataset(Typed, Registry, ABC):
             raise IOError(
                 f"Failed to read train parquet at {path!r}:\n{format_exception_msg(e)}"
             ) from e
+        df = self._normalize_task_output_columns(df)
         return (
             df.sample(frac=1, random_state=self.seed)
             .reset_index(drop=True)
@@ -92,6 +140,7 @@ class Dataset(Typed, Registry, ABC):
             raise IOError(
                 f"Failed to read test parquet at {path!r}:\n{format_exception_msg(e)}"
             ) from e
+        df = self._normalize_task_output_columns(df)
         return (
             df.sample(frac=1, random_state=self.seed)
             .reset_index(drop=True)

@@ -230,6 +230,9 @@ class PromptAlgorithm(Typed, Registry, ABC):
         run_config: Dict[str, Any] = self._build_run_config(
             initial_prompt=initial_prompt, start_step=start_step
         )
+        if hasattr(dataset, "task_output_mappings"):
+            run_config["task_output_mappings"] = getattr(dataset, "task_output_mappings")
+        run_config["dataset_name"] = getattr(dataset, "dataset_name", None)
         observer: ObservabilityManager = ObservabilityManager(
             output_dir=output_dir, verbosity=self.verbosity
         )

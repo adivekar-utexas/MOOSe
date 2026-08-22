@@ -102,17 +102,18 @@ def validate_task_response(result: str, **context) -> bool:
         return False
 
 
-def _extract_numeric_outputs(parsed: dict) -> dict:
+def _extract_numeric_outputs(parsed: dict, task_output_mappings: Optional[Dict[str, dict]] = None) -> dict:
     """Extract numeric task scores from a parsed JSON dict.
 
     Handles:
     - int/float values (normal case): kept as-is
     - String integers ("5"): coerced to int
     - String floats ("4.5"): coerced to float
+    - String labels with a provided mapping: mapped to integer codes
     - Booleans: excluded (bool is subclass of int in Python)
-    - Strings, nulls, dicts: excluded
     """
     result: Dict[str, Union[int, float]] = {}
+    mappings: Dict[str, dict] = task_output_mappings or {}
     for k, v in parsed.items():
         if isinstance(v, bool):
             continue
@@ -121,6 +122,8 @@ def _extract_numeric_outputs(parsed: dict) -> dict:
             continue
         if isinstance(v, str):
             v_stripped: str = v.strip()
+            if v_stripped == "":
+                continue
             try:
                 result[k] = int(v_stripped)
                 continue
@@ -131,6 +134,12 @@ def _extract_numeric_outputs(parsed: dict) -> dict:
                 continue
             except ValueError:
                 pass
+            mapping = mappings.get(k)
+            if isinstance(mapping, dict):
+                normalized = mapping.get(v_stripped.lower())
+                if normalized is not None:
+                    result[k] = normalized
+                    continue
     return result
 
 
@@ -232,7 +241,10 @@ class StandardTaskPredictor(TaskPredictor):
                 PredictionResult(
                     sample_id=sample.sample_id,
                     prompt=prompt,
-                    task_outputs=_extract_numeric_outputs(outputs),
+                    task_outputs=_extract_numeric_outputs(
+                        outputs,
+                        task_output_mappings=getattr(prompt_template, "task_output_mappings", None),
+                    ),
                     raw_response=response,
                 )
             )

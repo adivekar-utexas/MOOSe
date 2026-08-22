@@ -46,6 +46,7 @@ class PromptTemplate(Typed):
     instruction: Dict[str, str]
     input_col_labels: Dict[str, str] = Field(default_factory=dict)
     task_output_formats: Dict[str, str] = Field(default_factory=dict)
+    task_output_mappings: Dict[str, Dict[str, int]] = Field(default_factory=dict)
 
     def render_instructions(self, *, task_filter: Optional[str] = None) -> str:
         """Render skeleton + output format + per-task instructions (no sample data).

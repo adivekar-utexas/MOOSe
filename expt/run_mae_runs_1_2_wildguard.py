@@ -52,12 +52,12 @@ METRIC_NAMES: List[str] = [
     "KendallTau",
 ]
 
-STEPS: int = 3
+STEPS: int = 12
 BATCH_SIZE: int = 8
 LLM_FAMILY: str = "DeepSeek"
-DATE_PREFIX: str = "26May2026"
-RUNS: List[int] = [1, 2]
-EVO_PROMPT_STRATEGY: str = "de"
+DATE_PREFIX: str = "22Aug2026"
+RUNS: List[int] = [1, 2, 3]
+EVO_PROMPT_STRATEGY: str = "ga"
 
 CCC_CONFIG: Dict[str, str] = {
     "loss_task_strategy": "combine_all_tasks",
@@ -292,7 +292,7 @@ def run_dataset(ds_config: Dict[str, Any]) -> None:
     start_time: float = time.time()
 
     output_dirs: Dict[str, Tuple[str, List[str]]] = {}
-    max_workers: int = min(len(jobs), 1)
+    max_workers: int = min(len(jobs), 2)
 
     with ProcessPoolExecutor(max_workers=max_workers) as executor:
         futures = {

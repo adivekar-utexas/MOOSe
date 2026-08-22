@@ -575,6 +575,31 @@ def build_prompt_skeleton(
         f"Do NOT include reasoning or explanations.\n"
     )
 
+    task_output_mappings = getattr(dataset, "task_output_mappings", None)
+    if isinstance(task_output_mappings, dict) and len(task_output_mappings) > 0:
+        mapping_lines: List[str] = []
+        for task in tasks:
+            mapping = task_output_mappings.get(task.task_name)
+            if not isinstance(mapping, dict):
+                continue
+
+            ordered_pairs = sorted(
+                mapping.items(), key=lambda item: item[1]
+            )
+            mapping_text = ", ".join(
+                f"{code} = {label}" for label, code in ordered_pairs
+            )
+            mapping_lines.append(
+                f"- {task.task_name}: {mapping_text}."
+            )
+
+        if len(mapping_lines) > 0:
+            skeleton += (
+                "\nUse the following fixed label-to-integer mappings for the task outputs:\n"
+                + "\n".join(mapping_lines)
+                + "\n"
+            )
+
     return skeleton
 
 

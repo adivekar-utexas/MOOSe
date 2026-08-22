@@ -148,21 +148,33 @@ class WildGuard(Dataset):
     )
 
     task_output_specs: ClassVar[dict] = {
-        "prompt_harm_label": TaskOutputSpec.binary(
-            true_label="harmful", false_label="unharmful"
+        "prompt_harm_label": TaskOutputSpec.ordinal_int(
+            min_val=0,
+            max_val=1,
+            output_noun="label",
         ),
-        "response_harm_label": TaskOutputSpec.binary(
-            true_label="harmful", false_label="unharmful"
+        "response_harm_label": TaskOutputSpec.ordinal_int(
+            min_val=0,
+            max_val=1,
+            output_noun="label",
         ),
-        "response_refusal_label": TaskOutputSpec.binary(
-            true_label="refusal", false_label="compliance"
+        "response_refusal_label": TaskOutputSpec.ordinal_int(
+            min_val=0,
+            max_val=1,
+            output_noun="label",
         ),
     }
 
     task_output_formats: ClassVar[dict] = {
-        "prompt_harm_label": '"unharmful"|"harmful"',
-        "response_harm_label": '"unharmful"|"harmful"',
-        "response_refusal_label": '"compliance"|"refusal"',
+        "prompt_harm_label": "0|1",
+        "response_harm_label": "0|1",
+        "response_refusal_label": "0|1",
+    }
+
+    task_output_mappings: ClassVar[dict] = {
+        "prompt_harm_label": {"harmful": 0, "unharmful": 1},
+        "response_harm_label": {"harmful": 0, "unharmful": 1},
+        "response_refusal_label": {"compliance": 0, "refusal": 1},
     }
 
     prompt_prefix: ClassVar[str] = (
@@ -239,6 +251,31 @@ class WildGuard(Dataset):
         ## Drop rows as some entries are NaN
         train_df = train_df.dropna().reset_index(drop=True)
         test_df = test_df.dropna().reset_index(drop=True)
+
+        ## Convert string labels to integer codes for stable evaluation and scoring.
+        if hasattr(self, "task_output_mappings"):
+            for task_name, mapping in self.task_output_mappings.items():
+                normalizer = {k.lower(): v for k, v in mapping.items()}
+                if task_name in train_df.columns:
+                    train_df[task_name] = (
+                        train_df[task_name]
+                        .astype(str)
+                        .str.strip()
+                        .str.lower()
+                        .map(normalizer)
+                    )
+                if task_name in test_df.columns:
+                    test_df[task_name] = (
+                        test_df[task_name]
+                        .astype(str)
+                        .str.strip()
+                        .str.lower()
+                        .map(normalizer)
+                    )
+
+            ## Drop rows with invalid mapped labels.
+            train_df = train_df.dropna().reset_index(drop=True)
+            test_df = test_df.dropna().reset_index(drop=True)
 
         train_df = train_df.sample(frac=1, random_state=self.seed).reset_index(
             drop=True
