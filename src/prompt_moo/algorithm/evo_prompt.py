@@ -1099,7 +1099,9 @@ class EvoPrompt(PromptAlgorithm):
                 )
                 self._record_feedbacks(observer=observer, feedbacks=feedbacks)
 
-                # Extract per-task fitness metrics for the new prompt
+                # Population fitness is based only on the training batch used
+                # for optimization; the test split is reserved for step-end
+                # eval_step_{step}.parquet logging.
                 performance: List[Metric] = []
                 for task in self.tasks:
                     task_fbs: List[NumericFeedback] = [
@@ -1182,7 +1184,9 @@ class EvoPrompt(PromptAlgorithm):
                     print(best.render_instructions())
                     print("=" * 80)
 
-                # Periodic evaluation on the test set
+                # Only the training split informs acceptance/rejection. The
+                # test split is used after the step completes, strictly for
+                # logging/checkpointing in eval_step_{step}.parquet.
                 if should_evaluate_at_step(
                     step=step,
                     total_steps=self.steps,
@@ -1195,7 +1199,7 @@ class EvoPrompt(PromptAlgorithm):
                         current_prompt,
                     )
                     if self.verbosity >= 2:
-                        print(f"\n{step_prefix} Evaluating...")
+                        print(f"\n{step_prefix} Evaluating best prompt on test set...")
                     eval_results: Dict[str, Any] = self.evaluate(
                         dataset=dataset, prompt=eval_prompt, step=step,
                     )
@@ -1208,28 +1212,6 @@ class EvoPrompt(PromptAlgorithm):
                             f"{len(eval_results['prompt_predictions'])}"
                             f" predictions"
                         )
-
-                # ---- Evaluate fittest prompt on test set ----
-                eval_fittest_prompt: PromptTemplate = self._get_final_prompt(
-                    current_prompt,
-                )
-                if self.verbosity >= 2:
-                    print(
-                        f"\n{step_prefix} Evaluating fittest prompt "
-                        f"on test set..."
-                    )
-                eval_step_results: Dict[str, Any] = self.evaluate(
-                    dataset=dataset, prompt=eval_fittest_prompt, step=step,
-                )
-                self._record_evaluation(
-                    observer=observer, step=step, results=eval_step_results,
-                )
-                if self.verbosity >= 2:
-                    print(
-                        f"  Test evaluation complete on "
-                        f"{len(eval_step_results['prompt_predictions'])}"
-                        f" predictions"
-                    )
 
                 observer.log_step_end(step)
 
