@@ -52,11 +52,11 @@ METRIC_NAMES: List[str] = [
     "KendallTau",
 ]
 
-STEPS: int = 8
+STEPS: int = 2
 BATCH_SIZE: int = 32
 LLM_FAMILY: str = "DeepSeek"
-DATE_PREFIX: str = "22Aug2026"
-RUNS: List[int] = [1, 2, 3]
+DATE_PREFIX: str = "24Aug2026"
+RUNS: List[int] = [1]
 EVO_PROMPT_STRATEGY: str = "ga"
 
 CCC_CONFIG: Dict[str, str] = {
