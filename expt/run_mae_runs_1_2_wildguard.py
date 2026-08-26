@@ -110,7 +110,7 @@ def run_single(
     mode_config: Dict[str, str],
     task_names_subset: Optional[List[str]],
 ) -> str:
-    from prompt_moo.algorithm_runner import LLMBuilder
+    from prompt_moo.llm_builder import LLMBuilder
 
     from dotenv import load_dotenv
 
