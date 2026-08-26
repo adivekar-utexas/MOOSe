@@ -41,6 +41,7 @@ import glob
 import json
 import os
 import sys
+import warnings
 from datetime import datetime
 from typing import Any, Dict, List, Tuple, Optional
 
@@ -48,6 +49,57 @@ import pandas as pd
 from morphic import Typed, validate
 from morphic.typed import format_exception_msg
 from pydantic import BaseModel, PrivateAttr
+
+
+def suppress_litellm_logging_noise(*, enabled: bool = False) -> bool:
+    """Suppress noisy litellm background logging by default.
+
+    This keeps the runtime quiet unless the caller explicitly opts in to noisy
+    provider logs. The default is intentionally quiet because the library should
+    not surface provider background errors during regular optimization runs.
+
+    Args:
+        enabled: If True, leave litellm's logging behavior enabled.
+
+    Returns:
+        True if suppression was applied, False otherwise.
+    """
+    if enabled:
+        try:
+            import litellm
+
+            litellm.set_verbose = True
+        except ImportError:
+            pass
+        return False
+
+    warnings.filterwarnings(
+        "ignore",
+        message="coroutine .* was never awaited",
+        category=RuntimeWarning,
+    )
+
+    try:
+        import litellm
+
+        litellm.set_verbose = False
+    except ImportError:
+        return False
+
+    try:
+        from litellm.litellm_core_utils.logging_worker import LoggingWorker
+
+        def _noop_enqueue(self, coroutine=None, async_coroutine=None):
+            coro = coroutine or async_coroutine
+            if coro is not None:
+                coro.close()
+
+        LoggingWorker.ensure_initialized_and_enqueue = _noop_enqueue
+        LoggingWorker.start = lambda self: None
+        LoggingWorker.enqueue = _noop_enqueue
+        return True
+    except (ImportError, AttributeError):
+        return False
 
 
 def _serialize_value(value: Any) -> Any:

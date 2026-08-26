@@ -52,12 +52,12 @@ METRIC_NAMES: List[str] = [
     "KendallTau",
 ]
 
-STEPS: int = 2
+STEPS: int = 1
 BATCH_SIZE: int = 32
 LLM_FAMILY: str = "DeepSeek"
 DATE_PREFIX: str = "24Aug2026"
 RUNS: List[int] = [1]
-EVO_PROMPT_STRATEGY: str = "ga"
+EVO_PROMPT_STRATEGY: str = "de"
 
 CCC_CONFIG: Dict[str, str] = {
     "loss_task_strategy": "combine_all_tasks",

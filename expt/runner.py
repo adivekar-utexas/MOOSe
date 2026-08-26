@@ -2,26 +2,9 @@ import asyncio
 import json
 import os
 import random
-
-# Disable litellm's background LoggingWorker entirely.
-# litellm (<=1.78) has a GLOBAL_LOGGING_WORKER singleton with an asyncio.Queue
-# that gets bound to the first event loop that touches it. When multiple
-# AlgorithmRunner threads each spin up their own event loops (for SlowBurnLLM),
-# the Queue raises "bound to a different event loop" from the second thread on.
-# See: https://github.com/BerriAI/litellm/issues/17813
-#      https://github.com/BerriAI/litellm/issues/14521
-#
-# Replacing the module-level GLOBAL_LOGGING_WORKER variable is NOT sufficient
-# because litellm.utils and litellm.caching.caching_handler both do
-# `from ... import GLOBAL_LOGGING_WORKER` at import time, holding their own
-# stale reference. The only fix that reaches all call sites is to patch the
-# CLASS METHOD so every instance (past and future) becomes a no-op.
-import warnings
 from typing import Any, Dict, List, Literal, Optional, Tuple
 
 import litellm
-
-litellm.set_verbose = True
 from concurry import CallLimit, LimitSet, RateLimit, ResourceLimit, Worker, RateLimitAlgorithm
 from concurry.core.limit.limit_set import BaseLimitSet
 from morphic import validate
@@ -30,24 +13,6 @@ from slowburn import SlowBurnLLM, create_llm, CostLimit
 from dotenv import load_dotenv
 
 load_dotenv(".env")
-
-warnings.filterwarnings(
-    "ignore", message="coroutine .* was never awaited", category=RuntimeWarning
-)
-
-try:
-    from litellm.litellm_core_utils.logging_worker import LoggingWorker
-
-    def _noop_enqueue(self, coroutine=None, async_coroutine=None):
-        coro = coroutine or async_coroutine
-        if coro is not None:
-            coro.close()
-
-    LoggingWorker.ensure_initialized_and_enqueue = _noop_enqueue
-    LoggingWorker.start = lambda self: None
-    LoggingWorker.enqueue = _noop_enqueue
-except (ImportError, AttributeError):
-    pass
 
 from prompt_moo.algorithm import GPO, OPRO, PE2, TextGrad
 from prompt_moo.config import promptmoo_config

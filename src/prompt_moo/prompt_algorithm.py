@@ -30,7 +30,7 @@ from .data_structures import (
 )
 from .gradient_computer import GradientComputer
 from .loss_computer import LossComputer
-from .observability import ObservabilityManager
+from .observability import ObservabilityManager, suppress_litellm_logging_noise
 from .prompt_optimizer import PromptOptimizer
 from .prompt_template import PromptTemplate
 from .task_predictor import TaskPredictor
@@ -222,6 +222,8 @@ class PromptAlgorithm(Typed, Registry, ABC):
             output_dir = (
                 f"outputs/{self.class_name}_{dataset.dataset_name}_{self.name}_{run_id}"
             )
+        suppress_litellm_logging_noise(enabled=self.verbosity >= 3)
+
         os.makedirs(output_dir, exist_ok=True)
         self._output_dir = output_dir
         if self.verbosity >= 1:
