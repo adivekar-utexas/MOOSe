@@ -110,29 +110,7 @@ def run_single(
     mode_config: Dict[str, str],
     task_names_subset: Optional[List[str]],
 ) -> str:
-    import litellm
-
-    ## from runner import LLM_CONFIGS, create_gradient_llm, create_loss_llm, create_optimizer_llm, create_task_llm
-    from prompt_moo.algorithm_runner import (
-        create_task_llm,
-        create_loss_llm,
-        create_gradient_llm,
-        create_optimizer_llm
-    )
-    # from prompt_moo.config import LLM_CONFIGS, promptmoo_config
-    
-
-    # llm_cfg = LLM_CONFIGS[LLM_FAMILY]
-    # for k in ["task_model", "loss_model", "gradient_model", "optimizer_model"]:
-    #     m = llm_cfg[k]
-    #     litellm.register_model(
-    #         {
-    #             m["name"]: {
-    #                 "input_cost_per_token": m["input_cost_per_token"],
-    #                 "output_cost_per_token": m["output_cost_per_token"],
-    #             }
-    #         }
-    #     )
+    from prompt_moo.algorithm_runner import LLMBuilder
 
     from dotenv import load_dotenv
 
@@ -179,10 +157,12 @@ def run_single(
             dataset_name=dataset_class_name,
             dataset=dataset,
         )
-        task_llm = create_task_llm(llm=LLM_FAMILY)
-        optimizer_llm = create_optimizer_llm(llm=LLM_FAMILY)
-        gradient_llm = create_gradient_llm(llm=LLM_FAMILY)
-        loss_llm = create_loss_llm(llm=LLM_FAMILY)
+
+        llm_dicts : Dict[str, Any] = LLMBuilder(LLM_FAMILY).build_llms()
+        task_llm = llm_dicts["task_model"]
+        optimizer_llm = llm_dicts["optimizer_model"]
+        gradient_llm = llm_dicts["gradient_model"]
+        loss_llm = llm_dicts["loss_model"]
 
         try:
             algo = EvoPrompt(

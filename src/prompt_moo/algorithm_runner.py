@@ -35,18 +35,45 @@ def _endpoint_with_limits(*, endpoint_id, api_key, max_calls_5h, max_calls_1w, b
     }
 
 
-def build_balancing_pool_from_config(*, preset_cfg: dict, role: str, max_tokens: int, timeout: float, temperature: float):
+def build_balancing_pool_from_config(
+    *,
+    preset_cfg: dict,
+    role: str,
+    model_name: str,
+    max_tokens: int,
+    timeout: float,
+    temperature: float,
+    max_calls_5h: int,
+    max_calls_1w: int,
+    budget_5h_usd: float,
+    max_concurrent: int,
+):
+    """Build a load-balanced slowburn pool.
+
+    All per-role tuning values (``max_tokens``, ``timeout``, ``temperature``,
+    and the endpoint/cost limits) are resolved by the caller and passed in
+    explicitly, so this function contains no hardcoded defaults.
+
+    Args:
+        preset_cfg: The full ``LLM_CONFIGS`` entry for the family.
+        role: Role key (used to look up the model config).
+        model_name: Resolved model name for this role.
+        max_tokens: Resolved max output tokens.
+        timeout: Resolved per-call timeout.
+        temperature: Resolved sampling temperature.
+        max_calls_5h / max_calls_1w / budget_5h_usd / max_concurrent:
+            Resolved endpoint limits applied to every endpoint.
+    """
     model_cfg = preset_cfg[role]
-    model_name = model_cfg["name"]
 
     endpoints = [
         _endpoint_with_limits(
             endpoint_id=env_name,
             api_key=_require_env(env_name),
-            max_calls_5h=model_cfg["max_calls_5h"],
-            max_calls_1w=model_cfg["max_calls_1w"],
-            budget_5h_usd=model_cfg["budget_5h_usd"],
-            max_concurrent=model_cfg["max_concurrent"],
+            max_calls_5h=max_calls_5h,
+            max_calls_1w=max_calls_1w,
+            budget_5h_usd=budget_5h_usd,
+            max_concurrent=max_concurrent,
         )
         for env_name in preset_cfg.get("endpoint_env_vars", [])
     ]
@@ -126,96 +153,122 @@ def _register_model_cost(config: dict, role: str) -> None:
     )
 
 
-def create_task_llm(*, llm: str, reasoning: bool = False, temperature: Optional[float] = None) -> Any:
+_ROLES = ("task_model", "optimizer_model", "gradient_model", "loss_model")
+
+
+# Field names that can be provided per-role in ``LLM_CONFIGS`` and, when
+# absent or ``None``, fall back to ``promptmoo_config.defaults.<role_short>_<field>``.
+_LOCAL_ROLE_FIELDS = (
+    "max_tokens",
+    "timeout",
+    "temperature",
+    "max_calls_5h",
+    "max_calls_1w",
+    "budget_5h_usd",
+    "max_concurrent",
+)
+
+
+def _resolve_role_field(*, config: dict, role_short: str, field: str) -> Any:
+    """Resolve a per-role tuning value: config role dict, then global defaults.
+
+    Precedence (highest first):
+    1. Family-level ``config[f"{role}_model"][field]`` (or ``config[role]``).
+    2. ``promptmoo_config.defaults.<role_short>_<field>``.
+
+    The role config value wins when it is present and not ``None``.
+    """
+    role_key = f"{role_short}_model"
+    role_cfg = config.get(role_key)
+    if isinstance(role_cfg, dict) and role_cfg.get(field) is not None:
+        return role_cfg[field]
+
+    defaults = promptmoo_config.defaults
+    return getattr(defaults, f"{role_short}_llm_{field}")
+
+
+def create_role_llm(*, llm: str, role: str, reasoning: bool = False, temperature: Optional[float] = None) -> Any:
+    """Build an LLM pool for a single role from the ``LLM_CONFIGS`` entry.
+
+    Every tuning value (model name, ``max_tokens``, ``timeout``,
+    ``temperature``, and the endpoint/cost limits) is resolved with this
+    precedence:
+
+    1. Explicit ``temperature`` argument (algorithm-level override).
+    2. The role config in ``LLM_CONFIGS[llm][f"{role_short}_model"]``.
+    3. ``promptmoo_config.defaults.<role_short>_llm_*``.
+
+    If a per-role config field is missing or ``None``, the global
+    ``promptmoo_config.defaults`` value is used (e.g. role configs that are a
+    plain model-name string get every limit from defaults).
+
+    Args:
+        llm: Key into ``LLM_CONFIGS`` (e.g. ``"DeepSeek"``).
+        role: One of ``"task_model"``, ``"optimizer_model"``,
+            ``"gradient_model"``, ``"loss_model"``.
+        reasoning: Unused; the family-level ``config.get("reasoning")`` flag
+            is authoritative.
+        temperature: Explicit temperature override (highest precedence).
+
+    Returns:
+        A slowburn LLM pool configured for the given role.
+
+    Raises:
+        ValueError: If ``llm`` or ``role`` is unknown.
+    """
     if llm not in LLM_CONFIGS:
         raise ValueError(f"Unknown LLM: {llm}. Options: {list(LLM_CONFIGS.keys())}")
+    if role not in _ROLES:
+        raise ValueError(f"Unknown role: {role!r}. Options: {list(_ROLES)}")
+
     config = LLM_CONFIGS[llm]
-    _register_model_cost(config, "task_model")
+    role_short = role.replace("_model", "")
+    _register_model_cost(config, role)
 
-    cfg = promptmoo_config.defaults
-    max_tokens = cfg.task_llm_max_tokens
-    timeout = cfg.task_llm_timeout
-    resolved_temperature = temperature if temperature is not None else cfg.task_llm_temperature
+    # Resolve the model config. Prefer the family-level role config dict; if
+    # it is a plain string or missing, fall back to the family-level ``role``
+    # key, then error.
+    role_cfg = config.get(f"{role_short}_model")
+    if isinstance(role_cfg, str):
+        model_name = role_cfg
+    else:
+        model_name = (role_cfg or config.get(role) or {}).get("name")
 
-    model_name = config["task_model"]["name"]
+    # Family-level per-role overrides for the tuning knobs.
+    resolved = {
+        field: _resolve_role_field(config=config, role_short=role_short, field=field)
+        for field in _LOCAL_ROLE_FIELDS
+        if field != "temperature"
+    }
+
+    # Temperature: explicit arg > role config > defaults.
+    if temperature is not None:
+        resolved_temperature = temperature
+    else:
+        resolved_temperature = _resolve_role_field(
+            config=config, role_short=role_short, field="temperature"
+        )
+
     reasoning = config.get("reasoning", False)
 
-    pool = build_balancing_pool_from_config(preset_cfg=config, role="task_model", max_tokens=max_tokens, timeout=timeout, temperature=resolved_temperature)
+    pool = build_balancing_pool_from_config(
+        preset_cfg=config,
+        role=role,
+        model_name=model_name,
+        max_tokens=resolved["max_tokens"],
+        timeout=resolved["timeout"],
+        temperature=resolved_temperature,
+        max_calls_5h=resolved["max_calls_5h"],
+        max_calls_1w=resolved["max_calls_1w"],
+        budget_5h_usd=resolved["budget_5h_usd"],
+        max_concurrent=resolved["max_concurrent"],
+    )
     _stamp_prompt_suffix(pool, model_name=model_name, reasoning=reasoning)
     return pool
-
-
-def create_optimizer_llm(*, llm: str, temperature: Optional[float] = None) -> Any:
-    if llm not in LLM_CONFIGS:
-        raise ValueError(f"Unknown LLM: {llm}. Options: {list(LLM_CONFIGS.keys())}")
-    config = LLM_CONFIGS[llm]
-    _register_model_cost(config, "optimizer_model")
-
-    cfg = promptmoo_config.defaults
-    max_tokens = cfg.optimizer_llm_max_tokens
-    timeout = cfg.optimizer_llm_timeout
-    resolved_temperature = temperature if temperature is not None else cfg.optimizer_llm_temperature
-
-    model_name = config["optimizer_model"]["name"]
-    reasoning = config.get("reasoning", False)
-
-    pool = build_balancing_pool_from_config(preset_cfg=config, role="optimizer_model", max_tokens=max_tokens, timeout=timeout, temperature=resolved_temperature)
-    _stamp_prompt_suffix(pool, model_name=model_name, reasoning=reasoning)
-    return pool
-
-
-def create_gradient_llm(*, llm: str, temperature: Optional[float] = None) -> Any:
-    if llm not in LLM_CONFIGS:
-        raise ValueError(f"Unknown LLM: {llm}. Options: {list(LLM_CONFIGS.keys())}")
-    config = LLM_CONFIGS[llm]
-    _register_model_cost(config, "gradient_model")
-
-    cfg = promptmoo_config.defaults
-    max_tokens = cfg.gradient_llm_max_tokens
-    timeout = cfg.gradient_llm_timeout
-    resolved_temperature = temperature if temperature is not None else cfg.gradient_llm_temperature
-
-    model_name = config["gradient_model"]["name"]
-    reasoning = config.get("reasoning", False)
-
-    pool = build_balancing_pool_from_config(preset_cfg=config, role="gradient_model", max_tokens=max_tokens, timeout=timeout, temperature=resolved_temperature)
-    _stamp_prompt_suffix(pool, model_name=model_name, reasoning=reasoning)
-    return pool
-
-
-def create_loss_llm(*, llm: str, temperature: Optional[float] = None) -> Any:
-    if llm not in LLM_CONFIGS:
-        raise ValueError(f"Unknown LLM: {llm}. Options: {list(LLM_CONFIGS.keys())}")
-    config = LLM_CONFIGS[llm]
-    _register_model_cost(config, "loss_model")
-
-    cfg = promptmoo_config.defaults
-    max_tokens = cfg.loss_llm_max_tokens
-    timeout = cfg.loss_llm_timeout
-    resolved_temperature = temperature if temperature is not None else cfg.loss_llm_temperature
-
-    model_name = config["loss_model"]["name"]
-    reasoning = config.get("reasoning", False)
-
-    pool = build_balancing_pool_from_config(preset_cfg=config, role="loss_model", max_tokens=max_tokens, timeout=timeout, temperature=resolved_temperature)
-    _stamp_prompt_suffix(pool, model_name=model_name, reasoning=reasoning)
-    return pool
-
 
 # ---------------------------------------------------------------------------
 # LLMBuilder – unified entry-point for constructing all four role LLMs
 # ---------------------------------------------------------------------------
-
-_ROLES = ("task_model", "optimizer_model", "gradient_model", "loss_model")
-
-_CREATE_FN = {
-    "task_model":      create_task_llm,
-    "optimizer_model": create_optimizer_llm,
-    "gradient_model":  create_gradient_llm,
-    "loss_model":      create_loss_llm,
-}
-
-
 class LLMBuilder:
     """Build and register all four role LLMs for a given LLM family.
 
@@ -283,10 +336,10 @@ class LLMBuilder:
 
         llms: Dict[str, Any] = {}
         for role in _ROLES:
-            short = role.replace("_model", "")
-            create_fn = _CREATE_FN[role]
-            llms[short] = create_fn(
+            # short = role.replace("_model", "")
+            llms[role] = create_role_llm(
                 llm=self.llm_family,
+                role=role,
                 temperature=temperatures[role],
             )
         return llms

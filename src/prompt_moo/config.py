@@ -46,6 +46,29 @@ class PromptMOODefaults(MutableTyped):
     gradient_llm_temperature: confloat(ge=0.0, le=2.0) = 0.7
     loss_llm_temperature: confloat(ge=0.0, le=2.0) = 0.7
 
+    # Per-LLM-role endpoint/cost limits. These are the fallback values used
+    # by the LLM factories when a role's ``LLM_CONFIGS`` entry is missing or
+    # leaves a field as ``None``. 
+    task_llm_max_calls_5h: conint(ge=1) = 30000
+    task_llm_max_calls_1w: conint(ge=1) = 78000
+    task_llm_budget_5h_usd: confloat(gt=0.0) = 7.0
+    task_llm_max_concurrent: conint(ge=1) = 10
+
+    optimizer_llm_max_calls_5h: conint(ge=1) = 3000
+    optimizer_llm_max_calls_1w: conint(ge=1) = 8000
+    optimizer_llm_budget_5h_usd: confloat(gt=0.0) = 3.0
+    optimizer_llm_max_concurrent: conint(ge=1) = 10
+
+    gradient_llm_max_calls_5h: conint(ge=1) = 3000
+    gradient_llm_max_calls_1w: conint(ge=1) = 8000
+    gradient_llm_budget_5h_usd: confloat(gt=0.0) = 3.0
+    gradient_llm_max_concurrent: conint(ge=1) = 10
+
+    loss_llm_max_calls_5h: conint(ge=1) = 3000
+    loss_llm_max_calls_1w: conint(ge=1) = 8000
+    loss_llm_budget_5h_usd: confloat(gt=0.0) = 3.0
+    loss_llm_max_concurrent: conint(ge=1) = 10
+
     # Shared rate limits (across all 4 LLM workers per experiment)
     max_parallel_calls: conint(ge=1) = 20
     max_rpm: conint(ge=1) = 1_000
