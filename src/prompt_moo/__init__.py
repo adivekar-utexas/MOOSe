@@ -25,7 +25,10 @@ from .algorithm import (
 )
 
 # Configuration
-from .config import PromptMOOConfig, PromptMOODefaults, promptmoo_config, temp_config
+from .config import LLM_CONFIGS, PromptMOOConfig, PromptMOODefaults, promptmoo_config, temp_config
+
+# LLM construction
+from .algorithm_runner import LLMBuilder
 
 # Supporting modules
 from .data_input import Dataset
@@ -80,6 +83,7 @@ __all__ = [
     "temp_config",
     "PromptMOOConfig",
     "PromptMOODefaults",
+    "LLMBuilder",
     # Data structures
     "Task",
     "DatasetSample",
