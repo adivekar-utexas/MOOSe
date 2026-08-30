@@ -28,7 +28,7 @@ from .algorithm import (
 from .config import LLM_CONFIGS, PromptMOOConfig, PromptMOODefaults, promptmoo_config, temp_config
 
 # LLM construction
-from .algorithm_runner import LLMBuilder
+from .llm_builder import LLMBuilder
 
 # Supporting modules
 from .data_input import Dataset

@@ -104,7 +104,7 @@ def main():
     print("Setup Summary")
     print(f"{'=' * 60}")
     for dataset_name, success in results.items():
-        status = "✅ Success" if success else "❌ Failed"
+        status = "Success" if success else "Failed"
         print(f"  {dataset_name:15s}: {status}")
 
     total_success = sum(results.values())
@@ -112,7 +112,7 @@ def main():
     print(f"\nTotal: {total_success}/{total} datasets setup successfully")
 
     if total_success < total:
-        print("\n⚠️  Some datasets failed to setup. Check errors above.")
+        print("\nSome datasets failed to setup. Check errors above.")
         sys.exit(1)
     else:
-        print("\n🎉 All datasets ready! You can now run Runner.ipynb")
+        print("\nAll datasets ready! You can now run Runner.ipynb")

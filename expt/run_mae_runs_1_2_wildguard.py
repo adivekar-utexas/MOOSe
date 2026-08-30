@@ -119,10 +119,11 @@ def run_single(
 
     from prompt_moo.algorithm import EvoPrompt
     from prompt_moo.config import temp_config
-
-    import dataset as ds_module
-
-    dataset_cls = getattr(ds_module, dataset_class_name)
+    from prompt_moo.datasets import WildGuard
+    try:
+        dataset_cls = WildGuard
+    except KeyError as exc:
+        raise ValueError(f"Unknown dataset class: {dataset_class_name}") from exc
     dataset = dataset_cls(data_dir=EXPT_DIR)
 
     train_path = dataset.train_path(EXPT_DIR)

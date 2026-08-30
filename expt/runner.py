@@ -503,7 +503,3 @@ def get_single_task_prompt(
         tasks=[task],
         input_col_labels=dataset.input_col_labels,
     )
-
-
-# AlgorithmRunner.run() lives in src/prompt_moo/algorithm_runner.py.
-# The import at the top of this file provides backward compatibility.
