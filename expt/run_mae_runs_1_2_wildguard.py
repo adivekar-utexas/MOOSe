@@ -122,11 +122,8 @@ def run_single(
     
     dataset = dataset_cls(data_dir=DATA_DIR)
 
-    train_path = dataset.train_path(DATA_DIR)
-    test_path = dataset.test_path(DATA_DIR)
-    if not os.path.exists(train_path) or not os.path.exists(test_path):
-        print(f"[{job_name}] Preparing dataset parquet files for {dataset_class_name}...")
-        dataset.setup(base_dir=DATA_DIR, require_login=False)
+    print(f"[{job_name}] Preparing dataset parquet files for {dataset_class_name}...")
+    dataset.setup(base_dir=DATA_DIR, require_login=False)
 
     if task_names_subset is not None:
         task_name_set = set(task_names_subset)
