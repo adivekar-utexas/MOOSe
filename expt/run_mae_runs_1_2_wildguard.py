@@ -33,13 +33,13 @@ def _find_repo_root(start_path: str) -> str:
 
 
 REPO_ROOT = _find_repo_root(os.path.dirname(__file__))
-EXPT_DIR = os.path.abspath(os.path.join(REPO_ROOT, "expt"))
+DATA_DIR = os.path.abspath(os.path.join(REPO_ROOT, "src", "prompt_moo", "datasets"))
 load_dotenv(os.path.join(REPO_ROOT, "_env"))
 load_dotenv(os.path.join(REPO_ROOT, ".env"))
 
 assert os.getenv("AG0") not in {"", None}
 
-sys.path.insert(0, EXPT_DIR)
+sys.path.insert(0, DATA_DIR)
 sys.path.insert(0, os.path.join(REPO_ROOT, "src"))
 
 METRIC_NAMES: List[str] = [
@@ -111,27 +111,22 @@ def run_single(
     task_names_subset: Optional[List[str]],
 ) -> str:
     from prompt_moo.llm_builder import LLMBuilder
-
-    from dotenv import load_dotenv
-
-    load_dotenv()
-    api_key: str = os.environ["AG0"]
-
     from prompt_moo.algorithm import EvoPrompt
     from prompt_moo.config import temp_config
     from prompt_moo.datasets import WildGuard
+
     try:
         dataset_cls = WildGuard
     except KeyError as exc:
         raise ValueError(f"Unknown dataset class: {dataset_class_name}") from exc
     
-    dataset = dataset_cls(data_dir=EXPT_DIR)
+    dataset = dataset_cls(data_dir=DATA_DIR)
 
-    train_path = dataset.train_path(EXPT_DIR)
-    test_path = dataset.test_path(EXPT_DIR)
+    train_path = dataset.train_path(DATA_DIR)
+    test_path = dataset.test_path(DATA_DIR)
     if not os.path.exists(train_path) or not os.path.exists(test_path):
         print(f"[{job_name}] Preparing dataset parquet files for {dataset_class_name}...")
-        dataset.setup(base_dir=EXPT_DIR, require_login=False)
+        dataset.setup(base_dir=DATA_DIR, require_login=False)
 
     if task_names_subset is not None:
         task_name_set = set(task_names_subset)
