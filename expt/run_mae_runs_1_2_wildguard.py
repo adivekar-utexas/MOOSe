@@ -124,6 +124,7 @@ def run_single(
         dataset_cls = WildGuard
     except KeyError as exc:
         raise ValueError(f"Unknown dataset class: {dataset_class_name}") from exc
+    
     dataset = dataset_cls(data_dir=EXPT_DIR)
 
     train_path = dataset.train_path(EXPT_DIR)
