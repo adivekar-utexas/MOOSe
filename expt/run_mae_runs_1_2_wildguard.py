@@ -110,7 +110,7 @@ def run_single(
     mode_config: Dict[str, str],
     task_names_subset: Optional[List[str]],
 ) -> str:
-    from prompt_moo.llm_builder import LLMBuilder
+    from prompt_moo.algo_builder import AlgorithmBuilder
     from prompt_moo.algorithm import EvoPrompt
     from prompt_moo.config import temp_config
     from prompt_moo.datasets import WildGuard
@@ -143,16 +143,14 @@ def run_single(
     os.makedirs(output_dir, exist_ok=True)
 
     with temp_config(substep_delay=1.0, verbosity=1):
-        from runner import get_initial_prompt, get_task_losses, initialize_prompt_population
-
-        initial_prompt = get_initial_prompt(dataset=dataset, tasks=tasks)
-        evoprompt_initial_prompts = initialize_prompt_population(
+        builder = AlgorithmBuilder(llm_family=LLM_FAMILY, dataset=dataset)
+        initial_prompt = builder.get_initial_prompt(tasks=tasks)
+        evoprompt_initial_prompts = builder.initialize_prompt_population(
             n=5,
-            dataset_name=dataset_class_name,
-            dataset=dataset,
+            tasks=tasks,
         )
 
-        llm_dicts : Dict[str, Any] = LLMBuilder(LLM_FAMILY).build_llms()
+        llm_dicts: Dict[str, Any] = builder.build_llms()
         task_llm = llm_dicts["task_model"]
         optimizer_llm = llm_dicts["optimizer_model"]
         gradient_llm = llm_dicts["gradient_model"]
@@ -165,7 +163,7 @@ def run_single(
                 strategy=EVO_PROMPT_STRATEGY,
                 initial_prompts=evoprompt_initial_prompts,
                 dataset_name=dataset_class_name,
-                task_losses=get_task_losses(dataset=dataset, tasks=tasks),
+                task_losses=builder.get_task_losses(tasks=tasks),
                 tasks=tasks,
                 steps=STEPS,
                 batch_size=BATCH_SIZE,
