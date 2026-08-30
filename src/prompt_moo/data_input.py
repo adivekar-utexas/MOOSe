@@ -56,7 +56,7 @@ class Dataset(Typed, Registry, ABC):
     data_dir: str
 
     @abstractmethod
-    def setup(self, base_dir: Optional[str] = None, store: bool = False):
+    def setup(self, base_dir: Optional[str] = None, force_download: bool = False):
         pass
 
     @validate
