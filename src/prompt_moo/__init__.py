@@ -18,6 +18,11 @@ Key Components:
 # Base algorithm class
 # Concrete algorithm classes + their co-located components
 from .algorithm import (
+    COPLE,
+    Cople,
+    CopleGradientComputer,
+    CopleInfluentialTokens,
+    CopleOptimizer,
     GPO,
     OPRO,
     PE2,
@@ -81,6 +86,11 @@ __all__ = [
     "GPO",
     "TextGrad",
     "PE2",
+    "COPLE",
+    "Cople",
+    "CopleInfluentialTokens",
+    "CopleOptimizer",
+    "CopleGradientComputer",
     # Configuration
     "promptmoo_config",
     "temp_config",

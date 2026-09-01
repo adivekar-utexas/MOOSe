@@ -1,9 +1,16 @@
-"""Algorithm implementations: OPRO, GPO, TextGrad, PE2.
+"""Algorithm implementations and their co-located pipeline components.
 
 Each module contains the algorithm-specific Optimizer, GradientComputer,
 and LossComputer subclasses co-located with the algorithm class for cohesion.
 """
 
+from .cople import (
+    COPLE,
+    Cople,
+    CopleGradientComputer,
+    CopleInfluentialTokens,
+    CopleOptimizer,
+)
 from .gpo import GPO
 from .opro import OPRO
 from .pe2 import PE2
@@ -16,4 +23,9 @@ __all__ = [
     "PE2",
     "TextGrad",
     "EvoPrompt",
+    "COPLE",
+    "Cople",
+    "CopleInfluentialTokens",
+    "CopleOptimizer",
+    "CopleGradientComputer",
 ]

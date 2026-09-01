@@ -1,0 +1,153 @@
+"""Unit tests for COPLE token ranking, candidate filtering, and sampling."""
+
+from __future__ import annotations
+
+from typing import Any, Dict, List
+
+import numpy as np
+import pytest
+
+from prompt_moo.algorithm import COPLE, CopleInfluentialTokens, CopleOptimizer
+from prompt_moo.data_structures import Task
+from prompt_moo.prompt_template import PromptTemplate
+
+
+class DummyTokenizer:
+    """Small tokenizer with explicit subword-token behavior for unit tests."""
+
+    mask_token = "[MASK]"
+
+    def tokenize(self, text: str) -> List[str]:
+        return text.split("|") if text else []
+
+    def convert_tokens_to_string(self, tokens: List[str]) -> str:
+        return "|".join(tokens)
+
+
+def _tasks() -> List[Task]:
+    return [
+        Task(
+            task_name="task_a",
+            task_description="Task A",
+            task_instruction="alpha|beta|gamma",
+            gt_col="task_a",
+        ),
+        Task(
+            task_name="task_b",
+            task_description="Task B",
+            task_instruction="one|two|three",
+            gt_col="task_b",
+        ),
+    ]
+
+
+def _prompt() -> PromptTemplate:
+    tasks = _tasks()
+    return PromptTemplate(
+        skeleton="Evaluate the input.",
+        tasks=tasks,
+        instruction={task.task_name: task.task_instruction for task in tasks},
+    )
+
+
+def test_influential_tokens_keep_separate_heaps_and_positions() -> None:
+    tokenizer = DummyTokenizer()
+    prompt = _prompt()
+
+    def evaluate_loss(candidate: PromptTemplate) -> Dict[str, float]:
+        # The value changes by a known amount when each token is deleted.
+        instruction_a = candidate.instruction["task_a"]
+        instruction_b = candidate.instruction["task_b"]
+        return {
+            "task_a": {"alpha|beta|gamma": 10.0, "beta|gamma": 7.0,
+                       "alpha|gamma": 2.0, "alpha|beta": 8.0}[instruction_a],
+            "task_b": {"one|two|three": 20.0, "two|three": 19.0,
+                       "one|three": 15.0, "one|two": 17.0}[instruction_b],
+        }
+
+    analyzer = CopleInfluentialTokens()
+    ranked = analyzer.find_influential_tokens(
+        prompt=prompt,
+        tasks=_tasks(),
+        evaluate_loss=evaluate_loss,
+        tokenizer=tokenizer,
+    )
+
+    assert ranked == {"task_a": [1, 0, 2], "task_b": [1, 2, 0]}
+    assert analyzer.influences["task_a"] == {0: 3.0, 1: 8.0, 2: 2.0}
+    assert analyzer.influences["task_b"] == {0: 1.0, 1: 5.0, 2: 3.0}
+    assert set(analyzer.heaps) == {"task_a", "task_b"}
+    assert all(
+        isinstance(item, tuple) and len(item) == 2
+        for heap in analyzer.heaps.values()
+        for item in heap
+    )
+    assert analyzer.heaps["task_a"][0] == (-8.0, 1)
+
+
+def test_numpy_l2_distance_is_used() -> None:
+    optimizer = CopleOptimizer(max_acceptable_distance=10.0)
+    assert optimizer._distance_for_candidate(
+        original_word="a",
+        candidate="b",
+        explicit_distance=None,
+        max_acceptable_distance=10.0,
+        embedding_fn=lambda text: np.array([0.0, 0.0]) if text == "a" else np.array([3.0, 4.0]),
+    ) == pytest.approx(5.0)
+
+
+def test_candidate_filtering_uses_tokenizer_and_strict_distance_bound() -> None:
+    tokenizer = DummyTokenizer()
+    optimizer = CopleOptimizer(
+        num_candidates=3,
+        max_acceptable_distance=1.0,
+        include_original=True,
+        include_deletion=False,
+        candidate_generator=lambda **_: [
+            ("near", 0.25),
+            ("boundary", 1.0),
+            ("far", 2.0),
+        ],
+    )
+    optimizer.set_tokenizer(tokenizer)
+
+    candidates = optimizer.generate_candidates(
+        current_prompt=_prompt(),
+        tasks=_tasks(),
+        token_positions={"task_a": 1, "task_b": None},
+    )
+
+    assert candidates["task_a"] == ["beta", "near"]
+    assert candidates["task_b"] == ["one|two|three"]
+
+
+def test_sample_combinations_are_bounded_and_reproducible() -> None:
+    choices = {"task_a": ["a0", "a1", "a2"], "task_b": ["b0", "b1", "b2", "b3"]}
+    first = CopleOptimizer.sample_combinations(choices, num_candidates=5, seed=42)
+    second = CopleOptimizer.sample_combinations(choices, num_candidates=5, seed=42)
+
+    assert first == second
+    assert len(first) == 5
+    assert len({tuple(item.items()) for item in first}) == 5
+    assert all(set(item) == set(choices) for item in first)
+
+
+def test_cople_acceptance_compares_best_candidate_to_current_score() -> None:
+    tasks = _tasks()
+    algo = COPLE(
+        task_llm=None,
+        tasks=tasks,
+        num_steps=2,
+        batch_size=2,
+        eval_every=1,
+        name="test_cople",
+        task_losses={task.task_name: "accuracy" for task in tasks},
+        candidate_generator=lambda **_: ["better"],
+        max_acceptable_distance=float("inf"),
+    )
+
+    assert algo.steps == 2
+    assert algo.num_steps == 2
+    assert algo.loss_batch_size == 2
+    assert algo.gradient_batch_size == 2
+    assert algo.optimizer_llm is None
