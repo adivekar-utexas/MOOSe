@@ -11,7 +11,7 @@ from transformers import AutoTokenizer, PreTrainedTokenizerBase
 
 from prompt_moo.algorithm import COPLE, CopleInfluentialTokens, CopleOptimizer
 from prompt_moo.data_structures import NumericFeedback, Task
-from prompt_moo.metrics import MAE
+from prompt_moo.metrics import MAE, Accuracy
 from prompt_moo.prompt_template import PromptTemplate
 
 
@@ -142,7 +142,13 @@ def test_influential_tokens_keep_separate_heaps_and_positions(
 
 
 def test_coerce_loss_requires_numeric_feedback() -> None:
-    feedback = _numeric_feedback("task_a", 2.5)
+    # For a maximize-oriented metric (Accuracy), a higher score must become a
+    # lower loss: 2.5 -> -2.5.
+    feedback = NumericFeedback(
+        task_name="task_a",
+        metric=Accuracy(value=2.5),
+        aggregated_from_samples=[],
+    )
     assert CopleInfluentialTokens._coerce_loss(feedback, task_name="task_a") == -2.5
 
     with pytest.raises(TypeError, match="NumericFeedback"):
@@ -170,7 +176,7 @@ def test_candidate_filtering_uses_tokenizer_and_strict_distance_bound(
     tokenizer: PreTrainedTokenizerBase,
 ) -> None:
     optimizer = CopleOptimizer(
-        num_candidates=3,
+        num_model_candidates=3,
         max_acceptable_distance=1.0,
         include_original=True,
         include_deletion=False,

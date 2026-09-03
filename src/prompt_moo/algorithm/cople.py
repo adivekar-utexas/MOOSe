@@ -40,6 +40,7 @@ from difflib import SequenceMatcher
 from typing import Any, ClassVar, Dict, List, Optional, Tuple, Union
 
 import numpy as np
+import pandas as pd
 from concurry import ProgressBar
 
 from morphic import Typed, validate
@@ -433,9 +434,9 @@ class CopleOptimizer(PromptOptimizer):
 
     aliases: ClassVar[List[str]] = ["cople", "COPLE"]
 
-    # ``num_candidates`` here means the per-task MLM top-k.  COPLE's global
+    # ``num_model_candidates`` is the per-task MLM top-k.  COPLE's global
     # joint-combination budget is the algorithm's inherited ``num_candidates``.
-    num_candidates: int = Field(default=5, ge=1)
+    num_model_candidates: int = Field(default=3, ge=1)
     max_acceptable_distance: float = Field(default=float("inf"), ge=0.0)
     mlm_model_name: str = "roberta-base"
     include_original: bool = True
@@ -457,7 +458,7 @@ class CopleOptimizer(PromptOptimizer):
         tokenizer = _require_tokenizer(tokenizer)
         # Typed instances are frozen, but this is an internal lazy resource,
         # just like ``_mlm_model``.
-        object.__setattr__(self, "_tokenizer", tokenizer)
+        self._tokenizer = tokenizer
 
     def _resolve_tokenizer(
         self,
@@ -705,7 +706,7 @@ class CopleOptimizer(PromptOptimizer):
         influential_tokens: Optional[Mapping[str, List[int]]] = None,
         iteration: int = 0,
         step: Optional[int] = None,
-        num_candidates: Optional[int] = None,
+        num_model_candidates: Optional[int] = None,
         max_acceptable_distance: Optional[float] = None,
         candidate_words: Optional[Mapping[str, Sequence[Any]]] = None,
         candidate_generator: Optional[Callable[..., Any]] = None,
@@ -748,9 +749,13 @@ class CopleOptimizer(PromptOptimizer):
                 if iteration < len(positions):
                     position_map[task.task_name] = positions[iteration]
 
-        top_k = int(num_candidates if num_candidates is not None else self.num_candidates)
+        top_k = int(
+            num_model_candidates
+            if num_model_candidates is not None
+            else self.num_model_candidates
+        )
         if top_k < 1:
-            raise ValueError("CopleOptimizer num_candidates must be >= 1.")
+            raise ValueError("CopleOptimizer num_model_candidates must be >= 1.")
         max_distance = (
             float(
                 max_acceptable_distance
@@ -1020,6 +1025,7 @@ class CopleOptimizer(PromptOptimizer):
         token_positions: Optional[Mapping[str, Optional[int]]] = None,
         iteration: int = 0,
         num_candidates: Optional[int] = None,
+        num_model_candidates: Optional[int] = None,
         max_acceptable_distance: Optional[float] = None,
         **kwargs: Any,
     ) -> OptimizerResult:
@@ -1033,6 +1039,11 @@ class CopleOptimizer(PromptOptimizer):
         del llm_pool, verbosity
         requested_candidates = (
             self.num_candidates if num_candidates is None else int(num_candidates)
+        )
+        requested_model_candidates = (
+            self.num_model_candidates
+            if num_model_candidates is None
+            else int(num_model_candidates)
         )
         requested_distance = (
             self.max_acceptable_distance
@@ -1048,7 +1059,7 @@ class CopleOptimizer(PromptOptimizer):
             token_positions=token_positions,
             influential_tokens=influential_tokens,
             iteration=iteration,
-            num_candidates=requested_candidates,
+            num_model_candidates=requested_model_candidates,
             max_acceptable_distance=requested_distance,
             **{
                 key: value
@@ -1166,7 +1177,7 @@ class COPLE(PromptAlgorithm):
     # pre_initialize supplies the base-loop value before validation.
     num_steps: Optional[int] = Field(default=None, ge=1)
     num_candidates: int = Field(default=30, ge=1)
-    candidate_words_per_task: int = Field(default=30, ge=1)
+    num_model_candidates: int = Field(default=3, ge=1)
     max_acceptable_distance: float = Field(default=float("inf"), ge=0.0)
     mlm_model_name: str = "roberta-base"
     task_losses: Dict[str, str] = Field(default_factory=dict)
@@ -1201,6 +1212,13 @@ class COPLE(PromptAlgorithm):
     _last_candidate_pool_size: Optional[int] = PrivateAttr(default=None)
     _proxy_batch: Optional[Batch] = PrivateAttr(default=None)
     _current_proxy_loss: Optional[float] = PrivateAttr(default=None)
+    # Per-task NumericFeedback of the currently accepted prompt on the fixed
+    # proxy batch.  Populated before training and refreshed on acceptance, so
+    # candidate logging can record the incumbent's performance without extra
+    # proxy evaluations.
+    _current_proxy_feedback: Dict[str, NumericFeedback] = PrivateAttr(
+        default_factory=dict
+    )
     _last_candidate_replacements: Optional[Dict[str, List[str]]] = PrivateAttr(
         default=None
     )
@@ -1334,6 +1352,7 @@ class COPLE(PromptAlgorithm):
             verbosity=self.verbosity,
         )
         observer.log_config(run_config)
+        self._write_agents_markdown(output_dir=output_dir)
 
         self._input_col_labels = dataset.input_col_labels
         self._task_output_specs = {
@@ -1349,6 +1368,7 @@ class COPLE(PromptAlgorithm):
         self._influence_analyzer = None
         self._coordinate_positions = {}
         self._current_proxy_loss = None
+        self._current_proxy_feedback = {}
         self._last_candidate_pool_size = None
         self._last_candidate_replacements = None
         self._last_candidate_positions = None
@@ -1359,6 +1379,21 @@ class COPLE(PromptAlgorithm):
         if self._candidate_optimizer is None or self._proxy_batch is None:
             raise RuntimeError("COPLE failed to initialize its proxy search state.")
         optimizer = self._candidate_optimizer
+
+        # Baseline candidate ledger: the initial prompt evaluated on the
+        # fixed proxy batch, before any lexical search.
+        self._record_candidate_data(
+            step=0,
+            output_dir=output_dir,
+            current_prompt=current_prompt,
+            new_prompt=current_prompt,
+            candidate_prompts=None,
+            candidate_scores=None,
+            current_proxy_loss=self._current_proxy_loss,
+            current_proxy_feedback=dict(self._current_proxy_feedback),
+            accepted=False,
+            positions={task.task_name: None for task in self.tasks},
+        )
 
         if should_evaluate_at_step(
             step=0,
@@ -1405,6 +1440,8 @@ class COPLE(PromptAlgorithm):
                 self._record_algorithm_context(observer=observer, step=step)
 
                 old_prompt = current_prompt
+                current_proxy_loss = self._current_proxy_loss
+                current_proxy_feedback = dict(self._current_proxy_feedback)
                 (
                     new_prompt,
                     meta_prompt,
@@ -1457,6 +1494,19 @@ class COPLE(PromptAlgorithm):
                 current_prompt = new_prompt
                 self._record_algorithm_state(observer=observer)
 
+                self._record_candidate_data(
+                    step=step,
+                    output_dir=output_dir,
+                    current_prompt=old_prompt,
+                    new_prompt=new_prompt,
+                    candidate_prompts=candidate_prompts,
+                    candidate_scores=candidate_scores,
+                    current_proxy_loss=current_proxy_loss,
+                    current_proxy_feedback=current_proxy_feedback,
+                    accepted=accepted,
+                    positions=self._last_candidate_positions,
+                )
+
                 if self.verbosity >= 2:
                     status = "accepted" if accepted else "rejected"
                     print(f"  COPLE candidate {status}; loss={self._current_proxy_loss}")
@@ -1495,6 +1545,242 @@ class COPLE(PromptAlgorithm):
         except Exception as exc:
             observer.log_error(current_step, format_exception_msg(exc))
             raise
+
+    @staticmethod
+    def _feedback_display(feedback: NumericFeedback) -> float:
+        """Return the raw metric value of one feedback for logging."""
+
+        return float(feedback.value)
+
+    def _log_instruction_tokens(
+        self,
+        prompt: PromptTemplate,
+        task_name: str,
+    ) -> List[str]:
+        """Tokenize one instruction for candidate logging.
+
+        Prefers the COPLE Transformers tokenizer (matching the positions used
+        for candidate generation) and falls back to whitespace splitting so
+        step logging stays available even when no tokenizer is configured.
+        """
+
+        tokenizer = self._tokenizer
+        if tokenizer is not None:
+            try:
+                return list(_require_tokenizer(tokenizer).tokenize(
+                    prompt.instruction[task_name]
+                ))
+            except TypeError:
+                pass
+        return prompt.instruction[task_name].split()
+
+    def _record_candidate_data(
+        self,
+        *,
+        step: int,
+        output_dir: str,
+        current_prompt: PromptTemplate,
+        new_prompt: PromptTemplate,
+        candidate_prompts: Optional[List[PromptTemplate]],
+        candidate_scores: Optional[List[Dict[Task, List[NumericFeedback]]]],
+        current_proxy_loss: Optional[float],
+        current_proxy_feedback: Dict[str, NumericFeedback],
+        accepted: bool,
+        positions: Optional[Mapping[str, Optional[int]]] = None,
+    ) -> str:
+        """Persist one COPLE search step as ``candidates/candidate_data_{step:04d}.parquet``.
+
+        A single row per step captures:
+
+        - ``current_instructions``: per-task instruction JSON of the incumbent.
+        - ``candidate_tokens_per_task``: JSON dict per task with
+          ``current_token`` (the token string being substituted), its
+          ``current_token_position`` (index in the incumbent instruction's
+          tokenization), and the ``candidates`` list of lexical alternatives
+          generated for this step (``num_model_candidates`` budget each).
+        - ``evaluated_candidates``: JSON list of the per-task instruction
+          dicts of every sampled joint combination evaluated on the proxy batch.
+        - ``current_prompt``: fully rendered incumbent instructions.
+        - ``candidate_performances``: JSON dict keyed by the candidate's
+          instruction JSON, mapping task name -> mean proxy metric value.
+        - ``current_prompt_performance``: JSON with the incumbent's per-task
+          proxy metric values and its overall ``proxy_loss``.
+        - ``final_prompt`` / ``final_instructions``: the prompt (rendered text
+          and per-task instruction JSON) carried into the next step.
+        - ``accepted``: whether the best candidate strictly improved proxy
+          loss and replaced the incumbent.  Always ``False`` when
+          ``final_prompt == current_prompt`` (baseline step 0, or a rejected
+          search step where the original prompt is kept).
+
+        Returns the absolute path of the written parquet file.
+        """
+
+        evaluated_candidates = [
+            dict(prompt.instruction) for prompt in (candidate_prompts or [])
+        ]
+        candidate_performances: Dict[str, Dict[str, float]] = {}
+        for candidate_prompt, scores in zip(
+            candidate_prompts or [],
+            candidate_scores or [],
+        ):
+            candidate_key = json.dumps(
+                dict(candidate_prompt.instruction),
+                sort_keys=True,
+            )
+            per_task = {}
+            for task, feedbacks in scores.items():
+                if len(feedbacks) == 0:
+                    continue
+                per_task[task.task_name] = float(
+                    sum(self._feedback_display(fb) for fb in feedbacks)
+                    / len(feedbacks)
+                )
+            candidate_performances[candidate_key] = per_task
+
+        position_map = dict(positions or {})
+        current_tokens_per_task: Dict[str, Any] = {}
+        for task in self.tasks:
+            task_name = task.task_name
+            position = position_map.get(task_name)
+            candidates = (self._last_candidate_replacements or {}).get(
+                task_name, []
+            )
+            instruction_tokens = self._log_instruction_tokens(
+                current_prompt, task_name
+            )
+            if position is None or not 0 <= position < len(instruction_tokens):
+                current_token = None
+                current_position = None
+            else:
+                current_token = instruction_tokens[position]
+                current_position = position
+            current_tokens_per_task[task_name] = {
+                "current_token": current_token,
+                "current_token_position": current_position,
+                "candidates": list(candidates),
+            }
+
+        row: Dict[str, Any] = {
+            "step": step,
+            "current_instructions": json.dumps(
+                dict(current_prompt.instruction),
+                sort_keys=True,
+            ),
+            "candidate_tokens_per_task": json.dumps(
+                current_tokens_per_task,
+                sort_keys=True,
+            ),
+            "evaluated_candidates": json.dumps(
+                evaluated_candidates,
+                sort_keys=True,
+            ),
+            "current_prompt": current_prompt.render_instructions(),
+            "candidate_performances": json.dumps(
+                candidate_performances,
+                sort_keys=True,
+            ),
+            "current_prompt_performance": json.dumps(
+                {
+                    "per_task": {
+                        task_name: self._feedback_display(feedback)
+                        for task_name, feedback in current_proxy_feedback.items()
+                    },
+                    "proxy_loss": current_proxy_loss,
+                },
+                sort_keys=True,
+            ),
+            "final_prompt": new_prompt.render_instructions(),
+            "final_instructions": json.dumps(
+                dict(new_prompt.instruction),
+                sort_keys=True,
+            ),
+            "accepted": accepted,
+        }
+
+        candidates_dir = os.path.join(output_dir, "candidates")
+        os.makedirs(candidates_dir, exist_ok=True)
+        path = os.path.join(candidates_dir, f"candidate_data_{step:04d}.parquet")
+        pd.DataFrame([row]).to_parquet(path, engine="pyarrow")
+        return path
+
+    @staticmethod
+    def _write_agents_markdown(*, output_dir: str) -> str:
+        """Write an AGENTS.md documenting the run directory layout.
+
+        Describes the optimization loop, the proxy batch, and the schema of
+        the per-step ``candidates/candidate_data_NNNN.parquet`` files so that
+        automated or human consumers of the run directory know exactly what
+        each artifact contains.
+        """
+
+        content = """# AGENTS.md — COPLE run directory
+
+This directory contains one COPLE (Combinatorial Optimization for Prompt
+Lexical Enhancement) optimization run. COPLE is a black-box lexical prompt
+search: it ranks instruction tokens by deletion influence on a fixed proxy
+batch sampled from the training split, proposes per-task word substitutions
+with a masked language model (MLM), samples a bounded number of joint
+combinations from the Cartesian pool, and accepts the lowest-loss sampled
+prompt only on a strict proxy-loss decrease.
+
+## Layout
+
+- `run_config.json` / `run_summary.json` — full algorithm configuration and
+  run summary written by the observability manager.
+- `run_logs/step_NNNN.parquet` — per-step observability ledger pages.
+- `eval_step_N.parquet` — test-set evaluation of the active prompt at logical
+  step N (sample-level `gt_<task>` / `pred_<task>` columns plus metrics).
+  Step 0 is the baseline evaluation of the initial prompt.
+- `candidates/` — per-step lexical search evidence (see below).
+- `AGENTS.md` — this file.
+
+## Candidate search data
+
+For each optimization step N (and baseline step 0), the file
+`candidates/candidate_data_NNNN.parquet` holds one row with the following
+columns:
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| `step` | int | Optimization step; 0 = baseline (initial prompt). |
+| `current_instructions` | JSON dict | `{task_name: instruction}` of the incumbent prompt at the start of the step. |
+| `candidate_tokens_per_task` | JSON dict | Maps `task_name -> {"current_token": <token string being substituted>, "current_token_position": <index of that token in the incumbent instruction's tokenization>, "candidates": [<per-task lexical alternatives>]}`. Empty at step 0. |
+| `evaluated_candidates` | JSON list | Per-task instruction dicts of every joint combination evaluated on the proxy batch (at most `num_candidates`, sampled without materializing the full `prod(per-task list lengths)` pool). |
+| `current_prompt` | str | Fully rendered incumbent instructions (skeleton + output format + per-task instructions). |
+| `candidate_performances` | JSON dict | Keyed by the candidate's instruction JSON; maps `task_name -> mean proxy metric value` for that candidate. |
+| `current_prompt_performance` | JSON dict | `{"per_task": {task_name: proxy metric value}, "proxy_loss": scalar}` for the incumbent. `proxy_loss` is the mean lower-is-better task loss on the fixed proxy batch. |
+| `final_prompt` | str | Fully rendered prompt carried into the next step. Equal to `current_prompt` when the step was rejected. |
+| `final_instructions` | JSON dict | Per-task instructions of `final_prompt`. |
+| `accepted` | bool | Whether the step's best candidate strictly improved the incumbent's proxy loss. Always `False` when `final_prompt == current_prompt` (baseline step 0, or a rejected step where the original prompt is kept). |
+
+JSON-valued columns are stored as JSON *strings* inside parquet so the file
+remains schema-simple; parse them with `json.loads`.
+
+## Step semantics
+
+- Step 0 (`candidate_data_0000.parquet`): initial prompt only. No candidates
+  are evaluated; `evaluated_candidates` is empty, every
+  `candidate_tokens_per_task` entry has `current_token`,
+  `current_token_position`, and `candidates` as empty, and
+  `final_prompt == current_prompt` with `accepted == False`.
+- Steps 1..`num_steps`: at step N, the N-th most influential ranked token
+  position of each task is targeted (the initial ranking is fixed; accepted
+  edits rebase the coordinates onto the updated instruction). The per-task
+  candidate lists define a Cartesian pool of size `prod(len(list))`; at most
+  `num_candidates` joint combinations are sampled and evaluated on the
+  *fixed* proxy batch (same samples across all steps). Acceptance requires
+  the best candidate's mean proxy loss to be strictly smaller than the
+  incumbent's; on rejection the incumbent is kept and `accepted` is `False`.
+- The proxy batch is logged in `run_logs/` and copied from the training
+  split; test-set evaluation files use the test split.
+"""
+
+        path = os.path.join(output_dir, "AGENTS.md")
+        candidates_dir = os.path.join(output_dir, "candidates")
+        os.makedirs(candidates_dir, exist_ok=True)
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(content)
+        return path
 
     def _update_coordinate_positions(
         self,
@@ -1747,7 +2033,7 @@ class COPLE(PromptAlgorithm):
         analyzer = CopleInfluentialTokens()
         self._influence_analyzer = analyzer
         optimizer = CopleOptimizer(
-            num_candidates=self.candidate_words_per_task,
+            num_model_candidates=self.num_model_candidates,
             max_acceptable_distance=self.max_acceptable_distance,
             mlm_model_name=self.mlm_model_name,
             include_original=self.include_original,
@@ -1779,9 +2065,27 @@ class COPLE(PromptAlgorithm):
             for task in self.tasks
         }
 
-        self._current_proxy_loss = self._proxy_loss(
-            prompt=initial_prompt,
-            step=0,
+        # Evaluate the initial prompt once on the proxy set and retain the
+        # per-task feedback.  The scalar loss mirrors ``_proxy_loss`` exactly.
+        scores = self._evaluate_proxy_prompt(prompt=initial_prompt, step=0)
+        initial_feedback: Dict[str, NumericFeedback] = {}
+        initial_losses: Dict[str, float] = {}
+        for task in self.tasks:
+            feedbacks = scores.get(task, [])
+            if len(feedbacks) == 0:
+                initial_losses[task.task_name] = float("inf")
+                continue
+            initial_losses[task.task_name] = self._task_feedback_loss(
+                feedbacks=feedbacks,
+                task_name=task.task_name,
+            )
+            initial_feedback[task.task_name] = feedbacks[0]
+        self._current_proxy_feedback = initial_feedback
+        self._current_proxy_loss = (
+            float(sum(initial_losses.values()) / len(initial_losses))
+            if len(initial_losses) == len(self.tasks)
+            and all(math.isfinite(loss) for loss in initial_losses.values())
+            else float("inf")
         )
 
         if self.verbosity >= 2:
@@ -1816,7 +2120,7 @@ class COPLE(PromptAlgorithm):
             "influential_tokens": self.influential_tokens,
             "num_steps": self.num_steps,
             "num_candidates": self.num_candidates,
-            "candidate_words_per_task": self.candidate_words_per_task,
+            "num_model_candidates": self.num_model_candidates,
             "max_acceptable_distance": self.max_acceptable_distance,
             "include_original": self.include_original,
             "include_deletion": self.include_deletion,
@@ -1871,7 +2175,7 @@ class COPLE(PromptAlgorithm):
             current_prompt=current_prompt,
             tasks=self.tasks,
             token_positions=positions,
-            num_candidates=self.candidate_words_per_task,
+            num_model_candidates=self.num_model_candidates,
             max_acceptable_distance=self.max_acceptable_distance,
             candidate_generator=self.candidate_generator,
             embedding_fn=self.embedding_fn,
@@ -1918,6 +2222,13 @@ class COPLE(PromptAlgorithm):
         if accepted:
             selected_prompt = candidate_prompts[best_index]
             self._current_proxy_loss = best_loss
+            # Keep the incumbent's per-task proxy feedback in sync so step
+            # logging always reports the currently accepted prompt.
+            self._current_proxy_feedback = {
+                task.task_name: list(feedbacks)[0]
+                for task, feedbacks in candidate_scores[best_index].items()
+                if len(feedbacks) > 0
+            }
         else:
             selected_prompt = current_prompt
         self._last_step_accepted = accepted
@@ -2020,7 +2331,7 @@ class COPLE(PromptAlgorithm):
             "step": step,
             "num_steps": self.num_steps,
             "num_candidates": self.num_candidates,
-            "candidate_words_per_task": self.candidate_words_per_task,
+            "num_model_candidates": self.num_model_candidates,
             "max_acceptable_distance": self.max_acceptable_distance,
             "influential_tokens": self.influential_tokens,
             "candidate_pool_size": self._last_candidate_pool_size,
