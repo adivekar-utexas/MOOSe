@@ -19,11 +19,12 @@ three pieces of the implementation:
     second uses the next word, and so on.  Only the best sampled joint
     substitution is accepted when it strictly improves proxy loss.
 
-The masked-language model and embedding function are deliberately lazy and
-injectable.  Importing PromptMOO therefore does not download a model or
-require ``transformers``.  A normal run uses ``roberta-base``; unit tests and
+COPLE uses Transformers tokenizers exclusively.  Tokenization and text
+reconstruction are performed by the same ``AutoTokenizer`` instance that is
+used by the masked-language model.  The masked-language model and embedding
+function remain lazy and injectable; a normal run uses ``roberta-base``, while
 applications can provide ``candidate_generator`` and ``embedding_fn``
-callbacks instead.
+callbacks without changing the tokenizer requirement.
 """
 
 from __future__ import annotations
@@ -42,9 +43,9 @@ import numpy as np
 from concurry import ProgressBar
 
 from morphic import Typed, validate
-from morphic.imports import optional_dependency
 from morphic.typed import format_exception_msg
 from pydantic import Field, PrivateAttr
+from transformers import AutoModelForMaskedLM, AutoTokenizer, PreTrainedTokenizerBase
 
 from ..data_input import Dataset
 from ..data_structures import (
@@ -67,59 +68,37 @@ from ..task_predictor import TaskPredictor
 # ---------------------------------------------------------------------------
 # Shared lexical/prompt helpers
 # ---------------------------------------------------------------------------
+def _require_tokenizer(tokenizer: Any) -> PreTrainedTokenizerBase:
+    """Validate and return a tokenizer loaded through Transformers."""
 
-
-def _tokenize(tokenizer: Any, text: str) -> List[str]:
-    """Tokenize ``text`` using the supplied tokenizer.
-
-    COPLE positions are tokenizer-token positions.  A tokenizer can be a
-    Hugging Face tokenizer (with ``tokenize``) or a small callable returning a
-    list of token strings for dependency injection in tests.
-    """
-
-    if tokenizer is None:
-        raise ValueError(
-            "COPLE requires a tokenizer; whitespace splitting is not used. "
-            "Pass a tokenizer or configure an MLM model from which one can be loaded."
-        )
-
-    if hasattr(tokenizer, "tokenize"):
-        raw_tokens = tokenizer.tokenize(text)
-    elif callable(tokenizer):
-        raw_tokens = tokenizer(text)
-    else:
+    if not isinstance(tokenizer, PreTrainedTokenizerBase):
         raise TypeError(
-            "COPLE tokenizer must expose tokenize(text) or be callable."
+            "COPLE requires a Transformers tokenizer returned by "
+            "AutoTokenizer.from_pretrained()."
         )
-
-    if isinstance(raw_tokens, str) or not isinstance(raw_tokens, Sequence):
-        raise TypeError(
-            "COPLE tokenizer must return a sequence of token strings; "
-            f"got {type(raw_tokens).__name__}."
-        )
-    tokens = [str(token) for token in raw_tokens]
-    return tokens
+    return tokenizer
 
 
-def _tokens_to_text(tokenizer: Any, tokens: Sequence[str]) -> str:
-    """Convert tokenizer tokens back to instruction text."""
+def _tokens_to_text(
+    tokenizer: PreTrainedTokenizerBase,
+    tokens: Sequence[str],
+) -> str:
+    """Convert tokenizer tokens back to instruction text with Transformers."""
 
-    if hasattr(tokenizer, "convert_tokens_to_string"):
-        text = tokenizer.convert_tokens_to_string(list(tokens))
-    else:
-        text = " ".join(tokens)
-    return str(text).strip()
+    tokenizer = _require_tokenizer(tokenizer)
+    return str(tokenizer.convert_tokens_to_string(list(tokens))).strip()
 
 
 def _replace_token(
     text: str,
     position: int,
     replacement: str,
-    tokenizer: Any,
+    tokenizer: PreTrainedTokenizerBase,
 ) -> str:
-    """Replace one tokenizer token; an empty replacement deletes it."""
+    """Replace one Transformers tokenizer token; empty text deletes it."""
 
-    tokens = _tokenize(tokenizer, text)
+    tokenizer = _require_tokenizer(tokenizer)
+    tokens = tokenizer.tokenize(text)
     if position < 0 or position >= len(tokens):
         raise IndexError(
             f"COPLE token position {position} is out of range for an instruction "
@@ -212,12 +191,12 @@ class CopleInfluentialTokens(Typed):
     ``evaluate_loss`` is intentionally a callback rather than a dependency on
     a particular predictor/loss implementation.  It may return either:
 
-    - ``Mapping[str, float]`` for all task losses, or
-    - one scalar when the callback accepts ``task_name`` and evaluates one
-      task at a time.
+    - ``Mapping[str, NumericFeedback]`` for all task feedback, or
+    - one ``NumericFeedback`` when the callback accepts ``task_name`` and
+      evaluates one task at a time.
 
-    This makes the class useful independently of the full training loop and
-    keeps LLM calls out of the ranking implementation itself.
+    This makes the class useful independently of the full training loop while
+    preserving metric direction and metadata in the ranking implementation.
     """
 
     _heaps: Dict[str, List[Tuple[float, int]]] = PrivateAttr(default_factory=dict)
@@ -266,25 +245,17 @@ class CopleInfluentialTokens(Typed):
         return result
 
     @staticmethod
-    def _coerce_loss(value: Any, *, task_name: str) -> float:
-        """Convert a callback result into a scalar loss."""
+    def _coerce_loss(value: NumericFeedback, *, task_name: str) -> float:
+        """Convert numeric feedback into a lower-is-better scalar loss."""
 
-        if isinstance(value, NumericFeedback):
-            # NumericFeedback is normally a score, so orient it as a loss.
-            result = -float(value.normalized_score)
-        elif hasattr(value, "loss"):
-            result = float(value.loss)
-        elif hasattr(value, "normalized_score"):
-            result = -float(value.normalized_score)
-        else:
-            try:
-                result = float(value)
-            except (TypeError, ValueError) as exc:
-                raise ValueError(
-                    f"CopleInfluentialTokens evaluator returned an invalid loss "
-                    f"for task {task_name!r}: {value!r}."
-                ) from exc
+        if not isinstance(value, NumericFeedback):
+            raise TypeError(
+                "CopleInfluentialTokens evaluator must return NumericFeedback "
+                f"for task {task_name!r}; got {type(value).__name__}."
+            )
 
+        # NumericFeedback is normally a score, so orient it as a loss.
+        result = -float(value.normalized_score)
         if not math.isfinite(result):
             raise ValueError(
                 f"CopleInfluentialTokens evaluator returned a non-finite loss "
@@ -300,9 +271,9 @@ class CopleInfluentialTokens(Typed):
         tasks: Sequence[Task],
         evaluate_loss: Callable[..., Any],
     ) -> Dict[str, float]:
-        """Evaluate a prompt, accepting both supported callback shapes."""
+        """Evaluate a prompt using callbacks that return NumericFeedback."""
 
-        # Prefer one callback invocation that returns all task losses.  This
+        # Prefer one callback invocation that returns all task feedback.  This
         # is important for COPLE because one forward pass can score all tasks.
         all_result: Any = None
         all_result_available = False
@@ -331,14 +302,7 @@ class CopleInfluentialTokens(Typed):
             task_name = tasks[0].task_name
             return {task_name: cls._coerce_loss(all_result, task_name=task_name)}
 
-        if all_result_available and all_result is not None:
-            # A scalar aggregate is a valid fallback for a single-task
-            # callback.  For multiple tasks, asking for task-specific values
-            # is safer than silently assigning the aggregate to every task.
-            if not isinstance(all_result, Mapping) and len(tasks) > 1:
-                pass
-
-        losses = {}
+        losses: Dict[str, float] = {}
         for task in tasks:
             try:
                 value = evaluate_loss(prompt, task_name=task.task_name)
@@ -372,17 +336,17 @@ class CopleInfluentialTokens(Typed):
         prompt: PromptTemplate,
         tasks: Sequence[Task],
         evaluate_loss: Callable[..., Any],
-        tokenizer: Any,
+        tokenizer: PreTrainedTokenizerBase,
     ) -> Dict[str, List[int]]:
         """Rank all instruction tokenizer-token positions by deletion influence.
 
         Args:
             prompt: Initial prompt whose per-task instructions are analyzed.
             tasks: Tasks whose instructions should be ranked.
-            evaluate_loss: Callback returning per-task proxy losses.
-            tokenizer: Tokenizer used to define positions and reconstruct
-                instructions.  Whitespace splitting is deliberately not a
-                fallback because COPLE operates on model tokenizer tokens.
+            evaluate_loss: Callback returning per-task NumericFeedback.
+            tokenizer: Transformers tokenizer used to define positions and
+                reconstruct instructions.  COPLE operates on model tokenizer
+                tokens and does not provide a non-Transformers fallback.
 
         Returns:
             ``Dict[str, List[int]]`` with zero-based positions in decreasing
@@ -403,9 +367,10 @@ class CopleInfluentialTokens(Typed):
 
         heaps: Dict[str, List[Tuple[float, int]]] = {}
         influences: Dict[str, Dict[int, float]] = {}
+        tokenizer = _require_tokenizer(tokenizer)
         for task in task_list:
             instruction = prompt.instruction[task.task_name]
-            tokens = _tokenize(tokenizer, instruction)
+            tokens = tokenizer.tokenize(instruction)
             task_heap: List[Tuple[float, int]] = []
             task_influences: Dict[int, float] = {}
 
@@ -446,16 +411,10 @@ class CopleInfluentialTokens(Typed):
         self._influences = influences
         return self.influential_tokens
 
-    # Friendly aliases for callers that use component-style terminology.
-    rank = find_influential_tokens
-    compute = find_influential_tokens
-
 
 # ---------------------------------------------------------------------------
 # Candidate generation and combinatorial sampling
 # ---------------------------------------------------------------------------
-
-
 class CopleOptimizer(PromptOptimizer):
     """Generate constrained lexical substitutions for COPLE.
 
@@ -488,29 +447,27 @@ class CopleOptimizer(PromptOptimizer):
     candidate_generator: Any = None
     embedding_fn: Any = None
 
-    _tokenizer: Any = PrivateAttr(default=None)
+    _tokenizer: Optional[PreTrainedTokenizerBase] = PrivateAttr(default=None)
     _mlm_model: Any = PrivateAttr(default=None)
     _loaded_mlm_name: Optional[str] = PrivateAttr(default=None)
 
-    def set_tokenizer(self, tokenizer: Any) -> None:
-        """Set the tokenizer used for token positions and reconstruction.
+    def set_tokenizer(self, tokenizer: PreTrainedTokenizerBase) -> None:
+        """Set the Transformers tokenizer used throughout COPLE."""
 
-        This is primarily useful for unit tests or applications that already
-        own a tokenizer.  The same tokenizer must be used for influence
-        analysis and candidate prompt construction.
-        """
-
-        if tokenizer is None:
-            raise ValueError("CopleOptimizer.set_tokenizer requires a tokenizer.")
+        tokenizer = _require_tokenizer(tokenizer)
         # Typed instances are frozen, but this is an internal lazy resource,
         # just like ``_mlm_model``.
         object.__setattr__(self, "_tokenizer", tokenizer)
 
-    def _resolve_tokenizer(self, *, model_name: Optional[str] = None) -> Any:
-        """Return the injected tokenizer or lazily load the MLM tokenizer."""
+    def _resolve_tokenizer(
+        self,
+        *,
+        model_name: Optional[str] = None,
+    ) -> PreTrainedTokenizerBase:
+        """Return the injected or lazily loaded Transformers tokenizer."""
 
         if self._tokenizer is not None:
-            return self._tokenizer
+            return _require_tokenizer(self._tokenizer)
         tokenizer, model = self._load_mlm(model_name=model_name)
         del model
         return tokenizer
@@ -526,7 +483,7 @@ class CopleOptimizer(PromptOptimizer):
         return cleaned
 
     def _load_mlm(self, *, model_name: Optional[str] = None) -> Tuple[Any, Any]:
-        """Lazy-load the tokenizer and masked language model."""
+        """Lazy-load the AutoTokenizer and masked language model."""
 
         resolved_name = model_name or self.mlm_model_name
         if (
@@ -534,13 +491,14 @@ class CopleOptimizer(PromptOptimizer):
             and self._mlm_model is not None
             and self._loaded_mlm_name == resolved_name
         ):
-            return self._tokenizer, self._mlm_model
-
-        with optional_dependency("transformers", error="raise"):
-            from transformers import AutoModelForMaskedLM, AutoTokenizer
+            return _require_tokenizer(self._tokenizer), self._mlm_model
 
         try:
-            tokenizer = AutoTokenizer.from_pretrained(resolved_name)
+            tokenizer = (
+                self._tokenizer
+                if self._tokenizer is not None
+                else AutoTokenizer.from_pretrained(resolved_name)
+            )
             model = AutoModelForMaskedLM.from_pretrained(resolved_name)
             model.eval()
         except Exception as exc:
@@ -549,10 +507,10 @@ class CopleOptimizer(PromptOptimizer):
                 f"{resolved_name!r}: {format_exception_msg(exc)}"
             ) from exc
 
-        self._tokenizer = tokenizer
+        self._tokenizer = _require_tokenizer(tokenizer)
         self._mlm_model = model
         self._loaded_mlm_name = resolved_name
-        return tokenizer, model
+        return self._tokenizer, model
 
     def _model_candidates(
         self,
@@ -564,8 +522,8 @@ class CopleOptimizer(PromptOptimizer):
         """Return top MLM predictions as ``(replacement, distance)`` pairs."""
 
         tokenizer, model = self._load_mlm(model_name=model_name)
-        mask_token = getattr(tokenizer, "mask_token", None)
-        mask_token_id = getattr(tokenizer, "mask_token_id", None)
+        mask_token = tokenizer.mask_token
+        mask_token_id = tokenizer.mask_token_id
         if mask_token is None or mask_token_id is None:
             raise ValueError(
                 "CopleOptimizer requires a masked language model tokenizer "
@@ -821,7 +779,7 @@ class CopleOptimizer(PromptOptimizer):
             task_name = task.task_name
             instruction = resolved_prompt.instruction[task_name]
             position = position_map[task_name]
-            tokens = _tokenize(tokenizer, instruction)
+            tokens = tokenizer.tokenize(instruction)
             if position is None:
                 result[task_name] = [instruction]
                 continue
@@ -832,8 +790,14 @@ class CopleOptimizer(PromptOptimizer):
                 )
 
             original_word = tokens[position]
+            mask_token = tokenizer.mask_token
+            if mask_token is None:
+                raise ValueError(
+                    "CopleOptimizer requires a Transformers tokenizer with "
+                    "mask_token for candidate generation."
+                )
             masked_tokens = list(tokens)
-            masked_tokens[position] = getattr(tokenizer, "mask_token", "<COPLE_MASK>")
+            masked_tokens[position] = mask_token
             masked_instruction = _tokens_to_text(tokenizer, masked_tokens)
 
             if candidate_words is not None and task_name in candidate_words:
@@ -977,7 +941,7 @@ class CopleOptimizer(PromptOptimizer):
         current_prompt: PromptTemplate,
         token_positions: Mapping[str, Optional[int]],
         replacements: Mapping[str, str],
-        tokenizer: Any,
+        tokenizer: PreTrainedTokenizerBase,
     ) -> PromptTemplate:
         """Apply one joint replacement mapping to a prompt."""
 
@@ -1213,7 +1177,7 @@ class COPLE(PromptAlgorithm):
 
     # Optional injection seams forwarded to CopleOptimizer.  The tokenizer is
     # shared by influence ranking, candidate generation, and prompt rebuilding.
-    tokenizer: Any = None
+    tokenizer: Optional[PreTrainedTokenizerBase] = None
     candidate_generator: Any = None
     embedding_fn: Any = None
 
@@ -1233,7 +1197,7 @@ class COPLE(PromptAlgorithm):
     _influential_tokens: Dict[str, List[int]] = PrivateAttr(default_factory=dict)
     _influence_analyzer: Optional[CopleInfluentialTokens] = PrivateAttr(default=None)
     _candidate_optimizer: Optional[CopleOptimizer] = PrivateAttr(default=None)
-    _tokenizer: Any = PrivateAttr(default=None)
+    _tokenizer: Optional[PreTrainedTokenizerBase] = PrivateAttr(default=None)
     _last_candidate_pool_size: Optional[int] = PrivateAttr(default=None)
     _proxy_batch: Optional[Batch] = PrivateAttr(default=None)
     _current_proxy_loss: Optional[float] = PrivateAttr(default=None)
@@ -1542,14 +1506,9 @@ class COPLE(PromptAlgorithm):
 
         for task in self.tasks:
             task_name = task.task_name
-            old_tokens = _tokenize(
-                self._tokenizer,
-                old_prompt.instruction[task_name],
-            )
-            new_tokens = _tokenize(
-                self._tokenizer,
-                new_prompt.instruction[task_name],
-            )
+            tokenizer = _require_tokenizer(self._tokenizer)
+            old_tokens = tokenizer.tokenize(old_prompt.instruction[task_name])
+            new_tokens = tokenizer.tokenize(new_prompt.instruction[task_name])
             old_to_new: Dict[int, Optional[int]] = {}
             matcher = SequenceMatcher(
                 a=old_tokens,
@@ -1720,12 +1679,33 @@ class COPLE(PromptAlgorithm):
             for task, task_feedbacks in feedbacks.items()
         }
 
+    def _proxy_feedback_by_task(
+        self,
+        *,
+        prompt: PromptTemplate,
+        step: int,
+    ) -> Dict[str, NumericFeedback]:
+        """Evaluate one proxy prompt and retain its numeric feedback objects."""
+
+        scores = self._evaluate_proxy_prompt(prompt=prompt, step=step)
+        result: Dict[str, NumericFeedback] = {}
+        for task in self.tasks:
+            feedbacks = scores.get(task, [])
+            if len(feedbacks) != 1:
+                raise ValueError(
+                    "COPLE influence evaluation requires exactly one "
+                    f"NumericFeedback for task {task.task_name!r}; got "
+                    f"{len(feedbacks)}."
+                )
+            result[task.task_name] = feedbacks[0]
+        return result
+
     def _proxy_loss_callback(
         self,
         *,
-        cache: Dict[str, Dict[str, float]],
+        cache: Dict[str, Dict[str, NumericFeedback]],
     ) -> Callable[..., Any]:
-        """Build the callback consumed by CopleInfluentialTokens."""
+        """Build a NumericFeedback callback for CopleInfluentialTokens."""
 
         def evaluate_loss(
             prompt: PromptTemplate,
@@ -1733,7 +1713,7 @@ class COPLE(PromptAlgorithm):
         ) -> Any:
             key = prompt.render_instructions()
             if key not in cache:
-                cache[key] = self._proxy_loss_by_task(prompt=prompt, step=0)
+                cache[key] = self._proxy_feedback_by_task(prompt=prompt, step=0)
             if task_name is None:
                 return cache[key]
             return cache[key][task_name]
@@ -1763,7 +1743,7 @@ class COPLE(PromptAlgorithm):
             raise ValueError("COPLE requires at least one proxy training sample.")
         self._proxy_batch = Batch(step=0, samples=proxy_samples)
 
-        cache: Dict[str, Dict[str, float]] = {}
+        cache: Dict[str, Dict[str, NumericFeedback]] = {}
         analyzer = CopleInfluentialTokens()
         self._influence_analyzer = analyzer
         optimizer = CopleOptimizer(
@@ -1793,7 +1773,7 @@ class COPLE(PromptAlgorithm):
             task.task_name: {
                 position: position
                 for position in range(
-                    len(_tokenize(tokenizer, initial_prompt.instruction[task.task_name]))
+                    len(tokenizer.tokenize(initial_prompt.instruction[task.task_name]))
                 )
             }
             for task in self.tasks
@@ -1970,7 +1950,7 @@ class COPLE(PromptAlgorithm):
         *,
         current_prompt: PromptTemplate,
         iteration: int,
-        tokenizer: Any,
+        tokenizer: PreTrainedTokenizerBase,
     ) -> Dict[str, Optional[int]]:
         """Map each initial ranked coordinate to its current token position."""
 
@@ -1986,8 +1966,8 @@ class COPLE(PromptAlgorithm):
             current_position = self._coordinate_positions.get(task.task_name, {}).get(
                 initial_position
             )
-            instruction_tokens = _tokenize(
-                tokenizer, current_prompt.instruction[task.task_name]
+            instruction_tokens = tokenizer.tokenize(
+                current_prompt.instruction[task.task_name]
             )
             if current_position is None or current_position >= len(instruction_tokens):
                 positions[task.task_name] = None

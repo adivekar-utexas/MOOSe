@@ -2,26 +2,65 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from pathlib import Path
+from typing import Dict, List
 
 import numpy as np
 import pytest
+from transformers import AutoTokenizer, PreTrainedTokenizerBase
 
 from prompt_moo.algorithm import COPLE, CopleInfluentialTokens, CopleOptimizer
-from prompt_moo.data_structures import Task
+from prompt_moo.data_structures import NumericFeedback, Task
+from prompt_moo.metrics import MAE
 from prompt_moo.prompt_template import PromptTemplate
 
 
-class DummyTokenizer:
-    """Small tokenizer with explicit subword-token behavior for unit tests."""
+@pytest.fixture
+def tokenizer(tmp_path: Path) -> PreTrainedTokenizerBase:
+    """Create a deterministic local tokenizer through AutoTokenizer."""
 
-    mask_token = "[MASK]"
+    (tmp_path / "vocab.txt").write_text(
+        "\n".join(
+            [
+                "[PAD]",
+                "[UNK]",
+                "[CLS]",
+                "[SEP]",
+                "[MASK]",
+                "alpha",
+                "beta",
+                "gamma",
+                "one",
+                "two",
+                "three",
+                "near",
+                "boundary",
+                "far",
+                "better",
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "config.json").write_text(
+        '{"model_type":"bert"}',
+        encoding="utf-8",
+    )
+    (tmp_path / "tokenizer_config.json").write_text(
+        '{"tokenizer_class":"BertTokenizer","do_lower_case":true}',
+        encoding="utf-8",
+    )
+    return AutoTokenizer.from_pretrained(str(tmp_path), use_fast=False)
 
-    def tokenize(self, text: str) -> List[str]:
-        return text.split("|") if text else []
 
-    def convert_tokens_to_string(self, tokens: List[str]) -> str:
-        return "|".join(tokens)
+def _numeric_feedback(task_name: str, value: float) -> NumericFeedback:
+    """Represent a lower-is-better proxy value as NumericFeedback."""
+
+    return NumericFeedback(
+        task_name=task_name,
+        metric=MAE(value=value),
+        aggregated_from_samples=[],
+    )
 
 
 def _tasks() -> List[Task]:
@@ -29,13 +68,13 @@ def _tasks() -> List[Task]:
         Task(
             task_name="task_a",
             task_description="Task A",
-            task_instruction="alpha|beta|gamma",
+            task_instruction="alpha beta gamma",
             gt_col="task_a",
         ),
         Task(
             task_name="task_b",
             task_description="Task B",
-            task_instruction="one|two|three",
+            task_instruction="one two three",
             gt_col="task_b",
         ),
     ]
@@ -50,19 +89,34 @@ def _prompt() -> PromptTemplate:
     )
 
 
-def test_influential_tokens_keep_separate_heaps_and_positions() -> None:
-    tokenizer = DummyTokenizer()
+def test_influential_tokens_keep_separate_heaps_and_positions(
+    tokenizer: PreTrainedTokenizerBase,
+) -> None:
     prompt = _prompt()
 
-    def evaluate_loss(candidate: PromptTemplate) -> Dict[str, float]:
+    def evaluate_loss(candidate: PromptTemplate) -> Dict[str, NumericFeedback]:
         # The value changes by a known amount when each token is deleted.
         instruction_a = candidate.instruction["task_a"]
         instruction_b = candidate.instruction["task_b"]
         return {
-            "task_a": {"alpha|beta|gamma": 10.0, "beta|gamma": 7.0,
-                       "alpha|gamma": 2.0, "alpha|beta": 8.0}[instruction_a],
-            "task_b": {"one|two|three": 20.0, "two|three": 19.0,
-                       "one|three": 15.0, "one|two": 17.0}[instruction_b],
+            "task_a": _numeric_feedback(
+                "task_a",
+                {
+                    "alpha beta gamma": 10.0,
+                    "beta gamma": 7.0,
+                    "alpha gamma": 2.0,
+                    "alpha beta": 8.0,
+                }[instruction_a],
+            ),
+            "task_b": _numeric_feedback(
+                "task_b",
+                {
+                    "one two three": 20.0,
+                    "two three": 19.0,
+                    "one three": 15.0,
+                    "one two": 17.0,
+                }[instruction_b],
+            ),
         }
 
     analyzer = CopleInfluentialTokens()
@@ -83,6 +137,22 @@ def test_influential_tokens_keep_separate_heaps_and_positions() -> None:
         for item in heap
     )
     assert analyzer.heaps["task_a"][0] == (-8.0, 1)
+    assert not hasattr(analyzer, "rank")
+    assert not hasattr(analyzer, "compute")
+
+
+def test_coerce_loss_requires_numeric_feedback() -> None:
+    feedback = _numeric_feedback("task_a", 2.5)
+    assert CopleInfluentialTokens._coerce_loss(feedback, task_name="task_a") == -2.5
+
+    with pytest.raises(TypeError, match="NumericFeedback"):
+        CopleInfluentialTokens._coerce_loss(2.5, task_name="task_a")  # type: ignore[arg-type]
+
+
+def test_optimizer_requires_transformers_tokenizer() -> None:
+    optimizer = CopleOptimizer()
+    with pytest.raises(TypeError, match="Transformers tokenizer"):
+        optimizer.set_tokenizer(object())  # type: ignore[arg-type]
 
 
 def test_numpy_l2_distance_is_used() -> None:
@@ -96,8 +166,9 @@ def test_numpy_l2_distance_is_used() -> None:
     ) == pytest.approx(5.0)
 
 
-def test_candidate_filtering_uses_tokenizer_and_strict_distance_bound() -> None:
-    tokenizer = DummyTokenizer()
+def test_candidate_filtering_uses_tokenizer_and_strict_distance_bound(
+    tokenizer: PreTrainedTokenizerBase,
+) -> None:
     optimizer = CopleOptimizer(
         num_candidates=3,
         max_acceptable_distance=1.0,
@@ -118,7 +189,7 @@ def test_candidate_filtering_uses_tokenizer_and_strict_distance_bound() -> None:
     )
 
     assert candidates["task_a"] == ["beta", "near"]
-    assert candidates["task_b"] == ["one|two|three"]
+    assert candidates["task_b"] == ["one two three"]
 
 
 def test_sample_combinations_are_bounded_and_reproducible() -> None:
