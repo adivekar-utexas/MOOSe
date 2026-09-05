@@ -19,8 +19,9 @@ Two evolutionary strategies are supported:
   1. Select two random prompts *P_r1*, *P_r2*.  Ask the LLM: "What are the
      *different parts* between these two prompts?"  (Analog of *P_r1 − P_r2*.)
   2. Ask the LLM: "Mutate these differences."  (Analog of scaling factor *F*.)
-  3. Select a base prompt *P_base*.  Ask the LLM: "Incorporate these mutated
-     differences into the base prompt."  (Analog of *P_base + v*.)
+  3. Select the fittest prompt as the base *P_base*.  Ask the LLM:
+     "Incorporate these mutated differences into the base prompt."
+     (Analog of *P_base + v*.)
   4. Crossover between the original and generated prompt.
 
   DE uses strict 1-to-1 replacement: offspring replaces parent only if it
@@ -167,11 +168,13 @@ class EvoPromptSampler(Typed):
         self,
         population: List[EvoPromptPopulationMember],
     ) -> DETriplet:
-        """Sample three distinct members for a DE mutation step.
+        """Sample a DE triplet for a mutation step.
 
-        Draws three unique indices uniformly at random, then assigns the
-        first as *base* (``P_base``), the second as ``P_r1``, and the third
-        as ``P_r2``.
+        The *base* (``P_base``) is always the fittest member of the
+        population, so the mutated differences are always incorporated
+        into the best prompt found so far.  The two donors ``P_r1`` and
+        ``P_r2`` are drawn uniformly at random from the remaining members,
+        matching the standard DE formula.
 
         Args:
             population: Current population to sample from.
@@ -189,14 +192,20 @@ class EvoPromptSampler(Typed):
                 f"population members, got {len(population)}."
             )
 
-        indices: List[int] = _random.sample(range(len(population)), 3)
+        base_idx: int = max(
+            range(len(population)),
+            key=lambda i: population[i].fitness_score,
+        )
+        donor_indices: List[int] = self._uniform_random_indices(
+            population, 2, exclude=base_idx,
+        )
         return DETriplet(
-            base_idx=indices[0],
-            r1_idx=indices[1],
-            r2_idx=indices[2],
-            base=population[indices[0]],
-            r1=population[indices[1]],
-            r2=population[indices[2]],
+            base_idx=base_idx,
+            r1_idx=donor_indices[0],
+            r2_idx=donor_indices[1],
+            base=population[base_idx],
+            r1=population[donor_indices[0]],
+            r2=population[donor_indices[1]],
         )
 
     # ------------------------------------------------------------------
@@ -1930,7 +1939,8 @@ class EvoPrompt(PromptAlgorithm):
     ]:
         """DE optimization: extract differences → mutate → incorporate.
 
-        1. Sample a DE triplet (P_base, P_r1, P_r2).
+        1. Sample a DE triplet — base = fittest member, donors P_r1/P_r2
+           drawn uniformly at random from the rest of the population.
         2. Extract differences between P_r1 and P_r2 (step 1).
         3. Mutate the differences (step 2).
         4. Incorporate mutated differences into P_base (step 3).

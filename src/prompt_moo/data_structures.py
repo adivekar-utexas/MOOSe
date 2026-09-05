@@ -167,9 +167,8 @@ class DETriplet(Typed):
     In the standard DE formula ``v = P_base + F·(P_r1 − P_r2)``,
     the three roles are:
 
-    - **base** (``P_base``): the target vector that will be replaced if the
-      trial vector scores higher.  The LLM incorporates the mutated
-      differences into this prompt.
+    - **base** (``P_base``): the fittest member of the population, into
+      which the LLM incorporates the mutated differences.
     - **r1** (``P_r1``): first random donor used to compute the difference.
     - **r2** (``P_r2``): second random donor used to compute the difference.
 
