@@ -6,7 +6,7 @@ splits, then launches one COPLE job per run with the initial per-task
 instruction ``Rate <task_name> from one to five.``
 
 COPLE does not use gradient/optimizer/loss LLMs. It:
-  1. ranks instruction token positions by deletion influence on a fixed proxy
+  1. ranks instruction word positions by deletion influence on a fixed proxy
      batch sampled from the training split;
   2. proposes lexical substitutions with a masked language model
      (``mlm_model_name``, default roberta-base);

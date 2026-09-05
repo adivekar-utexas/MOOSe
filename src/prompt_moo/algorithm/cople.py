@@ -19,12 +19,14 @@ three pieces of the implementation:
     second uses the next word, and so on.  Only the best sampled joint
     substitution is accepted when it strictly improves proxy loss.
 
-COPLE uses Transformers tokenizers exclusively.  Tokenization and text
-reconstruction are performed by the same ``AutoTokenizer`` instance that is
-used by the masked-language model.  The masked-language model and embedding
-function remain lazy and injectable; a normal run uses ``roberta-base``, while
-applications can provide ``candidate_generator`` and ``embedding_fn``
-callbacks without changing the tokenizer requirement.
+COPLE operates on whole words instead of tokenizer subword units.  Word spans
+are extracted with a character-level pattern, so masking, deletion, and
+substitution change exactly the target word while every other whitespace,
+punctuation, and symbol in the instruction stays untouched.  The
+masked-language model and embedding function remain lazy and injectable; a
+normal run uses ``roberta-base``, while applications can provide
+``candidate_generator`` and ``embedding_fn`` callbacks.  A Transformers
+tokenizer is still required to encode masked instructions for the MLM.
 """
 
 from __future__ import annotations
@@ -34,6 +36,7 @@ import json
 import math
 import os
 import random
+import re
 from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime
 from difflib import SequenceMatcher
@@ -80,41 +83,46 @@ def _require_tokenizer(tokenizer: Any) -> PreTrainedTokenizerBase:
     return tokenizer
 
 
-def _tokens_to_text(
-    tokenizer: PreTrainedTokenizerBase,
-    tokens: Sequence[str],
-) -> str:
-    """Convert tokenizer tokens back to instruction text with Transformers."""
-
-    tokenizer = _require_tokenizer(tokenizer)
-    return str(tokenizer.convert_tokens_to_string(list(tokens))).strip()
+# Whole words are maximal runs of Unicode letters or digits.  Punctuation,
+# symbols, and whitespace are deliberately excluded from word spans so that
+# masking or replacing a span never touches surrounding characters.
+_WORD_SPAN_PATTERN = re.compile(r"[^\W_]+", re.UNICODE)
 
 
-def _replace_token(
+def _word_spans(text: str) -> List[Tuple[int, int]]:
+    """Return zero-based ``(start, end)`` character spans of whole words.
+
+    A word is a maximal run of Unicode letters or digits.  Punctuation,
+    symbols, and whitespace belong to no span, so replacing a span leaves
+    every surrounding character untouched.
+    """
+
+    return [
+        (match.start(), match.end())
+        for match in _WORD_SPAN_PATTERN.finditer(text)
+    ]
+
+
+def _replace_word(
     text: str,
     position: int,
     replacement: str,
-    tokenizer: PreTrainedTokenizerBase,
+    spans: Sequence[Tuple[int, int]],
 ) -> str:
-    """Replace one Transformers tokenizer token; empty text deletes it."""
+    """Replace one whole word span; an empty replacement deletes the word.
 
-    tokenizer = _require_tokenizer(tokenizer)
-    tokens = tokenizer.tokenize(text)
-    if position < 0 or position >= len(tokens):
+    ``position`` is a zero-based index into ``spans``.  The replacement text
+    is spliced between the unchanged characters before and after the span,
+    so whitespace and punctuation are always preserved exactly.
+    """
+
+    if position < 0 or position >= len(spans):
         raise IndexError(
-            f"COPLE token position {position} is out of range for an instruction "
-            f"with {len(tokens)} token(s)."
+            f"COPLE word position {position} is out of range for an "
+            f"instruction with {len(spans)} word(s)."
         )
-
-    if replacement == "":
-        del tokens[position]
-    else:
-        # ``replacement`` is a vocabulary-token string returned by the MLM or
-        # supplied by a custom provider.  Do not re-tokenize it: doing so can
-        # change one subword token into several tokens and invalidate the
-        # selected position.
-        tokens[position] = replacement
-    return _tokens_to_text(tokenizer, tokens)
+    start, end = spans[position]
+    return text[:start] + replacement + text[end:]
 
 
 def _prompt_with_instructions(
@@ -339,19 +347,19 @@ class CopleInfluentialTokens(Typed):
         evaluate_loss: Callable[..., Any],
         tokenizer: PreTrainedTokenizerBase,
     ) -> Dict[str, List[int]]:
-        """Rank all instruction tokenizer-token positions by deletion influence.
+        """Rank all instruction word positions by deletion influence.
 
         Args:
             prompt: Initial prompt whose per-task instructions are analyzed.
             tasks: Tasks whose instructions should be ranked.
             evaluate_loss: Callback returning per-task NumericFeedback.
-            tokenizer: Transformers tokenizer used to define positions and
-                reconstruct instructions.  COPLE operates on model tokenizer
-                tokens and does not provide a non-Transformers fallback.
+            tokenizer: Transformers tokenizer retained for COPLE's MLM
+                pipeline.  Word positions are character spans, so this method
+                only validates the tokenizer and never tokenizes text.
 
         Returns:
-            ``Dict[str, List[int]]`` with zero-based positions in decreasing
-            influence order.
+            ``Dict[str, List[int]]`` with zero-based word positions in
+            decreasing influence order.
         """
 
         task_list = list(tasks)
@@ -368,17 +376,17 @@ class CopleInfluentialTokens(Typed):
 
         heaps: Dict[str, List[Tuple[float, int]]] = {}
         influences: Dict[str, Dict[int, float]] = {}
-        tokenizer = _require_tokenizer(tokenizer)
+        _require_tokenizer(tokenizer)
         for task in task_list:
             instruction = prompt.instruction[task.task_name]
-            tokens = tokenizer.tokenize(instruction)
+            spans = _word_spans(instruction)
             task_heap: List[Tuple[float, int]] = []
             task_influences: Dict[int, float] = {}
 
-            for position in range(len(tokens)):
-                masked_tokens = list(tokens)
-                del masked_tokens[position]
-                masked_instruction = _tokens_to_text(tokenizer, masked_tokens)
+            for position in range(len(spans)):
+                masked_instruction = _replace_word(
+                    instruction, position, "", spans
+                )
                 masked_instructions = dict(prompt.instruction)
                 masked_instructions[task.task_name] = masked_instruction
                 masked_prompt = _prompt_with_instructions(
@@ -559,8 +567,14 @@ class CopleOptimizer(PromptOptimizer):
             token = tokenizer.convert_ids_to_tokens(int(token_id))
             if isinstance(token, list):
                 token = token[0]
-            candidate = self._clean_mlm_token(str(token))
-            if candidate != "":
+            raw_token = str(token)
+            # COPLE replaces one complete word with one MLM prediction.
+            # Subword continuations (``##...``) and punctuation-only tokens
+            # cannot stand in for a whole word, so they are skipped.
+            if raw_token.startswith("##"):
+                continue
+            candidate = self._clean_mlm_token(raw_token)
+            if candidate != "" and _WORD_SPAN_PATTERN.fullmatch(candidate):
                 candidates.append((candidate, None))
         return candidates
 
@@ -717,6 +731,11 @@ class CopleOptimizer(PromptOptimizer):
     ) -> Dict[str, List[str]]:
         """Generate filtered replacement words for the selected position.
 
+        Positions index the whole words extracted from each instruction;
+        punctuation, symbols, and whitespace are never targeted.  The word's
+        character span is masked with the MLM mask token and its replacement
+        is spliced back over the same span.
+
         ``token_positions`` is preferred when the caller has already selected
         a position.  Otherwise the position is read from
         ``influential_tokens[task_name][iteration]``.  ``step`` is accepted as
@@ -784,26 +803,29 @@ class CopleOptimizer(PromptOptimizer):
             task_name = task.task_name
             instruction = resolved_prompt.instruction[task_name]
             position = position_map[task_name]
-            tokens = tokenizer.tokenize(instruction)
+            spans = _word_spans(instruction)
             if position is None:
                 result[task_name] = [instruction]
                 continue
-            if position < 0 or position >= len(tokens):
+            if position < 0 or position >= len(spans):
                 raise IndexError(
                     f"CopleOptimizer position {position} is out of range for task "
-                    f"{task_name!r}, whose instruction has {len(tokens)} token(s)."
+                    f"{task_name!r}, whose instruction has {len(spans)} word(s)."
                 )
 
-            original_word = tokens[position]
+            word_start, word_end = spans[position]
+            original_word = instruction[word_start:word_end]
             mask_token = tokenizer.mask_token
             if mask_token is None:
                 raise ValueError(
                     "CopleOptimizer requires a Transformers tokenizer with "
                     "mask_token for candidate generation."
                 )
-            masked_tokens = list(tokens)
-            masked_tokens[position] = mask_token
-            masked_instruction = _tokens_to_text(tokenizer, masked_tokens)
+            # Mask exactly the character span of the target word.  All other
+            # whitespace, punctuation, and symbols stay untouched.
+            masked_instruction = (
+                instruction[:word_start] + mask_token + instruction[word_end:]
+            )
 
             if candidate_words is not None and task_name in candidate_words:
                 raw_candidates = self._normalise_provider_output(
@@ -948,8 +970,9 @@ class CopleOptimizer(PromptOptimizer):
         replacements: Mapping[str, str],
         tokenizer: PreTrainedTokenizerBase,
     ) -> PromptTemplate:
-        """Apply one joint replacement mapping to a prompt."""
+        """Apply one joint whole-word replacement mapping to a prompt."""
 
+        _require_tokenizer(tokenizer)
         instructions = dict(current_prompt.instruction)
         for task_name, position in token_positions.items():
             if position is None:
@@ -962,11 +985,11 @@ class CopleOptimizer(PromptOptimizer):
                 raise KeyError(
                     f"CopleOptimizer replacement mapping is missing task {task_name!r}."
                 )
-            instructions[task_name] = _replace_token(
+            instructions[task_name] = _replace_word(
                 instructions[task_name],
                 position,
                 replacements[task_name],
-                tokenizer,
+                _word_spans(instructions[task_name]),
             )
         return _prompt_with_instructions(current_prompt, instructions)
 
@@ -1203,8 +1226,8 @@ class COPLE(PromptAlgorithm):
 
     # Example after influence analysis:
     #   _influential_tokens = {"task_a": [3, 0, 2, 1], "task_b": [1, 2, 0]}
-    # Each list contains tokenizer-token positions, independently ranked for
-    # that task.  It is not a list of token strings.
+    # Each list contains whole-word positions, independently ranked for
+    # that task.  It is not a list of word strings.
     _influential_tokens: Dict[str, List[int]] = PrivateAttr(default_factory=dict)
     _influence_analyzer: Optional[CopleInfluentialTokens] = PrivateAttr(default=None)
     _candidate_optimizer: Optional[CopleOptimizer] = PrivateAttr(default=None)
@@ -1557,22 +1580,17 @@ class COPLE(PromptAlgorithm):
         prompt: PromptTemplate,
         task_name: str,
     ) -> List[str]:
-        """Tokenize one instruction for candidate logging.
+        """Return the whole words of one instruction for candidate logging.
 
-        Prefers the COPLE Transformers tokenizer (matching the positions used
-        for candidate generation) and falls back to whitespace splitting so
-        step logging stays available even when no tokenizer is configured.
+        Positions used for candidate generation index these exact words, so
+        the logged ``current_token`` is always the complete word being
+        substituted rather than a tokenizer subword unit.
         """
 
-        tokenizer = self._tokenizer
-        if tokenizer is not None:
-            try:
-                return list(_require_tokenizer(tokenizer).tokenize(
-                    prompt.instruction[task_name]
-                ))
-            except TypeError:
-                pass
-        return prompt.instruction[task_name].split()
+        instruction = prompt.instruction[task_name]
+        return [
+            instruction[start:end] for start, end in _word_spans(instruction)
+        ]
 
     def _record_candidate_data(
         self,
@@ -1594,10 +1612,11 @@ class COPLE(PromptAlgorithm):
 
         - ``current_instructions``: per-task instruction JSON of the incumbent.
         - ``candidate_tokens_per_task``: JSON dict per task with
-          ``current_token`` (the token string being substituted), its
-          ``current_token_position`` (index in the incumbent instruction's
-          tokenization), and the ``candidates`` list of lexical alternatives
-          generated for this step (``num_model_candidates`` budget each).
+          ``current_token`` (the complete word being substituted), its
+          ``current_token_position`` (zero-based whole-word index in the
+          incumbent instruction), and the ``candidates`` list of lexical
+          alternatives generated for this step (``num_model_candidates``
+          budget each).
         - ``evaluated_candidates``: JSON list of the per-task instruction
           dicts of every sampled joint combination evaluated on the proxy batch.
         - ``current_prompt``: fully rendered incumbent instructions.
@@ -1717,7 +1736,7 @@ class COPLE(PromptAlgorithm):
 
 This directory contains one COPLE (Combinatorial Optimization for Prompt
 Lexical Enhancement) optimization run. COPLE is a black-box lexical prompt
-search: it ranks instruction tokens by deletion influence on a fixed proxy
+search: it ranks instruction words by deletion influence on a fixed proxy
 batch sampled from the training split, proposes per-task word substitutions
 with a masked language model (MLM), samples a bounded number of joint
 combinations from the Cartesian pool, and accepts the lowest-loss sampled
@@ -1744,7 +1763,7 @@ columns:
 | --- | --- | --- |
 | `step` | int | Optimization step; 0 = baseline (initial prompt). |
 | `current_instructions` | JSON dict | `{task_name: instruction}` of the incumbent prompt at the start of the step. |
-| `candidate_tokens_per_task` | JSON dict | Maps `task_name -> {"current_token": <token string being substituted>, "current_token_position": <index of that token in the incumbent instruction's tokenization>, "candidates": [<per-task lexical alternatives>]}`. Empty at step 0. |
+| `candidate_tokens_per_task` | JSON dict | Maps `task_name -> {"current_token": <complete word being substituted>, "current_token_position": <zero-based whole-word index of that word in the incumbent instruction>, "candidates": [<per-task lexical alternatives>]}`. Empty at step 0. |
 | `evaluated_candidates` | JSON list | Per-task instruction dicts of every joint combination evaluated on the proxy batch (at most `num_candidates`, sampled without materializing the full `prod(per-task list lengths)` pool). |
 | `current_prompt` | str | Fully rendered incumbent instructions (skeleton + output format + per-task instructions). |
 | `candidate_performances` | JSON dict | Keyed by the candidate's instruction JSON; maps `task_name -> mean proxy metric value` for that candidate. |
@@ -1763,14 +1782,17 @@ remains schema-simple; parse them with `json.loads`.
   `candidate_tokens_per_task` entry has `current_token`,
   `current_token_position`, and `candidates` as empty, and
   `final_prompt == current_prompt` with `accepted == False`.
-- Steps 1..`num_steps`: at step N, the N-th most influential ranked token
+- Steps 1..`num_steps`: at step N, the N-th most influential ranked word
   position of each task is targeted (the initial ranking is fixed; accepted
-  edits rebase the coordinates onto the updated instruction). The per-task
-  candidate lists define a Cartesian pool of size `prod(len(list))`; at most
-  `num_candidates` joint combinations are sampled and evaluated on the
-  *fixed* proxy batch (same samples across all steps). Acceptance requires
-  the best candidate's mean proxy loss to be strictly smaller than the
-  incumbent's; on rejection the incumbent is kept and `accepted` is `False`.
+  edits rebase the coordinates onto the updated instruction). Word spans are
+  character-based, so masking and substitution change exactly the target
+  word while all other whitespace, punctuation, and symbols stay unchanged.
+  The per-task candidate lists define a Cartesian pool of size
+  `prod(len(list))`; at most `num_candidates` joint combinations are sampled
+  and evaluated on the *fixed* proxy batch (same samples across all steps).
+  Acceptance requires the best candidate's mean proxy loss to be strictly
+  smaller than the incumbent's; on rejection the incumbent is kept and
+  `accepted` is `False`.
 - The proxy batch is logged in `run_logs/` and copied from the training
   split; test-set evaluation files use the test split.
 """
@@ -1792,13 +1814,19 @@ remains schema-simple; parse them with `json.loads`.
 
         for task in self.tasks:
             task_name = task.task_name
-            tokenizer = _require_tokenizer(self._tokenizer)
-            old_tokens = tokenizer.tokenize(old_prompt.instruction[task_name])
-            new_tokens = tokenizer.tokenize(new_prompt.instruction[task_name])
+            _require_tokenizer(self._tokenizer)
+            old_instruction = old_prompt.instruction[task_name]
+            new_instruction = new_prompt.instruction[task_name]
+            old_words = [
+                old_instruction[start:end] for start, end in _word_spans(old_instruction)
+            ]
+            new_words = [
+                new_instruction[start:end] for start, end in _word_spans(new_instruction)
+            ]
             old_to_new: Dict[int, Optional[int]] = {}
             matcher = SequenceMatcher(
-                a=old_tokens,
-                b=new_tokens,
+                a=old_words,
+                b=new_words,
                 autojunk=False,
             )
             for tag, old_start, old_end, new_start, new_end in matcher.get_opcodes():
@@ -2059,7 +2087,7 @@ remains schema-simple; parse them with `json.loads`.
             task.task_name: {
                 position: position
                 for position in range(
-                    len(tokenizer.tokenize(initial_prompt.instruction[task.task_name]))
+                    len(_word_spans(initial_prompt.instruction[task.task_name]))
                 )
             }
             for task in self.tasks
@@ -2263,10 +2291,11 @@ remains schema-simple; parse them with `json.loads`.
         iteration: int,
         tokenizer: PreTrainedTokenizerBase,
     ) -> Dict[str, Optional[int]]:
-        """Map each initial ranked coordinate to its current token position."""
+        """Map each initial ranked coordinate to its current word position."""
 
         if iteration < 0:
             raise ValueError(f"COPLE iteration must be non-negative, got {iteration}.")
+        _require_tokenizer(tokenizer)
         positions: Dict[str, Optional[int]] = {}
         for task in self.tasks:
             ranked = self._influential_tokens.get(task.task_name, [])
@@ -2277,10 +2306,10 @@ remains schema-simple; parse them with `json.loads`.
             current_position = self._coordinate_positions.get(task.task_name, {}).get(
                 initial_position
             )
-            instruction_tokens = tokenizer.tokenize(
-                current_prompt.instruction[task.task_name]
+            word_count = len(
+                _word_spans(current_prompt.instruction[task.task_name])
             )
-            if current_position is None or current_position >= len(instruction_tokens):
+            if current_position is None or current_position >= word_count:
                 positions[task.task_name] = None
             else:
                 positions[task.task_name] = current_position

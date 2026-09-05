@@ -1,4 +1,4 @@
-"""Unit tests for COPLE token ranking, candidate filtering, and sampling."""
+"""Unit tests for COPLE whole-word ranking, candidate filtering, and sampling."""
 
 from __future__ import annotations
 
@@ -95,7 +95,9 @@ def test_influential_tokens_keep_separate_heaps_and_positions(
     prompt = _prompt()
 
     def evaluate_loss(candidate: PromptTemplate) -> Dict[str, NumericFeedback]:
-        # The value changes by a known amount when each token is deleted.
+        # The value changes by a known amount when each whole word is deleted.
+        # Word deletion preserves all whitespace, so the deleted span leaves
+        # its surrounding space characters behind.
         instruction_a = candidate.instruction["task_a"]
         instruction_b = candidate.instruction["task_b"]
         return {
@@ -103,18 +105,18 @@ def test_influential_tokens_keep_separate_heaps_and_positions(
                 "task_a",
                 {
                     "alpha beta gamma": 10.0,
-                    "beta gamma": 7.0,
-                    "alpha gamma": 2.0,
-                    "alpha beta": 8.0,
+                    " beta gamma": 7.0,
+                    "alpha  gamma": 2.0,
+                    "alpha beta ": 8.0,
                 }[instruction_a],
             ),
             "task_b": _numeric_feedback(
                 "task_b",
                 {
                     "one two three": 20.0,
-                    "two three": 19.0,
-                    "one three": 15.0,
-                    "one two": 17.0,
+                    " two three": 19.0,
+                    "one  three": 15.0,
+                    "one two ": 17.0,
                 }[instruction_b],
             ),
         }
@@ -228,3 +230,157 @@ def test_cople_acceptance_compares_best_candidate_to_current_score() -> None:
     assert algo.loss_batch_size == 2
     assert algo.gradient_batch_size == 2
     assert algo.optimizer_llm is None
+
+
+def test_word_spans_exclude_punctuation_and_symbols() -> None:
+    from prompt_moo.algorithm.cople import _word_spans
+
+    text = 'Please identify whether "the" two sentences have the same meaning.'
+    spans = _word_spans(text)
+
+    assert [text[start:end] for start, end in spans] == [
+        "Please",
+        "identify",
+        "whether",
+        "the",
+        "two",
+        "sentences",
+        "have",
+        "the",
+        "same",
+        "meaning",
+    ]
+
+    # Digits count as part of a word; punctuation and quotes never do.
+    numbered_text = "Rate 1-to-5 from one to five."
+    assert [
+        numbered_text[start:end]
+        for start, end in _word_spans(numbered_text)
+    ] == ["Rate", "1", "to", "5", "from", "one", "to", "five"]
+    grouped_text = "1,000 (one)"
+    assert [
+        grouped_text[start:end]
+        for start, end in _word_spans(grouped_text)
+    ] == ["1", "000", "one"]
+    apostrophe_text = "don't"
+    assert [
+        apostrophe_text[start:end]
+        for start, end in _word_spans(apostrophe_text)
+    ] == ["don", "t"]
+
+
+def test_replace_word_preserves_whitespace_and_punctuation() -> None:
+    from prompt_moo.algorithm.cople import _replace_word, _word_spans
+
+    text = "Please identify whether the two sentences have the same meaning."
+    spans = _word_spans(text)
+
+    # Replace the whole word "identify" with "determine".
+    replaced = _replace_word(text, 1, "determine", spans)
+    assert replaced == (
+        "Please determine whether the two sentences have the same meaning."
+    )
+
+    # Deleting a word leaves every surrounding whitespace character in place.
+    deleted = _replace_word(text, 1, "", spans)
+    assert deleted == (
+        "Please  whether the two sentences have the same meaning."
+    )
+
+
+def test_generate_candidates_masks_complete_word_span(
+    tokenizer: PreTrainedTokenizerBase,
+) -> None:
+    prompt = _prompt()
+    punctuation_instructions = {
+        "task_a": 'Please "identify" whether the two sentences match.',
+        "task_b": "Rate from one to five.",
+    }
+    prompt = _prompt_with_instruction_overrides(prompt, punctuation_instructions)
+
+    captured: Dict[str, str] = {}
+
+    def provider(
+        masked_instruction: str,
+        position: int,
+        original_word: str,
+        num_candidates: int,
+        task_name: str,
+    ) -> List[tuple]:
+        captured[task_name] = masked_instruction
+        assert position == 1
+        assert original_word == "identify"
+        assert num_candidates == 3
+        return [("determine", 0.0)]
+
+    optimizer = CopleOptimizer(
+        num_model_candidates=3,
+        max_acceptable_distance=float("inf"),
+        include_original=False,
+        include_deletion=False,
+        candidate_generator=provider,
+    )
+    optimizer.set_tokenizer(tokenizer)
+
+    candidates = optimizer.generate_candidates(
+        current_prompt=prompt,
+        tasks=_tasks(),
+        token_positions={"task_a": 1, "task_b": None},
+    )
+
+    # The mask replaced exactly the word span; quotes, punctuation, and all
+    # other words are untouched.
+    assert captured["task_a"] == f'Please "{tokenizer.mask_token}" whether the two sentences match.'
+    assert candidates["task_a"] == ["determine"]
+    assert candidates["task_b"] == ["Rate from one to five."]
+
+
+def test_build_candidate_prompt_splices_word_spans(
+    tokenizer: PreTrainedTokenizerBase,
+) -> None:
+    prompt = _prompt()
+    prompt = _prompt_with_instruction_overrides(
+        prompt,
+        {
+            "task_a": "Please identify whether the two sentences match.",
+            "task_b": "Rate from one to five.",
+        },
+    )
+
+    new_prompt = CopleOptimizer.build_candidate_prompt(
+        current_prompt=prompt,
+        token_positions={"task_a": 1, "task_b": None},
+        replacements={"task_a": "determine", "task_b": "five"},
+        tokenizer=tokenizer,
+    )
+
+    assert new_prompt.instruction["task_a"] == (
+        "Please determine whether the two sentences match."
+    )
+    assert new_prompt.instruction["task_b"] == "Rate from one to five."
+
+
+def _prompt_with_instruction_overrides(
+    prompt: PromptTemplate,
+    overrides: Dict[str, str],
+) -> PromptTemplate:
+    """Copy a prompt while replacing its per-task instructions."""
+
+    instructions = dict(prompt.instruction)
+    instructions.update(overrides)
+    return PromptTemplate(
+        skeleton=prompt.skeleton,
+        tasks=[
+            Task(
+                task_name=task.task_name,
+                task_description=task.task_description,
+                task_instruction=instructions[task.task_name],
+                gt_col=task.gt_col,
+            )
+            for task in prompt.tasks
+        ],
+        instruction=instructions,
+        input_col_labels=prompt.input_col_labels,
+        task_output_formats=prompt.task_output_formats,
+        task_output_mappings=prompt.task_output_mappings,
+    )
