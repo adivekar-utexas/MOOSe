@@ -15,9 +15,9 @@ three pieces of the implementation:
 
 ``COPLE``
     Integrates the two components with :class:`PromptAlgorithm`.  The first
-    optimization iteration uses the most influential word of every task, the
-    second uses the next word, and so on.  Only the best sampled joint
-    substitution is accepted when it strictly improves proxy loss.
+    optimization step uses the most influential word of every task, the next
+    uses the next word, and so on.  Only the best sampled joint substitution
+    is accepted when it strictly improves proxy loss.
 
 COPLE operates on whole words instead of tokenizer subword units.  Word spans
 are extracted with a character-level pattern, so masking, deletion, and
@@ -447,7 +447,6 @@ class CopleOptimizer(PromptOptimizer):
     num_model_candidates: int = Field(default=3, ge=1)
     max_acceptable_distance: float = Field(default=float("inf"), ge=0.0)
     mlm_model_name: str = "roberta-base"
-    include_original: bool = True
     include_deletion: bool = True
     random_seed: int = 0
 
@@ -702,8 +701,8 @@ class CopleOptimizer(PromptOptimizer):
                 distance = _l2_distance(original_vector, candidate_vector)
             except (ImportError, ModuleNotFoundError, RuntimeError, ValueError):
                 # An unmeasurable candidate cannot satisfy a finite distance
-                # constraint.  The original word is added separately with
-                # distance zero, so the search remains valid and safe.
+                # constraint.  The original word is preserved by the
+                # incumbent prompt, so the search remains valid and safe.
                 return None
 
         if not math.isfinite(distance) or distance < 0:
@@ -713,13 +712,11 @@ class CopleOptimizer(PromptOptimizer):
     def generate_candidates(
         self,
         *,
-        current_prompt: Optional[PromptTemplate] = None,
-        prompt: Optional[PromptTemplate] = None,
+        current_prompt: PromptTemplate,
         tasks: Sequence[Task],
         token_positions: Optional[Mapping[str, Optional[int]]] = None,
         influential_tokens: Optional[Mapping[str, List[int]]] = None,
-        iteration: int = 0,
-        step: Optional[int] = None,
+        step: int = 0,
         num_model_candidates: Optional[int] = None,
         max_acceptable_distance: Optional[float] = None,
         candidate_words: Optional[Mapping[str, Sequence[Any]]] = None,
@@ -727,7 +724,6 @@ class CopleOptimizer(PromptOptimizer):
         embedding_fn: Optional[Callable[[str], Sequence[float]]] = None,
         mlm_model_name: Optional[str] = None,
         include_deletion: Optional[bool] = None,
-        include_original: Optional[bool] = None,
     ) -> Dict[str, List[str]]:
         """Generate filtered replacement words for the selected position.
 
@@ -738,9 +734,8 @@ class CopleOptimizer(PromptOptimizer):
 
         ``token_positions`` is preferred when the caller has already selected
         a position.  Otherwise the position is read from
-        ``influential_tokens[task_name][iteration]``.  ``step`` is accepted as
-        a compatibility alias for ``iteration`` and is interpreted as a
-        zero-based iteration when supplied.
+        ``influential_tokens[task_name][step]``, where ``step`` is a zero-based
+        index into each task's ranked word list.
 
         The result maps each task to replacement strings.  A task with no
         remaining influential position receives its current instruction as a
@@ -748,11 +743,10 @@ class CopleOptimizer(PromptOptimizer):
         than replacing a word.
         """
 
-        resolved_prompt = current_prompt or prompt
-        if resolved_prompt is None:
-            raise ValueError("CopleOptimizer.generate_candidates requires a prompt.")
-        if step is not None:
-            iteration = step
+        if step < 0:
+            raise ValueError(
+                "CopleOptimizer.generate_candidates step must be non-negative."
+            )
 
         tokenizer = self._resolve_tokenizer(model_name=mlm_model_name)
         task_list = list(tasks)
@@ -765,8 +759,8 @@ class CopleOptimizer(PromptOptimizer):
         elif influential_tokens is not None:
             for task in task_list:
                 positions = influential_tokens.get(task.task_name, [])
-                if iteration < len(positions):
-                    position_map[task.task_name] = positions[iteration]
+                if step < len(positions):
+                    position_map[task.task_name] = positions[step]
 
         top_k = int(
             num_model_candidates
@@ -791,17 +785,12 @@ class CopleOptimizer(PromptOptimizer):
             if include_deletion is None
             else include_deletion
         )
-        original_enabled = (
-            self.include_original
-            if include_original is None
-            else bool(include_original)
-        )
         provider = candidate_generator or self.candidate_generator
 
         result: Dict[str, List[str]] = {}
         for task in task_list:
             task_name = task.task_name
-            instruction = resolved_prompt.instruction[task_name]
+            instruction = current_prompt.instruction[task_name]
             position = position_map[task_name]
             spans = _word_spans(instruction)
             if position is None:
@@ -850,13 +839,10 @@ class CopleOptimizer(PromptOptimizer):
 
             filtered: List[str] = []
             seen: set[str] = set()
-            if original_enabled:
-                filtered.append(original_word)
-                seen.add(original_word)
 
             # ``top_k`` is the final per-task choice budget.  In particular,
-            # the original token and deletion (when enabled) count toward the
-            # same budget instead of silently expanding the Cartesian pool.
+            # deletion (when enabled) counts toward the same budget instead of
+            # silently expanding the Cartesian pool.
             for candidate, explicit_distance in raw_candidates:
                 if len(filtered) >= top_k:
                     break
@@ -874,7 +860,7 @@ class CopleOptimizer(PromptOptimizer):
                     model_name=mlm_model_name,
                 )
                 # Strictly less than the configured bound, as specified by
-                # COPLE.  The original word was already admitted at distance 0.
+                # COPLE.  The incumbent prompt already covers the original word.
                 if distance is None or distance >= max_distance:
                     continue
                 filtered.append(candidate_text)
@@ -1046,7 +1032,7 @@ class CopleOptimizer(PromptOptimizer):
         *,
         influential_tokens: Optional[Mapping[str, List[int]]] = None,
         token_positions: Optional[Mapping[str, Optional[int]]] = None,
-        iteration: int = 0,
+        step: int = 0,
         num_candidates: Optional[int] = None,
         num_model_candidates: Optional[int] = None,
         max_acceptable_distance: Optional[float] = None,
@@ -1081,7 +1067,7 @@ class CopleOptimizer(PromptOptimizer):
             tasks=tasks,
             token_positions=token_positions,
             influential_tokens=influential_tokens,
-            iteration=iteration,
+            step=step,
             num_model_candidates=requested_model_candidates,
             max_acceptable_distance=requested_distance,
             **{
@@ -1094,7 +1080,6 @@ class CopleOptimizer(PromptOptimizer):
                     "embedding_fn",
                     "mlm_model_name",
                     "include_deletion",
-                    "include_original",
                 }
             },
         )
@@ -1103,9 +1088,9 @@ class CopleOptimizer(PromptOptimizer):
                 token_positions.get(task.task_name)
                 if token_positions is not None
                 else (
-                    influential_tokens.get(task.task_name, [])[iteration]
+                    influential_tokens.get(task.task_name, [])[step]
                     if influential_tokens is not None
-                    and iteration < len(influential_tokens.get(task.task_name, []))
+                    and step < len(influential_tokens.get(task.task_name, []))
                     else None
                 )
             )
@@ -1114,7 +1099,7 @@ class CopleOptimizer(PromptOptimizer):
         combinations = self.sample_combinations(
             replacements,
             num_candidates=requested_candidates,
-            seed=self.random_seed + iteration,
+            seed=self.random_seed + step,
         )
         if len(combinations) == 0:
             raise RuntimeError("CopleOptimizer could not construct a candidate prompt.")
@@ -1204,7 +1189,6 @@ class COPLE(PromptAlgorithm):
     max_acceptable_distance: float = Field(default=float("inf"), ge=0.0)
     mlm_model_name: str = "roberta-base"
     task_losses: Dict[str, str] = Field(default_factory=dict)
-    include_original: bool = False
     include_deletion: bool = False
     proxy_batch_size: Optional[int] = Field(default=None, ge=1)
     random_seed: int = 0
@@ -1332,7 +1316,7 @@ class COPLE(PromptAlgorithm):
         predict/loss/gradient pipeline before proposing a lexical update.  Its
         optimization step is exactly:
 
-        1. select the ``iteration``-th ranked coordinate for every task;
+        1. select the next-ranked word for every task;
         2. generate the per-task candidate lists from ``current_prompt``;
         3. sample at most ``num_candidates`` mappings from their Cartesian pool;
         4. evaluate every sampled prompt on the fixed proxy set;
@@ -1454,7 +1438,7 @@ class COPLE(PromptAlgorithm):
 
                 # Candidate scoring always uses this fixed proxy batch.  The
                 # step number is changed only for logging; sample membership is
-                # intentionally unchanged across all iterations.
+                # intentionally unchanged across all steps.
                 proxy_batch = Batch(
                     step=step,
                     samples=list(self._proxy_batch.samples),
@@ -2064,7 +2048,6 @@ remains schema-simple; parse them with `json.loads`.
             num_model_candidates=self.num_model_candidates,
             max_acceptable_distance=self.max_acceptable_distance,
             mlm_model_name=self.mlm_model_name,
-            include_original=self.include_original,
             include_deletion=self.include_deletion,
             candidate_generator=self.candidate_generator,
             embedding_fn=self.embedding_fn,
@@ -2150,7 +2133,6 @@ remains schema-simple; parse them with `json.loads`.
             "num_candidates": self.num_candidates,
             "num_model_candidates": self.num_model_candidates,
             "max_acceptable_distance": self.max_acceptable_distance,
-            "include_original": self.include_original,
             "include_deletion": self.include_deletion,
         }
 
@@ -2186,10 +2168,11 @@ remains schema-simple; parse them with `json.loads`.
                 f"COPLE requires a CopleOptimizer, got {type(optimizer).__name__}."
             )
 
-        iteration = step - 1
-        positions = self._positions_for_iteration(
+        # COPLE loop steps are 1-based; ranked word lists are 0-based.
+        rank = step - 1
+        positions = self._positions_for_step(
             current_prompt=current_prompt,
-            iteration=iteration,
+            step=rank,
             tokenizer=self._tokenizer or optimizer._resolve_tokenizer(
                 model_name=self.mlm_model_name
             ),
@@ -2203,12 +2186,12 @@ remains schema-simple; parse them with `json.loads`.
             current_prompt=current_prompt,
             tasks=self.tasks,
             token_positions=positions,
+            step=rank,
             num_model_candidates=self.num_model_candidates,
             max_acceptable_distance=self.max_acceptable_distance,
             candidate_generator=self.candidate_generator,
             embedding_fn=self.embedding_fn,
             mlm_model_name=self.mlm_model_name,
-            include_original=self.include_original,
             include_deletion=self.include_deletion,
         )
         self._last_candidate_replacements = replacements
@@ -2218,7 +2201,7 @@ remains schema-simple; parse them with `json.loads`.
         combinations = optimizer.sample_combinations(
             replacements,
             num_candidates=self.num_candidates,
-            seed=self.random_seed + iteration,
+            seed=self.random_seed + rank,
         )
         if len(combinations) == 0:
             self._last_step_accepted = False
@@ -2263,7 +2246,7 @@ remains schema-simple; parse them with `json.loads`.
 
         meta_prompt = json.dumps(
             {
-                "iteration": iteration,
+                "step": step,
                 "positions": positions,
                 "candidate_replacements": replacements,
                 "num_combinations_evaluated": len(combinations),
@@ -2284,25 +2267,25 @@ remains schema-simple; parse them with `json.loads`.
             candidate_scores,
         )
 
-    def _positions_for_iteration(
+    def _positions_for_step(
         self,
         *,
         current_prompt: PromptTemplate,
-        iteration: int,
+        step: int,
         tokenizer: PreTrainedTokenizerBase,
     ) -> Dict[str, Optional[int]]:
         """Map each initial ranked coordinate to its current word position."""
 
-        if iteration < 0:
-            raise ValueError(f"COPLE iteration must be non-negative, got {iteration}.")
+        if step < 0:
+            raise ValueError(f"COPLE step must be non-negative, got {step}.")
         _require_tokenizer(tokenizer)
         positions: Dict[str, Optional[int]] = {}
         for task in self.tasks:
             ranked = self._influential_tokens.get(task.task_name, [])
-            if iteration >= len(ranked):
+            if step >= len(ranked):
                 positions[task.task_name] = None
                 continue
-            initial_position = ranked[iteration]
+            initial_position = ranked[step]
             current_position = self._coordinate_positions.get(task.task_name, {}).get(
                 initial_position
             )
@@ -2385,10 +2368,8 @@ remains schema-simple; parse them with `json.loads`.
             ),
         }
 
-
 # Backward-friendly spelling for callers that prefer title case.
 Cople = COPLE
-
 
 __all__ = [
     "COPLE",

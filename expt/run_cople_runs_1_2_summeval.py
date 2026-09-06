@@ -68,21 +68,20 @@ METRIC_NAMES: List[str] = [
 # ---------------------------------------------------------------------------
 # Experiment configuration
 # ---------------------------------------------------------------------------
-STEPS: int = 5
+STEPS: int = 2
 BATCH_SIZE: int = 32
 # Fixed proxy batch used for influence ranking and candidate scoring.  Copied
 # once from the train split; all COPLE evaluations reuse the same samples.
 PROXY_BATCH_SIZE: int = 32
 LLM_FAMILY: str = "DeepSeek"
 DATE_PREFIX: str = "03Sep2026"
-RUNS: List[int] = [1, 2]
+RUNS: List[int] = [1]
 
 # COPLE search hyperparameters.
 MLM_MODEL_NAME: str = "roberta-base"
 NUM_CANDIDATES: int = 5
 NUM_MODEL_CANDIDATES: int = 3
 MAX_ACCEPTABLE_DISTANCE: float = float("inf")
-INCLUDE_ORIGINAL: bool = True
 INCLUDE_DELETION: bool = False
 
 # The SummEval tasks optimized in every job.
@@ -199,7 +198,6 @@ def run_single(
                 max_acceptable_distance=MAX_ACCEPTABLE_DISTANCE,
                 mlm_model_name=MLM_MODEL_NAME,
                 proxy_batch_size=PROXY_BATCH_SIZE,
-                include_original=INCLUDE_ORIGINAL,
                 include_deletion=INCLUDE_DELETION,
                 random_seed=random_seed,
                 verbosity=1,

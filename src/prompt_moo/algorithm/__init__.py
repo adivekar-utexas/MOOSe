@@ -24,7 +24,6 @@ __all__ = [
     "TextGrad",
     "EvoPrompt",
     "COPLE",
-    "Cople",
     "CopleInfluentialTokens",
     "CopleOptimizer",
     "CopleGradientComputer",

@@ -180,7 +180,6 @@ def test_candidate_filtering_uses_tokenizer_and_strict_distance_bound(
     optimizer = CopleOptimizer(
         num_model_candidates=3,
         max_acceptable_distance=1.0,
-        include_original=True,
         include_deletion=False,
         candidate_generator=lambda **_: [
             ("near", 0.25),
@@ -196,7 +195,7 @@ def test_candidate_filtering_uses_tokenizer_and_strict_distance_bound(
         token_positions={"task_a": 1, "task_b": None},
     )
 
-    assert candidates["task_a"] == ["beta", "near"]
+    assert candidates["task_a"] == ["near"]
     assert candidates["task_b"] == ["one two three"]
 
 
@@ -316,7 +315,6 @@ def test_generate_candidates_masks_complete_word_span(
     optimizer = CopleOptimizer(
         num_model_candidates=3,
         max_acceptable_distance=float("inf"),
-        include_original=False,
         include_deletion=False,
         candidate_generator=provider,
     )
