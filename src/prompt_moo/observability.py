@@ -741,7 +741,11 @@ columns:
 | `accepted` | bool | Whether the step's best candidate strictly improved the incumbent's proxy loss. Always `False` when `final_prompt == current_prompt` (baseline step 0, or a rejected step where the original prompt is kept). |
 
 JSON-valued columns are stored as JSON *strings* inside parquet so the file
-remains schema-simple; parse them with `json.loads`.
+remains schema-simple; parse them with `json.loads`. Note that JSON object
+keys are always strings on round-trip, so the 1-based candidate indices in
+`evaluated_candidates`, `candidate_performances`, and `candidate_acceptance`
+come back as `"1"`, `"2"`, ... — convert with
+`{int(k): v for k, v in json.loads(s).items()}` when integer keys are needed.
 
 ## 1c. COPLE step semantics
 

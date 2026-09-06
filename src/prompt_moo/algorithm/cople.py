@@ -2143,6 +2143,7 @@ class COPLE(PromptAlgorithm):
         )
         if len(combinations) == 0:
             self._last_step_accepted = False
+            self._last_accepted_candidate_index = None
             return current_prompt, "", "{}", None, None
 
         candidate_prompts: List[PromptTemplate] = []
