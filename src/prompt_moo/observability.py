@@ -511,6 +511,7 @@ class ObservabilityManager(Typed):
         # typically do not produce SNP logs, so avoid claiming they always exist.
         algo_name_lower = str(algo_name).lower()
         include_snp_logs = algo_name_lower in ("EvoPrompt", "evoprompt", "evoPrompt")
+        is_cople = algo_name_lower == "cople"
 
         dir_structure = [
             "## 1. Directory structure and artifact map",
@@ -522,6 +523,11 @@ class ObservabilityManager(Typed):
             "- `eval_step_N.parquet` — evaluation evidence for logical step N (sample-level results).",
             "- `run_logs/step_N.parquet` — optimizer state and step-level metadata for step N.",
         ]
+
+        if is_cople:
+            dir_structure.append(
+                "- `candidates/candidate_data_NNNN.parquet` — per-step lexical search evidence (see the COPLE candidate search data section below)."
+            )
 
         if include_snp_logs:
             dir_structure.append(
@@ -543,6 +549,9 @@ class ObservabilityManager(Typed):
             "- Summary files (`run_summary.json`, `steps_summary.jsonl`) contain the authoritative run configuration and a compact step index useful for quick inspection.",
             "",
         ])
+
+        if is_cople:
+            dir_structure.extend(self._cople_agents_sections())
 
         artifact_relationships = [
             "## 2. Artifact relationships",
@@ -689,6 +698,71 @@ class ObservabilityManager(Typed):
         with open(tmp_path, "w", encoding="utf-8") as tf:
             tf.write(content)
         os.replace(tmp_path, full_path)
+
+    # ------------------------------------------------------------------
+    # Algorithm-specific AGENTS.md content
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _cople_agents_sections() -> List[str]:
+        """Return COPLE-specific AGENTS.md lines documenting the search data.
+
+        Describes the optimization loop, the proxy batch, and the schema of
+        the per-step ``candidates/candidate_data_NNNN.parquet`` files so that
+        automated or human consumers of the run directory know exactly what
+        each artifact contains.  The generic writer inserts these lines right
+        after the directory structure section.
+        """
+
+        return """## 1b. COPLE candidate search data
+
+COPLE is a black-box lexical prompt search: it ranks instruction words by
+deletion influence on a fixed proxy batch sampled from the training split,
+proposes per-task word substitutions with a masked language model (MLM),
+samples a bounded number of joint combinations from the Cartesian pool, and
+accepts the lowest-loss sampled prompt only on a strict proxy-loss decrease.
+
+For each optimization step N (and baseline step 0), the file
+`candidates/candidate_data_NNNN.parquet` holds one row with the following
+columns:
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| `step` | int | Optimization step; 0 = baseline (initial prompt). |
+| `current_instructions` | JSON dict | `{task_name: instruction}` of the incumbent prompt at the start of the step. |
+| `candidate_tokens_per_task` | JSON dict | Maps `task_name -> {"current_token": <complete word being substituted>, "current_token_position": <zero-based whole-word index of that word in the incumbent instruction>, "candidates": [<per-task lexical alternatives>]}`. Empty at step 0. |
+| `evaluated_candidates` | JSON list | Per-task instruction dicts of every joint combination evaluated on the proxy batch (at most `num_candidates`, sampled without materializing the full `prod(per-task list lengths)` pool). |
+| `current_prompt` | str | Fully rendered incumbent instructions (skeleton + output format + per-task instructions). |
+| `candidate_performances` | JSON dict | Keyed by the candidate's instruction JSON; maps `task_name -> mean proxy metric value` for that candidate. |
+| `current_prompt_performance` | JSON dict | `{"per_task": {task_name: proxy metric value}, "proxy_loss": scalar}` for the incumbent. `proxy_loss` is the mean lower-is-better task loss on the fixed proxy batch. |
+| `final_prompt` | str | Fully rendered prompt carried into the next step. Equal to `current_prompt` when the step was rejected. |
+| `final_instructions` | JSON dict | Per-task instructions of `final_prompt`. |
+| `accepted` | bool | Whether the step's best candidate strictly improved the incumbent's proxy loss. Always `False` when `final_prompt == current_prompt` (baseline step 0, or a rejected step where the original prompt is kept). |
+
+JSON-valued columns are stored as JSON *strings* inside parquet so the file
+remains schema-simple; parse them with `json.loads`.
+
+## 1c. COPLE step semantics
+
+- Step 0 (`candidate_data_0000.parquet`): initial prompt only. No candidates
+  are evaluated; `evaluated_candidates` is empty, every
+  `candidate_tokens_per_task` entry has `current_token`,
+  `current_token_position`, and `candidates` as empty, and
+  `final_prompt == current_prompt` with `accepted == False`.
+- Steps 1..`num_steps`: at step N, the N-th most influential ranked word
+  position of each task is targeted (the initial ranking is fixed; accepted
+  edits rebase the coordinates onto the updated instruction). Word spans are
+  character-based, so masking and substitution change exactly the target
+  word while all other whitespace, punctuation, and symbols stay unchanged.
+  The per-task candidate lists define a Cartesian pool of size
+  `prod(len(list))`; at most `num_candidates` joint combinations are sampled
+  and evaluated on the *fixed* proxy batch (same samples across all steps).
+  Acceptance requires the best candidate's mean proxy loss to be strictly
+  smaller than the incumbent's; on rejection the incumbent is kept and
+  `accepted` is `False`.
+- The proxy batch is logged in `run_logs/` and copied from the training
+  split; test-set evaluation files use the test split.
+
+""".splitlines()
 
     # ------------------------------------------------------------------
     # Internal

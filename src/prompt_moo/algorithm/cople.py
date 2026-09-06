@@ -4,16 +4,16 @@ COPLE (Combinatorial Optimization for Prompt Lexical Enhancement) searches
 small lexical neighborhoods of the task instructions.  This module contains
 three pieces of the implementation:
 
-``CopleInfluentialTokens``
+CopleInfluentialTokens
     Ranks the words in every task instruction by the absolute change in
     proxy loss caused by deleting that word.
 
-``CopleOptimizer``
+CopleOptimizer
     Generates masked-language-model substitutions, filters them by an L2
     distance constraint, and samples joint substitutions without enumerating
     the whole Cartesian product.
 
-``COPLE``
+COPLE
     Integrates the two components with :class:`PromptAlgorithm`.  The first
     optimization step uses the most influential word of every task, the next
     uses the next word, and so on.  Only the best sampled joint substitution
@@ -24,8 +24,8 @@ are extracted with a character-level pattern, so masking, deletion, and
 substitution change exactly the target word while every other whitespace,
 punctuation, and symbol in the instruction stays untouched.  The
 masked-language model and embedding function remain lazy and injectable; a
-normal run uses ``roberta-base``, while applications can provide
-``candidate_generator`` and ``embedding_fn`` callbacks.  A Transformers
+normal run uses roberta-base, while applications can provide
+candidate_generator and embedding_fn callbacks.  A Transformers
 tokenizer is still required to encode masked instructions for the MLM.
 """
 
@@ -90,7 +90,7 @@ _WORD_SPAN_PATTERN = re.compile(r"[^\W_]+", re.UNICODE)
 
 
 def _word_spans(text: str) -> List[Tuple[int, int]]:
-    """Return zero-based ``(start, end)`` character spans of whole words.
+    """Return zero-based (start, end) character spans of whole words.
 
     A word is a maximal run of Unicode letters or digits.  Punctuation,
     symbols, and whitespace belong to no span, so replacing a span leaves
@@ -111,7 +111,7 @@ def _replace_word(
 ) -> str:
     """Replace one whole word span; an empty replacement deletes the word.
 
-    ``position`` is a zero-based index into ``spans``.  The replacement text
+    position is a zero-based index into spans.  The replacement text
     is spliced between the unchanged characters before and after the span,
     so whitespace and punctuation are always preserved exactly.
     """
@@ -129,7 +129,7 @@ def _prompt_with_instructions(
     prompt: PromptTemplate,
     instructions: Mapping[str, str],
 ) -> PromptTemplate:
-    """Copy ``prompt`` while replacing only its instruction mapping."""
+    """Copy prompt while replacing only its instruction mapping."""
 
     updated_tasks: List[Task] = []
     for task in prompt.tasks:
@@ -188,20 +188,20 @@ def _l2_distance(first: Sequence[float], second: Sequence[float]) -> float:
 class CopleInfluentialTokens(Typed):
     """Find influential word positions for each task instruction.
 
-    For task ``j`` and word position ``i`` this class computes
+    For task j and word position i this class computes
 
-    ``abs(loss(prompt) - loss(prompt with task-j word-i deleted))``.
+    abs(loss(prompt) - loss(prompt with task-j word-i deleted)).
 
     The returned positions are zero-based Python word positions sorted in
     decreasing influence.  Ties are resolved by the original position so
     that the result is deterministic.  The ranking is computed once for the
     initial prompt and is not recomputed after substitutions.
 
-    ``evaluate_loss`` is intentionally a callback rather than a dependency on
+    evaluate_loss is intentionally a callback rather than a dependency on
     a particular predictor/loss implementation.  It may return either:
 
-    - ``Mapping[str, NumericFeedback]`` for all task feedback, or
-    - one ``NumericFeedback`` when the callback accepts ``task_name`` and
+    - Mapping[str, NumericFeedback] for all task feedback, or
+    - one NumericFeedback when the callback accepts task_name and
       evaluates one task at a time.
 
     This makes the class useful independently of the full training loop while
@@ -216,7 +216,7 @@ class CopleInfluentialTokens(Typed):
         """Return a copy of the per-task min-heaps.
 
         Heap priorities are stored as negative influence values because
-        ``heapq`` is a min-heap.  Consumers normally want
+        heapq is a min-heap.  Consumers normally want
         :attr:`influential_tokens`, which is already sorted in descending
         influence order.
         """
@@ -227,11 +227,11 @@ class CopleInfluentialTokens(Typed):
     #   _heaps[task_name] = [(-influence, token_position), ...]
     #   _influences[task_name][token_position] = influence
     # The heap is useful for priority-queue operations; the mapping is the
-    # readable source of truth used to produce ``influential_tokens``.
+    # readable source of truth used to produce influential_tokens.
 
     @property
     def influences(self) -> Dict[str, Dict[int, float]]:
-        """Return ``task_name -> word_position -> influence``."""
+        """Return task_name -> word_position -> influence."""
 
         return {
             task_name: dict(position_to_value)
@@ -290,7 +290,7 @@ class CopleInfluentialTokens(Typed):
             all_result = evaluate_loss(prompt)
             all_result_available = True
         except TypeError:
-            # The callback may require ``task_name``.  Retry below per task.
+            # The callback may require task_name.  Retry below per task.
             all_result_available = False
 
         if all_result_available and isinstance(all_result, Mapping):
@@ -358,7 +358,7 @@ class CopleInfluentialTokens(Typed):
                 only validates the tokenizer and never tokenizes text.
 
         Returns:
-            ``Dict[str, List[int]]`` with zero-based word positions in
+            Dict[str, List[int]] with zero-based word positions in
             decreasing influence order.
         """
 
@@ -431,26 +431,26 @@ class CopleOptimizer(PromptOptimizer):
     masked language model to propose replacements for one selected word per
     task and filters each replacement using
 
-    ``||embedding(candidate) - embedding(original)||_2 < max_acceptable_distance``.
+    ||embedding(candidate) - embedding(original)||_2 < max_acceptable_distance.
 
-    For testability, ``candidate_generator`` may return strings, ``(string,
-    distance)`` pairs, or a mapping from candidate strings to distances.  If
-    it returns strings, ``embedding_fn`` is required when the distance bound
+    For testability, candidate_generator may return strings, (string,
+    distance) pairs, or a mapping from candidate strings to distances.  If
+    it returns strings, embedding_fn is required when the distance bound
     is finite.  The built-in generator obtains word embeddings from the MLM's
     input embedding matrix.
     """
 
     aliases: ClassVar[List[str]] = ["cople", "COPLE"]
 
-    # ``num_model_candidates`` is the per-task MLM top-k.  COPLE's global
-    # joint-combination budget is the algorithm's inherited ``num_candidates``.
+    # num_model_candidates is the per-task MLM top-k.  COPLE's global
+    # joint-combination budget is the algorithm's inherited num_candidates.
     num_model_candidates: int = Field(default=3, ge=1)
     max_acceptable_distance: float = Field(default=float("inf"), ge=0.0)
     mlm_model_name: str = "roberta-base"
     include_deletion: bool = True
     random_seed: int = 0
 
-    # These fields are optional dependency-injection seams.  ``Any`` is used
+    # These fields are optional dependency-injection seams.  Any is used
     # because callable objects and model clients are not Pydantic models.
     candidate_generator: Any = None
     embedding_fn: Any = None
@@ -464,7 +464,7 @@ class CopleOptimizer(PromptOptimizer):
 
         tokenizer = _require_tokenizer(tokenizer)
         # Typed instances are frozen, but this is an internal lazy resource,
-        # just like ``_mlm_model``.
+        # just like _mlm_model.
         self._tokenizer = tokenizer
 
     def _resolve_tokenizer(
@@ -527,7 +527,7 @@ class CopleOptimizer(PromptOptimizer):
         num_candidates: int,
         model_name: Optional[str] = None,
     ) -> List[Tuple[str, Optional[float]]]:
-        """Return top MLM predictions as ``(replacement, distance)`` pairs."""
+        """Return top MLM predictions as (replacement, distance) pairs."""
 
         tokenizer, model = self._load_mlm(model_name=model_name)
         mask_token = tokenizer.mask_token
@@ -568,7 +568,7 @@ class CopleOptimizer(PromptOptimizer):
                 token = token[0]
             raw_token = str(token)
             # COPLE replaces one complete word with one MLM prediction.
-            # Subword continuations (``##...``) and punctuation-only tokens
+            # Subword continuations (##...) and punctuation-only tokens
             # cannot stand in for a whole word, so they are skipped.
             if raw_token.startswith("##"):
                 continue
@@ -683,7 +683,7 @@ class CopleOptimizer(PromptOptimizer):
         embedding_fn: Optional[Callable[[str], Sequence[float]]] = None,
         model_name: Optional[str] = None,
     ) -> Optional[float]:
-        """Resolve a candidate's L2 distance, returning ``None`` if unknown."""
+        """Resolve a candidate's L2 distance, returning None if unknown."""
 
         if explicit_distance is not None:
             distance = float(explicit_distance)
@@ -732,9 +732,9 @@ class CopleOptimizer(PromptOptimizer):
         character span is masked with the MLM mask token and its replacement
         is spliced back over the same span.
 
-        ``token_positions`` is preferred when the caller has already selected
+        token_positions is preferred when the caller has already selected
         a position.  Otherwise the position is read from
-        ``influential_tokens[task_name][step]``, where ``step`` is a zero-based
+        influential_tokens[task_name][step], where step is a zero-based
         index into each task's ranked word list.
 
         The result maps each task to replacement strings.  A task with no
@@ -840,7 +840,7 @@ class CopleOptimizer(PromptOptimizer):
             filtered: List[str] = []
             seen: set[str] = set()
 
-            # ``top_k`` is the final per-task choice budget.  In particular,
+            # top_k is the final per-task choice budget.  In particular,
             # deletion (when enabled) counts toward the same budget instead of
             # silently expanding the Cartesian pool.
             for candidate, explicit_distance in raw_candidates:
@@ -886,7 +886,7 @@ class CopleOptimizer(PromptOptimizer):
                     seen.add("")
 
             # Always leave a valid choice for the coordinate.  The fallback is
-            # outside the normal ``m`` alternatives only when every generated
+            # outside the normal m alternatives only when every generated
             # alternative was filtered out.
             if len(filtered) == 0:
                 filtered = [original_word]
@@ -901,11 +901,11 @@ class CopleOptimizer(PromptOptimizer):
         num_candidates: int,
         seed: int = 0,
     ) -> List[Dict[str, str]]:
-        """Sample at most ``num_candidates`` joint substitutions.
+        """Sample at most num_candidates joint substitutions.
 
         The method samples Cartesian-product indices directly, so a huge
         product is never materialized merely to choose a small random subset.
-        Output order is deterministic for a fixed ``seed`` and mapping order.
+        Output order is deterministic for a fixed seed and mapping order.
         """
 
         if num_candidates < 1:
@@ -1042,7 +1042,7 @@ class CopleOptimizer(PromptOptimizer):
 
         The full COPLE algorithm evaluates all sampled combinations and uses
         this class's lower-level methods.  This implementation makes direct
-        component use deterministic and, importantly, never calls ``llm_pool``.
+        component use deterministic and, importantly, never calls llm_pool.
         """
 
         del llm_pool, verbosity
@@ -1156,11 +1156,11 @@ class CopleGradientComputer(GradientComputer):
 class COPLE(PromptAlgorithm):
     """COPLE prompt algorithm using black-box lexical coordinate search.
 
-    ``num_steps`` is the number of ranked word positions traversed.  At each
-    step one position is selected independently for every task.  If task ``j``
-    has ``k_j`` valid lexical candidates, at most the algorithm-level
-    ``num_candidates`` joint combinations are evaluated, even though the
-    complete search space has ``prod(k_j)`` elements.
+    num_steps is the number of ranked word positions traversed.  At each
+    step one position is selected independently for every task.  If task j
+    has k_j valid lexical candidates, at most the algorithm-level
+    num_candidates joint combinations are evaluated, even though the
+    complete search space has prod(k_j) elements.
 
     The base PromptMOO training loop remains responsible for prediction,
     numeric loss computation, and evaluation logging.  COPLE customizes the
@@ -1180,7 +1180,7 @@ class COPLE(PromptAlgorithm):
         default_factory=lambda: {"name": "cople"}
     )
 
-    # ``steps`` is inherited for compatibility with PromptAlgorithm.  It is
+    # steps is inherited for compatibility with PromptAlgorithm.  It is
     # optional at construction time because COPLE's public API is num_steps;
     # pre_initialize supplies the base-loop value before validation.
     num_steps: Optional[int] = Field(default=None, ge=1)
@@ -1239,7 +1239,7 @@ class COPLE(PromptAlgorithm):
 
     @classmethod
     def pre_initialize(cls, data: dict) -> None:
-        """Synchronize ``num_steps`` with the base loop's ``steps`` field."""
+        """Synchronize num_steps with the base loop's steps field."""
 
         num_steps = data.get("num_steps")
         steps = data.get("steps")
@@ -1317,8 +1317,8 @@ class COPLE(PromptAlgorithm):
         optimization step is exactly:
 
         1. select the next-ranked word for every task;
-        2. generate the per-task candidate lists from ``current_prompt``;
-        3. sample at most ``num_candidates`` mappings from their Cartesian pool;
+        2. generate the per-task candidate lists from current_prompt;
+        3. sample at most num_candidates mappings from their Cartesian pool;
         4. evaluate every sampled prompt on the fixed proxy set;
         5. accept the lowest-loss prompt only when it strictly beats the
            currently accepted prompt.
@@ -1359,7 +1359,6 @@ class COPLE(PromptAlgorithm):
             verbosity=self.verbosity,
         )
         observer.log_config(run_config)
-        self._write_agents_markdown(output_dir=output_dir)
 
         self._input_col_labels = dataset.input_col_labels
         self._task_output_specs = {
@@ -1567,7 +1566,7 @@ class COPLE(PromptAlgorithm):
         """Return the whole words of one instruction for candidate logging.
 
         Positions used for candidate generation index these exact words, so
-        the logged ``current_token`` is always the complete word being
+        the logged current_token is always the complete word being
         substituted rather than a tokenizer subword unit.
         """
 
@@ -1590,29 +1589,29 @@ class COPLE(PromptAlgorithm):
         accepted: bool,
         positions: Optional[Mapping[str, Optional[int]]] = None,
     ) -> str:
-        """Persist one COPLE search step as ``candidates/candidate_data_{step:04d}.parquet``.
+        """Persist one COPLE search step as candidates/candidate_data_{step:04d}.parquet.
 
         A single row per step captures:
 
-        - ``current_instructions``: per-task instruction JSON of the incumbent.
-        - ``candidate_tokens_per_task``: JSON dict per task with
-          ``current_token`` (the complete word being substituted), its
-          ``current_token_position`` (zero-based whole-word index in the
-          incumbent instruction), and the ``candidates`` list of lexical
-          alternatives generated for this step (``num_model_candidates``
+        - current_instructions: per-task instruction JSON of the incumbent.
+        - candidate_tokens_per_task: JSON dict per task with
+          current_token (the complete word being substituted), its
+          current_token_position (zero-based whole-word index in the
+          incumbent instruction), and the candidates list of lexical
+          alternatives generated for this step (num_model_candidates
           budget each).
-        - ``evaluated_candidates``: JSON list of the per-task instruction
+        - evaluated_candidates: JSON list of the per-task instruction
           dicts of every sampled joint combination evaluated on the proxy batch.
-        - ``current_prompt``: fully rendered incumbent instructions.
-        - ``candidate_performances``: JSON dict keyed by the candidate's
+        - current_prompt: fully rendered incumbent instructions.
+        - candidate_performances: JSON dict keyed by the candidate's
           instruction JSON, mapping task name -> mean proxy metric value.
-        - ``current_prompt_performance``: JSON with the incumbent's per-task
-          proxy metric values and its overall ``proxy_loss``.
-        - ``final_prompt`` / ``final_instructions``: the prompt (rendered text
+        -  current_prompt_performance : JSON with the incumbent's per-task
+          proxy metric values and its overall proxy_loss.
+        - final_prompt / final_instructions: the prompt (rendered text
           and per-task instruction JSON) carried into the next step.
-        - ``accepted``: whether the best candidate strictly improved proxy
-          loss and replaced the incumbent.  Always ``False`` when
-          ``final_prompt == current_prompt`` (baseline step 0, or a rejected
+        - accepted: whether the best candidate strictly improved proxy
+          loss and replaced the incumbent.  Always False when
+          final_prompt == current_prompt (baseline step 0, or a rejected
           search step where the original prompt is kept).
 
         Returns the absolute path of the written parquet file.
@@ -1704,88 +1703,6 @@ class COPLE(PromptAlgorithm):
         os.makedirs(candidates_dir, exist_ok=True)
         path = os.path.join(candidates_dir, f"candidate_data_{step:04d}.parquet")
         pd.DataFrame([row]).to_parquet(path, engine="pyarrow")
-        return path
-
-    @staticmethod
-    def _write_agents_markdown(*, output_dir: str) -> str:
-        """Write an AGENTS.md documenting the run directory layout.
-
-        Describes the optimization loop, the proxy batch, and the schema of
-        the per-step ``candidates/candidate_data_NNNN.parquet`` files so that
-        automated or human consumers of the run directory know exactly what
-        each artifact contains.
-        """
-
-        content = """# AGENTS.md — COPLE run directory
-
-This directory contains one COPLE (Combinatorial Optimization for Prompt
-Lexical Enhancement) optimization run. COPLE is a black-box lexical prompt
-search: it ranks instruction words by deletion influence on a fixed proxy
-batch sampled from the training split, proposes per-task word substitutions
-with a masked language model (MLM), samples a bounded number of joint
-combinations from the Cartesian pool, and accepts the lowest-loss sampled
-prompt only on a strict proxy-loss decrease.
-
-## Layout
-
-- `run_config.json` / `run_summary.json` — full algorithm configuration and
-  run summary written by the observability manager.
-- `run_logs/step_NNNN.parquet` — per-step observability ledger pages.
-- `eval_step_N.parquet` — test-set evaluation of the active prompt at logical
-  step N (sample-level `gt_<task>` / `pred_<task>` columns plus metrics).
-  Step 0 is the baseline evaluation of the initial prompt.
-- `candidates/` — per-step lexical search evidence (see below).
-- `AGENTS.md` — this file.
-
-## Candidate search data
-
-For each optimization step N (and baseline step 0), the file
-`candidates/candidate_data_NNNN.parquet` holds one row with the following
-columns:
-
-| Column | Type | Meaning |
-| --- | --- | --- |
-| `step` | int | Optimization step; 0 = baseline (initial prompt). |
-| `current_instructions` | JSON dict | `{task_name: instruction}` of the incumbent prompt at the start of the step. |
-| `candidate_tokens_per_task` | JSON dict | Maps `task_name -> {"current_token": <complete word being substituted>, "current_token_position": <zero-based whole-word index of that word in the incumbent instruction>, "candidates": [<per-task lexical alternatives>]}`. Empty at step 0. |
-| `evaluated_candidates` | JSON list | Per-task instruction dicts of every joint combination evaluated on the proxy batch (at most `num_candidates`, sampled without materializing the full `prod(per-task list lengths)` pool). |
-| `current_prompt` | str | Fully rendered incumbent instructions (skeleton + output format + per-task instructions). |
-| `candidate_performances` | JSON dict | Keyed by the candidate's instruction JSON; maps `task_name -> mean proxy metric value` for that candidate. |
-| `current_prompt_performance` | JSON dict | `{"per_task": {task_name: proxy metric value}, "proxy_loss": scalar}` for the incumbent. `proxy_loss` is the mean lower-is-better task loss on the fixed proxy batch. |
-| `final_prompt` | str | Fully rendered prompt carried into the next step. Equal to `current_prompt` when the step was rejected. |
-| `final_instructions` | JSON dict | Per-task instructions of `final_prompt`. |
-| `accepted` | bool | Whether the step's best candidate strictly improved the incumbent's proxy loss. Always `False` when `final_prompt == current_prompt` (baseline step 0, or a rejected step where the original prompt is kept). |
-
-JSON-valued columns are stored as JSON *strings* inside parquet so the file
-remains schema-simple; parse them with `json.loads`.
-
-## Step semantics
-
-- Step 0 (`candidate_data_0000.parquet`): initial prompt only. No candidates
-  are evaluated; `evaluated_candidates` is empty, every
-  `candidate_tokens_per_task` entry has `current_token`,
-  `current_token_position`, and `candidates` as empty, and
-  `final_prompt == current_prompt` with `accepted == False`.
-- Steps 1..`num_steps`: at step N, the N-th most influential ranked word
-  position of each task is targeted (the initial ranking is fixed; accepted
-  edits rebase the coordinates onto the updated instruction). Word spans are
-  character-based, so masking and substitution change exactly the target
-  word while all other whitespace, punctuation, and symbols stay unchanged.
-  The per-task candidate lists define a Cartesian pool of size
-  `prod(len(list))`; at most `num_candidates` joint combinations are sampled
-  and evaluated on the *fixed* proxy batch (same samples across all steps).
-  Acceptance requires the best candidate's mean proxy loss to be strictly
-  smaller than the incumbent's; on rejection the incumbent is kept and
-  `accepted` is `False`.
-- The proxy batch is logged in `run_logs/` and copied from the training
-  split; test-set evaluation files use the test split.
-"""
-
-        path = os.path.join(output_dir, "AGENTS.md")
-        candidates_dir = os.path.join(output_dir, "candidates")
-        os.makedirs(candidates_dir, exist_ok=True)
-        with open(path, "w", encoding="utf-8") as handle:
-            handle.write(content)
         return path
 
     def _update_coordinate_positions(
@@ -2077,7 +1994,7 @@ remains schema-simple; parse them with `json.loads`.
         }
 
         # Evaluate the initial prompt once on the proxy set and retain the
-        # per-task feedback.  The scalar loss mirrors ``_proxy_loss`` exactly.
+        # per-task feedback.  The scalar loss mirrors _proxy_loss exactly.
         scores = self._evaluate_proxy_prompt(prompt=initial_prompt, step=0)
         initial_feedback: Dict[str, NumericFeedback] = {}
         initial_losses: Dict[str, float] = {}
@@ -2109,12 +2026,12 @@ remains schema-simple; parse them with `json.loads`.
     ) -> Dict[str, Any]:
         """Provide loss configuration and COPLE search state.
 
-        The optional ``batch`` is accepted to match the base algorithm hook;
+        The optional batch is accepted to match the base algorithm hook;
         COPLE evaluates lexical candidates on its fixed proxy batch instead.
-        The inherited ``PromptAlgorithm.train()`` loop still performs its
+        The inherited PromptAlgorithm.train() loop still performs its
         normal predict/loss/gradient phases.  COPLE's gradient phase is a
         deliberate no-op; the lexical candidate pool and proxy evaluation
-        happen in ``_run_optimize`` below.
+        happen in _run_optimize below.
         """
 
         loss_functions: Dict[str, Dict[str, Any]] = {
