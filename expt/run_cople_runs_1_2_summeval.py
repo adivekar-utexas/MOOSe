@@ -68,7 +68,7 @@ METRIC_NAMES: List[str] = [
 # ---------------------------------------------------------------------------
 # Experiment configuration
 # ---------------------------------------------------------------------------
-STEPS: int = 2
+STEPS: int = 8
 BATCH_SIZE: int = 32
 # Fixed proxy batch used for influence ranking and candidate scoring.  Copied
 # once from the train split; all COPLE evaluations reuse the same samples.
