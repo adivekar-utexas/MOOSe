@@ -730,9 +730,11 @@ columns:
 | `step` | int | Optimization step; 0 = baseline (initial prompt). |
 | `current_instructions` | JSON dict | `{task_name: instruction}` of the incumbent prompt at the start of the step. |
 | `candidate_tokens_per_task` | JSON dict | Maps `task_name -> {"current_token": <complete word being substituted>, "current_token_position": <zero-based whole-word index of that word in the incumbent instruction>, "candidates": [<per-task lexical alternatives>]}`. Empty at step 0. |
-| `evaluated_candidates` | JSON list | Per-task instruction dicts of every joint combination evaluated on the proxy batch (at most `num_candidates`, sampled without materializing the full `prod(per-task list lengths)` pool). |
+| `evaluated_candidates` | JSON dict | Maps 1-based candidate index -> per-task instruction dict of that joint combination evaluated on the proxy batch (at most `num_candidates`, sampled without materializing the full `prod(per-task list lengths)` pool). |
 | `current_prompt` | str | Fully rendered incumbent instructions (skeleton + output format + per-task instructions). |
-| `candidate_performances` | JSON dict | Keyed by the candidate's instruction JSON; maps `task_name -> mean proxy metric value` for that candidate. |
+| `candidate_performances` | JSON dict | Maps 1-based candidate index -> `{task_name: mean proxy metric value}` for that candidate. |
+| `candidate_acceptance` | JSON dict | Maps 1-based candidate index -> whether that candidate became the next prompt. Exactly one candidate is `True` when the step was accepted; every candidate is `False` when the step was rejected. |
+| `candidate_index_accepted` | int or null | 1-based index of the accepted candidate; null when no candidate was accepted (baseline step 0 or a rejected step). |
 | `current_prompt_performance` | JSON dict | `{"per_task": {task_name: proxy metric value}, "proxy_loss": scalar}` for the incumbent. `proxy_loss` is the mean lower-is-better task loss on the fixed proxy batch. |
 | `final_prompt` | str | Fully rendered prompt carried into the next step. Equal to `current_prompt` when the step was rejected. |
 | `final_instructions` | JSON dict | Per-task instructions of `final_prompt`. |
@@ -744,7 +746,8 @@ remains schema-simple; parse them with `json.loads`.
 ## 1c. COPLE step semantics
 
 - Step 0 (`candidate_data_0000.parquet`): initial prompt only. No candidates
-  are evaluated; `evaluated_candidates` is empty, every
+  are evaluated; `evaluated_candidates`, `candidate_performances`, and
+  `candidate_acceptance` are empty, `candidate_index_accepted` is null, every
   `candidate_tokens_per_task` entry has `current_token`,
   `current_token_position`, and `candidates` as empty, and
   `final_prompt == current_prompt` with `accepted == False`.
@@ -756,9 +759,12 @@ remains schema-simple; parse them with `json.loads`.
   The per-task candidate lists define a Cartesian pool of size
   `prod(len(list))`; at most `num_candidates` joint combinations are sampled
   and evaluated on the *fixed* proxy batch (same samples across all steps).
-  Acceptance requires the best candidate's mean proxy loss to be strictly
-  smaller than the incumbent's; on rejection the incumbent is kept and
-  `accepted` is `False`.
+  Evaluated candidates are indexed 1..N in evaluation order;
+  `candidate_acceptance` marks exactly the one candidate that was accepted
+  (its index is also recorded in `candidate_index_accepted`).  Acceptance
+  requires the best candidate's mean proxy loss to be strictly smaller than
+  the incumbent's; on rejection the incumbent is kept and every candidate is
+  `False` in `candidate_acceptance`.
 - The proxy batch is logged in `run_logs/` and copied from the training
   split; test-set evaluation files use the test split.
 

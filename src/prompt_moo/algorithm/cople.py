@@ -1236,6 +1236,9 @@ class COPLE(PromptAlgorithm):
         default_factory=dict
     )
     _last_step_accepted: bool = PrivateAttr(default=False)
+    # 1-based index of the evaluated candidate accepted by the most recent
+    # optimize step; None when no candidate was accepted.
+    _last_accepted_candidate_index: Optional[int] = PrivateAttr(default=None)
 
     @classmethod
     def pre_initialize(cls, data: dict) -> None:
@@ -1379,6 +1382,7 @@ class COPLE(PromptAlgorithm):
         self._last_candidate_replacements = None
         self._last_candidate_positions = None
         self._last_step_accepted = False
+        self._last_accepted_candidate_index = None
 
         current_prompt = initial_prompt
         self._before_train(dataset=dataset, initial_prompt=initial_prompt)
@@ -1600,15 +1604,22 @@ class COPLE(PromptAlgorithm):
           incumbent instruction), and the candidates list of lexical
           alternatives generated for this step (num_model_candidates
           budget each).
-        - evaluated_candidates: JSON list of the per-task instruction
-          dicts of every sampled joint combination evaluated on the proxy batch.
+        - evaluated_candidates: JSON dict keyed by the 1-based candidate
+          index, mapping to the per-task instruction dict of that sampled
+          joint combination evaluated on the proxy batch.
         - current_prompt: fully rendered incumbent instructions.
-        - candidate_performances: JSON dict keyed by the candidate's
-          instruction JSON, mapping task name -> mean proxy metric value.
-        -  current_prompt_performance : JSON with the incumbent's per-task
+        - candidate_performances: JSON dict keyed by the 1-based candidate
+          index, mapping task name -> mean proxy metric value.
+        - current_prompt_performance : JSON with the incumbent's per-task
           proxy metric values and its overall proxy_loss.
         - final_prompt / final_instructions: the prompt (rendered text
           and per-task instruction JSON) carried into the next step.
+        - candidate_acceptance: JSON dict keyed by the 1-based candidate
+          index, mapping to whether that candidate became the next prompt.
+          Exactly one candidate is True when the step was accepted; every
+          candidate is False when the step was rejected.
+        - candidate_index_accepted: 1-based index of the accepted candidate
+          (null when no candidate was accepted).
         - accepted: whether the best candidate strictly improved proxy
           loss and replaced the incumbent.  Always False when
           final_prompt == current_prompt (baseline step 0, or a rejected
@@ -1617,18 +1628,13 @@ class COPLE(PromptAlgorithm):
         Returns the absolute path of the written parquet file.
         """
 
-        evaluated_candidates = [
-            dict(prompt.instruction) for prompt in (candidate_prompts or [])
-        ]
-        candidate_performances: Dict[str, Dict[str, float]] = {}
-        for candidate_prompt, scores in zip(
-            candidate_prompts or [],
-            candidate_scores or [],
+        evaluated_candidates: Dict[int, Dict[str, str]] = {}
+        candidate_performances: Dict[int, Dict[str, float]] = {}
+        for index, (candidate_prompt, scores) in enumerate(
+            zip(candidate_prompts or [], candidate_scores or []),
+            start=1,
         ):
-            candidate_key = json.dumps(
-                dict(candidate_prompt.instruction),
-                sort_keys=True,
-            )
+            evaluated_candidates[index] = dict(candidate_prompt.instruction)
             per_task = {}
             for task, feedbacks in scores.items():
                 if len(feedbacks) == 0:
@@ -1637,7 +1643,17 @@ class COPLE(PromptAlgorithm):
                     sum(self._feedback_display(fb) for fb in feedbacks)
                     / len(feedbacks)
                 )
-            candidate_performances[candidate_key] = per_task
+            candidate_performances[index] = per_task
+
+        accepted_index = (
+            self._last_accepted_candidate_index if accepted else None
+        )
+        if accepted_index is not None and accepted_index not in evaluated_candidates:
+            accepted_index = None
+        candidate_acceptance = {
+            index: index == accepted_index
+            for index in evaluated_candidates
+        }
 
         position_map = dict(positions or {})
         current_tokens_per_task: Dict[str, Any] = {}
@@ -1681,6 +1697,11 @@ class COPLE(PromptAlgorithm):
                 candidate_performances,
                 sort_keys=True,
             ),
+            "candidate_acceptance": json.dumps(
+                candidate_acceptance,
+                sort_keys=True,
+            ),
+            "candidate_index_accepted": accepted_index,
             "current_prompt_performance": json.dumps(
                 {
                     "per_task": {
@@ -2149,6 +2170,8 @@ class COPLE(PromptAlgorithm):
         accepted = math.isfinite(best_loss) and best_loss < current_loss
         if accepted:
             selected_prompt = candidate_prompts[best_index]
+            # Candidate indices are 1-based in the step ledger.
+            self._last_accepted_candidate_index = best_index + 1
             self._current_proxy_loss = best_loss
             # Keep the incumbent's per-task proxy feedback in sync so step
             # logging always reports the currently accepted prompt.
@@ -2160,6 +2183,8 @@ class COPLE(PromptAlgorithm):
         else:
             selected_prompt = current_prompt
         self._last_step_accepted = accepted
+        if not accepted:
+            self._last_accepted_candidate_index = None
 
         meta_prompt = json.dumps(
             {
