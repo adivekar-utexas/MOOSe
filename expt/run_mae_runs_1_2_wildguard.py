@@ -1,8 +1,8 @@
 """Run WildGuard EvoPrompt experiments for runs 1 and 2.
 
 This script is tailored to the WildGuard safety-classification dataset defined in
-expt/dataset.py. It prepares the dataset parquet files on demand, then launches
-EvoPrompt jobs using the dataset's configured tasks.
+expt/dataset/wildguard.py. It prepares the dataset parquet files on demand, then
+launches EvoPrompt jobs using the dataset's configured tasks.
 """
 
 import os
@@ -33,13 +33,13 @@ def _find_repo_root(start_path: str) -> str:
 
 
 REPO_ROOT = _find_repo_root(os.path.dirname(__file__))
-DATA_DIR = os.path.abspath(os.path.join(REPO_ROOT, "src", "prompt_moo", "datasets"))
+DATA_DIR = os.path.abspath(os.path.join(REPO_ROOT, "expt"))
 load_dotenv(os.path.join(REPO_ROOT, "_env"))
 load_dotenv(os.path.join(REPO_ROOT, ".env"))
 
 assert os.getenv("AG0") not in {"", None}
 
-sys.path.insert(0, DATA_DIR)
+sys.path.insert(0, os.path.join(REPO_ROOT, "expt"))
 sys.path.insert(0, os.path.join(REPO_ROOT, "src"))
 
 METRIC_NAMES: List[str] = [
@@ -113,7 +113,7 @@ def run_single(
     from prompt_moo.algo_builder import AlgorithmBuilder
     from prompt_moo.algorithm import EvoPrompt
     from prompt_moo.config import temp_config
-    from prompt_moo.datasets import WildGuard
+    from dataset import WildGuard
 
     try:
         dataset_cls = WildGuard

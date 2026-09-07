@@ -428,11 +428,11 @@ def _get_seed_population(
 
     dataset_name = dataset.dataset_name
     if dataset_name == "SummEval":
-        from prompt_moo.datasets.summeval import _SUMMEVAL_SEED_PROMPT
+        from dataset.summeval import _SUMMEVAL_SEED_PROMPT
 
         return _SUMMEVAL_SEED_PROMPT
     if dataset_name == "WildGuard":
-        from prompt_moo.datasets.wildguard import _WILDGUARD_SEED_PROMPT
+        from dataset.wildguard import _WILDGUARD_SEED_PROMPT
 
         return _WILDGUARD_SEED_PROMPT
     raise NotImplementedError(

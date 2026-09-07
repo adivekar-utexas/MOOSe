@@ -1,7 +1,7 @@
 """Run COPLE experiments for runs 1 and 2 on the SummEval dataset.
 
 This script is tailored to the SummEval multi-task evaluation dataset defined in
-src/prompt_moo/datasets/summeval.py. It reuses the existing train/test parquet
+expt/dataset/summeval.py. It reuses the existing train/test parquet
 splits, then launches one COPLE job per run with the initial per-task
 instruction ``Rate <task_name> from one to five.``
 
@@ -47,7 +47,7 @@ def _find_repo_root(start_path: str) -> str:
 
 
 REPO_ROOT = _find_repo_root(os.path.dirname(__file__))
-DATA_DIR = os.path.abspath(os.path.join(REPO_ROOT, "src", "prompt_moo", "datasets"))
+DATA_DIR = os.path.abspath(os.path.join(REPO_ROOT, "expt"))
 load_dotenv(os.path.join(REPO_ROOT, "_env"))
 load_dotenv(os.path.join(REPO_ROOT, ".env"))
 
@@ -146,7 +146,7 @@ def run_single(
     from prompt_moo.algo_builder import AlgorithmBuilder
     from prompt_moo.algorithm import COPLE
     from prompt_moo.config import temp_config
-    from prompt_moo.datasets import SummEval
+    from dataset import SummEval
 
     dataset = SummEval(data_dir=DATA_DIR)
 

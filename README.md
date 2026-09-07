@@ -342,7 +342,10 @@ PromptMOO/
 │   ├── test_opro_integration.py
 │   └── ...
 ├── expt/
-│   └── dataset.py               # Dataset implementations
+│   ├── dataset/                # Dataset implementations (SummEval, WildGuard, BRIGHTER)
+│   ├── SummEval/               # Prepared SummEval train/test parquet files
+│   ├── WildGuard/              # Prepared WildGuard train/test parquet files
+│   └── BRIGHTER/               # Prepared BRIGHTER train/test parquet files
 ├── outputs/                     # Generated during runs
 └── requirements.txt
 ```
