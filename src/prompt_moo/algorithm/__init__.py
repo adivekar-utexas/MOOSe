@@ -11,6 +11,7 @@ from .cople import (
     CopleInfluentialTokens,
     CopleOptimizer,
 )
+from .emoprompt import EmoPrompt, EmoPromptOptimizer, EmoPromptSampler, EmoPromptState
 from .gpo import GPO
 from .opro import OPRO
 from .pe2 import PE2
@@ -23,6 +24,10 @@ __all__ = [
     "PE2",
     "TextGrad",
     "EvoPrompt",
+    "EmoPrompt",
+    "EmoPromptOptimizer",
+    "EmoPromptSampler",
+    "EmoPromptState",
     "COPLE",
     "CopleInfluentialTokens",
     "CopleOptimizer",

@@ -20,24 +20,56 @@ Module contents:
         mutate/combine decision.
     EmoPromptState — mutable NSGA-II bookkeeping: population, Pareto
         fronts, ranks, crowding distances, iteration counter.
+    EmoPromptOptimizer — LLM mutation/combination of a child spec.
+    EmoPrompt — the algorithm class (custom NSGA-II train loop).
 """
 
+import json
+import os
 import random as _random
-from typing import Any, Dict, List, Literal, Optional, Tuple, TypedDict
+import time
+import traceback
+import warnings
+from datetime import datetime
+from typing import Any, ClassVar, Dict, List, Literal, Optional, Tuple, TypedDict
 
 import numpy as np
-from morphic import Typed
+import pandas as pd
+from concurry import ProgressBar
+from morphic import Typed, validate
+from morphic.typed import format_exception_msg
 from pydantic import Field, PrivateAttr
 from pymoo.indicators.hv import HV
 
-from ..data_structures import PredictionResult
+from ..config import promptmoo_config
+from ..data_input import Dataset
+from ..data_structures import (
+    Batch,
+    DatasetSample,
+    NumericFeedback,
+    OptimizerResult,
+    PredictionResult,
+    Task,
+    TextGradient,
+    TextualFeedback,
+)
+from ..loss_computer import LossComputer
+from ..metrics import Metric
+from ..observability import ObservabilityManager
+from ..prompt_algorithm import PromptAlgorithm, should_evaluate_at_step
+from ..prompt_optimizer import PromptOptimizer
 from ..prompt_template import PromptTemplate
+from ..prompt_trajectory import PromptTrajectory
+from ..task_predictor import TaskPredictor
+from ..types import extract_instructions_json
 
 __all__ = [
     "EmoPromptPopulationMember",
     "EmoPromptChildSpec",
     "EmoPromptSampler",
     "EmoPromptState",
+    "EmoPromptOptimizer",
+    "EmoPrompt",
 ]
 
 
@@ -438,7 +470,6 @@ class EmoPromptSampler(Typed):
     # ------------------------------------------------------------------
     # Hypervolume (all objectives maximized)
     # ------------------------------------------------------------------
-
     def _resolve_reference_point(self, X: np.ndarray) -> np.ndarray:
         """Reference point for the hypervolume indicator (max orientation)."""
         if self.reference_point is not None:
@@ -589,14 +620,40 @@ class EmoPromptSampler(Typed):
         population: List[EmoPromptPopulationMember],
         contributions: List[float],
     ) -> EmoPromptChildSpec:
+        """Core per-child parent-selection step (shared by both entry points).
+
+        ``sample_for_child`` computes hypervolume contributions per call;
+        ``sample_children`` computes them once and calls this method once
+        per child.  See :meth:`sample_children` for the paper-level
+        description of the two paths.
+        """
         if len(population) < 2:
             raise ValueError(
                 f"EmoPromptSampler: need 2 parents but population has only "
                 f"{len(population)} member(s)."
             )
+
+        # 1. PARENT SELECTION — draw the 2 candidate parents uniformly at
+        #    random from the population.  Every member has an equal chance
+        #    of being drawn, regardless of rank, front, or hypervolume
+        #    contribution (the contribution matters only in step 2 below).
         indices: List[int] = _random.sample(range(len(population)), 2)
+
+        # 2. OPERATOR DECISION — this is the random coin flip that decides
+        #    which evolutionary operator generates THIS child: with
+        #    probability ``p_mutate`` the child is a **mutation** of a
+        #    single parent, otherwise (probability ``p_combine``) it is a
+        #    **combination** of both parents.
         if _random.random() < self.p_mutate:
+            # MUTATE path — only ONE of the 2 sampled parents survives.
+            # The winner is the parent with the higher hypervolume
+            # contribution, i.e. the parent whose removal from the
+            # population would shrink the dominated hypervolume the most
+            # (the HV-analogue of "fittest parent" in EmoPrompt).
             best: float = max(contributions[i] for i in indices)
+            # Ties in hypervolume contribution are broken uniformly at
+            # random — a coin flip inside the mutate branch, independent
+            # of the mutate-vs-combine flip above.
             tied: List[int] = [
                 i for i in indices if contributions[i] == best
             ]
@@ -605,6 +662,9 @@ class EmoPromptSampler(Typed):
                 prompts=[population[winner].prompt_template],
                 decision="mutate",
             )
+
+        # COMBINE path — keep BOTH sampled parents so the optimizer LLM
+        # can combine their prompt-instructions into one new prompt.
         return EmoPromptChildSpec(
             prompts=[population[i].prompt_template for i in indices],
             decision="combine",
@@ -1009,3 +1069,1176 @@ class EmoPromptState(Typed):
             f"n_fronts={len(self._fronts)}, "
             f"pareto={len(self.pareto_front)})"
         )
+
+
+# ---------------------------------------------------------------------------
+# EmoPrompt Optimizer (LLM mutation / combination of a child spec)
+# ---------------------------------------------------------------------------
+
+
+class EmoPromptOptimizer(PromptOptimizer):
+    """EmoPrompt-specific optimizer: mutate or combine based on a child spec.
+
+    Unlike the linear optimizers (which transform gradients into a new
+    prompt), the EmoPrompt optimizer consumes the **parent-selection
+    outcome** of one child — an :class:`EmoPromptChildSpec` — and asks the
+    LLM to perform the evolutionary operator encoded in
+    ``spec["decision"]``:
+
+    - ``"mutate"`` — "Generate a variation of the following prompt while
+      keeping the semantic meaning."  A single parent prompt (the
+      hypervolume-contribution winner) is varied.
+    - ``"combine"`` — "One prompt is: ..., another prompt is: ... Analyze
+      the prompts and generate a better prompt based on this analysis."
+      Both parent prompts are combined into one new prompt.
+
+    Both meta-prompts ask for a JSON object mapping each task name to its
+    new instruction text, so :meth:`parse_meta_prompt_response` reuses the
+    shared ``extract_instructions_json`` parser.
+
+    Aliases: ``"emo_prompt"``, ``"emoprompt"``.
+    """
+
+    aliases = ["emo_prompt", "emoprompt"]
+
+    # ------------------------------------------------------------------
+    # Meta-prompt builders
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _render_instruction_lines(prompt: PromptTemplate) -> str:
+        """Render the per-task instruction lines of one parent prompt."""
+        return "\n".join(
+            f"- {t.task_name}: {prompt.instruction[t.task_name]}"
+            for t in prompt.tasks
+        )
+
+    @staticmethod
+    def _task_names_json(tasks: List[Task]) -> str:
+        """JSON-encoded list of task names for the expected-response format."""
+        return json.dumps([t.task_name for t in tasks])
+
+    def _build_mutate_meta_prompt(
+        self,
+        *,
+        child_spec: EmoPromptChildSpec,
+        tasks: List[Task],
+    ) -> str:
+        """Mutation meta-prompt: vary the single parent, keeping meaning.
+
+        Shows only the per-task instruction lines, not the full skeleton,
+        and asks for a clean JSON ``{task_name: instruction}`` object.
+        """
+        parent: PromptTemplate = child_spec["prompts"][0]
+        lines: str = self._render_instruction_lines(parent)
+        return (
+            "You are a serial Prompt Optimizer. Generate a variation of the "
+            "following prompt while keeping the semantic meaning:\n\n"
+            "## Prompt:\n"
+            f"{lines}\n\n"
+            "Return ONLY a JSON object mapping each task name (one of "
+            f"{self._task_names_json(tasks)}) to its modified instruction "
+            "text. Do NOT include the output format or skeleton — just the "
+            "instruction text per task.\n\n"
+            "Example response format:\n"
+            '{"task_a": "modified instruction text...", '
+            '"task_b": "other modified text..."}'
+        )
+
+    def _build_combine_meta_prompt(
+        self,
+        *,
+        child_spec: EmoPromptChildSpec,
+        tasks: List[Task],
+    ) -> str:
+        """Combination meta-prompt: analyze both parents, produce one better prompt.
+
+        Shows only the per-task instruction lines of each parent, not the
+        full skeleton, and asks for a clean JSON
+        ``{task_name: instruction}`` object.
+        """
+        prompt_1: PromptTemplate = child_spec["prompts"][0]
+        prompt_2: PromptTemplate = child_spec["prompts"][1]
+        lines_1: str = self._render_instruction_lines(prompt_1)
+        lines_2: str = self._render_instruction_lines(prompt_2)
+        return (
+            "You are a serial Prompt Optimizer.\n\n"
+            "One prompt is:\n"
+            f"{lines_1}\n\n"
+            "Another prompt is:\n"
+            f"{lines_2}\n\n"
+            "Analyze the prompts and generate a better prompt based on this "
+            "analysis, but it should still be a 1-sentence instruction to "
+            "generate text.\n\n"
+            "Return ONLY a JSON object mapping each task name (one of "
+            f"{self._task_names_json(tasks)}) to its improved instruction "
+            "text. Do NOT include the output format or skeleton — just the "
+            "instruction text per task."
+        )
+
+    # ------------------------------------------------------------------
+    # PromptOptimizer interface
+    # ------------------------------------------------------------------
+
+    @validate
+    def create_meta_prompt(
+        self,
+        *,
+        gradients: Dict[Task, List[TextGradient]],
+        current_prompt: PromptTemplate,
+        tasks: List[Task],
+        trajectory: Optional[PromptTrajectory] = None,
+        batch: Optional[Batch] = None,
+        task_demonstrations: Optional[List[DatasetSample]] = None,
+        input_col_labels: Optional[Dict[str, str]] = None,
+        predictions: Optional[List[PredictionResult]] = None,
+        ground_truths: Optional[List[DatasetSample]] = None,
+        optimizer_task_strategy: Optional[str] = None,
+        **kwargs: Any,
+    ) -> str:
+        """Build the meta-prompt for the child spec in ``kwargs["child_spec"]``.
+
+        Dispatches on ``child_spec["decision"]``: ``"mutate"`` builds the
+        mutation meta-prompt from the single parent; ``"combine"`` builds
+        the combination meta-prompt from both parents.
+
+        Raises:
+            ValueError: If ``child_spec`` is missing or its decision is
+                neither ``"mutate"`` nor ``"combine"``.
+        """
+        child_spec: Optional[EmoPromptChildSpec] = kwargs.get("child_spec")
+        if child_spec is None:
+            raise ValueError(
+                "EmoPromptOptimizer.create_meta_prompt requires "
+                "child_spec=<EmoPromptChildSpec>."
+            )
+        decision: Literal["mutate", "combine"] = child_spec["decision"]
+        if decision == "mutate":
+            return self._build_mutate_meta_prompt(
+                child_spec=child_spec, tasks=tasks,
+            )
+        if decision == "combine":
+            return self._build_combine_meta_prompt(
+                child_spec=child_spec, tasks=tasks,
+            )
+        raise ValueError(
+            f"EmoPromptOptimizer: unknown decision {decision!r}. "
+            f"Must be 'mutate' or 'combine'."
+        )
+
+    @validate
+    def parse_meta_prompt_response(
+        self,
+        *,
+        response: str,
+        tasks: List[Task],
+        **kwargs: Any,
+    ) -> Dict[str, str]:
+        """Parse the LLM response into a ``{task_name: instruction}`` dict."""
+        task_names: List[str] = [t.task_name for t in tasks]
+        return extract_instructions_json(response, task_names=task_names)
+
+    # ------------------------------------------------------------------
+    # Child generation entry point
+    # ------------------------------------------------------------------
+
+    def optimize_child(
+        self,
+        *,
+        child_spec: EmoPromptChildSpec,
+        llm_pool: Any,
+        tasks: List[Task],
+        verbosity: int = 1,
+    ) -> OptimizerResult:
+        """Generate ONE child prompt from the sampled parent(s).
+
+        Dispatches on ``child_spec["decision"]``: mutation of the single
+        parent prompt, or combination of both parent prompts.  The new
+        prompt inherits the structural template (skeleton, input column
+        labels) from the first parent prompt.
+
+        Args:
+            child_spec: ``EmoPromptChildSpec`` with 1 parent prompt
+                (``"mutate"``) or 2 (``"combine"``).
+            llm_pool: Optimizer LLM pool.
+            tasks: Tasks to produce instructions for.
+            verbosity: Logging level.
+
+        Returns:
+            ``OptimizerResult`` with the new prompt, meta-prompt, and raw
+            response.
+        """
+        if len(child_spec["prompts"]) == 0:
+            raise ValueError(
+                "EmoPromptOptimizer.optimize_child: child_spec has no "
+                "parent prompts."
+            )
+        template: PromptTemplate = child_spec["prompts"][0]
+        return self.optimize(
+            gradients={},
+            current_prompt=template,
+            tasks=tasks,
+            llm_pool=llm_pool,
+            verbosity=verbosity,
+            child_spec=child_spec,
+        )
+
+
+# ---------------------------------------------------------------------------
+# EmoPrompt Algorithm
+# ---------------------------------------------------------------------------
+
+
+class EmoPrompt(PromptAlgorithm):
+    """EmoPrompt: multi-objective evolutionary prompt optimization (NSGA-II).
+
+    Implements the EmoPrompt algorithm (Baumann & Kramer, EvoApplications
+    2024, doi:10.1007/978-3-031-56855-8_13) on top of the base
+    ``PromptAlgorithm``: a population of
+    :class:`EmoPromptPopulationMember` is evolved with NSGA-II where each
+    member's objective vector is its per-task fitness metric
+    (``Metric.normalized_score`` per task).
+
+    Loop (per step, :meth:`train`):
+
+    1. **Sample children** — :meth:`EmoPromptSampler.sample_children` draws
+       2 parents per child; a coin flip decides mutation
+       (hypervolume-contribution winner) vs combination (both parents).
+    2. **Generate** — :meth:`EmoPromptOptimizer.optimize_child` asks the
+       optimizer LLM to mutate or combine the sampled parent prompts.
+    3. **Evaluate** — each child predicts on the fixed training batch and
+       caches per-task fitness metrics + per-sample predictions.
+    4. **Select** — parents + children are pooled and reduced to
+       :attr:`population_size` members via NSGA-II environmental selection
+       (critical front trimmed by hypervolume contribution).
+
+    Evaluation (``eval_every`` steps) uses the **rank-0 Pareto front as an
+    ensemble**: every front member predicts every test sample; per task,
+    discrete outputs (``TaskOutputSpec.num_classes > 0``) are aggregated by
+    majority vote (ties broken deterministically by front order) and
+    continuous outputs (``num_classes == 0``) by arithmetic mean.
+
+    Key hyperparameters:
+        initial_prompts: Seed prompts provided by the user.
+        population_size: Target population size after each selection
+            (default: 5).
+        num_steps: Number of evolution steps the train loop runs
+            (required, no default).
+        num_candidates: Number of children generated per step (base field).
+
+    Aliases: ``"emo_prompt"``, ``"emoprompt"``.
+    """
+
+    aliases = ["emo_prompt", "emoprompt"]
+
+    # ------------------------------------------------------------------
+    # Evolutionary configuration
+    # ------------------------------------------------------------------
+
+    # Seed prompts — the initial population before the loop starts.  When
+    # empty, train() falls back to the single ``initial_prompt`` argument.
+    initial_prompts: List[PromptTemplate] = Field(default_factory=list)
+
+    # Target population size after each NSGA-II environmental selection.
+    population_size: int = Field(default=5, ge=2)
+
+    # Number of evolution steps the train() loop runs.  Required (no
+    # default): the user decides how long the population evolves.
+    num_steps: int
+
+    # Base-class loop length; EmoPrompt's own loop iterates ``num_steps``.
+    # NOTE: deliberately declared with NO default (mirroring the base
+    # class).  morphic applies field defaults to the raw data BEFORE
+    # ``pre_initialize`` runs, so a default here would shadow the
+    # ``steps <- num_steps`` sync (``setdefault`` would be a no-op).
+    # With no default, ``_set_default_values`` skips the field and
+    # ``pre_initialize`` fills it from ``num_steps``.
+    steps: int = Field(ge=0)
+
+    # Same training batch across all steps: parent and child metrics are
+    # comparable inside the NSGA-II pool (otherwise dominance would mix
+    # scores computed on different samples).
+    use_fixed_training_batch: bool = True
+
+    # Per-task fitness metric configuration (resolution order:
+    # fitness_metric_overrides > task_losses > DEFAULT_FITNESS_METRIC_NAME).
+    dataset_name: Optional[str] = None
+    task_losses: Dict[str, str] = Field(default_factory=dict)
+    fitness_metric_overrides: Dict[str, str] = Field(default_factory=dict)
+
+    # Components — EmoPrompt does not use textual feedback or gradients.
+    loss_computer: Dict[str, Any] = Field(
+        default_factory=lambda: {"name": "task-level"},
+    )
+    gradient_computer: Dict[str, Any] = Field(
+        default_factory=lambda: {"name": "evo_prompt"},
+    )
+    prompt_optimizer: Dict[str, Any] = Field(
+        default_factory=lambda: {"name": "emo_prompt"},
+    )
+    loss_llm: Optional[Any] = None
+    gradient_llm: Optional[Any] = None
+
+    # LLM temperatures (deterministic task predictions, creative optimizer).
+    task_llm_temperature: Optional[float] = Field(default=0.0, ge=0.0, le=2.0)
+    optimizer_llm_temperature: Optional[float] = Field(default=1.0, ge=0.0, le=2.0)
+
+    # NSGA-II sampling configuration (``p_mutate`` = mutation-path probability).
+    sampler: EmoPromptSampler = Field(default_factory=EmoPromptSampler)
+
+    # ------------------------------------------------------------------
+    # Population state
+    # ------------------------------------------------------------------
+
+    # Current population — the single source of truth.  Replaced in place
+    # (slice assignment) after each NSGA-II selection.
+    population: List[EmoPromptPopulationMember] = Field(default_factory=list)
+
+    # NSGA-II bookkeeping (fronts/ranks/crowding), rebuilt per step.
+    _state: Optional[EmoPromptState] = PrivateAttr(default=None)
+
+    # Children of the most recent step (for logging/serialization).
+    _last_children: List[EmoPromptPopulationMember] = PrivateAttr(
+        default_factory=list,
+    )
+
+    # ------------------------------------------------------------------
+    # Pre/post initialization
+    # ------------------------------------------------------------------
+
+    @classmethod
+    def pre_initialize(cls, data: dict) -> None:
+        """Sync base-class fields with EmoPrompt's evolutionary config.
+
+        ``steps`` follows ``num_steps`` when not given explicitly, and the
+        loss/gradient batch sizes default to ``batch_size`` (fitness is
+        computed on the whole batch as one unit).  The unused loss and
+        gradient LLMs are forced to None.
+        """
+        if "num_steps" in data:
+            data.setdefault("steps", data["num_steps"])
+        batch_size = data.get("batch_size")
+        if batch_size is not None:
+            if data.get("loss_batch_size") is None:
+                data["loss_batch_size"] = batch_size
+            if data.get("gradient_batch_size") is None:
+                data["gradient_batch_size"] = batch_size
+        if data.get("loss_llm") is not None:
+            warnings.warn(
+                "EmoPrompt does not use a loss LLM (scoring is "
+                "programmatic). The provided loss_llm will be ignored and "
+                "set to None.",
+                stacklevel=2,
+            )
+        data["loss_llm"] = None
+        if data.get("gradient_llm") is not None:
+            warnings.warn(
+                "EmoPrompt does not use a gradient LLM. The provided "
+                "gradient_llm will be ignored and set to None.",
+                stacklevel=2,
+            )
+        data["gradient_llm"] = None
+
+    def post_initialize(self) -> None:
+        """Validate batch-size consistency with the fixed training batch."""
+        if self.loss_batch_size != self.batch_size:
+            raise ValueError(
+                f"EmoPrompt requires loss_batch_size == batch_size "
+                f"(got loss_batch_size={self.loss_batch_size}, "
+                f"batch_size={self.batch_size})."
+            )
+        if self.gradient_batch_size != self.batch_size:
+            raise ValueError(
+                f"EmoPrompt requires gradient_batch_size == batch_size "
+                f"(got gradient_batch_size={self.gradient_batch_size}, "
+                f"batch_size={self.batch_size})."
+            )
+
+    # ------------------------------------------------------------------
+    # Pareto front
+    # ------------------------------------------------------------------
+
+    @property
+    def pareto_front(self) -> List[EmoPromptPopulationMember]:
+        """Rank-0 (non-dominated) members of the current population.
+
+        Uses the NSGA-II bookkeeping state when available; otherwise
+        computes the first front directly from the cached metrics.  When
+        no member has cached metrics, the whole population is returned so
+        evaluation still has something to work with.
+        """
+        if self._state is not None and len(self._state.pareto_front) > 0:
+            return self._state.pareto_front
+        _, X = _objective_matrix(self.population)
+        if X.shape[0] == 0:
+            return list(self.population)
+        front_indices: List[int] = _non_dominated_fronts(X)[0]
+        return [self.population[i] for i in front_indices]
+
+    def _get_final_prompt(self, current_prompt: PromptTemplate) -> PromptTemplate:
+        """Return the first pareto-front member's prompt (front order).
+
+        ``train()`` returns the whole pareto front separately; the
+        base-class ``final_prompt`` slot gets the first non-dominated
+        member, falling back to ``current_prompt`` when the population is
+        empty.
+        """
+        front: List[EmoPromptPopulationMember] = self.pareto_front
+        if len(front) > 0:
+            return front[0].prompt_template
+        return current_prompt
+
+    # ------------------------------------------------------------------
+    # Fitness metric resolution (objectives = per-task fitness metrics)
+    # ------------------------------------------------------------------
+
+    #: Default fitness metric for all tasks (same convention as EvoPrompt).
+    DEFAULT_FITNESS_METRIC_NAME: ClassVar[str] = "mae"
+
+    def _resolve_fitness_metric_name(self, task_name: str) -> str:
+        """Pick the metric class used in ``performance_list`` for *task_name*.
+
+        Order of precedence (same as EvoPrompt):
+        1. ``fitness_metric_overrides[task_name]`` (per-task override)
+        2. ``task_losses[task_name]`` (the algorithm's configured loss)
+        3. ``DEFAULT_FITNESS_METRIC_NAME`` — ``"mae"``
+        """
+        if task_name in self.fitness_metric_overrides:
+            return self.fitness_metric_overrides[task_name]
+        if task_name in self.task_losses:
+            return self.task_losses[task_name]
+        return self.DEFAULT_FITNESS_METRIC_NAME
+
+    def _to_fitness_metric(self, fb_metric: Metric, task_name: str) -> Metric:
+        """Re-cast ``fb_metric`` to the fitness metric class for *task_name*.
+
+        The original ``value`` is preserved so the cached objective
+        reflects the same evaluation result; only the metric class (and
+        thus ``optimization_direction`` / ``normalized_score``) changes.
+        """
+        fitness_name: str = self._resolve_fitness_metric_name(task_name)
+        if fb_metric.name == fitness_name:
+            return fb_metric
+        fitness_cls = Metric.get_subclass(fitness_name)
+        try:
+            return fitness_cls(value=fb_metric.value)
+        except Exception:
+            return fitness_cls(value=0.0)
+
+    def _evaluate_prompt_on_batch(
+        self,
+        *,
+        prompt: PromptTemplate,
+        batch: Batch,
+        predictor: TaskPredictor,
+        loss_comp: LossComputer,
+        verbosity: int,
+    ) -> Tuple[List[PredictionResult], List[Metric]]:
+        """Predict + compute per-task fitness metrics for one prompt.
+
+        The numeric-only feedback of the ``task-level`` loss computer is
+        converted into the positional ``performance_list`` (one fitness
+        ``Metric`` per task, in task order).
+
+        Returns:
+            ``(predictions, performance_list)``.
+        """
+        context: Dict[str, Any] = self._get_algorithm_context(0)
+        predictions: List[PredictionResult] = predictor.predict(
+            batch, prompt, self.task_llm, verbosity=verbosity, **context,
+        )
+        feedbacks = loss_comp.compute(
+            predictions=predictions,
+            ground_truths=batch.samples,
+            tasks=self.tasks,
+            prompt_template=prompt,
+            llm_pool=None,
+            loss_batch_size=self.loss_batch_size,
+            verbosity=verbosity,
+            **context,
+        )
+        performance: List[Metric] = []
+        for task in self.tasks:
+            task_fbs: List[NumericFeedback] = [
+                fb for fb in feedbacks.get(task, [])
+                if isinstance(fb, NumericFeedback)
+            ]
+            if len(task_fbs) > 0:
+                performance.append(
+                    self._to_fitness_metric(task_fbs[0].metric, task.task_name),
+                )
+            else:
+                metric_cls = Metric.get_subclass(
+                    self._resolve_fitness_metric_name(task.task_name),
+                )
+                performance.append(metric_cls(value=0.0))
+        return predictions, performance
+
+    # ------------------------------------------------------------------
+    # Population seeding (hook: called once at the start of train())
+    # ------------------------------------------------------------------
+
+    def _before_train(
+        self,
+        *,
+        dataset: Dataset,
+        initial_prompt: PromptTemplate,
+    ) -> None:
+        """Seed the population: evaluate every initial prompt on the fixed train batch.
+
+        Called once at the start of ``train()``.  Each seed prompt is
+        evaluated on the (fixed) training batch and wrapped as an
+        :class:`EmoPromptPopulationMember`; the NSGA-II bookkeeping state
+        is then initialized from the seeded population.
+        """
+        seeds: List[PromptTemplate] = (
+            list(self.initial_prompts)
+            if len(self.initial_prompts) > 0
+            else [initial_prompt]
+        )
+        predictor: TaskPredictor = TaskPredictor.of(self.task_predictor["name"])
+        loss_comp: LossComputer = LossComputer.of(self.loss_computer["name"])
+        train_data: pd.DataFrame = dataset.train()
+        seed_batch: Batch = self._sample_batch(
+            data=train_data, dataset=dataset, step=0,
+        )
+
+        if self.verbosity >= 1:
+            print(
+                f"\n[EmoPrompt] Seeding population with {len(seeds)} initial "
+                f"prompt(s) on {len(seed_batch.samples)} train samples..."
+            )
+
+        self.population[:] = []
+        for idx, seed_prompt in enumerate(seeds):
+            try:
+                predictions, performance = self._evaluate_prompt_on_batch(
+                    prompt=seed_prompt,
+                    batch=seed_batch,
+                    predictor=predictor,
+                    loss_comp=loss_comp,
+                    verbosity=self.verbosity,
+                )
+            except Exception as exc:
+                warnings.warn(
+                    f"EmoPrompt: seed prompt {idx + 1}/{len(seeds)} failed "
+                    f"evaluation: {exc}",
+                    stacklevel=2,
+                )
+                if self.verbosity >= 2:
+                    traceback.print_exc()
+                continue
+            member = EmoPromptPopulationMember(
+                member_id=len(self.population),
+                prompt_template=seed_prompt,
+                predictions=EmoPromptPopulationMember.predictions_from_results(
+                    predictions,
+                ),
+                performance_list=performance,
+                metadata={"seed_index": idx, "source": "initial_prompt"},
+            )
+            self.population.append(member)
+            if self.verbosity >= 1:
+                print(
+                    f"  [EmoPrompt] Seed {idx + 1}/{len(seeds)} added — "
+                    f"fitness={member.fitness_score:.4f}"
+                )
+
+        if len(self.population) == 0:
+            raise RuntimeError(
+                "EmoPrompt: all initial prompts failed evaluation; cannot "
+                "seed the population."
+            )
+
+        # Initialize the NSGA-II bookkeeping (fronts/ranks/crowding).
+        self._state = EmoPromptState(
+            pop_size=self.population_size,
+            max_iter=self.num_steps,
+            sampler=self.sampler,
+        )
+        self._state.initialize_population(self.population)
+        self.population[:] = self._state.population
+        if self.verbosity >= 1:
+            print(
+                f"[EmoPrompt] Population seeded: {len(self.population)} "
+                f"members (target={self.population_size})"
+            )
+
+    # ------------------------------------------------------------------
+    # train() override — NSGA-II evolutionary loop
+    # ------------------------------------------------------------------
+
+    @validate
+    def train(
+        self,
+        dataset: Dataset,
+        initial_prompt: PromptTemplate,
+        output_dir: Optional[str] = None,
+        start_step: int = 1,
+    ) -> Dict[str, Any]:
+        """EmoPrompt training loop — NSGA-II over prompt candidates.
+
+        The population is seeded and evaluated on the fixed training batch
+        in :meth:`_before_train`.  Each step then:
+
+        1. Samples ``num_candidates`` child specs (mutate vs combine).
+        2. Generates each child prompt via the optimizer LLM.
+        3. Evaluates each child on the (fixed) training batch.
+        4. Pools parents + children and selects the top
+           ``population_size`` members via NSGA-II environmental
+           selection (hypervolume-contribution trimming).
+
+        Whenever ``eval_every`` triggers, the rank-0 Pareto front is
+        evaluated as an ensemble on the test split (majority vote for
+        discrete tasks, mean for continuous tasks).
+
+        Args:
+            dataset: Dataset object with train/test data.
+            initial_prompt: Structural template (skeleton, input labels)
+                used when no ``initial_prompts`` are given; also the
+                fallback seed.
+            output_dir: Optional output directory (auto-generated if None).
+            start_step: Optimization step to start/resume from (default: 1).
+
+        Returns:
+            Dict with run_id, run_config, output_dir, final_prompt,
+            pareto_front (List[EmoPromptPopulationMember]), run_logs.
+        """
+        run_id: str = datetime.now().strftime("%Y%m%d_%H%M%S")
+
+        if self.loss_batch_size is None:
+            raise ValueError(
+                f"{self.__class__.__name__}: loss_batch_size is None. "
+                f"Either pass it explicitly or use an algorithm subclass "
+                f"that sets it automatically via pre_initialize."
+            )
+        if self.gradient_batch_size is None:
+            raise ValueError(
+                f"{self.__class__.__name__}: gradient_batch_size is None. "
+                f"Either pass it explicitly or use an algorithm subclass "
+                f"that sets it automatically via pre_initialize."
+            )
+
+        _substep_delay: Optional[float] = self.substep_delay
+        if _substep_delay is None:
+            _substep_delay = promptmoo_config.defaults.substep_delay
+        if output_dir is None:
+            output_dir = (
+                f"outputs/{self.class_name}_{dataset.dataset_name}"
+                f"_{self.name}_{run_id}"
+            )
+        os.makedirs(output_dir, exist_ok=True)
+        self._output_dir = output_dir
+        if self.verbosity >= 1:
+            print(f"Output directory: {output_dir}")
+
+        run_config: Dict[str, Any] = self._build_run_config(
+            initial_prompt=initial_prompt, start_step=start_step,
+        )
+        observer: ObservabilityManager = ObservabilityManager(
+            output_dir=output_dir, verbosity=self.verbosity,
+        )
+        observer.log_config(run_config)
+
+        predictor: TaskPredictor = TaskPredictor.of(self.task_predictor["name"])
+        loss_comp: LossComputer = LossComputer.of(self.loss_computer["name"])
+        optimizer: EmoPromptOptimizer = PromptOptimizer.of(
+            self.prompt_optimizer["name"],
+        )
+
+        current_prompt: PromptTemplate = initial_prompt
+        train_data: pd.DataFrame = dataset.train()
+        self._input_col_labels = dataset.input_col_labels
+        self._task_output_specs = {
+            task.task_name: dataset.task_output_specs[task.task_name]
+            for task in self.tasks
+            if task.task_name in dataset.task_output_specs
+        }
+
+        # --- Seed & evaluate the initial population once ---
+        self._task_demonstrations = []
+        self._before_train(dataset=dataset, initial_prompt=initial_prompt)
+
+        # ``should_evaluate_at_step`` requires total_steps >= 1.
+        total_steps: int = max(1, self.num_steps)
+
+        # --- Step 0: Baseline evaluation (pareto front of the seeds) ---
+        if should_evaluate_at_step(
+            step=0,
+            total_steps=total_steps,
+            eval_every=self.eval_every,
+            eval_initial_prompt=self.eval_initial_prompt,
+            eval_first_step=self.eval_first_step,
+            eval_last_step=self.eval_last_step,
+        ):
+            if self.verbosity >= 2:
+                print("\n===== Step 0 (Baseline Evaluation) =====")
+            eval_results_0: Dict[str, Any] = self._evaluate_pareto_front(
+                dataset=dataset, step=0,
+            )
+            self._record_evaluation(
+                observer=observer, step=0, results=eval_results_0,
+            )
+            if self.verbosity >= 2:
+                print(
+                    f"  Baseline evaluation complete on "
+                    f"{len(eval_results_0['prompt_predictions'])} predictions"
+                )
+
+        # --- Optimization loop: Steps 1..num_steps ---
+        current_step: int = start_step
+        try:
+            for step in ProgressBar(
+                list(range(start_step, self.num_steps + 1)),
+                desc="EmoPrompt Progress",
+                disable=self.verbosity == 0,
+                style="notebook",
+            ):
+                current_step = step
+                step_prefix: str = f"[Step {step}/{self.num_steps}]"
+                if self.verbosity >= 2:
+                    print(f"\n===== Step {step}/{self.num_steps} =====")
+                observer.log_step_start(step)
+
+                # Parent sampling needs at least 2 members.
+                if len(self.population) < 2:
+                    warnings.warn(
+                        f"EmoPrompt: population has {len(self.population)} "
+                        f"member(s); need >= 2 to sample parents. Stopping early.",
+                        stacklevel=2,
+                    )
+                    break
+
+                batch: Batch = self._sample_batch(
+                    data=train_data, dataset=dataset, step=step,
+                )
+                self._record_batch(observer=observer, batch=batch)
+
+                self._task_demonstrations = self._sample_task_demonstrations(
+                    data=train_data,
+                    dataset=dataset,
+                    batch=batch,
+                    step=step,
+                )
+                self._record_algorithm_context(observer=observer, step=step)
+
+                if _substep_delay > 0:
+                    time.sleep(_substep_delay)
+
+                # ---- 1. Sample child specs (mutate vs combine) ----
+                child_specs: List[EmoPromptChildSpec] = self.sampler.sample_children(
+                    self.population, self.num_candidates,
+                )
+
+                # ---- 2. Generate + 3. Evaluate each child ----
+                children: List[EmoPromptPopulationMember] = []
+                for ci, spec in enumerate(child_specs):
+                    try:
+                        result: OptimizerResult = optimizer.optimize_child(
+                            child_spec=spec,
+                            llm_pool=self.optimizer_llm,
+                            tasks=self.tasks,
+                            verbosity=self.verbosity if ci == 0 else 0,
+                        )
+                    except (ValueError, RuntimeError) as exc:
+                        if self.verbosity >= 1:
+                            warnings.warn(
+                                f"Child {ci + 1}/{len(child_specs)} generation "
+                                f"failed: {format_exception_msg(exc)}",
+                                stacklevel=2,
+                            )
+                        continue
+                    child_prompt: PromptTemplate = result.new_prompt
+                    try:
+                        predictions, performance = self._evaluate_prompt_on_batch(
+                            prompt=child_prompt,
+                            batch=batch,
+                            predictor=predictor,
+                            loss_comp=loss_comp,
+                            verbosity=0,
+                        )
+                    except Exception as exc:
+                        if self.verbosity >= 1:
+                            warnings.warn(
+                                f"Child {ci + 1}/{len(child_specs)} evaluation "
+                                f"failed: {format_exception_msg(exc)}",
+                                stacklevel=2,
+                            )
+                        continue
+                    member = EmoPromptPopulationMember(
+                        member_id=len(self.population) + len(children),
+                        prompt_template=child_prompt,
+                        predictions=(
+                            EmoPromptPopulationMember.predictions_from_results(
+                                predictions,
+                            )
+                        ),
+                        performance_list=performance,
+                        metadata={
+                            "step": step,
+                            "decision": spec["decision"],
+                            "source": "child",
+                        },
+                    )
+                    children.append(member)
+                    if self.verbosity >= 2:
+                        print(
+                            f"  [EmoPrompt] Child {len(children)} "
+                            f"({spec['decision']}) "
+                            f"fitness={member.fitness_score:.4f}"
+                        )
+
+                if len(children) == 0:
+                    warnings.warn(
+                        f"EmoPrompt: step {step} produced no valid children; "
+                        f"population unchanged.",
+                        stacklevel=2,
+                    )
+
+                # ---- 4. Pool parents + children → top population_size ----
+                pooled: List[EmoPromptPopulationMember] = (
+                    self.population + children
+                )
+                survivors: List[EmoPromptPopulationMember] = (
+                    self.sampler.select_survivors(pooled, self.population_size)
+                )
+                self.population[:] = survivors
+                self._last_children = children
+
+                # Refresh NSGA-II bookkeeping (fronts/ranks/crowding).
+                self._state = EmoPromptState(
+                    pop_size=self.population_size,
+                    max_iter=self.num_steps,
+                    sampler=self.sampler,
+                )
+                self._state.initialize_population(self.population)
+                self.population[:] = self._state.population
+
+                self._record_algorithm_state(observer=observer)
+                if self.verbosity >= 2:
+                    print(
+                        f"  [EmoPrompt] Population {len(self.population)}/"
+                        f"{self.population_size}, pareto front "
+                        f"{len(self.pareto_front)}"
+                    )
+
+                # --- eval_every: pareto-front ensemble evaluation ---
+                if should_evaluate_at_step(
+                    step=step,
+                    total_steps=total_steps,
+                    eval_every=self.eval_every,
+                    eval_initial_prompt=self.eval_initial_prompt,
+                    eval_first_step=self.eval_first_step,
+                    eval_last_step=self.eval_last_step,
+                ):
+                    if self.verbosity >= 2:
+                        print(
+                            f"\n{step_prefix} Evaluating pareto front on test set..."
+                        )
+                    eval_results: Dict[str, Any] = self._evaluate_pareto_front(
+                        dataset=dataset, step=step,
+                    )
+                    self._record_evaluation(
+                        observer=observer, step=step, results=eval_results,
+                    )
+                    if self.verbosity >= 2:
+                        print(
+                            f"  Evaluation complete on "
+                            f"{len(eval_results['prompt_predictions'])} predictions"
+                        )
+
+                observer.log_step_end(step)
+
+            observer.finalize()
+            if self.verbosity >= 1:
+                print(f"\nTraining complete! Results saved to: {output_dir}")
+            try:
+                run_logs: pd.DataFrame = ObservabilityManager.read_run_logs(
+                    output_dir,
+                )
+            except (IOError, FileNotFoundError, OSError) as e:
+                raise IOError(
+                    f"Failed to read run logs from {output_dir!r}:\n"
+                    f"{format_exception_msg(e)}"
+                ) from e
+            final_prompt: PromptTemplate = self._get_final_prompt(current_prompt)
+            return {
+                "run_id": run_id,
+                "run_config": run_config,
+                "output_dir": output_dir,
+                "final_prompt": final_prompt,
+                "pareto_front": self.pareto_front,
+                "run_logs": run_logs,
+            }
+        except Exception as e:
+            observer.log_error(current_step, format_exception_msg(e))
+            raise
+
+    # ------------------------------------------------------------------
+    # Pareto-front ensemble evaluation
+    # ------------------------------------------------------------------
+
+    @validate
+    def evaluate(
+        self,
+        dataset: Dataset,
+        prompt: PromptTemplate,
+        step: int,
+    ) -> Dict[str, Any]:
+        """Evaluate the rank-0 Pareto front as an ensemble on the test split.
+
+        Overrides the base single-prompt evaluation: EmoPrompt always
+        evaluates the current non-dominated set.  The ``prompt`` argument
+        is accepted for API parity and ignored.
+
+        Returns:
+            Dict with prompt_predictions (one aggregated ``PredictionResult``
+            per test sample) and dataset_inputs.
+        """
+        return self._evaluate_pareto_front(dataset=dataset, step=step)
+
+    def _evaluate_pareto_front(
+        self,
+        *,
+        dataset: Dataset,
+        step: int,
+    ) -> Dict[str, Any]:
+        """Evaluate the rank-0 Pareto front as an ensemble on the test split.
+
+        Every front member predicts every test sample; per task the member
+        predictions are aggregated (see :meth:`_aggregate_task_values`):
+        majority vote for discrete tasks, arithmetic mean for continuous
+        tasks.  Members whose prediction for a sample failed to parse are
+        excluded from that sample's aggregation.
+
+        Returns:
+            ``{"prompt_predictions": [...], "dataset_inputs": [...]}`` —
+            the same shape as ``PromptAlgorithm.evaluate`` so
+            ``_record_evaluation`` can consume it unchanged.
+        """
+        test_data: pd.DataFrame = dataset.test()
+        test_batch: Batch = self._sample_batch(
+            data=test_data, dataset=dataset, step=step, full=True,
+        )
+        front: List[EmoPromptPopulationMember] = self.pareto_front
+        if len(front) == 0:
+            front = list(self.population)
+        if len(front) == 0:
+            return {
+                "prompt_predictions": [],
+                "dataset_inputs": test_batch.samples,
+            }
+
+        predictor: TaskPredictor = TaskPredictor.of(self.task_predictor["name"])
+        context_kwargs: Dict[str, Any] = self._get_algorithm_context(
+            step=step, batch=test_batch,
+        )
+        context_kwargs.pop("batch", None)
+
+        if self.verbosity >= 2:
+            print(
+                f"  Evaluating pareto-front ensemble of {len(front)} "
+                f"prompt(s) on {len(test_batch.samples)} samples..."
+            )
+
+        front_predictions: List[List[PredictionResult]] = [
+            predictor.predict(
+                test_batch,
+                member.prompt_template,
+                self.task_llm,
+                verbosity=self.verbosity,
+                **context_kwargs,
+            )
+            for member in front
+        ]
+
+        aggregated: List[PredictionResult] = self._aggregate_front_predictions(
+            samples=test_batch.samples,
+            front=front,
+            front_predictions=front_predictions,
+        )
+        return {
+            "prompt_predictions": aggregated,
+            "dataset_inputs": test_batch.samples,
+        }
+
+    def _aggregate_front_predictions(
+        self,
+        *,
+        samples: List[DatasetSample],
+        front: List[EmoPromptPopulationMember],
+        front_predictions: List[List[PredictionResult]],
+    ) -> List[PredictionResult]:
+        """Combine one prediction list per front member into per-sample
+        aggregated predictions.
+
+        For each sample and each task, the valid member predictions (no
+        ``parser_error``, non-None value) are aggregated via
+        :meth:`_aggregate_task_values`.  Samples where every member failed
+        to parse get a ``parser_error`` marker instead.
+        """
+        per_member: List[Dict[str, PredictionResult]] = [
+            {p.sample_id: p for p in preds} for preds in front_predictions
+        ]
+        aggregated: List[PredictionResult] = []
+        for sample in samples:
+            task_outputs: Dict[str, Any] = {}
+            for task in self.tasks:
+                votes: List[Any] = []
+                for member_preds in per_member:
+                    pred: Optional[PredictionResult] = member_preds.get(
+                        sample.sample_id,
+                    )
+                    if pred is None or pred.parser_error is not None:
+                        # Parse failures are excluded from this sample's
+                        # ensemble (their task_outputs are unreliable).
+                        continue
+                    value: Any = pred.task_outputs.get(task.task_name)
+                    if value is None:
+                        continue
+                    votes.append(value)
+                if len(votes) == 0:
+                    # No member produced a valid output for this task.
+                    continue
+                task_outputs[task.task_name] = self._aggregate_task_values(
+                    task.task_name, votes,
+                )
+            aggregated.append(
+                PredictionResult(
+                    sample_id=sample.sample_id,
+                    prompt=f"<pareto-front ensemble: {len(front)} prompt(s)>",
+                    task_outputs=task_outputs,
+                    raw_response="",
+                    parser_error=(
+                        "all pareto-front members failed to parse this sample"
+                        if len(task_outputs) == 0
+                        else None
+                    ),
+                )
+            )
+        return aggregated
+
+    def _aggregate_task_values(
+        self,
+        task_name: str,
+        values: List[Any],
+    ) -> Any:
+        """Majority vote for discrete tasks, arithmetic mean for continuous.
+
+        The discriminator is ``TaskOutputSpec.num_classes``: ``> 0`` means
+        discrete output (vote), ``== 0`` means continuous output (mean).
+        When no spec is cached for the task, string values are voted on
+        and numeric values are averaged.  Vote ties are broken
+        **deterministically** — the label that first reached its (tied)
+        maximum count in front order wins.
+        """
+        spec: Optional[Any] = None
+        if self._task_output_specs is not None:
+            spec = self._task_output_specs.get(task_name)
+        num_classes: int = spec.num_classes if spec is not None else -1
+
+        if num_classes > 0:
+            return self._majority_vote(values)
+        if num_classes == 0:
+            return self._mean_of_values(values)
+
+        # Fallback: no spec cached — vote on non-numeric values, average
+        # numeric values.
+        if any(not isinstance(v, (int, float)) for v in values):
+            return self._majority_vote(values)
+        return self._mean_of_values(values)
+
+    @staticmethod
+    def _majority_vote(values: List[Any]) -> Any:
+        """Deterministic majority vote (ties → first-seen value in list order)."""
+        counts: Dict[str, int] = {}
+        first_value: Dict[str, Any] = {}
+        order: List[str] = []
+        for v in values:
+            key: str = repr(v)
+            if key not in counts:
+                counts[key] = 0
+                first_value[key] = v
+                order.append(key)
+            counts[key] += 1
+        best_key: str = max(order, key=lambda k: counts[k])
+        return first_value[best_key]
+
+    @staticmethod
+    def _mean_of_values(values: List[Any]) -> float:
+        """Arithmetic mean of numeric values; falls back to majority vote."""
+        try:
+            return float(sum(float(v) for v in values) / len(values))
+        except (TypeError, ValueError):
+            return EmoPrompt._majority_vote(values)
+
+    # ------------------------------------------------------------------
+    # ABC contract (EmoPrompt keeps its own loop; these satisfy the base)
+    # ------------------------------------------------------------------
+
+    def _get_algorithm_context(
+        self, step: int, batch: Optional[Batch] = None
+    ) -> Dict[str, Any]:
+        """Build EmoPrompt-specific context for the pipeline components.
+
+        Returns:
+            Dict with keys: population, loss_functions,
+            task_demonstrations.
+        """
+        loss_functions: Dict[str, Dict[str, Any]] = {}
+        for task in self.tasks:
+            config: Dict[str, Any] = {
+                "metric": self._resolve_fitness_metric_name(task.task_name),
+                "use_textual": False,
+            }
+            if (
+                self._task_output_specs is not None
+                and task.task_name in self._task_output_specs
+            ):
+                nc: int = self._task_output_specs[task.task_name].num_classes
+                if nc > 0:
+                    config["num_classes"] = nc
+            loss_functions[task.task_name] = config
+        return {
+            "population": self.population,
+            "loss_functions": loss_functions,
+            "task_demonstrations": self._require_task_demonstrations(),
+        }
+
+    def _update_state(self, *args: Any, **kwargs: Any) -> None:
+        # Population state is updated inside train() directly.
+        return None
+
+    def _serialize_algorithm_context(self, *, step: int) -> Dict[str, Any]:
+        """Serialize algorithm context for observability logging."""
+        return {
+            "step": step,
+            "population_size": len(self.population),
+            "target_population_size": self.population_size,
+            "population_fitness": [m.fitness_score for m in self.population],
+            "num_children": len(self._last_children),
+        }
+
+    def _serialize_algorithm_state(self) -> Dict[str, Any]:
+        """Serialize algorithm state for observability logging."""
+        return {
+            "population_size": len(self.population),
+            "target_population_size": self.population_size,
+            "pareto_front_size": len(self.pareto_front),
+            "population": [
+                {
+                    "member_id": m.member_id,
+                    "instructions": m.instructions,
+                    "fitness_score": m.fitness_score,
+                    "performance_list": [
+                        {
+                            "name": met.name,
+                            "value": met.value,
+                            "direction": met.optimization_direction,
+                        }
+                        for met in m.performance_list
+                    ],
+                }
+                for m in self.population
+            ],
+        }
