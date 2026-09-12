@@ -16,10 +16,12 @@ Module contents:
         task-wise fitness metrics.
     EmoPromptChildSpec — parent-selection outcome for one child, a plain
         dict (``"prompts"`` + ``"decision"``).
-    EmoPromptSampler — samples 2 parent prompts per child and returns the
-        mutate/combine decision.
-    EmoPromptState — mutable NSGA-II bookkeeping: population, Pareto
-        fronts, ranks, crowding distances, iteration counter.
+    EmoPromptSampler — pure parent/child sampling: draws 2 parent prompts
+        per child and returns the mutate/combine decision (no population
+        math).
+    EmoPromptState — NSGA-II computation + bookkeeping: Pareto fronts,
+        ranks, crowding distances, hypervolume, survivor selection, and
+        the iteration counter; drives the co-located sampler.
     EmoPromptOptimizer — LLM mutation/combination of a child spec.
     EmoPrompt — the algorithm class (custom NSGA-II train loop).
 """
@@ -305,7 +307,7 @@ class EmoPromptChildSpec(TypedDict):
       prompt when ``"decision"`` is ``"mutate"``, **2** when it is
       ``"combine"``.
     - ``"decision"`` — ``"mutate"`` (single parent: the one with the
-      higher hypervolume contribution) or ``"combine"`` (both parents'
+      higher crowding distance) or ``"combine"`` (both parents'
       prompt-instructions are to be combined).
     """
 
@@ -396,63 +398,105 @@ def _non_dominated_fronts(X: np.ndarray) -> List[List[int]]:
     return fronts
 
 
+def _crowding_distance_by_front(
+    X: np.ndarray,
+    fronts: List[List[int]],
+) -> List[float]:
+    """NSGA-II crowding distance of each row of *X*, computed per front.
+
+    Shared by :meth:`EmoPromptState.crowding_distances` and
+    :meth:`EmoPromptState.calc_crowding_distance` so the formula cannot
+    drift apart.  For each front and each objective: sort the front's
+    rows on that objective, assign ``inf`` to the two boundary rows, and
+    give interior row *i* the neighbor distance
+    ``(next - prev) / (max - min)``; the crowding distance is the sum
+    over objectives.  The formula is direction-agnostic, so it applies
+    unchanged to maximized objectives.  A single-row front gets ``inf``
+    (both boundary slots fall on the same row).
+
+    Defensive divergence from the reference: when a front's objective
+    span is zero, interior rows get ``0.0`` instead of ``nan``.  Rows
+    not listed in any front get ``0.0``.
+
+    Args:
+        X: Objective matrix (rows = members, columns = objectives).
+        fronts: Non-dominated fronts as lists of row indices into *X*
+            (e.g. from :func:`_non_dominated_fronts`).
+
+    Returns:
+        Crowding distance per row of *X* (position-aligned).
+    """
+    n: int = X.shape[0]
+    crowding: List[float] = [0.0] * n
+    if n == 0:
+        return crowding
+    n_obj: int = X.shape[1]
+    for front in fronts:
+        rows: List[int] = [i for i in front if 0 <= i < n]
+        if len(rows) == 0:
+            continue
+        costs: np.ndarray = X[rows]
+        size: int = costs.shape[0]
+        d: np.ndarray = np.zeros((size, n_obj))
+        for j in range(n_obj):
+            order: np.ndarray = np.argsort(costs[:, j])
+            d[order[0], j] = np.inf
+            d[order[-1], j] = np.inf
+            span: float = float(costs[order[-1], j] - costs[order[0], j])
+            for local_i in range(1, size - 1):
+                if span == 0.0:
+                    d[order[local_i], j] = 0.0
+                    continue
+                d[order[local_i], j] = (
+                    costs[order[local_i + 1], j]
+                    - costs[order[local_i - 1], j]
+                ) / span
+        for local_i in range(size):
+            crowding[rows[local_i]] = float(d[local_i, :].sum())
+    return crowding
+
+
 # ---------------------------------------------------------------------------
 # EmoPrompt Sampler (NSGA-II configuration)
 # ---------------------------------------------------------------------------
 
 
 class EmoPromptSampler(Typed):
-    """NSGA-II / MOEA/D-DE sampling for EmoPrompt (hypervolume tournaments).
+    """Parent/child sampling for EmoPrompt (NSGA-II child generation).
 
-    Stateless, like ``EvoPromptSampler`` — carries **no population**; the
-    caller passes the population list to each method.
+    Stateless, like ``EvoPromptSampler`` — carries **no population** and
+    does **no population math**.  Crowding distances, hypervolume, and
+    survivor selection live on :class:`EmoPromptState`, which drives this
+    sampler by passing in the precomputed crowding distances.
 
     Two strategies are defined following the EmoPrompt paper
     (Baumann & Kramer, 2024).  **Only ``"nsga2"`` is implemented**;
     ``"moead"`` raises ``NotImplementedError``.
 
     **Child generation** (:meth:`sample_children`) — at each step,
-    ``num_children`` children are generated.  For each child:
+    ``num_children`` child specs are produced.  For each child:
 
     1. Draw 2 distinct parents uniformly at random from the population.
-    2. With probability ``p_mutate`` take the **mutation** path: keep only
-       the parent with the higher hypervolume contribution (see
-       :meth:`hypervolume_contributions`) and discard the other.  The
-       result is ``{"prompts": [winner_prompt], "decision": "mutate"}``.
+    2. With probability ``p_mutate`` take the **mutation** path: keep the
+       winner of the NSGA-II binary tournament between the 2 parents —
+       lower rank first, then higher crowding distance, then uniform
+       random on an exact tie (ranks and crowding computed by
+       :meth:`EmoPromptState.tournament_info` and passed in by the
+       caller) — and discard the other.  The result is
+       ``{"prompts": [winner_prompt], "decision": "mutate"}``.
     3. With probability ``p_combine = 1 - p_mutate`` take the **combine**
        path: keep both parents so the optimizer LLM can combine their
        prompt-instructions.  The result is
        ``{"prompts": [prompt_1, prompt_2], "decision": "combine"}``.
 
-    **Survival selection** (:meth:`select_survivors`) — after the children
-    are evaluated on the training set, the combined pool (population +
-    children) is reduced to the top ``n`` via NSGA-II environmental
-    selection where the crowding distance of standard NSGA-II is replaced
-    by the **hypervolume contribution**: whole non-dominated fronts are
-    admitted in rank order, and the critical (partially-admitted) front is
-    trimmed by hypervolume contribution (descending).
-
-    **Hypervolume convention** — each member's objective vector is its
-    ``Metric.normalized_score`` list (higher is always better — maximize
-    orientation).  The indicator is evaluated on negated vectors
-    (``HV_min(-X, -ref) == HV_max(X, ref)``).  The reference point
-    defaults to the population nadir minus a small margin, which keeps
-    contributions meaningful within a step; pass a fixed
-    ``reference_point`` (theoretical worst-case per task) to make
-    hypervolume values comparable **across** steps.
-
     Attributes:
         strategy: ``"nsga2"`` (implemented) or ``"moead"`` (not yet).
         p_mutate: Probability of the mutation path for each child.
             ``p_combine = 1 - p_mutate``.
-        reference_point: Optional fixed reference point (max orientation,
-            one value per task).  Defaults to the population-relative
-            nadir.
     """
 
     strategy: Literal["nsga2", "moead"] = "nsga2"
     p_mutate: float = Field(default=0.5, ge=0.0, le=1.0)
-    reference_point: Optional[List[float]] = None
 
     @property
     def p_combine(self) -> float:
@@ -466,76 +510,6 @@ class EmoPromptSampler(Typed):
                 f"EmoPromptSampler: strategy={self.strategy!r} is not "
                 f"implemented yet; only 'nsga2' is supported."
             )
-
-    # ------------------------------------------------------------------
-    # Hypervolume (all objectives maximized)
-    # ------------------------------------------------------------------
-    def _resolve_reference_point(self, X: np.ndarray) -> np.ndarray:
-        """Reference point for the hypervolume indicator (max orientation)."""
-        if self.reference_point is not None:
-            ref = np.asarray(self.reference_point, dtype=float)
-            if ref.shape != (X.shape[1],):
-                raise ValueError(
-                    "EmoPromptSampler: reference_point has length "
-                    f"{len(ref)}, expected {X.shape[1]} (one value per task)."
-                )
-            return ref
-        return X.min(axis=0) - 1e-6
-
-    @staticmethod
-    def _hv(X: np.ndarray, ref: np.ndarray) -> float:
-        """Hypervolume of *X* against *ref* (pymoo min-convention via negation).
-
-        ``HV_min(-X, -ref) == HV_max(X, ref)``: points are clipped to the
-        reference plane so members slightly worse than a user-supplied
-        reference cannot break the indicator.
-        """
-        if X.shape[0] == 0:
-            return 0.0
-        F: np.ndarray = np.minimum(-X, -ref)
-        return float(HV(ref_point=-ref).do(F))
-
-    def hypervolume(
-        self,
-        population: List[EmoPromptPopulationMember],
-    ) -> float:
-        """Hypervolume indicator of the whole population.
-
-        All objectives are maximized (``Metric.normalized_score``); the
-        reference point is :attr:`reference_point` when set, otherwise the
-        population nadir minus a small margin.  Returns ``0.0`` when the
-        population is empty or no member has cached metrics.
-        """
-        self._check_strategy()
-        _, X = _objective_matrix(population)
-        if X.shape[0] == 0:
-            return 0.0
-        return self._hv(X, self._resolve_reference_point(X))
-
-    def hypervolume_contributions(
-        self,
-        population: List[EmoPromptPopulationMember],
-    ) -> List[float]:
-        """Per-member hypervolume contribution ``HV(P) - HV(P \\ {i})``.
-
-        Contribution measures how much of the dominated hypervolume is lost
-        when member *i* is removed from the population — the crowding
-        criterion EmoPrompt's NSGA-II uses in place of the standard
-        crowding distance.  Members without cached fitness metrics get
-        contribution ``0.0``.
-        """
-        self._check_strategy()
-        contributions: List[float] = [0.0] * len(population)
-        indices, X = _objective_matrix(population)
-        if X.shape[0] == 0:
-            return contributions
-        ref = self._resolve_reference_point(X)
-        total: float = self._hv(X, ref)
-        for j, i in enumerate(indices):
-            mask = np.ones(X.shape[0], dtype=bool)
-            mask[j] = False
-            contributions[i] = total - self._hv(X[mask], ref)
-        return contributions
 
     # ------------------------------------------------------------------
     # Parent sampling (child generation)
@@ -570,16 +544,27 @@ class EmoPromptSampler(Typed):
     def sample_for_child(
         self,
         population: List[EmoPromptPopulationMember],
+        ranks: List[int],
+        crowding: List[float],
     ) -> EmoPromptChildSpec:
         """Sample the 2 parents for one child and decide mutate vs combine.
 
         Draws 2 distinct parents uniformly at random:
 
-        - **Mutate** (probability :attr:`p_mutate`): the parent with the
-          higher hypervolume contribution wins (ties broken uniformly at
-          random) — one prompt is returned.
+        - **Mutate** (probability :attr:`p_mutate`): the winner of the
+          NSGA-II binary tournament between the 2 parents survives —
+          lower rank first, higher crowding distance on equal ranks,
+          uniform random on an exact tie — one prompt is returned.
         - **Combine** (probability :attr:`p_combine`): both parents'
           prompts are returned.
+
+        Args:
+            population: Current population.
+            ranks: Per-member front ranks, position-aligned with
+                *population* (e.g. from
+                :meth:`EmoPromptState.tournament_info`).
+            crowding: Per-member crowding distances, position-aligned
+                with *population*.
 
         Returns:
             ``{"prompts": [PromptTemplate], "decision": "mutate"}`` or
@@ -590,42 +575,66 @@ class EmoPromptSampler(Typed):
             ValueError: If the population has fewer than 2 members.
         """
         self._check_strategy()
-        return self._sample_for_child(
-            population,
-            self.hypervolume_contributions(population),
-        )
+        return self._sample_for_child(population, ranks, crowding)
 
     def sample_children(
         self,
         population: List[EmoPromptPopulationMember],
         num_children: int,
+        ranks: List[int],
+        crowding: List[float],
     ) -> List[EmoPromptChildSpec]:
         """Sample ``num_children`` child specs (one dict per child).
 
-        Hypervolume contributions are computed once for the whole call,
-        so sampling *k* children costs one indicator pass plus *k* draws.
+        The caller (typically :meth:`EmoPromptState.sample_children`)
+        computes the ranks and crowding distances once and passes them
+        in, so sampling *k* children costs one tournament-info pass
+        plus *k* draws.
 
         Raises:
             ValueError: If the population has fewer than 2 members.
         """
         self._check_strategy()
-        contributions = self.hypervolume_contributions(population)
         return [
-            self._sample_for_child(population, contributions)
+            self._sample_for_child(population, ranks, crowding)
             for _ in range(num_children)
         ]
+
+    @staticmethod
+    def _better_parent(
+        i: int,
+        j: int,
+        ranks: List[int],
+        crowding: List[float],
+    ) -> int:
+        """NSGA-II binary tournament between members *i* and *j*.
+
+        Lower front rank wins; on equal ranks the higher crowding
+        distance wins; on an exact tie the winner is chosen uniformly
+        at random (the reference ``better_parent`` tournament).  The
+        rank-first comparison is the NSGA-II sampling metric — the
+        sampler currently only implements ``"nsga2"`` (guarded by
+        ``_check_strategy``).
+        """
+        if ranks[i] != ranks[j]:
+            return i if ranks[i] < ranks[j] else j
+        if crowding[i] != crowding[j]:
+            return i if crowding[i] > crowding[j] else j
+        return _random.choice([i, j])
 
     def _sample_for_child(
         self,
         population: List[EmoPromptPopulationMember],
-        contributions: List[float],
+        ranks: List[int],
+        crowding: List[float],
     ) -> EmoPromptChildSpec:
         """Core per-child parent-selection step (shared by both entry points).
 
-        ``sample_for_child`` computes hypervolume contributions per call;
-        ``sample_children`` computes them once and calls this method once
-        per child.  See :meth:`sample_children` for the paper-level
-        description of the two paths.
+        The caller computes the ranks and crowding distances once per
+        call and passes them in; this method only performs the parent
+        draw and the mutate/combine decision.  See
+        :meth:`sample_children` for the paper-level description of the
+        two paths.
         """
         if len(population) < 2:
             raise ValueError(
@@ -635,8 +644,8 @@ class EmoPromptSampler(Typed):
 
         # 1. PARENT SELECTION — draw the 2 candidate parents uniformly at
         #    random from the population.  Every member has an equal chance
-        #    of being drawn, regardless of rank, front, or hypervolume
-        #    contribution (the contribution matters only in step 2 below).
+        #    of being drawn, regardless of rank, front, or crowding
+        #    distance (rank and distance matter only in step 2 below).
         indices: List[int] = _random.sample(range(len(population)), 2)
 
         # 2. OPERATOR DECISION — this is the random coin flip that decides
@@ -646,18 +655,13 @@ class EmoPromptSampler(Typed):
         #    **combination** of both parents.
         if _random.random() < self.p_mutate:
             # MUTATE path — only ONE of the 2 sampled parents survives.
-            # The winner is the parent with the higher hypervolume
-            # contribution, i.e. the parent whose removal from the
-            # population would shrink the dominated hypervolume the most
-            # (the HV-analogue of "fittest parent" in EmoPrompt).
-            best: float = max(contributions[i] for i in indices)
-            # Ties in hypervolume contribution are broken uniformly at
-            # random — a coin flip inside the mutate branch, independent
-            # of the mutate-vs-combine flip above.
-            tied: List[int] = [
-                i for i in indices if contributions[i] == best
-            ]
-            winner: int = _random.choice(tied)
+            # The winner is decided by the NSGA-II binary tournament
+            # (``_better_parent``): lower front rank wins; crowding
+            # distance is compared ONLY on equal ranks (the NSGA-II
+            # sampling metric); an exact tie falls back to uniform random.
+            winner: int = self._better_parent(
+                indices[0], indices[1], ranks, crowding,
+            )
             return EmoPromptChildSpec(
                 prompts=[population[winner].prompt_template],
                 decision="mutate",
@@ -669,64 +673,6 @@ class EmoPromptSampler(Typed):
             prompts=[population[i].prompt_template for i in indices],
             decision="combine",
         )
-
-    # ------------------------------------------------------------------
-    # NSGA-II environmental selection
-    # ------------------------------------------------------------------
-
-    def select_survivors(
-        self,
-        population: List[EmoPromptPopulationMember],
-        n: int,
-    ) -> List[EmoPromptPopulationMember]:
-        """Reduce the combined pool to the top-*n* members (NSGA-II).
-
-        Environmental selection as in EmoPrompt's NSGA-II: non-dominated
-        sorting admits whole fronts in rank order; the critical front (the
-        first that does not fit entirely) is trimmed by hypervolume
-        contribution (descending), replacing the crowding distance of
-        standard NSGA-II.
-
-        Members without cached fitness metrics are treated as worst: they
-        only survive if slots remain after all non-dominated fronts.
-
-        Args:
-            population: Combined pool (current population + evaluated
-                children).
-            n: Number of survivors (typically ``len(population)``).
-
-        Returns:
-            The surviving ``n`` members in admission order.
-        """
-        self._check_strategy()
-        if n >= len(population):
-            return list(population)
-        contributions = self.hypervolume_contributions(population)
-        indices, X = _objective_matrix(population)
-        survivors: List[EmoPromptPopulationMember] = []
-        if X.shape[0] == 0:
-            return list(population)[:n]
-        for front in _non_dominated_fronts(X):
-            if len(survivors) + len(front) <= n:
-                survivors.extend(population[indices[j]] for j in front)
-                continue
-            remaining: int = n - len(survivors)
-            ranked: List[int] = sorted(
-                front,
-                key=lambda j: contributions[indices[j]],
-                reverse=True,
-            )
-            survivors.extend(population[indices[j]] for j in ranked[:remaining])
-            break
-        # Defensive: members without cached metrics fill any leftover slots.
-        if len(survivors) < n:
-            survivor_ids = {id(m) for m in survivors}
-            for member in population:
-                if len(survivors) >= n:
-                    break
-                if id(member) not in survivor_ids:
-                    survivors.append(member)
-        return survivors
 
 
 # ---------------------------------------------------------------------------
@@ -752,8 +698,16 @@ class EmoPromptState(Typed):
 
     Population members are immutable, so the reference's in-place
     ``pop[i]['rank'] = ...`` updates become position-aligned lists
-    (:attr:`ranks`, :attr:`crowding_distances`) and :attr:`fronts` holds
+    (:attr:`ranks`, :attr:`population_crowding`) and :attr:`fronts` holds
     **indices** into :attr:`population`, exactly like the reference ``F``.
+
+    Beyond the reference bookkeeping, the state owns all NSGA-II
+    population math: per-front crowding distances
+    (:meth:`crowding_distances`), the whole-population hypervolume
+    indicator (:meth:`hypervolume`), and environmental selection
+    (:meth:`select_survivors`).  The co-located :attr:`sampler` only
+    samples parents/child specs; :meth:`sample_children` feeds it the
+    crowding distances this state computes.
 
     Attributes:
         max_iter: Maximum number of NSGA-II iterations (reference
@@ -767,6 +721,9 @@ class EmoPromptState(Typed):
             children (reference ``p_mutation``).
         sampler: ``EmoPromptSampler`` used to sample the 2 parent prompts
             and the mutate/combine decision for each child.
+        reference_point: Optional fixed reference point (max orientation,
+            one value per task) for :meth:`hypervolume`.  Defaults to the
+            population-relative nadir.
     """
 
     # ------------------------------------------------------------------
@@ -778,6 +735,7 @@ class EmoPromptState(Typed):
     p_crossover: float = Field(default=0.7, ge=0.0, le=1.0)
     p_mutation: float = Field(default=0.2, ge=0.0, le=1.0)
     sampler: EmoPromptSampler = Field(default_factory=EmoPromptSampler)
+    reference_point: Optional[List[float]] = None
 
     # ------------------------------------------------------------------
     # Mutable NSGA-II state (position-aligned with `population`)
@@ -823,8 +781,13 @@ class EmoPromptState(Typed):
         return self._ranks
 
     @property
-    def crowding_distances(self) -> List[float]:
-        """Crowding distance per population index (position-aligned)."""
+    def population_crowding(self) -> List[float]:
+        """Crowding distance per population index (position-aligned).
+
+        Cached values of the state's own :attr:`population` (computed by
+        :meth:`calc_crowding_distance`).  For an arbitrary population,
+        use :meth:`crowding_distances`.
+        """
         return self._crowding
 
     @property
@@ -920,17 +883,11 @@ class EmoPromptState(Typed):
     ) -> List[EmoPromptPopulationMember]:
         """Crowding distance of each front member (reference formula).
 
-        For each front and each objective: sort the front's members on
-        that objective, give the two boundary members ``inf``, and give
-        interior member *i* the neighbor-distance
-        ``(next - prev) / (max - min)``; the crowding distance is the sum
-        over objectives.  The formula is direction-agnostic, so it applies
-        unchanged to maximized objectives.  A single-member front gets
-        ``inf`` (both boundary slots fall on the same member), and
-        members without cached metrics get ``0.0``.
-
-        Defensive divergence from the reference: when a front's objective
-        range is zero, interior members get ``0.0`` instead of ``nan``.
+        Delegates the per-front math to the shared
+        :func:`_crowding_distance_by_front` helper (used by both
+        :meth:`crowding_distances` and this method, so the formula
+        cannot drift apart).  Members without cached metrics
+        (the trailing synthetic front) keep ``0.0``.
 
         Returns:
             :attr:`population` (the reference returns the population it
@@ -942,28 +899,13 @@ class EmoPromptState(Typed):
         if X.shape[0] == 0 or len(self._fronts) == 0:
             return self._population
         row_of = {pop_index: row for row, pop_index in enumerate(indices)}
-        for front in self._fronts:
-            metric_rows: List[int] = [row_of[i] for i in front if i in row_of]
-            if len(metric_rows) == 0:
-                continue
-            costs: np.ndarray = X[metric_rows]
-            m: int = costs.shape[0]
-            n_obj: int = costs.shape[1]
-            d: np.ndarray = np.zeros((m, n_obj))
-            for j in range(n_obj):
-                idx: np.ndarray = np.argsort(costs[:, j])
-                d[idx[0], j] = np.inf
-                d[idx[-1], j] = np.inf
-                span: float = float(costs[idx[-1], j] - costs[idx[0], j])
-                for local_i in range(1, m - 1):
-                    if span == 0.0:
-                        d[idx[local_i], j] = 0.0
-                        continue
-                    d[idx[local_i], j] = (
-                        costs[idx[local_i + 1], j] - costs[idx[local_i - 1], j]
-                    ) / span
-            for local_i in range(m):
-                self._crowding[front[local_i]] = float(d[local_i, :].sum())
+        metric_fronts: List[List[int]] = [
+            [row_of[i] for i in front if i in row_of]
+            for front in self._fronts
+        ]
+        per_row: List[float] = _crowding_distance_by_front(X, metric_fronts)
+        for row, pop_index in enumerate(indices):
+            self._crowding[pop_index] = per_row[row]
         return self._population
 
     def sort_population(self) -> List[EmoPromptPopulationMember]:
@@ -1028,6 +970,209 @@ class EmoPromptState(Typed):
         return self._population
 
     # ------------------------------------------------------------------
+    # Population-level computation & selection
+    # (crowding distances, hypervolume, survivor selection)
+    # ------------------------------------------------------------------
+
+    def tournament_info(
+        self,
+        population: List[EmoPromptPopulationMember],
+    ) -> Tuple[List[int], List[float]]:
+        """NSGA-II tournament inputs: (ranks, crowding) per member.
+
+        Computes the non-dominated fronts once and derives, for every
+        member (position-aligned with *population*): the front rank and
+        the per-front crowding distance.  Used by :meth:`sample_children`
+        so the sampler's binary tournament can compare rank first and
+        crowding distance only on equal ranks.
+
+        Members without cached fitness metrics rank behind the last
+        real front and get crowding ``0.0``.
+        """
+        n: int = len(population)
+        indices, X = _objective_matrix(population)
+        if X.shape[0] == 0:
+            return [0] * n, [0.0] * n
+        fronts: List[List[int]] = _non_dominated_fronts(X)
+        ranks: List[int] = [len(fronts)] * n
+        for rank, front in enumerate(fronts):
+            for j in front:
+                ranks[indices[j]] = rank
+        crowding: List[float] = [0.0] * n
+        per_row: List[float] = _crowding_distance_by_front(X, fronts)
+        for row, pop_index in enumerate(indices):
+            crowding[pop_index] = per_row[row]
+        return ranks, crowding
+
+    def crowding_distances(
+        self,
+        population: List[EmoPromptPopulationMember],
+    ) -> List[float]:
+        """Per-member crowding distance, computed for each Pareto front.
+
+        The NSGA-II diversity criterion: members are fast-non-dominated-
+        sorted into fronts, and within **each front** the crowding
+        distance is the sum over objectives of the normalized neighbor
+        distance ``(next - prev) / (max - min)`` (front boundaries get
+        ``inf``).  Replaces the SMS-EMOA hypervolume contribution that
+        the disabled ``hypervolume_contributions`` below used to compute.
+
+        Members without cached fitness metrics get distance ``0.0``
+        (they are only admitted defensively when slots remain).
+        Delegates to :meth:`tournament_info` (fronts are computed
+        once there).
+        """
+        return self.tournament_info(population)[1]
+
+    def _resolve_reference_point(self, X: np.ndarray) -> np.ndarray:
+        """Reference point for the hypervolume indicator (max orientation)."""
+        if self.reference_point is not None:
+            ref = np.asarray(self.reference_point, dtype=float)
+            if ref.shape != (X.shape[1],):
+                raise ValueError(
+                    "EmoPromptState: reference_point has length "
+                    f"{len(ref)}, expected {X.shape[1]} (one value per task)."
+                )
+            return ref
+        return X.min(axis=0) - 1e-6
+
+    @staticmethod
+    def _hv(X: np.ndarray, ref: np.ndarray) -> float:
+        """Hypervolume of *X* against *ref* (pymoo min-convention via negation).
+
+        ``HV_min(-X, -ref) == HV_max(X, ref)``: points are clipped to the
+        reference plane so members slightly worse than a user-supplied
+        reference cannot break the indicator.
+        """
+        if X.shape[0] == 0:
+            return 0.0
+        F: np.ndarray = np.minimum(-X, -ref)
+        return float(HV(ref_point=-ref).do(F))
+
+    def hypervolume(
+        self,
+        population: List[EmoPromptPopulationMember],
+    ) -> float:
+        """Hypervolume indicator of the whole population.
+
+        All objectives are maximized (``Metric.normalized_score``); the
+        reference point is :attr:`reference_point` when set, otherwise the
+        population nadir minus a small margin.  Returns ``0.0`` when the
+        population is empty or no member has cached metrics.
+        """
+        _, X = _objective_matrix(population)
+        if X.shape[0] == 0:
+            return 0.0
+        return self._hv(X, self._resolve_reference_point(X))
+
+    # NOTE: the SMS-EMOA-style hypervolume-contribution criterion below
+    # is deliberately disabled.  EmoPrompt implements NSGA-II, whose
+    # diversity criterion is the crowding distance (computed per Pareto
+    # front), not the hypervolume contribution of SMS-EMOA.  The
+    # NSGA-II-correct replacement is :meth:`crowding_distances`; the old
+    # implementation is kept commented out for reference.
+    #
+    # def hypervolume_contributions(
+    #     self,
+    #     population: List[EmoPromptPopulationMember],
+    # ) -> List[float]:
+    #     """Per-member hypervolume contribution ``HV(P) - HV(P \ {i})``.
+    #
+    #     Contribution measures how much of the dominated hypervolume is
+    #     lost when member *i* is removed from the population — the
+    #     crowding criterion of SMS-EMOA.  EmoPrompt's NSGA-II uses the
+    #     standard crowding distance instead (see
+    #     :meth:`crowding_distances`).  Members without cached fitness
+    #     metrics get contribution ``0.0``.
+    #     """
+    #     contributions: List[float] = [0.0] * len(population)
+    #     indices, X = _objective_matrix(population)
+    #     if X.shape[0] == 0:
+    #         return contributions
+    #     ref = self._resolve_reference_point(X)
+    #     total: float = self._hv(X, ref)
+    #     for j, i in enumerate(indices):
+    #         mask = np.ones(X.shape[0], dtype=bool)
+    #         mask[j] = False
+    #         contributions[i] = total - self._hv(X[mask], ref)
+    #     return contributions
+
+    def select_survivors(
+        self,
+        population: List[EmoPromptPopulationMember],
+        n: int,
+    ) -> List[EmoPromptPopulationMember]:
+        """Reduce the combined pool to the top-*n* members (NSGA-II).
+
+        Environmental selection as in standard NSGA-II: non-dominated
+        sorting admits whole fronts in rank order; the critical front
+        (the first that does not fit entirely) is trimmed by crowding
+        distance (descending, so ``inf``-distance front boundaries are
+        admitted first).
+
+        Members without cached fitness metrics are treated as worst: they
+        only survive if slots remain after all non-dominated fronts.
+
+        Args:
+            population: Combined pool (current population + evaluated
+                children).
+            n: Number of survivors (typically ``len(population)``).
+
+        Returns:
+            The surviving ``n`` members in admission order.
+        """
+        if n >= len(population):
+            return list(population)
+        crowding: List[float] = self.crowding_distances(population)
+        indices, X = _objective_matrix(population)
+        survivors: List[EmoPromptPopulationMember] = []
+        if X.shape[0] == 0:
+            return list(population)[:n]
+        for front in _non_dominated_fronts(X):
+            if len(survivors) + len(front) <= n:
+                survivors.extend(population[indices[j]] for j in front)
+                continue
+            remaining: int = n - len(survivors)
+            ranked: List[int] = sorted(
+                front,
+                key=lambda j: crowding[indices[j]],
+                reverse=True,
+            )
+            survivors.extend(population[indices[j]] for j in ranked[:remaining])
+            break
+        # Defensive: members without cached metrics fill any leftover slots.
+        if len(survivors) < n:
+            survivor_ids = {id(m) for m in survivors}
+            for member in population:
+                if len(survivors) >= n:
+                    break
+                if id(member) not in survivor_ids:
+                    survivors.append(member)
+        return survivors
+
+    def sample_children(
+        self,
+        population: List[EmoPromptPopulationMember],
+        num_children: int,
+    ) -> List[EmoPromptChildSpec]:
+        """Sample ``num_children`` child specs via the co-located sampler.
+
+        Computes the NSGA-II tournament inputs (ranks + crowding
+        distances) of *population* once via :meth:`tournament_info`,
+        then asks :attr:`sampler` to produce the child specs (the
+        sampler itself performs no population math).
+
+        Raises:
+            ValueError: If the population has fewer than 2 members.
+        """
+        ranks: List[int]
+        crowding: List[float]
+        ranks, crowding = self.tournament_info(population)
+        return self.sampler.sample_children(
+            population, num_children, ranks, crowding,
+        )
+
+    # ------------------------------------------------------------------
     # NSGA-II generation step (reference main loop, one iteration)
     # ------------------------------------------------------------------
 
@@ -1048,7 +1193,7 @@ class EmoPromptState(Typed):
 
         Args:
             children: The evaluated children of this generation (sampled
-                via ``self.sampler.sample_children`` and generated by the
+                via :meth:`sample_children` and generated by the
                 optimizer LLM).
 
         Returns:
@@ -1087,7 +1232,7 @@ class EmoPromptOptimizer(PromptOptimizer):
 
     - ``"mutate"`` — "Generate a variation of the following prompt while
       keeping the semantic meaning."  A single parent prompt (the
-      hypervolume-contribution winner) is varied.
+      crowding-distance winner) is varied.
     - ``"combine"`` — "One prompt is: ..., another prompt is: ... Analyze
       the prompts and generate a better prompt based on this analysis."
       Both parent prompts are combined into one new prompt.
@@ -1301,16 +1446,17 @@ class EmoPrompt(PromptAlgorithm):
 
     Loop (per step, :meth:`train`):
 
-    1. **Sample children** — :meth:`EmoPromptSampler.sample_children` draws
-       2 parents per child; a coin flip decides mutation
-       (hypervolume-contribution winner) vs combination (both parents).
+    1. **Sample children** — :meth:`EmoPromptState.sample_children` (via
+       the co-located :class:`EmoPromptSampler`) draws 2 parents per
+       child; a coin flip decides mutation
+       (crowding-distance winner) vs combination (both parents).
     2. **Generate** — :meth:`EmoPromptOptimizer.optimize_child` asks the
        optimizer LLM to mutate or combine the sampled parent prompts.
     3. **Evaluate** — each child predicts on the fixed training batch and
        caches per-task fitness metrics + per-sample predictions.
     4. **Select** — parents + children are pooled and reduced to
        :attr:`population_size` members via NSGA-II environmental selection
-       (critical front trimmed by hypervolume contribution).
+       (critical front trimmed by crowding distance).
 
     Evaluation (``eval_every`` steps) uses the **rank-0 Pareto front as an
     ensemble**: every front member predicts every test sample; per task,
@@ -1383,8 +1529,16 @@ class EmoPrompt(PromptAlgorithm):
     task_llm_temperature: Optional[float] = Field(default=0.0, ge=0.0, le=2.0)
     optimizer_llm_temperature: Optional[float] = Field(default=1.0, ge=0.0, le=2.0)
 
-    # NSGA-II sampling configuration (``p_mutate`` = mutation-path probability).
+    # NSGA-II sampling configuration (``p_mutate`` = mutation-path
+    # probability).  The sampler only draws parents/child specs; all
+    # population math (crowding, hypervolume, selection) lives on
+    # ``_state`` (see ``reference_point`` below).
     sampler: EmoPromptSampler = Field(default_factory=EmoPromptSampler)
+
+    # Optional fixed hypervolume reference point (max orientation, one
+    # value per task), forwarded to the NSGA-II state each step.  None
+    # = population-relative nadir.
+    reference_point: Optional[List[float]] = None
 
     # ------------------------------------------------------------------
     # Population state
@@ -1655,6 +1809,7 @@ class EmoPrompt(PromptAlgorithm):
             pop_size=self.population_size,
             max_iter=self.num_steps,
             sampler=self.sampler,
+            reference_point=self.reference_point,
         )
         self._state.initialize_population(self.population)
         self.population[:] = self._state.population
@@ -1686,7 +1841,7 @@ class EmoPrompt(PromptAlgorithm):
         3. Evaluates each child on the (fixed) training batch.
         4. Pools parents + children and selects the top
            ``population_size`` members via NSGA-II environmental
-           selection (hypervolume-contribution trimming).
+           selection (crowding-distance trimming).
 
         Whenever ``eval_every`` triggers, the rank-0 Pareto front is
         evaluated as an ensemble on the test split (majority vote for
@@ -1826,7 +1981,9 @@ class EmoPrompt(PromptAlgorithm):
                     time.sleep(_substep_delay)
 
                 # ---- 1. Sample child specs (mutate vs combine) ----
-                child_specs: List[EmoPromptChildSpec] = self.sampler.sample_children(
+                # The state computes the crowding distances and drives
+                # its sampler; the sampler performs no population math.
+                child_specs: List[EmoPromptChildSpec] = self._state.sample_children(
                     self.population, self.num_candidates,
                 )
 
@@ -1900,7 +2057,7 @@ class EmoPrompt(PromptAlgorithm):
                     self.population + children
                 )
                 survivors: List[EmoPromptPopulationMember] = (
-                    self.sampler.select_survivors(pooled, self.population_size)
+                    self._state.select_survivors(pooled, self.population_size)
                 )
                 self.population[:] = survivors
                 self._last_children = children
@@ -1910,6 +2067,7 @@ class EmoPrompt(PromptAlgorithm):
                     pop_size=self.population_size,
                     max_iter=self.num_steps,
                     sampler=self.sampler,
+                    reference_point=self.reference_point,
                 )
                 self._state.initialize_population(self.population)
                 self.population[:] = self._state.population

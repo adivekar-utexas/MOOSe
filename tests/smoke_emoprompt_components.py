@@ -82,11 +82,86 @@ members = [
     for i in range(4)
 ]
 sampler = EmoPromptSampler(p_mutate=0.5)
-children = sampler.sample_children(members, 3)
+state4 = EmoPromptState(pop_size=4, sampler=sampler)
+children = state4.sample_children(members, 3)
 print("child specs:", [(s["decision"], len(s["prompts"])) for s in children])
 assert len(children) == 3
-survivors = sampler.select_survivors(members + members[:2], 4)
+survivors = state4.select_survivors(members + members[:2], 4)
 print("survivors:", len(survivors))
 assert len(survivors) == 4
+
+# 7. NSGA-II crowding distance (per Pareto front)
+from prompt_moo.algorithm.emoprompt import _crowding_distance_by_front
+from prompt_moo.metrics import Accuracy
+import numpy as np
+
+
+def make_member(oid, obj0, obj1):
+    return EmoPromptPopulationMember(
+        member_id=oid, prompt_template=pt,
+        performance_list=[Accuracy(value=obj0), Accuracy(value=obj1)],
+    )
+
+
+# Front 0: A(1,0), B(0,1), C(0.5,0.5) — C interior in both objectives.
+# Front 1: D(0.2,0.2) dominated by C — single-member front -> inf.
+# E is metricless -> 0.0.
+pop = [
+    make_member(0, 1.0, 0.0),  # A
+    make_member(1, 0.0, 1.0),  # B
+    make_member(2, 0.5, 0.5),  # C
+    make_member(3, 0.2, 0.2),  # D
+    EmoPromptPopulationMember(member_id=4, prompt_template=pt),  # E
+]
+state5 = EmoPromptState(pop_size=5)
+ranks, crowding = state5.tournament_info(pop)
+print("tournament ranks:", ranks, "crowding:", crowding)
+assert ranks == [0, 0, 0, 1, 2], ranks
+assert crowding == [float("inf"), float("inf"), 2.0, float("inf"), 0.0], crowding
+
+# NSGA-II binary tournament: rank first, crowding only on equal ranks.
+assert EmoPromptSampler._better_parent(2, 3, ranks, crowding) == 2  # rank 0 < 1
+assert EmoPromptSampler._better_parent(2, 0, ranks, crowding) == 0  # inf > 2.0
+tie = EmoPromptSampler._better_parent(0, 1, ranks, crowding)  # exact tie
+print("tie-break winner:", tie)
+assert tie in {0, 1}
+
+dists = state5.crowding_distances(pop)
+print("crowding:", dists)
+assert dists[0] == float("inf"), dists
+assert dists[1] == float("inf"), dists
+assert abs(dists[2] - 2.0) < 1e-9, dists
+assert dists[3] == float("inf"), dists
+assert dists[4] == 0.0, dists
+
+# State must agree (same shared helper).
+state2 = EmoPromptState(pop_size=5)
+state2.initialize_population(pop)
+print("state crowding:", state2.population_crowding)
+assert state2.population_crowding == [
+    float("inf"), float("inf"), 2.0, float("inf"), 0.0,
+]
+
+# Hypervolume indicator lives on the state too (positive for a
+# non-degenerate population; 0.0 for an empty one).
+hv_val = state2.hypervolume(pop)
+print("hypervolume:", hv_val)
+assert hv_val > 0.0
+assert state2.hypervolume([]) == 0.0
+
+# Critical-front trimming uses crowding distance descending:
+# n=2 -> front 0 trimmed to A, B (inf beats C=2.0).
+surv2 = state5.select_survivors(pop, 2)
+print("n=2 survivors:", [m.member_id for m in surv2])
+assert {m.member_id for m in surv2} == {0, 1}
+surv3 = state5.select_survivors(pop, 3)
+print("n=3 survivors:", [m.member_id for m in surv3])
+assert {m.member_id for m in surv3} == {0, 1, 2}
+
+# Zero-span objective branch: obj0 constant -> interior gets 0.0 there.
+Xz = np.array([[0.5, 0.0], [0.5, 0.5], [0.5, 1.0]])
+cd = _crowding_distance_by_front(Xz, [[0, 1, 2]])
+print("zero-span crowding:", cd)
+assert cd == [float("inf"), 1.0, float("inf")], cd
 
 print("\nALL SMOKE TESTS PASSED")
