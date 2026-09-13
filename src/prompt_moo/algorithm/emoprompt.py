@@ -20,8 +20,9 @@ Module contents:
         per child and returns the mutate/combine decision (no population
         math).
     EmoPromptState — NSGA-II computation + bookkeeping: Pareto fronts,
-        ranks, crowding distances, hypervolume, survivor selection, and
-        the iteration counter; drives the co-located sampler.
+        ranks, crowding distances, hypervolume, and survivor selection;
+        created once per run and driven per step (sample_children →
+        advance) by EmoPrompt, which owns the loop length.
     EmoPromptOptimizer — LLM mutation/combination of a child spec.
     EmoPrompt — the algorithm class (custom NSGA-II train loop).
 """
@@ -33,7 +34,7 @@ import time
 import traceback
 import warnings
 from datetime import datetime
-from typing import Any, ClassVar, Dict, List, Literal, Optional, Tuple, TypedDict
+from typing import Any, Dict, List, Literal, Optional, Tuple, TypedDict
 
 import numpy as np
 import pandas as pd
@@ -709,16 +710,26 @@ class EmoPromptState(Typed):
     samples parents/child specs; :meth:`sample_children` feeds it the
     crowding distances this state computes.
 
+    The state is created **once per run** by :meth:`EmoPrompt._before_train`
+    and then driven per step by :meth:`EmoPrompt.train`, which iterates its
+    own ``num_steps`` (the state knows no loop length)::
+
+        state.initialize_population(initial_population)
+        for step in range(1, num_steps + 1):
+            child_specs = state.sample_children(state.population,
+                                                state.num_children)
+            children = generate_and_evaluate_children(child_specs)
+            state.advance(children)
+
     Attributes:
-        max_iter: Maximum number of NSGA-II iterations (reference
-            ``max_iter``).
+        num_children: Number of children sampled and admitted per step
+            (``EmoPrompt`` sets it from its ``num_candidates``).  The
+            mutate/combine split of those children is the sampler's
+            random per-child ``p_mutate`` coin flip — there is no fixed
+            crossover/mutation budget.
         pop_size: Target population size — the size the population is
             truncated back to after each generation (reference
             ``pop_size``).
-        p_crossover: Fraction of the population generated as crossover
-            children (reference ``p_crossover``).
-        p_mutation: Fraction of the population generated as mutation
-            children (reference ``p_mutation``).
         sampler: ``EmoPromptSampler`` used to sample the 2 parent prompts
             and the mutate/combine decision for each child.
         reference_point: Optional fixed reference point (max orientation,
@@ -727,13 +738,11 @@ class EmoPromptState(Typed):
     """
 
     # ------------------------------------------------------------------
-    # Configuration (reference NSGA2 constructor)
+    # Configuration
     # ------------------------------------------------------------------
 
-    max_iter: int = Field(default=100, ge=0)
+    num_children: int = Field(default=1, ge=0)
     pop_size: int = Field(default=20, ge=1)
-    p_crossover: float = Field(default=0.7, ge=0.0, le=1.0)
-    p_mutation: float = Field(default=0.2, ge=0.0, le=1.0)
     sampler: EmoPromptSampler = Field(default_factory=EmoPromptSampler)
     reference_point: Optional[List[float]] = None
 
@@ -796,29 +805,6 @@ class EmoPromptState(Typed):
         if len(self._fronts) == 0:
             return []
         return [self._population[i] for i in self._fronts[0]]
-
-    @property
-    def n_crossover(self) -> int:
-        """Number of crossover (combine) children per iteration.
-
-        Reference formula: ``2 * int(p_crossover * pop_size / 2)``
-        (always even).
-        """
-        return 2 * int(self.p_crossover * self.pop_size / 2)
-
-    @property
-    def n_mutation(self) -> int:
-        """Number of mutation children per iteration.
-
-        Reference formula: ``int(p_mutation * pop_size)``.
-        """
-        return int(self.p_mutation * self.pop_size)
-
-    @property
-    def num_children(self) -> int:
-        """Total children generated per iteration (``n_crossover +
-        n_mutation``)."""
-        return self.n_crossover + self.n_mutation
 
     # ------------------------------------------------------------------
     # NSGA-II reference methods (adapted to immutable members)
@@ -1183,7 +1169,11 @@ class EmoPromptState(Typed):
         """Merge evaluated children into the population and advance one
         NSGA-II generation.
 
-        Mirrors the reference main-loop block::
+        The per-step truncation entry point driven by
+        :meth:`EmoPrompt.train`: pools the current population with the
+        evaluated *children*, recomputes fronts and crowding, sorts, and
+        truncates back to :attr:`pop_size`.  Mirrors the reference
+        main-loop block::
 
             pop = pop + popc + popm
             pop, F = non_dominated_sorting(pop)
@@ -1444,7 +1434,17 @@ class EmoPrompt(PromptAlgorithm):
     member's objective vector is its per-task fitness metric
     (``Metric.normalized_score`` per task).
 
-    Loop (per step, :meth:`train`):
+    Loop (per step, :meth:`train`, iterating its own ``num_steps``)::
+
+        state.initialize_population(initial_population)
+        for step in range(1, num_steps + 1):
+            child_specs = state.sample_children(state.population,
+                                                state.num_children)
+            children = generate_and_evaluate_children(child_specs)
+            state.advance(children)
+
+    where :class:`EmoPromptState` is created once and only maintains the
+    NSGA-II bookkeeping:
 
     1. **Sample children** — :meth:`EmoPromptState.sample_children` (via
        the co-located :class:`EmoPromptSampler`) draws 2 parents per
@@ -1454,9 +1454,9 @@ class EmoPrompt(PromptAlgorithm):
        optimizer LLM to mutate or combine the sampled parent prompts.
     3. **Evaluate** — each child predicts on the fixed training batch and
        caches per-task fitness metrics + per-sample predictions.
-    4. **Select** — parents + children are pooled and reduced to
-       :attr:`population_size` members via NSGA-II environmental selection
-       (critical front trimmed by crowding distance).
+    4. **Advance** — :meth:`EmoPromptState.advance` pools parents +
+       children and truncates the population back to
+       :attr:`population_size` members via NSGA-II selection.
 
     Evaluation (``eval_every`` steps) uses the **rank-0 Pareto front as an
     ensemble**: every front member predicts every test sample; per task,
@@ -1507,7 +1507,7 @@ class EmoPrompt(PromptAlgorithm):
     use_fixed_training_batch: bool = True
 
     # Per-task fitness metric configuration (resolution order:
-    # fitness_metric_overrides > task_losses > DEFAULT_FITNESS_METRIC_NAME).
+    # fitness_metric_overrides > task_losses > fallback "mae").
     dataset_name: Optional[str] = None
     task_losses: Dict[str, str] = Field(default_factory=dict)
     fitness_metric_overrides: Dict[str, str] = Field(default_factory=dict)
@@ -1548,7 +1548,8 @@ class EmoPrompt(PromptAlgorithm):
     # (slice assignment) after each NSGA-II selection.
     population: List[EmoPromptPopulationMember] = Field(default_factory=list)
 
-    # NSGA-II bookkeeping (fronts/ranks/crowding), rebuilt per step.
+    # NSGA-II bookkeeping (fronts/ranks/crowding).  Created once per run
+    # in _before_train and driven per step by train().
     _state: Optional[EmoPromptState] = PrivateAttr(default=None)
 
     # Children of the most recent step (for logging/serialization).
@@ -1629,25 +1630,9 @@ class EmoPrompt(PromptAlgorithm):
         front_indices: List[int] = _non_dominated_fronts(X)[0]
         return [self.population[i] for i in front_indices]
 
-    def _get_final_prompt(self, current_prompt: PromptTemplate) -> PromptTemplate:
-        """Return the first pareto-front member's prompt (front order).
-
-        ``train()`` returns the whole pareto front separately; the
-        base-class ``final_prompt`` slot gets the first non-dominated
-        member, falling back to ``current_prompt`` when the population is
-        empty.
-        """
-        front: List[EmoPromptPopulationMember] = self.pareto_front
-        if len(front) > 0:
-            return front[0].prompt_template
-        return current_prompt
-
     # ------------------------------------------------------------------
     # Fitness metric resolution (objectives = per-task fitness metrics)
     # ------------------------------------------------------------------
-
-    #: Default fitness metric for all tasks (same convention as EvoPrompt).
-    DEFAULT_FITNESS_METRIC_NAME: ClassVar[str] = "mae"
 
     def _resolve_fitness_metric_name(self, task_name: str) -> str:
         """Pick the metric class used in ``performance_list`` for *task_name*.
@@ -1655,13 +1640,13 @@ class EmoPrompt(PromptAlgorithm):
         Order of precedence (same as EvoPrompt):
         1. ``fitness_metric_overrides[task_name]`` (per-task override)
         2. ``task_losses[task_name]`` (the algorithm's configured loss)
-        3. ``DEFAULT_FITNESS_METRIC_NAME`` — ``"mae"``
+        3. ``"mae"`` — the algorithm's fallback for all tasks
         """
         if task_name in self.fitness_metric_overrides:
             return self.fitness_metric_overrides[task_name]
         if task_name in self.task_losses:
             return self.task_losses[task_name]
-        return self.DEFAULT_FITNESS_METRIC_NAME
+        return "mae"
 
     def _to_fitness_metric(self, fb_metric: Metric, task_name: str) -> Metric:
         """Re-cast ``fb_metric`` to the fitness metric class for *task_name*.
@@ -1727,6 +1712,120 @@ class EmoPrompt(PromptAlgorithm):
                 )
                 performance.append(metric_cls(value=0.0))
         return predictions, performance
+
+    # ------------------------------------------------------------------
+    # Child generation & evaluation (LLM-driven; the state stays pure)
+    # ------------------------------------------------------------------
+
+    def _generate_children(
+        self,
+        *,
+        child_specs: List[EmoPromptChildSpec],
+        optimizer: EmoPromptOptimizer,
+    ) -> List[Tuple[str, PromptTemplate]]:
+        """Generate one new prompt per child spec via the optimizer LLM.
+
+        Generation failures warn and are skipped (the child is dropped,
+        not retried).  Kept separate from :meth:`_evaluate_children` so
+        LLM-driven generation and batch evaluation are two distinct steps
+        of the :meth:`train` loop.
+
+        Args:
+            child_specs: Sampled child specs (``decision`` + parent
+                prompts) from :meth:`EmoPromptState.sample_children`.
+            optimizer: The ``EmoPromptOptimizer`` (mutate/combine).
+
+        Returns:
+            ``(decision, new_prompt)`` pairs, in spec order, for every
+            successfully generated child.
+        """
+        generated: List[Tuple[str, PromptTemplate]] = []
+        for ci, spec in enumerate(child_specs):
+            try:
+                result: OptimizerResult = optimizer.optimize_child(
+                    child_spec=spec,
+                    llm_pool=self.optimizer_llm,
+                    tasks=self.tasks,
+                    verbosity=self.verbosity if ci == 0 else 0,
+                )
+            except (ValueError, RuntimeError) as exc:
+                if self.verbosity >= 1:
+                    warnings.warn(
+                        f"Child {ci + 1}/{len(child_specs)} generation "
+                        f"failed: {format_exception_msg(exc)}",
+                        stacklevel=2,
+                    )
+                continue
+            generated.append((spec["decision"], result.new_prompt))
+        return generated
+
+    def _evaluate_children(
+        self,
+        *,
+        generated: List[Tuple[str, PromptTemplate]],
+        batch: Batch,
+        predictor: TaskPredictor,
+        loss_comp: LossComputer,
+        step: int,
+    ) -> List[EmoPromptPopulationMember]:
+        """Evaluate every generated child on the training batch.
+
+        Each ``(decision, prompt)`` pair from :meth:`_generate_children`
+        is evaluated via :meth:`_evaluate_prompt_on_batch` and wrapped as
+        an :class:`EmoPromptPopulationMember`; evaluation failures warn
+        and are skipped.
+
+        Args:
+            generated: ``(decision, new_prompt)`` pairs to evaluate.
+            batch: The (fixed) training batch to evaluate on.
+            predictor: Task predictor used for per-sample predictions.
+            loss_comp: Loss computer producing the per-task fitness.
+            step: Current evolution step (member metadata).
+
+        Returns:
+            The evaluated children, in the order they were generated.
+        """
+        children: List[EmoPromptPopulationMember] = []
+        for ci, (decision, child_prompt) in enumerate(generated):
+            try:
+                predictions, performance = self._evaluate_prompt_on_batch(
+                    prompt=child_prompt,
+                    batch=batch,
+                    predictor=predictor,
+                    loss_comp=loss_comp,
+                    verbosity=0,
+                )
+            except Exception as exc:
+                if self.verbosity >= 1:
+                    warnings.warn(
+                        f"Child {ci + 1}/{len(generated)} evaluation "
+                        f"failed: {format_exception_msg(exc)}",
+                        stacklevel=2,
+                    )
+                continue
+            member = EmoPromptPopulationMember(
+                member_id=len(self.population) + len(children),
+                prompt_template=child_prompt,
+                predictions=(
+                    EmoPromptPopulationMember.predictions_from_results(
+                        predictions,
+                    )
+                ),
+                performance_list=performance,
+                metadata={
+                    "step": step,
+                    "decision": decision,
+                    "source": "child",
+                },
+            )
+            children.append(member)
+            if self.verbosity >= 2:
+                print(
+                    f"  [EmoPrompt] Child {len(children)} "
+                    f"({decision}) "
+                    f"fitness={member.fitness_score:.4f}"
+                )
+        return children
 
     # ------------------------------------------------------------------
     # Population seeding (hook: called once at the start of train())
@@ -1805,9 +1904,11 @@ class EmoPrompt(PromptAlgorithm):
             )
 
         # Initialize the NSGA-II bookkeeping (fronts/ranks/crowding).
+        # The state is created ONCE per run; train() drives it per step
+        # via sample_children()/advance() instead of rebuilding it.
         self._state = EmoPromptState(
             pop_size=self.population_size,
-            max_iter=self.num_steps,
+            num_children=self.num_candidates,
             sampler=self.sampler,
             reference_point=self.reference_point,
         )
@@ -1856,8 +1957,10 @@ class EmoPrompt(PromptAlgorithm):
             start_step: Optimization step to start/resume from (default: 1).
 
         Returns:
-            Dict with run_id, run_config, output_dir, final_prompt,
+            Dict with run_id, run_config, output_dir,
             pareto_front (List[EmoPromptPopulationMember]), run_logs.
+            EmoPrompt returns no single ``final_prompt`` — the rank-0
+            Pareto front of the final population is the result.
         """
         run_id: str = datetime.now().strftime("%Y%m%d_%H%M%S")
 
@@ -1901,7 +2004,6 @@ class EmoPrompt(PromptAlgorithm):
             self.prompt_optimizer["name"],
         )
 
-        current_prompt: PromptTemplate = initial_prompt
         train_data: pd.DataFrame = dataset.train()
         self._input_col_labels = dataset.input_col_labels
         self._task_output_specs = {
@@ -1983,67 +2085,31 @@ class EmoPrompt(PromptAlgorithm):
                 # ---- 1. Sample child specs (mutate vs combine) ----
                 # The state computes the crowding distances and drives
                 # its sampler; the sampler performs no population math.
-                child_specs: List[EmoPromptChildSpec] = self._state.sample_children(
-                    self.population, self.num_candidates,
+                child_specs: List[EmoPromptChildSpec] = (
+                    self._state.sample_children(
+                        self._state.population, self._state.num_children,
+                    )
                 )
 
-                # ---- 2. Generate + 3. Evaluate each child ----
-                children: List[EmoPromptPopulationMember] = []
-                for ci, spec in enumerate(child_specs):
-                    try:
-                        result: OptimizerResult = optimizer.optimize_child(
-                            child_spec=spec,
-                            llm_pool=self.optimizer_llm,
-                            tasks=self.tasks,
-                            verbosity=self.verbosity if ci == 0 else 0,
-                        )
-                    except (ValueError, RuntimeError) as exc:
-                        if self.verbosity >= 1:
-                            warnings.warn(
-                                f"Child {ci + 1}/{len(child_specs)} generation "
-                                f"failed: {format_exception_msg(exc)}",
-                                stacklevel=2,
-                            )
-                        continue
-                    child_prompt: PromptTemplate = result.new_prompt
-                    try:
-                        predictions, performance = self._evaluate_prompt_on_batch(
-                            prompt=child_prompt,
-                            batch=batch,
-                            predictor=predictor,
-                            loss_comp=loss_comp,
-                            verbosity=0,
-                        )
-                    except Exception as exc:
-                        if self.verbosity >= 1:
-                            warnings.warn(
-                                f"Child {ci + 1}/{len(child_specs)} evaluation "
-                                f"failed: {format_exception_msg(exc)}",
-                                stacklevel=2,
-                            )
-                        continue
-                    member = EmoPromptPopulationMember(
-                        member_id=len(self.population) + len(children),
-                        prompt_template=child_prompt,
-                        predictions=(
-                            EmoPromptPopulationMember.predictions_from_results(
-                                predictions,
-                            )
-                        ),
-                        performance_list=performance,
-                        metadata={
-                            "step": step,
-                            "decision": spec["decision"],
-                            "source": "child",
-                        },
+                # ---- 2. Generate each child via the optimizer LLM ----
+                generated: List[Tuple[str, PromptTemplate]] = (
+                    self._generate_children(
+                        child_specs=child_specs,
+                        optimizer=optimizer,
                     )
-                    children.append(member)
-                    if self.verbosity >= 2:
-                        print(
-                            f"  [EmoPrompt] Child {len(children)} "
-                            f"({spec['decision']}) "
-                            f"fitness={member.fitness_score:.4f}"
-                        )
+                )
+
+                # ---- 3. Evaluate each generated child ----
+                children: List[EmoPromptPopulationMember] = (
+                    self._evaluate_children(
+                        generated=generated,
+                        batch=batch,
+                        predictor=predictor,
+                        loss_comp=loss_comp,
+                        step=step,
+                    )
+                )
+                self._last_children = children
 
                 if len(children) == 0:
                     warnings.warn(
@@ -2052,24 +2118,10 @@ class EmoPrompt(PromptAlgorithm):
                         stacklevel=2,
                     )
 
-                # ---- 4. Pool parents + children → top population_size ----
-                pooled: List[EmoPromptPopulationMember] = (
-                    self.population + children
-                )
-                survivors: List[EmoPromptPopulationMember] = (
-                    self._state.select_survivors(pooled, self.population_size)
-                )
-                self.population[:] = survivors
-                self._last_children = children
-
-                # Refresh NSGA-II bookkeeping (fronts/ranks/crowding).
-                self._state = EmoPromptState(
-                    pop_size=self.population_size,
-                    max_iter=self.num_steps,
-                    sampler=self.sampler,
-                    reference_point=self.reference_point,
-                )
-                self._state.initialize_population(self.population)
+                # ---- 4. Merge children + truncate to population_size ----
+                # ``advance`` pools parents + children, re-sorts into
+                # fronts, recomputes crowding and truncates (NSGA-II).
+                self._state.advance(children)
                 self.population[:] = self._state.population
 
                 self._record_algorithm_state(observer=observer)
@@ -2119,12 +2171,12 @@ class EmoPrompt(PromptAlgorithm):
                     f"Failed to read run logs from {output_dir!r}:\n"
                     f"{format_exception_msg(e)}"
                 ) from e
-            final_prompt: PromptTemplate = self._get_final_prompt(current_prompt)
+            # EmoPrompt's result is the pareto front itself — no single
+            # ``final_prompt`` is returned.
             return {
                 "run_id": run_id,
                 "run_config": run_config,
                 "output_dir": output_dir,
-                "final_prompt": final_prompt,
                 "pareto_front": self.pareto_front,
                 "run_logs": run_logs,
             }
