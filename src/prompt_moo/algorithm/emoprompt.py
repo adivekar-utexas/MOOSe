@@ -4,7 +4,7 @@ evolutionary prompt optimization.
 Implements the population-member structure used by EmoPrompt
 (Baumann & Kramer, "Evolutionary Multi-Objective Optimization of Large
 Language Model Prompts for Balancing Sentiments", EvoApplications 2024,
-doi:10.1007/978-3-031-56855-8_13).  Where ``EvoPromptPopulationMember``
+doi:10.1007/978-3-031-56855-8_13).  Where EvoPromptPopulationMember
 caches only per-objective metric scores, an EmoPrompt member additionally
 caches the **per-sample predictions** of its evaluation so later
 evolutionary operators (selection, crossover, mutation) can inspect exactly
@@ -15,7 +15,7 @@ Module contents:
     EmoPromptPopulationMember — prompt candidate + per-sample predictions +
         task-wise fitness metrics.
     EmoPromptChildSpec — parent-selection outcome for one child, a plain
-        dict (``"prompts"`` + ``"decision"``).
+        dict ("prompts" + "decision").
     EmoPromptSampler — pure parent/child sampling: draws 2 parent prompts
         per child and returns the mutate/combine decision (no population
         math).
@@ -82,45 +82,45 @@ class EmoPromptPopulationMember(Typed):
     Each member bundles everything the EmoPrompt evolutionary operators
     need about one prompt candidate:
 
-    1. **Prompt** — the full ``PromptTemplate`` (frozen skeleton +
+    1. **Prompt** — the full PromptTemplate (frozen skeleton +
        per-task instructions).  The instruction for each task lives in
-       ``prompt_template.instruction`` (a ``{task_name: instruction}``
+       prompt_template.instruction (a {task_name: instruction}
        dict); use the :attr:`instructions` property for a plain copy.
-       Members are immutable ``Typed`` models, so evolving a prompt means
+       Members are immutable Typed models, so evolving a prompt means
        building a new member with a new template rather than mutating.
 
-    2. **Predictions** — :attr:`predictions`, a ``List[Dict]`` with one
+    2. **Predictions** — :attr:`predictions`, a List[Dict] with one
        entry per training sample::
 
            {"sample_id": <str>, "task_outputs": {task_name: prediction, ...}}
 
-       (plus ``"parser_error"`` when parsing of that sample's LLM response
-       failed).  Built from ``PredictionResult`` lists via
+       (plus "parser_error" when parsing of that sample's LLM response
+       failed).  Built from PredictionResult lists via
        :meth:`predictions_from_results`.  Cached so evolutionary operators
        can inspect a member's behaviour without re-querying the task LLM.
 
     3. **Task-wise fitness metrics** — :attr:`performance_list`, one
-       ``Metric`` instance per task (e.g. ``Accuracy``, ``F1``, ``MAE``)
-       in the same order as ``prompt_template.tasks``.  The scalar
+       Metric instance per task (e.g. Accuracy, F1, MAE)
+       in the same order as prompt_template.tasks.  The scalar
        :attr:`fitness_score` aggregates them as the mean of
-       ``Metric.normalized_score`` (higher is always better, regardless of
-       each metric's ``optimization_direction``); the per-task metrics are
+       Metric.normalized_score (higher is always better, regardless of
+       each metric's optimization_direction); the per-task metrics are
        preserved for multi-objective selection.
 
     Attributes:
         member_id: Unique identifier within the population.
         prompt_template: The full prompt (skeleton + per-task instructions).
         predictions: Per-sample prediction dicts (one per training sample).
-        performance_list: Task-wise fitness ``Metric`` instances cached
+        performance_list: Task-wise fitness Metric instances cached
             after evaluation.
         metadata: Optional arbitrary key-value data (e.g. step, parent ids).
 
     Private attrs
     -------------
     _fitness_score:
-        The aggregate fitness (average of ``Metric.normalized_score``
-        across ``performance_list``).  Higher is always better.
-        Computed automatically by ``post_initialize``.
+        The aggregate fitness (average of Metric.normalized_score
+        across performance_list).  Higher is always better.
+        Computed automatically by post_initialize.
     """
 
     # ------------------------------------------------------------------
@@ -141,20 +141,20 @@ class EmoPromptPopulationMember(Typed):
 
     @classmethod
     def pre_initialize(cls, data: dict) -> None:
-        """Pre-init hook (no longer mutates ``data``).
+        """Pre-init hook (no longer mutates data).
 
-        ``_fitness_score`` is a ``PrivateAttr`` and must NOT appear in the
-        data dict passed to ``__init__`` (the model is ``extra="forbid"``).
+        _fitness_score is a PrivateAttr and must NOT appear in the
+        data dict passed to __init__ (the model is extra="forbid").
         It is computed after construction in :meth:`post_initialize`.
         """
         return
 
     def post_initialize(self) -> None:
-        """Compute ``_fitness_score`` from ``performance_list``.
+        """Compute _fitness_score from performance_list.
 
-        Averages ``metric.normalized_score`` across all entries.  A
-        missing or empty ``performance_list`` yields a fitness of 0.0.
-        Uses ``object.__setattr__`` to bypass the frozen model when
+        Averages metric.normalized_score across all entries.  A
+        missing or empty performance_list yields a fitness of 0.0.
+        Uses object.__setattr__ to bypass the frozen model when
         writing the private attribute.
         """
         perf = self.performance_list or []
@@ -172,16 +172,16 @@ class EmoPromptPopulationMember(Typed):
 
     @property
     def fitness_score(self) -> float:
-        """Aggregate fitness (average of ``Metric.normalized_score``).
+        """Aggregate fitness (average of Metric.normalized_score).
 
-        Higher is always better — ``normalized_score`` is already oriented
-        regardless of the metric's ``optimization_direction``.
+        Higher is always better — normalized_score is already oriented
+        regardless of the metric's optimization_direction.
         """
         return self._fitness_score
 
     @property
     def instructions(self) -> Dict[str, str]:
-        """Convenience accessor: ``{task_name: instruction}`` from the template."""
+        """Convenience accessor: {task_name: instruction} from the template."""
         return dict(self.prompt_template.instruction)
 
     @property
@@ -196,9 +196,9 @@ class EmoPromptPopulationMember(Typed):
 
     @property
     def task_metric_values(self) -> Dict[str, Optional[float]]:
-        """``{task_name: raw fitness value}`` for every task in the template.
+        """{task_name: raw fitness value} for every task in the template.
 
-        Tasks without a cached metric map to ``None``.
+        Tasks without a cached metric map to None.
         """
         return {
             task.task_name: self.get_task_fitness(task.task_name)
@@ -210,18 +210,18 @@ class EmoPromptPopulationMember(Typed):
     # ------------------------------------------------------------------
 
     def get_task_metric(self, task_name: str) -> Optional[Any]:
-        """Return the fitness ``Metric`` cached for *task_name*.
+        """Return the fitness Metric cached for *task_name*.
 
-        The cache is positional: ``performance_list[i]`` corresponds to
-        ``prompt_template.tasks[i]`` (the algorithm builds
-        ``performance_list`` by iterating its task list, which matches the
+        The cache is positional: performance_list[i] corresponds to
+        prompt_template.tasks[i] (the algorithm builds
+        performance_list by iterating its task list, which matches the
         template's task order).
 
         Args:
             task_name: Name of the task to look up.
 
         Returns:
-            The ``Metric`` instance for the task, or ``None`` when the task
+            The Metric instance for the task, or None when the task
             is not part of the template or no metric was cached for it.
         """
         task_order: List[str] = [t.task_name for t in self.prompt_template.tasks]
@@ -239,8 +239,8 @@ class EmoPromptPopulationMember(Typed):
             task_name: Name of the task to look up.
 
         Returns:
-            The metric's raw ``value`` (e.g. accuracy in ``[0, 1]``, MAE in
-            ``[0, inf)`` — orientation-agnostic), or ``None`` when no
+            The metric's raw value (e.g. accuracy in [0, 1], MAE in
+            [0, inf) — orientation-agnostic), or None when no
             metric is cached for the task.
         """
         metric = self.get_task_metric(task_name)
@@ -256,9 +256,9 @@ class EmoPromptPopulationMember(Typed):
     def predictions_from_results(
         prediction_results: List[PredictionResult],
     ) -> List[Dict[str, Any]]:
-        """Convert ``PredictionResult`` objects into the ``predictions`` format.
+        """Convert PredictionResult objects into the predictions format.
 
-        Each ``PredictionResult`` becomes one dict::
+        Each PredictionResult becomes one dict::
 
             {
                 "sample_id": <str>,
@@ -268,7 +268,7 @@ class EmoPromptPopulationMember(Typed):
             }
 
         Args:
-            prediction_results: Results returned by ``TaskPredictor.predict``
+            prediction_results: Results returned by TaskPredictor.predict
                 for one evaluation pass over the training sample.
 
         Returns:
@@ -304,11 +304,11 @@ class EmoPromptChildSpec(TypedDict):
 
     A plain dict with exactly two keys:
 
-    - ``"prompts"`` — the sampled parent ``PromptTemplate``(s): **1**
-      prompt when ``"decision"`` is ``"mutate"``, **2** when it is
-      ``"combine"``.
-    - ``"decision"`` — ``"mutate"`` (single parent: the one with the
-      higher crowding distance) or ``"combine"`` (both parents'
+    - "prompts" — the sampled parent PromptTemplate(s): **1**
+      prompt when "decision" is "mutate", **2** when it is
+      "combine".
+    - "decision" — "mutate" (single parent: the one with the
+      higher crowding distance) or "combine" (both parents'
       prompt-instructions are to be combined).
     """
 
@@ -326,13 +326,13 @@ def _objective_matrix(
 ) -> Tuple[List[int], np.ndarray]:
     """Objective matrix from members' cached fitness metrics.
 
-    Row *j* of the returned matrix is the ``Metric.normalized_score``
-    vector (higher is always better) of ``population[metric_indices[j]]``.
+    Row *j* of the returned matrix is the Metric.normalized_score
+    vector (higher is always better) of population[metric_indices[j]].
     Members without cached metrics are skipped.
 
     Returns:
-        ``(metric_indices, X)`` where ``X`` has shape
-        ``(n_metric_members, n_objectives)`` and is empty when no member
+        (metric_indices, X) where X has shape
+        (n_metric_members, n_objectives) and is empty when no member
         has cached metrics.
 
     Raises:
@@ -408,16 +408,16 @@ def _crowding_distance_by_front(
     Shared by :meth:`EmoPromptState.crowding_distances` and
     :meth:`EmoPromptState.calc_crowding_distance` so the formula cannot
     drift apart.  For each front and each objective: sort the front's
-    rows on that objective, assign ``inf`` to the two boundary rows, and
+    rows on that objective, assign inf to the two boundary rows, and
     give interior row *i* the neighbor distance
-    ``(next - prev) / (max - min)``; the crowding distance is the sum
+    (next - prev) / (max - min); the crowding distance is the sum
     over objectives.  The formula is direction-agnostic, so it applies
-    unchanged to maximized objectives.  A single-row front gets ``inf``
+    unchanged to maximized objectives.  A single-row front gets inf
     (both boundary slots fall on the same row).
 
     Defensive divergence from the reference: when a front's objective
-    span is zero, interior rows get ``0.0`` instead of ``nan``.  Rows
-    not listed in any front get ``0.0``.
+    span is zero, interior rows get 0.0 instead of nan.  Rows
+    not listed in any front get 0.0.
 
     Args:
         X: Objective matrix (rows = members, columns = objectives).
@@ -465,35 +465,35 @@ def _crowding_distance_by_front(
 class EmoPromptSampler(Typed):
     """Parent/child sampling for EmoPrompt (NSGA-II child generation).
 
-    Stateless, like ``EvoPromptSampler`` — carries **no population** and
+    Stateless, like EvoPromptSampler — carries **no population** and
     does **no population math**.  Crowding distances, hypervolume, and
     survivor selection live on :class:`EmoPromptState`, which drives this
     sampler by passing in the precomputed crowding distances.
 
     Two strategies are defined following the EmoPrompt paper
-    (Baumann & Kramer, 2024).  **Only ``"nsga2"`` is implemented**;
-    ``"moead"`` raises ``NotImplementedError``.
+    (Baumann & Kramer, 2024).  **Only "nsga2" is implemented**;
+    "moead" raises NotImplementedError.
 
     **Child generation** (:meth:`sample_children`) — at each step,
-    ``num_children`` child specs are produced.  For each child:
+    num_children child specs are produced.  For each child:
 
     1. Draw 2 distinct parents uniformly at random from the population.
-    2. With probability ``p_mutate`` take the **mutation** path: keep the
+    2. With probability p_mutate take the **mutation** path: keep the
        winner of the NSGA-II binary tournament between the 2 parents —
        lower rank first, then higher crowding distance, then uniform
        random on an exact tie (ranks and crowding computed by
        :meth:`EmoPromptState.tournament_info` and passed in by the
        caller) — and discard the other.  The result is
-       ``{"prompts": [winner_prompt], "decision": "mutate"}``.
-    3. With probability ``p_combine = 1 - p_mutate`` take the **combine**
+       {"prompts": [winner_prompt], "decision": "mutate"}.
+    3. With probability p_combine = 1 - p_mutate take the **combine**
        path: keep both parents so the optimizer LLM can combine their
        prompt-instructions.  The result is
-       ``{"prompts": [prompt_1, prompt_2], "decision": "combine"}``.
+       {"prompts": [prompt_1, prompt_2], "decision": "combine"}.
 
     Attributes:
-        strategy: ``"nsga2"`` (implemented) or ``"moead"`` (not yet).
+        strategy: "nsga2" (implemented) or "moead" (not yet).
         p_mutate: Probability of the mutation path for each child.
-            ``p_combine = 1 - p_mutate``.
+            p_combine = 1 - p_mutate.
     """
 
     strategy: Literal["nsga2", "moead"] = "nsga2"
@@ -501,11 +501,11 @@ class EmoPromptSampler(Typed):
 
     @property
     def p_combine(self) -> float:
-        """Probability of the combine path (``1 - p_mutate``)."""
+        """Probability of the combine path (1 - p_mutate)."""
         return 1.0 - self.p_mutate
 
     def _check_strategy(self) -> None:
-        """Raise unless the implemented ``"nsga2"`` strategy is selected."""
+        """Raise unless the implemented "nsga2" strategy is selected."""
         if self.strategy != "nsga2":
             raise NotImplementedError(
                 f"EmoPromptSampler: strategy={self.strategy!r} is not "
@@ -528,7 +528,7 @@ class EmoPromptSampler(Typed):
             n: Number of parents to draw.
 
         Returns:
-            List of *n* distinct ``EmoPromptPopulationMember`` instances.
+            List of *n* distinct EmoPromptPopulationMember instances.
 
         Raises:
             ValueError: If the population has fewer than *n* members.
@@ -568,9 +568,9 @@ class EmoPromptSampler(Typed):
                 with *population*.
 
         Returns:
-            ``{"prompts": [PromptTemplate], "decision": "mutate"}`` or
-            ``{"prompts": [PromptTemplate, PromptTemplate], "decision":
-            "combine"}``.
+            {"prompts": [PromptTemplate], "decision": "mutate"} or
+            {"prompts": [PromptTemplate, PromptTemplate], "decision":
+            "combine"}.
 
         Raises:
             ValueError: If the population has fewer than 2 members.
@@ -585,7 +585,7 @@ class EmoPromptSampler(Typed):
         ranks: List[int],
         crowding: List[float],
     ) -> List[EmoPromptChildSpec]:
-        """Sample ``num_children`` child specs (one dict per child).
+        """Sample num_children child specs (one dict per child).
 
         The caller (typically :meth:`EmoPromptState.sample_children`)
         computes the ranks and crowding distances once and passes them
@@ -612,10 +612,10 @@ class EmoPromptSampler(Typed):
 
         Lower front rank wins; on equal ranks the higher crowding
         distance wins; on an exact tie the winner is chosen uniformly
-        at random (the reference ``better_parent`` tournament).  The
+        at random (the reference better_parent tournament).  The
         rank-first comparison is the NSGA-II sampling metric — the
-        sampler currently only implements ``"nsga2"`` (guarded by
-        ``_check_strategy``).
+        sampler currently only implements "nsga2" (guarded by
+        _check_strategy).
         """
         if ranks[i] != ranks[j]:
             return i if ranks[i] < ranks[j] else j
@@ -651,13 +651,13 @@ class EmoPromptSampler(Typed):
 
         # 2. OPERATOR DECISION — this is the random coin flip that decides
         #    which evolutionary operator generates THIS child: with
-        #    probability ``p_mutate`` the child is a **mutation** of a
-        #    single parent, otherwise (probability ``p_combine``) it is a
+        #    probability p_mutate the child is a **mutation** of a
+        #    single parent, otherwise (probability p_combine) it is a
         #    **combination** of both parents.
         if _random.random() < self.p_mutate:
             # MUTATE path — only ONE of the 2 sampled parents survives.
             # The winner is decided by the NSGA-II binary tournament
-            # (``_better_parent``): lower front rank wins; crowding
+            # (_better_parent): lower front rank wins; crowding
             # distance is compared ONLY on equal ranks (the NSGA-II
             # sampling metric); an exact tie falls back to uniform random.
             winner: int = self._better_parent(
@@ -684,23 +684,23 @@ class EmoPromptSampler(Typed):
 class EmoPromptState(Typed):
     """Maintains the state of the NSGA-II algorithm for EmoPrompt.
 
-    Direct analogue of the numeric ``NSGA2`` reference implementation: the
-    population of ``EmoPromptPopulationMember`` replaces the
-    ``{'position', 'cost', 'rank', 'crowding_distance'}`` individuals, and
+    Direct analogue of the numeric NSGA2 reference implementation: the
+    population of EmoPromptPopulationMember replaces the
+    {'position', 'cost', 'rank', 'crowding_distance'} individuals, and
     the state carries exactly the bookkeeping the reference loop mutates —
-    current population, Pareto fronts (``F``), ranks, crowding distances,
+    current population, Pareto fronts (F), ranks, crowding distances,
     and the iteration counter.  The reference's numerical
     crossover/mutation operators are replaced by LLM prompt generation
     driven by the co-located :attr:`sampler`.
 
-    All objectives are **maximized** (``Metric.normalized_score``), so
-    dominance is ``>=``/``>`` — the mirror image of the reference's
-    ``<=``/``<`` cost minimization.
+    All objectives are **maximized** (Metric.normalized_score), so
+    dominance is >=/> — the mirror image of the reference's
+    <=/< cost minimization.
 
     Population members are immutable, so the reference's in-place
-    ``pop[i]['rank'] = ...`` updates become position-aligned lists
+    pop[i]['rank'] = ... updates become position-aligned lists
     (:attr:`ranks`, :attr:`population_crowding`) and :attr:`fronts` holds
-    **indices** into :attr:`population`, exactly like the reference ``F``.
+    **indices** into :attr:`population`, exactly like the reference F.
 
     Beyond the reference bookkeeping, the state owns all NSGA-II
     population math: per-front crowding distances
@@ -712,7 +712,7 @@ class EmoPromptState(Typed):
 
     The state is created **once per run** by :meth:`EmoPrompt._before_train`
     and then driven per step by :meth:`EmoPrompt.train`, which iterates its
-    own ``num_steps`` (the state knows no loop length)::
+    own num_steps (the state knows no loop length)::
 
         state.initialize_population(initial_population)
         for step in range(1, num_steps + 1):
@@ -723,14 +723,14 @@ class EmoPromptState(Typed):
 
     Attributes:
         num_children: Number of children sampled and admitted per step
-            (``EmoPrompt`` sets it from its ``num_candidates``).  The
+            (EmoPrompt sets it from its num_candidates).  The
             mutate/combine split of those children is the sampler's
-            random per-child ``p_mutate`` coin flip — there is no fixed
+            random per-child p_mutate coin flip — there is no fixed
             crossover/mutation budget.
         pop_size: Target population size — the size the population is
             truncated back to after each generation (reference
-            ``pop_size``).
-        sampler: ``EmoPromptSampler`` used to sample the 2 parent prompts
+            pop_size).
+        sampler: EmoPromptSampler used to sample the 2 parent prompts
             and the mutate/combine decision for each child.
         reference_point: Optional fixed reference point (max orientation,
             one value per task) for :meth:`hypervolume`.  Defaults to the
@@ -774,12 +774,12 @@ class EmoPromptState(Typed):
 
     @property
     def fronts(self) -> List[List[int]]:
-        """Pareto fronts as index lists into :attr:`population` (``F``)."""
+        """Pareto fronts as index lists into :attr:`population` (F)."""
         return self._fronts
 
     @property
     def front_members(self) -> List[List[EmoPromptPopulationMember]]:
-        """Pareto fronts as member lists (convenience view of ``F``)."""
+        """Pareto fronts as member lists (convenience view of F)."""
         return [
             [self._population[i] for i in front] for front in self._fronts
         ]
@@ -821,7 +821,7 @@ class EmoPromptState(Typed):
         iteration counter to 0.
 
         Args:
-            population: Evaluated ``EmoPromptPopulationMember`` list.
+            population: Evaluated EmoPromptPopulationMember list.
 
         Returns:
             The sorted population.
@@ -836,12 +836,12 @@ class EmoPromptState(Typed):
     def non_dominated_sorting(self) -> List[List[int]]:
         """Compute Pareto fronts and ranks of the current population.
 
-        Reference ``non_dominated_sorting`` with dominance flipped for
+        Reference non_dominated_sorting with dominance flipped for
         maximized objectives.  Members without cached fitness metrics are
         ranked behind every real front (a trailing synthetic front).
 
         Returns:
-            ``self.fronts`` — index lists into :attr:`population`.
+            self.fronts — index lists into :attr:`population`.
         """
         n: int = len(self._population)
         self._ranks = [0] * n
@@ -873,7 +873,7 @@ class EmoPromptState(Typed):
         :func:`_crowding_distance_by_front` helper (used by both
         :meth:`crowding_distances` and this method, so the formula
         cannot drift apart).  Members without cached metrics
-        (the trailing synthetic front) keep ``0.0``.
+        (the trailing synthetic front) keep 0.0.
 
         Returns:
             :attr:`population` (the reference returns the population it
@@ -897,8 +897,8 @@ class EmoPromptState(Typed):
     def sort_population(self) -> List[EmoPromptPopulationMember]:
         """Sort the population by rank (asc) then crowding distance (desc).
 
-        Mirrors the reference ``sort_population``: reorders
-        :attr:`population`, ``ranks``, and ``crowding_distances``
+        Mirrors the reference sort_population: reorders
+        :attr:`population`, ranks, and crowding_distances
         together, then rebuilds :attr:`fronts` as contiguous rank groups
         in the new order.
 
@@ -931,9 +931,9 @@ class EmoPromptState(Typed):
         self,
         pop_size: Optional[int] = None,
     ) -> List[EmoPromptPopulationMember]:
-        """Truncate the sorted population to ``pop_size``.
+        """Truncate the sorted population to pop_size.
 
-        Reference ``truncate_population``: slice the sorted population
+        Reference truncate_population: slice the sorted population
         and prune the front index lists that fall beyond the cut.
 
         Args:
@@ -973,7 +973,7 @@ class EmoPromptState(Typed):
         crowding distance only on equal ranks.
 
         Members without cached fitness metrics rank behind the last
-        real front and get crowding ``0.0``.
+        real front and get crowding 0.0.
         """
         n: int = len(population)
         indices, X = _objective_matrix(population)
@@ -999,11 +999,11 @@ class EmoPromptState(Typed):
         The NSGA-II diversity criterion: members are fast-non-dominated-
         sorted into fronts, and within **each front** the crowding
         distance is the sum over objectives of the normalized neighbor
-        distance ``(next - prev) / (max - min)`` (front boundaries get
-        ``inf``).  Replaces the SMS-EMOA hypervolume contribution that
-        the disabled ``hypervolume_contributions`` below used to compute.
+        distance (next - prev) / (max - min) (front boundaries get
+        inf).  Replaces the SMS-EMOA hypervolume contribution that
+        the disabled hypervolume_contributions below used to compute.
 
-        Members without cached fitness metrics get distance ``0.0``
+        Members without cached fitness metrics get distance 0.0
         (they are only admitted defensively when slots remain).
         Delegates to :meth:`tournament_info` (fronts are computed
         once there).
@@ -1026,7 +1026,7 @@ class EmoPromptState(Typed):
     def _hv(X: np.ndarray, ref: np.ndarray) -> float:
         """Hypervolume of *X* against *ref* (pymoo min-convention via negation).
 
-        ``HV_min(-X, -ref) == HV_max(X, ref)``: points are clipped to the
+        HV_min(-X, -ref) == HV_max(X, ref): points are clipped to the
         reference plane so members slightly worse than a user-supplied
         reference cannot break the indicator.
         """
@@ -1041,9 +1041,9 @@ class EmoPromptState(Typed):
     ) -> float:
         """Hypervolume indicator of the whole population.
 
-        All objectives are maximized (``Metric.normalized_score``); the
+        All objectives are maximized (Metric.normalized_score); the
         reference point is :attr:`reference_point` when set, otherwise the
-        population nadir minus a small margin.  Returns ``0.0`` when the
+        population nadir minus a small margin.  Returns 0.0 when the
         population is empty or no member has cached metrics.
         """
         _, X = _objective_matrix(population)
@@ -1062,14 +1062,14 @@ class EmoPromptState(Typed):
     #     self,
     #     population: List[EmoPromptPopulationMember],
     # ) -> List[float]:
-    #     """Per-member hypervolume contribution ``HV(P) - HV(P \ {i})``.
+    #     """Per-member hypervolume contribution HV(P) - HV(P \ {i}).
     #
     #     Contribution measures how much of the dominated hypervolume is
     #     lost when member *i* is removed from the population — the
     #     crowding criterion of SMS-EMOA.  EmoPrompt's NSGA-II uses the
     #     standard crowding distance instead (see
     #     :meth:`crowding_distances`).  Members without cached fitness
-    #     metrics get contribution ``0.0``.
+    #     metrics get contribution 0.0.
     #     """
     #     contributions: List[float] = [0.0] * len(population)
     #     indices, X = _objective_matrix(population)
@@ -1093,7 +1093,7 @@ class EmoPromptState(Typed):
         Environmental selection as in standard NSGA-II: non-dominated
         sorting admits whole fronts in rank order; the critical front
         (the first that does not fit entirely) is trimmed by crowding
-        distance (descending, so ``inf``-distance front boundaries are
+        distance (descending, so inf-distance front boundaries are
         admitted first).
 
         Members without cached fitness metrics are treated as worst: they
@@ -1102,10 +1102,10 @@ class EmoPromptState(Typed):
         Args:
             population: Combined pool (current population + evaluated
                 children).
-            n: Number of survivors (typically ``len(population)``).
+            n: Number of survivors (typically len(population)).
 
         Returns:
-            The surviving ``n`` members in admission order.
+            The surviving n members in admission order.
         """
         if n >= len(population):
             return list(population)
@@ -1141,7 +1141,7 @@ class EmoPromptState(Typed):
         population: List[EmoPromptPopulationMember],
         num_children: int,
     ) -> List[EmoPromptChildSpec]:
-        """Sample ``num_children`` child specs via the co-located sampler.
+        """Sample num_children child specs via the co-located sampler.
 
         Computes the NSGA-II tournament inputs (ranks + crowding
         distances) of *population* once via :meth:`tournament_info`,
@@ -1218,20 +1218,20 @@ class EmoPromptOptimizer(PromptOptimizer):
     prompt), the EmoPrompt optimizer consumes the **parent-selection
     outcome** of one child — an :class:`EmoPromptChildSpec` — and asks the
     LLM to perform the evolutionary operator encoded in
-    ``spec["decision"]``:
+    spec["decision"]:
 
-    - ``"mutate"`` — "Generate a variation of the following prompt while
+    - "mutate" — "Generate a variation of the following prompt while
       keeping the semantic meaning."  A single parent prompt (the
       crowding-distance winner) is varied.
-    - ``"combine"`` — "One prompt is: ..., another prompt is: ... Analyze
+    - "combine" — "One prompt is: ..., another prompt is: ... Analyze
       the prompts and generate a better prompt based on this analysis."
       Both parent prompts are combined into one new prompt.
 
     Both meta-prompts ask for a JSON object mapping each task name to its
     new instruction text, so :meth:`parse_meta_prompt_response` reuses the
-    shared ``extract_instructions_json`` parser.
+    shared extract_instructions_json parser.
 
-    Aliases: ``"emo_prompt"``, ``"emoprompt"``.
+    Aliases: "emo_prompt", "emoprompt".
     """
 
     aliases = ["emo_prompt", "emoprompt"]
@@ -1262,7 +1262,7 @@ class EmoPromptOptimizer(PromptOptimizer):
         """Mutation meta-prompt: vary the single parent, keeping meaning.
 
         Shows only the per-task instruction lines, not the full skeleton,
-        and asks for a clean JSON ``{task_name: instruction}`` object.
+        and asks for a clean JSON {task_name: instruction} object.
         """
         parent: PromptTemplate = child_spec["prompts"][0]
         lines: str = self._render_instruction_lines(parent)
@@ -1290,7 +1290,7 @@ class EmoPromptOptimizer(PromptOptimizer):
 
         Shows only the per-task instruction lines of each parent, not the
         full skeleton, and asks for a clean JSON
-        ``{task_name: instruction}`` object.
+        {task_name: instruction} object.
         """
         prompt_1: PromptTemplate = child_spec["prompts"][0]
         prompt_2: PromptTemplate = child_spec["prompts"][1]
@@ -1331,15 +1331,15 @@ class EmoPromptOptimizer(PromptOptimizer):
         optimizer_task_strategy: Optional[str] = None,
         **kwargs: Any,
     ) -> str:
-        """Build the meta-prompt for the child spec in ``kwargs["child_spec"]``.
+        """Build the meta-prompt for the child spec in kwargs["child_spec"].
 
-        Dispatches on ``child_spec["decision"]``: ``"mutate"`` builds the
-        mutation meta-prompt from the single parent; ``"combine"`` builds
+        Dispatches on child_spec["decision"]: "mutate" builds the
+        mutation meta-prompt from the single parent; "combine" builds
         the combination meta-prompt from both parents.
 
         Raises:
-            ValueError: If ``child_spec`` is missing or its decision is
-                neither ``"mutate"`` nor ``"combine"``.
+            ValueError: If child_spec is missing or its decision is
+                neither "mutate" nor "combine".
         """
         child_spec: Optional[EmoPromptChildSpec] = kwargs.get("child_spec")
         if child_spec is None:
@@ -1369,7 +1369,7 @@ class EmoPromptOptimizer(PromptOptimizer):
         tasks: List[Task],
         **kwargs: Any,
     ) -> Dict[str, str]:
-        """Parse the LLM response into a ``{task_name: instruction}`` dict."""
+        """Parse the LLM response into a {task_name: instruction} dict."""
         task_names: List[str] = [t.task_name for t in tasks]
         return extract_instructions_json(response, task_names=task_names)
 
@@ -1387,20 +1387,20 @@ class EmoPromptOptimizer(PromptOptimizer):
     ) -> OptimizerResult:
         """Generate ONE child prompt from the sampled parent(s).
 
-        Dispatches on ``child_spec["decision"]``: mutation of the single
+        Dispatches on child_spec["decision"]: mutation of the single
         parent prompt, or combination of both parent prompts.  The new
         prompt inherits the structural template (skeleton, input column
         labels) from the first parent prompt.
 
         Args:
-            child_spec: ``EmoPromptChildSpec`` with 1 parent prompt
-                (``"mutate"``) or 2 (``"combine"``).
+            child_spec: EmoPromptChildSpec with 1 parent prompt
+                ("mutate") or 2 ("combine").
             llm_pool: Optimizer LLM pool.
             tasks: Tasks to produce instructions for.
             verbosity: Logging level.
 
         Returns:
-            ``OptimizerResult`` with the new prompt, meta-prompt, and raw
+            OptimizerResult with the new prompt, meta-prompt, and raw
             response.
         """
         if len(child_spec["prompts"]) == 0:
@@ -1429,12 +1429,12 @@ class EmoPrompt(PromptAlgorithm):
 
     Implements the EmoPrompt algorithm (Baumann & Kramer, EvoApplications
     2024, doi:10.1007/978-3-031-56855-8_13) on top of the base
-    ``PromptAlgorithm``: a population of
+    PromptAlgorithm: a population of
     :class:`EmoPromptPopulationMember` is evolved with NSGA-II where each
     member's objective vector is its per-task fitness metric
-    (``Metric.normalized_score`` per task).
+    (Metric.normalized_score per task).
 
-    Loop (per step, :meth:`train`, iterating its own ``num_steps``)::
+    Loop (per step, :meth:`train`, iterating its own num_steps)::
 
         state.initialize_population(initial_population)
         for step in range(1, num_steps + 1):
@@ -1458,11 +1458,11 @@ class EmoPrompt(PromptAlgorithm):
        children and truncates the population back to
        :attr:`population_size` members via NSGA-II selection.
 
-    Evaluation (``eval_every`` steps) uses the **rank-0 Pareto front as an
+    Evaluation (eval_every steps) uses the **rank-0 Pareto front as an
     ensemble**: every front member predicts every test sample; per task,
-    discrete outputs (``TaskOutputSpec.num_classes > 0``) are aggregated by
+    discrete outputs (TaskOutputSpec.num_classes > 0) are aggregated by
     majority vote (ties broken deterministically by front order) and
-    continuous outputs (``num_classes == 0``) by arithmetic mean.
+    continuous outputs (num_classes == 0) by arithmetic mean.
 
     Key hyperparameters:
         initial_prompts: Seed prompts provided by the user.
@@ -1472,7 +1472,7 @@ class EmoPrompt(PromptAlgorithm):
             (required, no default).
         num_candidates: Number of children generated per step (base field).
 
-    Aliases: ``"emo_prompt"``, ``"emoprompt"``.
+    Aliases: "emo_prompt", "emoprompt".
     """
 
     aliases = ["emo_prompt", "emoprompt"]
@@ -1482,7 +1482,7 @@ class EmoPrompt(PromptAlgorithm):
     # ------------------------------------------------------------------
 
     # Seed prompts — the initial population before the loop starts.  When
-    # empty, train() falls back to the single ``initial_prompt`` argument.
+    # empty, train() falls back to the single initial_prompt argument.
     initial_prompts: List[PromptTemplate] = Field(default_factory=list)
 
     # Target population size after each NSGA-II environmental selection.
@@ -1492,13 +1492,13 @@ class EmoPrompt(PromptAlgorithm):
     # default): the user decides how long the population evolves.
     num_steps: int
 
-    # Base-class loop length; EmoPrompt's own loop iterates ``num_steps``.
+    # Base-class loop length; EmoPrompt's own loop iterates num_steps.
     # NOTE: deliberately declared with NO default (mirroring the base
     # class).  morphic applies field defaults to the raw data BEFORE
-    # ``pre_initialize`` runs, so a default here would shadow the
-    # ``steps <- num_steps`` sync (``setdefault`` would be a no-op).
-    # With no default, ``_set_default_values`` skips the field and
-    # ``pre_initialize`` fills it from ``num_steps``.
+    # pre_initialize runs, so a default here would shadow the
+    # steps <- num_steps sync (setdefault would be a no-op).
+    # With no default, _set_default_values skips the field and
+    # pre_initialize fills it from num_steps.
     steps: int = Field(ge=0)
 
     # Same training batch across all steps: parent and child metrics are
@@ -1529,10 +1529,10 @@ class EmoPrompt(PromptAlgorithm):
     task_llm_temperature: Optional[float] = Field(default=0.0, ge=0.0, le=2.0)
     optimizer_llm_temperature: Optional[float] = Field(default=1.0, ge=0.0, le=2.0)
 
-    # NSGA-II sampling configuration (``p_mutate`` = mutation-path
+    # NSGA-II sampling configuration (p_mutate = mutation-path
     # probability).  The sampler only draws parents/child specs; all
     # population math (crowding, hypervolume, selection) lives on
-    # ``_state`` (see ``reference_point`` below).
+    # _state (see reference_point below).
     sampler: EmoPromptSampler = Field(default_factory=EmoPromptSampler)
 
     # Optional fixed hypervolume reference point (max orientation, one
@@ -1565,8 +1565,8 @@ class EmoPrompt(PromptAlgorithm):
     def pre_initialize(cls, data: dict) -> None:
         """Sync base-class fields with EmoPrompt's evolutionary config.
 
-        ``steps`` follows ``num_steps`` when not given explicitly, and the
-        loss/gradient batch sizes default to ``batch_size`` (fitness is
+        steps follows num_steps when not given explicitly, and the
+        loss/gradient batch sizes default to batch_size (fitness is
         computed on the whole batch as one unit).  The unused loss and
         gradient LLMs are forced to None.
         """
@@ -1635,12 +1635,12 @@ class EmoPrompt(PromptAlgorithm):
     # ------------------------------------------------------------------
 
     def _resolve_fitness_metric_name(self, task_name: str) -> str:
-        """Pick the metric class used in ``performance_list`` for *task_name*.
+        """Pick the metric class used in performance_list for *task_name*.
 
         Order of precedence (same as EvoPrompt):
-        1. ``fitness_metric_overrides[task_name]`` (per-task override)
-        2. ``task_losses[task_name]`` (the algorithm's configured loss)
-        3. ``"mae"`` — the algorithm's fallback for all tasks
+        1. fitness_metric_overrides[task_name] (per-task override)
+        2. task_losses[task_name] (the algorithm's configured loss)
+        3. "mae" — the algorithm's fallback for all tasks
         """
         if task_name in self.fitness_metric_overrides:
             return self.fitness_metric_overrides[task_name]
@@ -1649,11 +1649,11 @@ class EmoPrompt(PromptAlgorithm):
         return "mae"
 
     def _to_fitness_metric(self, fb_metric: Metric, task_name: str) -> Metric:
-        """Re-cast ``fb_metric`` to the fitness metric class for *task_name*.
+        """Re-cast fb_metric to the fitness metric class for *task_name*.
 
-        The original ``value`` is preserved so the cached objective
+        The original value is preserved so the cached objective
         reflects the same evaluation result; only the metric class (and
-        thus ``optimization_direction`` / ``normalized_score``) changes.
+        thus optimization_direction / normalized_score) changes.
         """
         fitness_name: str = self._resolve_fitness_metric_name(task_name)
         if fb_metric.name == fitness_name:
@@ -1675,12 +1675,12 @@ class EmoPrompt(PromptAlgorithm):
     ) -> Tuple[List[PredictionResult], List[Metric]]:
         """Predict + compute per-task fitness metrics for one prompt.
 
-        The numeric-only feedback of the ``task-level`` loss computer is
-        converted into the positional ``performance_list`` (one fitness
-        ``Metric`` per task, in task order).
+        The numeric-only feedback of the task-level loss computer is
+        converted into the positional performance_list (one fitness
+        Metric per task, in task order).
 
         Returns:
-            ``(predictions, performance_list)``.
+            (predictions, performance_list).
         """
         context: Dict[str, Any] = self._get_algorithm_context(0)
         predictions: List[PredictionResult] = predictor.predict(
@@ -1731,12 +1731,12 @@ class EmoPrompt(PromptAlgorithm):
         of the :meth:`train` loop.
 
         Args:
-            child_specs: Sampled child specs (``decision`` + parent
+            child_specs: Sampled child specs (decision + parent
                 prompts) from :meth:`EmoPromptState.sample_children`.
-            optimizer: The ``EmoPromptOptimizer`` (mutate/combine).
+            optimizer: The EmoPromptOptimizer (mutate/combine).
 
         Returns:
-            ``(decision, new_prompt)`` pairs, in spec order, for every
+            (decision, new_prompt) pairs, in spec order, for every
             successfully generated child.
         """
         generated: List[Tuple[str, PromptTemplate]] = []
@@ -1770,13 +1770,13 @@ class EmoPrompt(PromptAlgorithm):
     ) -> List[EmoPromptPopulationMember]:
         """Evaluate every generated child on the training batch.
 
-        Each ``(decision, prompt)`` pair from :meth:`_generate_children`
+        Each (decision, prompt) pair from :meth:`_generate_children`
         is evaluated via :meth:`_evaluate_prompt_on_batch` and wrapped as
         an :class:`EmoPromptPopulationMember`; evaluation failures warn
         and are skipped.
 
         Args:
-            generated: ``(decision, new_prompt)`` pairs to evaluate.
+            generated: (decision, new_prompt) pairs to evaluate.
             batch: The (fixed) training batch to evaluate on.
             predictor: Task predictor used for per-sample predictions.
             loss_comp: Loss computer producing the per-task fitness.
@@ -1839,7 +1839,7 @@ class EmoPrompt(PromptAlgorithm):
     ) -> None:
         """Seed the population: evaluate every initial prompt on the fixed train batch.
 
-        Called once at the start of ``train()``.  Each seed prompt is
+        Called once at the start of train().  Each seed prompt is
         evaluated on the (fixed) training batch and wrapped as an
         :class:`EmoPromptPopulationMember`; the NSGA-II bookkeeping state
         is then initialized from the seeded population.
@@ -1937,21 +1937,21 @@ class EmoPrompt(PromptAlgorithm):
         The population is seeded and evaluated on the fixed training batch
         in :meth:`_before_train`.  Each step then:
 
-        1. Samples ``num_candidates`` child specs (mutate vs combine).
+        1. Samples num_candidates child specs (mutate vs combine).
         2. Generates each child prompt via the optimizer LLM.
         3. Evaluates each child on the (fixed) training batch.
         4. Pools parents + children and selects the top
-           ``population_size`` members via NSGA-II environmental
+           population_size members via NSGA-II environmental
            selection (crowding-distance trimming).
 
-        Whenever ``eval_every`` triggers, the rank-0 Pareto front is
+        Whenever eval_every triggers, the rank-0 Pareto front is
         evaluated as an ensemble on the test split (majority vote for
         discrete tasks, mean for continuous tasks).
 
         Args:
             dataset: Dataset object with train/test data.
             initial_prompt: Structural template (skeleton, input labels)
-                used when no ``initial_prompts`` are given; also the
+                used when no initial_prompts are given; also the
                 fallback seed.
             output_dir: Optional output directory (auto-generated if None).
             start_step: Optimization step to start/resume from (default: 1).
@@ -1959,7 +1959,7 @@ class EmoPrompt(PromptAlgorithm):
         Returns:
             Dict with run_id, run_config, output_dir,
             pareto_front (List[EmoPromptPopulationMember]), run_logs.
-            EmoPrompt returns no single ``final_prompt`` — the rank-0
+            EmoPrompt returns no single final_prompt — the rank-0
             Pareto front of the final population is the result.
         """
         run_id: str = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -2016,7 +2016,7 @@ class EmoPrompt(PromptAlgorithm):
         self._task_demonstrations = []
         self._before_train(dataset=dataset, initial_prompt=initial_prompt)
 
-        # ``should_evaluate_at_step`` requires total_steps >= 1.
+        # should_evaluate_at_step requires total_steps >= 1.
         total_steps: int = max(1, self.num_steps)
 
         # --- Step 0: Baseline evaluation (pareto front of the seeds) ---
@@ -2119,7 +2119,7 @@ class EmoPrompt(PromptAlgorithm):
                     )
 
                 # ---- 4. Merge children + truncate to population_size ----
-                # ``advance`` pools parents + children, re-sorts into
+                # advance pools parents + children, re-sorts into
                 # fronts, recomputes crowding and truncates (NSGA-II).
                 self._state.advance(children)
                 self.population[:] = self._state.population
@@ -2172,7 +2172,7 @@ class EmoPrompt(PromptAlgorithm):
                     f"{format_exception_msg(e)}"
                 ) from e
             # EmoPrompt's result is the pareto front itself — no single
-            # ``final_prompt`` is returned.
+            # final_prompt is returned.
             return {
                 "run_id": run_id,
                 "run_config": run_config,
@@ -2198,11 +2198,11 @@ class EmoPrompt(PromptAlgorithm):
         """Evaluate the rank-0 Pareto front as an ensemble on the test split.
 
         Overrides the base single-prompt evaluation: EmoPrompt always
-        evaluates the current non-dominated set.  The ``prompt`` argument
+        evaluates the current non-dominated set.  The prompt argument
         is accepted for API parity and ignored.
 
         Returns:
-            Dict with prompt_predictions (one aggregated ``PredictionResult``
+            Dict with prompt_predictions (one aggregated PredictionResult
             per test sample) and dataset_inputs.
         """
         return self._evaluate_pareto_front(dataset=dataset, step=step)
@@ -2222,9 +2222,16 @@ class EmoPrompt(PromptAlgorithm):
         excluded from that sample's aggregation.
 
         Returns:
-            ``{"prompt_predictions": [...], "dataset_inputs": [...]}`` —
-            the same shape as ``PromptAlgorithm.evaluate`` so
-            ``_record_evaluation`` can consume it unchanged.
+            Dict with the base PromptAlgorithm.evaluate shape —
+            prompt_predictions (one aggregated PredictionResult
+            per test sample) and dataset_inputs — plus the extra keys
+            consumed by :meth:`_record_evaluation`:
+
+            - front — the evaluated EmoPromptPopulationMember
+              list (in front order).
+            - front_predictions — per-member per-sample
+              PredictionResult lists, position-aligned with
+              front.
         """
         test_data: pd.DataFrame = dataset.test()
         test_batch: Batch = self._sample_batch(
@@ -2237,6 +2244,8 @@ class EmoPrompt(PromptAlgorithm):
             return {
                 "prompt_predictions": [],
                 "dataset_inputs": test_batch.samples,
+                "front": [],
+                "front_predictions": [],
             }
 
         predictor: TaskPredictor = TaskPredictor.of(self.task_predictor["name"])
@@ -2270,6 +2279,8 @@ class EmoPrompt(PromptAlgorithm):
         return {
             "prompt_predictions": aggregated,
             "dataset_inputs": test_batch.samples,
+            "front": front,
+            "front_predictions": front_predictions,
         }
 
     def _aggregate_front_predictions(
@@ -2283,9 +2294,9 @@ class EmoPrompt(PromptAlgorithm):
         aggregated predictions.
 
         For each sample and each task, the valid member predictions (no
-        ``parser_error``, non-None value) are aggregated via
+        parser_error, non-None value) are aggregated via
         :meth:`_aggregate_task_values`.  Samples where every member failed
-        to parse get a ``parser_error`` marker instead.
+        to parse get a parser_error marker instead.
         """
         per_member: List[Dict[str, PredictionResult]] = [
             {p.sample_id: p for p in preds} for preds in front_predictions
@@ -2316,7 +2327,7 @@ class EmoPrompt(PromptAlgorithm):
             aggregated.append(
                 PredictionResult(
                     sample_id=sample.sample_id,
-                    prompt=f"<pareto-front ensemble: {len(front)} prompt(s)>",
+                    prompt="pareto-front",
                     task_outputs=task_outputs,
                     raw_response="",
                     parser_error=(
@@ -2328,6 +2339,119 @@ class EmoPrompt(PromptAlgorithm):
             )
         return aggregated
 
+    # ------------------------------------------------------------------
+    # Eval logging (aggregate eval parquet + per-member pareto-front files)
+    # ------------------------------------------------------------------
+
+    def _record_evaluation(
+        self,
+        *,
+        observer: ObservabilityManager,
+        step: int,
+        results: Dict[str, Any],
+    ) -> None:
+        """Record the aggregate ensemble eval plus one parquet per front member.
+
+        The base implementation writes the aggregate
+        eval_step_{step}.parquet (one row per test sample,
+        prompt == "pareto-front") and computes/records the ensemble
+        metrics.  This override additionally writes, for every evaluated
+        front member, pareto_fronts/eval_step_{step}_prompt_{idx}.parquet
+        with that member's individual per-sample predictions and
+        ground-truths (the prompt column there carries the member's
+        actual prompt).
+        """
+        super()._record_evaluation(
+            observer=observer, step=step, results=results,
+        )
+        front: List[EmoPromptPopulationMember] = results.get("front", [])
+        front_predictions: List[List[PredictionResult]] = results.get(
+            "front_predictions", [],
+        )
+        dataset_inputs: List[DatasetSample] = results["dataset_inputs"]
+        for pareto_idx, member in enumerate(front):
+            member_preds: List[PredictionResult] = (
+                front_predictions[pareto_idx]
+                if pareto_idx < len(front_predictions)
+                else []
+            )
+            self._write_front_member_parquet(
+                observer=observer,
+                step=step,
+                pareto_idx=pareto_idx,
+                member=member,
+                predictions=member_preds,
+                dataset_inputs=dataset_inputs,
+            )
+
+    def _write_front_member_parquet(
+        self,
+        *,
+        observer: ObservabilityManager,
+        step: int,
+        pareto_idx: int,
+        member: EmoPromptPopulationMember,
+        predictions: List[PredictionResult],
+        dataset_inputs: List[DatasetSample],
+    ) -> str:
+        """Write one per-member eval parquet for the front member at
+        pareto_idx.
+
+        One row per test sample with the member's own predictions and the
+        sample ground-truths; the prompt column carries the member's
+        actual prompt (not the "pareto-front" marker used in the
+        aggregate eval_step_{step}.parquet).
+
+        Returns:
+            Absolute path of the written
+            pareto_fronts/eval_step_{step}_prompt_{idx}.parquet file.
+        """
+        pred_map: Dict[str, PredictionResult] = {
+            p.sample_id: p for p in predictions
+        }
+        rows: List[Dict[str, Any]] = []
+        for sample in dataset_inputs:
+            ground_truth_flat: Dict[str, Any] = {
+                f"gt_{k}": v for k, v in sample.ground_truths.items()
+            }
+            pred_obj: Optional[PredictionResult] = pred_map.get(
+                sample.sample_id,
+            )
+            if pred_obj is None:
+                pred_flat: Dict[str, Any] = {}
+                parser_error: Optional[str] = (
+                    "no prediction from this member"
+                )
+                prompt: str = ""
+                raw_response: str = ""
+            else:
+                pred_flat = {
+                    f"pred_{k}": v for k, v in pred_obj.task_outputs.items()
+                }
+                parser_error = pred_obj.parser_error
+                prompt = pred_obj.prompt
+                raw_response = pred_obj.raw_response
+            row: Dict[str, Any] = {
+                "step": step,
+                "sample_id": sample.sample_id,
+                "member_id": member.member_id,
+                "pareto_idx": pareto_idx,
+                "prompt": prompt,
+                "raw_response": raw_response,
+                "parser_error": parser_error,
+                "inputs": sample.inputs,
+            }
+            row.update(ground_truth_flat)
+            row.update(pred_flat)
+            rows.append(row)
+        dataframe: pd.DataFrame = pd.DataFrame(rows)
+        return observer.write_parquet(
+            relative_path=(
+                f"pareto_fronts/eval_step_{step}_prompt_{pareto_idx}.parquet"
+            ),
+            dataframe=dataframe,
+        )
+
     def _aggregate_task_values(
         self,
         task_name: str,
@@ -2335,8 +2459,8 @@ class EmoPrompt(PromptAlgorithm):
     ) -> Any:
         """Majority vote for discrete tasks, arithmetic mean for continuous.
 
-        The discriminator is ``TaskOutputSpec.num_classes``: ``> 0`` means
-        discrete output (vote), ``== 0`` means continuous output (mean).
+        The discriminator is TaskOutputSpec.num_classes: > 0 means
+        discrete output (vote), == 0 means continuous output (mean).
         When no spec is cached for the task, string values are voted on
         and numeric values are averaged.  Vote ties are broken
         **deterministically** — the label that first reached its (tied)

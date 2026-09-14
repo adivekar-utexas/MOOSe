@@ -512,6 +512,7 @@ class ObservabilityManager(Typed):
         algo_name_lower = str(algo_name).lower()
         include_snp_logs = algo_name_lower in ("EvoPrompt", "evoprompt", "evoPrompt")
         is_cople = algo_name_lower == "cople"
+        is_emoprompt = algo_name_lower in ("emoprompt", "emo_prompt")
 
         dir_structure = [
             "## 1. Directory structure and artifact map",
@@ -532,6 +533,11 @@ class ObservabilityManager(Typed):
         if include_snp_logs:
             dir_structure.append(
                 "- `snp_logs/step_N.parquet` — population/candidate fitness and selection traces for step N (if present)."
+            )
+
+        if is_emoprompt:
+            dir_structure.append(
+                "- `pareto_fronts/eval_step_N_prompt_IDX.parquet` — per-member evaluation evidence for EmoPrompt: one file per Pareto-front member (0-based IDX in the front) at logical step N, holding that single prompt's sample-level predictions and ground-truths."
             )
 
         # prompts/ logging is deprecated; mention that explicitly rather than
@@ -565,6 +571,11 @@ class ObservabilityManager(Typed):
         if include_snp_logs:
             artifact_relationships.append(
                 "- `snp_logs/step_N.parquet` represents population/candidate state for step N (fitness values, member ids, selection metadata)."
+            )
+
+        if is_emoprompt:
+            artifact_relationships.append(
+                "- For EmoPrompt runs, `eval_step_N.parquet` holds the aggregated Pareto-front ensemble (its `prompt` column reads `pareto-front`), while each `pareto_fronts/eval_step_N_prompt_IDX.parquet` holds one front member's individual predictions with the member's actual prompt in the `prompt` column."
             )
 
         artifact_relationships.extend([
