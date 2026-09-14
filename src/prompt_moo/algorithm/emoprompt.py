@@ -1506,6 +1506,12 @@ class EmoPrompt(PromptAlgorithm):
     # scores computed on different samples).
     use_fixed_training_batch: bool = True
 
+    # Optional cap on the number of test samples used by the pareto-front
+    # ensemble evaluation.  When set, evaluation takes the first N samples
+    # of the deterministic full-test shuffle (the same N at every step).
+    # None (default) = the complete test set.
+    eval_batch_size: Optional[int] = Field(default=None, ge=1)
+
     # Per-task fitness metric configuration (resolution order:
     # fitness_metric_overrides > task_losses > fallback "mae").
     dataset_name: Optional[str] = None
@@ -2219,7 +2225,9 @@ class EmoPrompt(PromptAlgorithm):
         predictions are aggregated (see :meth:`_aggregate_task_values`):
         majority vote for discrete tasks, arithmetic mean for continuous
         tasks.  Members whose prediction for a sample failed to parse are
-        excluded from that sample's aggregation.
+        excluded from that sample's aggregation.  When
+        :attr:`eval_batch_size` is set, only the first that many samples
+        of the deterministic full-test shuffle are used.
 
         Returns:
             Dict with the base PromptAlgorithm.evaluate shape —
@@ -2237,6 +2245,16 @@ class EmoPrompt(PromptAlgorithm):
         test_batch: Batch = self._sample_batch(
             data=test_data, dataset=dataset, step=step, full=True,
         )
+        if (
+            self.eval_batch_size is not None
+            and len(test_batch.samples) > self.eval_batch_size
+        ):
+            # full=True shuffles with a fixed random state, so the first
+            # eval_batch_size samples are the same at every step.
+            test_batch = Batch(
+                step=test_batch.step,
+                samples=test_batch.samples[: self.eval_batch_size],
+            )
         front: List[EmoPromptPopulationMember] = self.pareto_front
         if len(front) == 0:
             front = list(self.population)
