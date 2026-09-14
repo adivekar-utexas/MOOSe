@@ -828,6 +828,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
         observer: ObservabilityManager,
         step: int,
         results: Dict[str, Any],
+        prompt_column_name: str = "prompt",
     ) -> None:
         """Flatten evaluation results into a DataFrame, compute all metrics, and write to parquet.
 
@@ -835,6 +836,10 @@ class PromptAlgorithm(Typed, Registry, ABC):
         arrays.  Metrics that require extra kwargs (e.g. ``num_classes`` for LCE)
         receive them from ``self._num_classes``.  Metrics that fail on a particular
         task (e.g. Spearman on constant predictions) are recorded as None.
+
+        The per-sample prompt text is written to the column named by
+        ``prompt_column_name`` (default ``"prompt"``; EmoPrompt renames it
+        to ``"pareto-front"`` and stores a JSON index -> prompt mapping).
 
         This lives on the algorithm (not the observer) because it knows the
         shape of PredictionResult and DatasetSample.
@@ -863,7 +868,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
             row: Dict[str, Any] = {
                 "step": step,
                 "sample_id": sid,
-                "prompt": pred_obj.prompt,
+                prompt_column_name: pred_obj.prompt,
                 "raw_response": pred_obj.raw_response,
                 "parser_error": pred_obj.parser_error,
                 "inputs": sample.inputs,

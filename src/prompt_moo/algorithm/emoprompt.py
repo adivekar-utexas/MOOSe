@@ -2301,6 +2301,37 @@ class EmoPrompt(PromptAlgorithm):
             "front_predictions": front_predictions,
         }
 
+    def _front_prompt_mapping(
+        self,
+        *,
+        front: List[EmoPromptPopulationMember],
+        front_predictions: List[List[PredictionResult]],
+    ) -> Dict[str, str]:
+        """Map front index (as string) -> that member's prompt text.
+
+        The string keys match the ``IDX`` used in the
+        ``pareto_fronts/eval_step_<step>_prompt_<idx>.parquet`` filenames.
+        Prefers the prompt text the member was actually evaluated with
+        (first non-empty ``pred.prompt`` of that member's predictions);
+        falls back to the member's rendered instructions.
+        """
+        mapping: Dict[str, str] = {}
+        for idx, member in enumerate(front):
+            prompt_text: str = ""
+            member_preds: List[PredictionResult] = (
+                front_predictions[idx]
+                if idx < len(front_predictions)
+                else []
+            )
+            for pred in member_preds:
+                if pred.prompt:
+                    prompt_text = pred.prompt
+                    break
+            if prompt_text == "":
+                prompt_text = member.prompt_template.render_instructions()
+            mapping[str(idx)] = prompt_text
+        return mapping
+
     def _aggregate_front_predictions(
         self,
         *,
@@ -2315,10 +2346,21 @@ class EmoPrompt(PromptAlgorithm):
         parser_error, non-None value) are aggregated via
         :meth:`_aggregate_task_values`.  Samples where every member failed
         to parse get a parser_error marker instead.
+
+        The ``prompt`` field of every aggregated result is the JSON
+        string of the front's index -> prompt mapping (identical across
+        samples); the indices there are the ones used in the
+        ``pareto_fronts/eval_step_<step>_prompt_<idx>.parquet`` filenames.
         """
         per_member: List[Dict[str, PredictionResult]] = [
             {p.sample_id: p for p in preds} for preds in front_predictions
         ]
+        front_prompt_mapping: str = json.dumps(
+            self._front_prompt_mapping(
+                front=front,
+                front_predictions=front_predictions,
+            ),
+        )
         aggregated: List[PredictionResult] = []
         for sample in samples:
             task_outputs: Dict[str, Any] = {}
@@ -2345,7 +2387,7 @@ class EmoPrompt(PromptAlgorithm):
             aggregated.append(
                 PredictionResult(
                     sample_id=sample.sample_id,
-                    prompt="pareto-front",
+                    prompt=front_prompt_mapping,
                     task_outputs=task_outputs,
                     raw_response="",
                     parser_error=(
@@ -2371,16 +2413,23 @@ class EmoPrompt(PromptAlgorithm):
         """Record the aggregate ensemble eval plus one parquet per front member.
 
         The base implementation writes the aggregate
-        eval_step_{step}.parquet (one row per test sample,
-        prompt == "pareto-front") and computes/records the ensemble
-        metrics.  This override additionally writes, for every evaluated
-        front member, pareto_fronts/eval_step_{step}_prompt_{idx}.parquet
-        with that member's individual per-sample predictions and
-        ground-truths (the prompt column there carries the member's
-        actual prompt).
+        eval_step_{step}.parquet (one row per test sample) and
+        computes/records the ensemble metrics.  For EmoPrompt the prompt
+        column is renamed to ``pareto-front`` and holds the JSON
+        index -> prompt mapping of the evaluated front (the same mapping
+        on every row).  This override additionally writes, for every
+        evaluated front member,
+        pareto_fronts/eval_step_{step}_prompt_{idx}.parquet with that
+        member's individual per-sample predictions and ground-truths (the
+        ``prompt`` column there carries the member's actual prompt);
+        ``idx`` matches the keys of the aggregate ``pareto-front``
+        mapping.
         """
         super()._record_evaluation(
-            observer=observer, step=step, results=results,
+            observer=observer,
+            step=step,
+            results=results,
+            prompt_column_name="pareto-front",
         )
         front: List[EmoPromptPopulationMember] = results.get("front", [])
         front_predictions: List[List[PredictionResult]] = results.get(
@@ -2417,8 +2466,10 @@ class EmoPrompt(PromptAlgorithm):
 
         One row per test sample with the member's own predictions and the
         sample ground-truths; the prompt column carries the member's
-        actual prompt (not the "pareto-front" marker used in the
-        aggregate eval_step_{step}.parquet).
+        actual prompt (the aggregate eval_step_{step}.parquet instead
+        holds the JSON index -> prompt mapping of the whole front in its
+        ``pareto-front`` column; this file's pareto_idx matches that
+        mapping's keys).
 
         Returns:
             Absolute path of the written

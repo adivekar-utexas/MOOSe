@@ -575,7 +575,7 @@ class ObservabilityManager(Typed):
 
         if is_emoprompt:
             artifact_relationships.append(
-                "- For EmoPrompt runs, `eval_step_N.parquet` holds the aggregated Pareto-front ensemble (its `prompt` column reads `pareto-front`), while each `pareto_fronts/eval_step_N_prompt_IDX.parquet` holds one front member's individual predictions with the member's actual prompt in the `prompt` column."
+                "- For EmoPrompt runs, `eval_step_N.parquet` holds the aggregated Pareto-front ensemble; its `pareto-front` column is a JSON index -> prompt mapping of the evaluated front, and each `pareto_fronts/eval_step_N_prompt_IDX.parquet` (IDX from that mapping) holds one front member's individual predictions with the member's actual prompt in the `prompt` column."
             )
 
         artifact_relationships.extend([
