@@ -13,6 +13,7 @@ Verifies that:
 import json
 import os
 
+import pandas as pd
 import pytest
 
 from prompt_moo.observability import ObservabilityManager
@@ -280,3 +281,108 @@ class TestObservabilityErrorRecovery:
             mgr.log_error(0, "Cannot write")
         finally:
             os.chmod(output_dir, 0o755)
+
+
+class TestChildLedgers:
+    """Per-child ledger files (EmoPrompt): step_NNNN_child_I.parquet."""
+
+    def test_log_child_end_writes_merged_row(self, tmp_path):
+        """Each child gets its own parquet holding the step page + child data."""
+        output_dir = str(tmp_path / "run_output")
+        os.makedirs(output_dir, exist_ok=True)
+
+        mgr = ObservabilityManager(output_dir=output_dir)
+        mgr.log_config({"algorithm": "EmoPrompt", "steps": 1})
+
+        mgr.log_step_start(1)
+        mgr.record(key="batch", value={"num_samples": 3, "samples": [1, 2, 3]})
+        paths = [
+            mgr.log_child_end(
+                step=1,
+                child_index=i,
+                child_data={
+                    "decision": "mutate" if i == 1 else "combine",
+                    "parent_ids": [i],
+                    "fitness_score": 0.5 + i / 10,
+                },
+            )
+            for i in (1, 2)
+        ]
+        mgr.log_step_end(1, write_step_parquet=False)
+        mgr.finalize()
+
+        run_logs_dir = os.path.join(output_dir, "run_logs")
+        parquet_files = sorted(
+            f for f in os.listdir(run_logs_dir) if f.endswith(".parquet")
+        )
+        assert parquet_files == [
+            "step_0001_child_1.parquet",
+            "step_0001_child_2.parquet",
+        ]
+        assert paths[0].endswith("step_0001_child_1.parquet")
+
+        df1 = pd.read_parquet(os.path.join(run_logs_dir, "step_0001_child_1.parquet"))
+        assert df1["step"].iloc[0] == 1
+        assert df1["child_index"].iloc[0] == 1
+        assert df1["decision"].iloc[0] == "mutate"
+        assert df1["parent_ids"].iloc[0] == "[1]"
+        assert json.loads(df1["batch"].iloc[0])["num_samples"] == 3
+
+        # No plain per-step file is written when write_step_parquet=False.
+        assert not os.path.exists(
+            os.path.join(run_logs_dir, "step_0001.parquet")
+        )
+
+        # The steps_summary.jsonl entry is still appended.
+        entries = _read_jsonl(mgr.steps_jsonl_path)
+        assert len(entries) == 1
+        assert entries[0]["step"] == 1
+
+    def test_read_run_logs_concatenates_child_files_in_order(self, tmp_path):
+        """read_run_logs() merges child files ordered by (step, child_index)."""
+        output_dir = str(tmp_path / "run_output")
+        os.makedirs(output_dir, exist_ok=True)
+
+        mgr = ObservabilityManager(output_dir=output_dir)
+        mgr.log_config({"algorithm": "EmoPrompt", "steps": 2})
+
+        for step in (1, 2):
+            mgr.log_step_start(step)
+            for i in (1, 2, 3):
+                mgr.log_child_end(
+                    step=step,
+                    child_index=i,
+                    child_data={"parent_ids": [i]},
+                )
+            mgr.log_step_end(step, write_step_parquet=False)
+        mgr.finalize()
+
+        df = ObservabilityManager.read_run_logs(output_dir)
+        assert len(df) == 6
+        assert list(df["step"]) == [1, 1, 1, 2, 2, 2]
+        assert list(df["child_index"]) == [1, 2, 3, 1, 2, 3]
+
+    def test_read_run_logs_mixed_plain_and_child_files(self, tmp_path):
+        """read_run_logs() handles dirs with both step_N and step_N_child_I files."""
+        output_dir = str(tmp_path / "run_output")
+        os.makedirs(output_dir, exist_ok=True)
+
+        mgr = ObservabilityManager(output_dir=output_dir)
+        mgr.log_config({"algorithm": "TEST", "steps": 2})
+
+        # Plain step file for step 1.
+        mgr.log_step_start(1)
+        mgr.log_step_end(1)
+
+        # Child files for step 2.
+        mgr.log_step_start(2)
+        for i in (1, 2):
+            mgr.log_child_end(step=2, child_index=i, child_data={})
+        mgr.log_step_end(2, write_step_parquet=False)
+        mgr.finalize()
+
+        df = ObservabilityManager.read_run_logs(output_dir)
+        assert len(df) == 3
+        assert list(df["step"]) == [1, 2, 2]
+        assert pd.isna(df.iloc[0]["child_index"])
+        assert list(df.iloc[1:]["child_index"]) == [1, 2]

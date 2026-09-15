@@ -86,6 +86,12 @@ state4 = EmoPromptState(pop_size=4, sampler=sampler)
 children = state4.sample_children(members, 3)
 print("child specs:", [(s["decision"], len(s["prompts"])) for s in children])
 assert len(children) == 3
+for s in children:
+    # parent_ids track the sampled parents: 1 for mutate, 2 for combine.
+    assert "parent_ids" in s
+    assert len(s["parent_ids"]) == len(s["prompts"])
+    assert all(0 <= pid < len(members) for pid in s["parent_ids"])
+print("parent ids:", [s["parent_ids"] for s in children])
 survivors = state4.select_survivors(members + members[:2], 4)
 print("survivors:", len(survivors))
 assert len(survivors) == 4

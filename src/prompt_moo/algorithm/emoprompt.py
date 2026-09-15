@@ -24,7 +24,12 @@ Module contents:
         created once per run and driven per step (sample_children →
         advance) by EmoPrompt, which owns the loop length.
     EmoPromptOptimizer — LLM mutation/combination of a child spec.
-    EmoPrompt — the algorithm class (custom NSGA-II train loop).
+    EmoPrompt — the algorithm class (custom NSGA-II train loop).  Its
+        observability ledger is written per generated child prompt as
+        ``run_logs/step_NNNN_child_I.parquet`` (I = 1-based generation
+        index), each file carrying the step-level page plus that
+        child's lineage: decision (mutate/combine), parent ids and
+        prompts, fitness, and survival after environmental selection.
 """
 
 import json
@@ -302,7 +307,7 @@ class EmoPromptPopulationMember(Typed):
 class EmoPromptChildSpec(TypedDict):
     """Parent-selection outcome for generating one EmoPrompt child.
 
-    A plain dict with exactly two keys:
+    A plain dict with exactly three keys:
 
     - "prompts" — the sampled parent PromptTemplate(s): **1**
       prompt when "decision" is "mutate", **2** when it is
@@ -310,10 +315,15 @@ class EmoPromptChildSpec(TypedDict):
     - "decision" — "mutate" (single parent: the one with the
       higher crowding distance) or "combine" (both parents'
       prompt-instructions are to be combined).
+    - "parent_ids" — the member ids of the sampled parents, in the
+      same order as "prompts" (1 id for "mutate", 2 for
+      "combine").  Carried so the child's lineage (which members
+      it descended from, and via which operator) can be logged.
     """
 
     prompts: List[PromptTemplate]
     decision: Literal["mutate", "combine"]
+    parent_ids: List[int]
 
 
 # ---------------------------------------------------------------------------
@@ -568,9 +578,10 @@ class EmoPromptSampler(Typed):
                 with *population*.
 
         Returns:
-            {"prompts": [PromptTemplate], "decision": "mutate"} or
+            {"prompts": [PromptTemplate], "decision": "mutate",
+            "parent_ids": [winner_member_id]} or
             {"prompts": [PromptTemplate, PromptTemplate], "decision":
-            "combine"}.
+            "combine", "parent_ids": [parent_1_id, parent_2_id]}.
 
         Raises:
             ValueError: If the population has fewer than 2 members.
@@ -666,6 +677,7 @@ class EmoPromptSampler(Typed):
             return EmoPromptChildSpec(
                 prompts=[population[winner].prompt_template],
                 decision="mutate",
+                parent_ids=[population[winner].member_id],
             )
 
         # COMBINE path — keep BOTH sampled parents so the optimizer LLM
@@ -673,6 +685,7 @@ class EmoPromptSampler(Typed):
         return EmoPromptChildSpec(
             prompts=[population[i].prompt_template for i in indices],
             decision="combine",
+            parent_ids=[population[i].member_id for i in indices],
         )
 
 
@@ -1728,7 +1741,7 @@ class EmoPrompt(PromptAlgorithm):
         *,
         child_specs: List[EmoPromptChildSpec],
         optimizer: EmoPromptOptimizer,
-    ) -> List[Tuple[str, PromptTemplate]]:
+    ) -> List[Tuple[EmoPromptChildSpec, PromptTemplate]]:
         """Generate one new prompt per child spec via the optimizer LLM.
 
         Generation failures warn and are skipped (the child is dropped,
@@ -1738,14 +1751,17 @@ class EmoPrompt(PromptAlgorithm):
 
         Args:
             child_specs: Sampled child specs (decision + parent
-                prompts) from :meth:`EmoPromptState.sample_children`.
+                prompts + parent ids) from
+                :meth:`EmoPromptState.sample_children`.
             optimizer: The EmoPromptOptimizer (mutate/combine).
 
         Returns:
-            (decision, new_prompt) pairs, in spec order, for every
-            successfully generated child.
+            (child_spec, new_prompt) pairs, in spec order, for every
+            successfully generated child.  The spec is kept so the
+            caller can trace each generated prompt back to its parents
+            and the mutate/combine decision.
         """
-        generated: List[Tuple[str, PromptTemplate]] = []
+        generated: List[Tuple[EmoPromptChildSpec, PromptTemplate]] = []
         for ci, spec in enumerate(child_specs):
             try:
                 result: OptimizerResult = optimizer.optimize_child(
@@ -1762,13 +1778,13 @@ class EmoPrompt(PromptAlgorithm):
                         stacklevel=2,
                     )
                 continue
-            generated.append((spec["decision"], result.new_prompt))
+            generated.append((spec, result.new_prompt))
         return generated
 
     def _evaluate_children(
         self,
         *,
-        generated: List[Tuple[str, PromptTemplate]],
+        generated: List[Tuple[EmoPromptChildSpec, PromptTemplate]],
         batch: Batch,
         predictor: TaskPredictor,
         loss_comp: LossComputer,
@@ -1776,13 +1792,13 @@ class EmoPrompt(PromptAlgorithm):
     ) -> List[EmoPromptPopulationMember]:
         """Evaluate every generated child on the training batch.
 
-        Each (decision, prompt) pair from :meth:`_generate_children`
+        Each (child_spec, prompt) pair from :meth:`_generate_children`
         is evaluated via :meth:`_evaluate_prompt_on_batch` and wrapped as
         an :class:`EmoPromptPopulationMember`; evaluation failures warn
         and are skipped.
 
         Args:
-            generated: (decision, new_prompt) pairs to evaluate.
+            generated: (child_spec, new_prompt) pairs to evaluate.
             batch: The (fixed) training batch to evaluate on.
             predictor: Task predictor used for per-sample predictions.
             loss_comp: Loss computer producing the per-task fitness.
@@ -1792,7 +1808,8 @@ class EmoPrompt(PromptAlgorithm):
             The evaluated children, in the order they were generated.
         """
         children: List[EmoPromptPopulationMember] = []
-        for ci, (decision, child_prompt) in enumerate(generated):
+        for ci, (spec, child_prompt) in enumerate(generated):
+            decision: str = spec["decision"]
             try:
                 predictions, performance = self._evaluate_prompt_on_batch(
                     prompt=child_prompt,
@@ -1822,6 +1839,8 @@ class EmoPrompt(PromptAlgorithm):
                     "step": step,
                     "decision": decision,
                     "source": "child",
+                    "child_index": ci + 1,
+                    "parent_ids": list(spec.get("parent_ids", [])),
                 },
             )
             children.append(member)
@@ -1829,6 +1848,7 @@ class EmoPrompt(PromptAlgorithm):
                 print(
                     f"  [EmoPrompt] Child {len(children)} "
                     f"({decision}) "
+                    f"parents={list(spec.get('parent_ids', []))} "
                     f"fitness={member.fitness_score:.4f}"
                 )
         return children
@@ -1943,12 +1963,22 @@ class EmoPrompt(PromptAlgorithm):
         The population is seeded and evaluated on the fixed training batch
         in :meth:`_before_train`.  Each step then:
 
-        1. Samples num_candidates child specs (mutate vs combine).
+        1. Samples num_candidates child specs (mutate vs combine,
+           with the sampled parent member ids).
         2. Generates each child prompt via the optimizer LLM.
         3. Evaluates each child on the (fixed) training batch.
         4. Pools parents + children and selects the top
            population_size members via NSGA-II environmental
            selection (crowding-distance trimming).
+
+        After the selection, one
+        ``run_logs/step_NNNN_child_I.parquet`` ledger is written per
+        generated child prompt (``I`` = 1-based generation index); each
+        file holds the step-level page (batch, algorithm context,
+        post-selection algorithm state, evaluation when present) plus
+        that child's lineage — decision (mutate/combine), parent ids
+        and prompts, the generated prompt, its fitness, and whether it
+        survived environmental selection.
 
         Whenever eval_every triggers, the rank-0 Pareto front is
         evaluated as an ensemble on the test split (majority vote for
@@ -2138,6 +2168,16 @@ class EmoPrompt(PromptAlgorithm):
                         f"{len(self.pareto_front)}"
                     )
 
+                # ---- 5. Per-child ledger: one run_logs file per child ----
+                # Each generated prompt gets its own
+                # step_NNNN_child_I.parquet holding the shared step page
+                # plus that child's lineage (parents, decision, outcome).
+                self._record_child_ledgers(
+                    observer=observer,
+                    step=step,
+                    generated=generated,
+                )
+
                 # --- eval_every: pareto-front ensemble evaluation ---
                 if should_evaluate_at_step(
                     step=step,
@@ -2163,7 +2203,11 @@ class EmoPrompt(PromptAlgorithm):
                             f"{len(eval_results['prompt_predictions'])} predictions"
                         )
 
-                observer.log_step_end(step)
+                # No plain step_NNNN.parquet: the step page has already
+                # been written once per generated child (see
+                # _record_child_ledgers).  This call only appends the
+                # steps_summary.jsonl entry and clears the page.
+                observer.log_step_end(step, write_step_parquet=False)
 
             observer.finalize()
             if self.verbosity >= 1:
@@ -2520,6 +2564,82 @@ class EmoPrompt(PromptAlgorithm):
             ),
             dataframe=dataframe,
         )
+
+    def _record_child_ledgers(
+        self,
+        *,
+        observer: ObservabilityManager,
+        step: int,
+        generated: List[Tuple[EmoPromptChildSpec, PromptTemplate]],
+    ) -> None:
+        """Write one run_logs/step_NNNN_child_I.parquet per generated prompt.
+
+        Called once per step, after environmental selection (so the
+        step page already holds batch, algorithm_context,
+        algorithm_state, and — on eval steps — evaluation).  Each
+        generated child gets its own parquet file: the shared step
+        page plus that child's lineage — decision (mutate/combine),
+        parent ids and rendered parent prompts, the generated prompt,
+        its member id, fitness, and whether it survived into the next
+        population.
+
+        ``I`` in the filename (and the ``child_index`` column) is the
+        1-based index of the prompt among this step's successfully
+        generated children, matching the ``child_index`` metadata of
+        the corresponding population member.
+
+        Args:
+            observer: The run's ObservabilityManager.
+            step: Current optimization step.
+            generated: (child_spec, new_prompt) pairs from
+                :meth:`_generate_children`.
+        """
+        evaluated_by_index: Dict[int, EmoPromptPopulationMember] = {
+            int(m.metadata.get("child_index", -1)): m
+            for m in self._last_children
+        }
+        survived_ids = {m.member_id for m in self.population}
+        for child_i, (spec, child_prompt) in enumerate(generated, start=1):
+            member: Optional[EmoPromptPopulationMember] = (
+                evaluated_by_index.get(child_i)
+            )
+            performance: Optional[List[Dict[str, Any]]] = None
+            if member is not None:
+                performance = [
+                    {
+                        "name": met.name,
+                        "value": met.value,
+                        "direction": met.optimization_direction,
+                    }
+                    for met in member.performance_list
+                ]
+            child_data: Dict[str, Any] = {
+                "child_index": child_i,
+                "decision": spec["decision"],
+                "parent_ids": list(spec.get("parent_ids", [])),
+                "parent_prompts": [
+                    parent.render_instructions()
+                    for parent in spec["prompts"]
+                ],
+                "child_prompt": child_prompt.render_instructions(),
+                "member_id": (
+                    member.member_id if member is not None else None
+                ),
+                "evaluated": member is not None,
+                "fitness_score": (
+                    member.fitness_score if member is not None else None
+                ),
+                "performance": performance,
+                "survived": bool(
+                    member is not None
+                    and member.member_id in survived_ids
+                ),
+            }
+            observer.log_child_end(
+                step=step,
+                child_index=child_i,
+                child_data=child_data,
+            )
 
     def _aggregate_task_values(
         self,
