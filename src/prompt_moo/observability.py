@@ -441,7 +441,8 @@ class ObservabilityManager(Typed):
         ``algorithm_context``, ``algorithm_state``, ``evaluation``,
         i.e. everything shared by all children of the step — merged
         with the child-specific key-values in *child_data* (decision,
-        parent ids/prompts, the generated prompt, fitness, ...).
+        parent ids/prompts, the generated prompt, fitness, ...), plus
+        a ``child_index`` column equal to *child_index*.
 
         The current page is NOT cleared and no steps_summary.jsonl
         entry is appended; callers finalize the step afterwards with
@@ -459,6 +460,10 @@ class ObservabilityManager(Typed):
             Absolute path of the written parquet file.
         """
         page: Dict[str, Any] = dict(self._current_step_data)
+        # The child index is always written as its own column (the
+        # ``I`` in the filename), regardless of what the caller puts
+        # in child_data, so every child file is self-describing.
+        page["child_index"] = child_index
         for key, value in child_data.items():
             page[key] = _serialize_value(value)
         serialized_row = self._serialize_step(page)

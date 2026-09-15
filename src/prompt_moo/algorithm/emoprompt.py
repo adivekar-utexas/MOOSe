@@ -2614,7 +2614,6 @@ class EmoPrompt(PromptAlgorithm):
                     for met in member.performance_list
                 ]
             child_data: Dict[str, Any] = {
-                "child_index": child_i,
                 "decision": spec["decision"],
                 "parent_ids": list(spec.get("parent_ids", [])),
                 "parent_prompts": [
