@@ -73,6 +73,31 @@ assert algo._aggregate_task_values("coh", [2, 1, 2, 1]) == 2
 print("mean:", algo._aggregate_task_values("flu", [0.2, 0.6, 1.0]))
 assert abs(algo._aggregate_task_values("flu", [0.2, 0.6, 1.0]) - 0.6) < 1e-9
 
+# 5b. aggregation modes (auto = default spec-driven rule)
+assert algo.aggregation_mode == "auto"
+algo_vote = EmoPrompt(name="e_vote", task_llm=None, optimizer_llm=None,
+                      batch_size=4, eval_every=1, tasks=tasks, num_steps=3,
+                      aggregation_mode="majority_vote")
+algo_vote._task_output_specs = {
+    "coh": TaskOutputSpec.ordinal_int(min_val=1, max_val=5),
+    "flu": TaskOutputSpec.float_range(min_val=0.0, max_val=1.0),
+}
+print("vote-all (continuous):", algo_vote._aggregate_task_values(
+    "flu", [0.2, 0.6, 1.0]))
+# all-distinct values -> deterministic first-seen winner.
+assert algo_vote._aggregate_task_values("flu", [0.2, 0.6, 1.0]) == 0.2
+algo_mean = EmoPrompt(name="e_mean", task_llm=None, optimizer_llm=None,
+                      batch_size=4, eval_every=1, tasks=tasks, num_steps=3,
+                      aggregation_mode="mean")
+algo_mean._task_output_specs = {
+    "coh": TaskOutputSpec.ordinal_int(min_val=1, max_val=5),
+    "flu": TaskOutputSpec.float_range(min_val=0.0, max_val=1.0),
+}
+print("mean-all (discrete):", algo_mean._aggregate_task_values(
+    "coh", [1, 2, 1, 3, 2, 1]))
+assert abs(algo_mean._aggregate_task_values("coh", [1, 2, 1, 3, 2, 1])
+           - 10 / 6) < 1e-9
+
 # 6. sampler children + survivors
 members = [
     EmoPromptPopulationMember(

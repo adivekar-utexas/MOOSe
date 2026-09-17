@@ -1473,9 +1473,13 @@ class EmoPrompt(PromptAlgorithm):
 
     Evaluation (eval_every steps) uses the **rank-0 Pareto front as an
     ensemble**: every front member predicts every test sample; per task,
-    discrete outputs (TaskOutputSpec.num_classes > 0) are aggregated by
-    majority vote (ties broken deterministically by front order) and
-    continuous outputs (num_classes == 0) by arithmetic mean.
+    the member predictions are aggregated per
+    :attr:`aggregation_mode` — "auto" (default) applies the
+    spec-driven rule (discrete outputs with TaskOutputSpec.num_classes
+    > 0 are majority-voted with ties broken deterministically by front
+    order, continuous outputs with num_classes == 0 are arithmetic
+    means), while "majority_vote" and "mean" force one rule for every
+    task.
 
     Key hyperparameters:
         initial_prompts: Seed prompts provided by the user.
@@ -1524,6 +1528,17 @@ class EmoPrompt(PromptAlgorithm):
     # of the deterministic full-test shuffle (the same N at every step).
     # None (default) = the complete test set.
     eval_batch_size: Optional[int] = Field(default=None, ge=1)
+
+    # How the Pareto-front ensemble aggregates the per-member predictions
+    # of each task (see _aggregate_task_values):
+    #   "auto"           — spec-driven: majority vote for discrete outputs
+    #                      (TaskOutputSpec.num_classes > 0), arithmetic
+    #                      mean for continuous outputs (num_classes == 0).
+    #   "majority_vote"  — modal value for every task (deterministic
+    #                      first-seen tie-break in front order).
+    #   "mean"           — arithmetic mean for every task (falls back to
+    #                      majority vote on non-numeric values).
+    aggregation_mode: Literal["majority_vote", "mean", "auto"] = "auto"
 
     # Per-task fitness metric configuration (resolution order:
     # fitness_metric_overrides > task_losses > fallback "mae").
@@ -1980,6 +1995,12 @@ class EmoPrompt(PromptAlgorithm):
         and prompts, the generated prompt, its fitness, and whether it
         survived environmental selection.
 
+        A Pareto-front state snapshot is also written per step (plus
+        once for the seeded baseline as step 0) as
+        ``pareto_fronts/pareto_front_<step>.parquet`` — one row per
+        rank-0 front member with its prompt, task-wise performance,
+        and average performance across tasks.
+
         Whenever eval_every triggers, the rank-0 Pareto front is
         evaluated as an ensemble on the test split (majority vote for
         discrete tasks, mean for continuous tasks).
@@ -2051,6 +2072,10 @@ class EmoPrompt(PromptAlgorithm):
         # --- Seed & evaluate the initial population once ---
         self._task_demonstrations = []
         self._before_train(dataset=dataset, initial_prompt=initial_prompt)
+
+        # Baseline Pareto-front state snapshot (before the evolution
+        # loop starts).
+        self._record_pareto_front_snapshot(observer=observer, step=0)
 
         # should_evaluate_at_step requires total_steps >= 1.
         total_steps: int = max(1, self.num_steps)
@@ -2168,6 +2193,14 @@ class EmoPrompt(PromptAlgorithm):
                         f"{len(self.pareto_front)}"
                     )
 
+                # ---- 4b. Pareto-front state snapshot ----
+                # One row per rank-0 front member after this step's
+                # environmental selection.
+                self._record_pareto_front_snapshot(
+                    observer=observer,
+                    step=step,
+                )
+
                 # ---- 5. Per-child ledger: one run_logs file per child ----
                 # Each generated prompt gets its own
                 # step_NNNN_child_I.parquet holding the shared step page
@@ -2266,12 +2299,11 @@ class EmoPrompt(PromptAlgorithm):
         """Evaluate the rank-0 Pareto front as an ensemble on the test split.
 
         Every front member predicts every test sample; per task the member
-        predictions are aggregated (see :meth:`_aggregate_task_values`):
-        majority vote for discrete tasks, arithmetic mean for continuous
-        tasks.  Members whose prediction for a sample failed to parse are
-        excluded from that sample's aggregation.  When
-        :attr:`eval_batch_size` is set, only the first that many samples
-        of the deterministic full-test shuffle are used.
+        predictions are aggregated per :attr:`aggregation_mode` (see
+        :meth:`_aggregate_task_values`).  Members whose prediction for a
+        sample failed to parse are excluded from that sample's
+        aggregation.  When :attr:`eval_batch_size` is set, only the first
+        that many samples of the deterministic full-test shuffle are used.
 
         Returns:
             Dict with the base PromptAlgorithm.evaluate shape —
@@ -2354,7 +2386,8 @@ class EmoPrompt(PromptAlgorithm):
         """Map front index (as string) -> that member's prompt text.
 
         The string keys match the ``IDX`` used in the
-        ``pareto_fronts/eval_step_<step>_prompt_<idx>.parquet`` filenames.
+        ``pareto_front_evals/eval_step_<step>_prompt_<idx>.parquet``
+        filenames.
         Prefers the prompt text the member was actually evaluated with
         (first non-empty ``pred.prompt`` of that member's predictions);
         falls back to the member's rendered instructions.
@@ -2394,7 +2427,8 @@ class EmoPrompt(PromptAlgorithm):
         The ``prompt`` field of every aggregated result is the JSON
         string of the front's index -> prompt mapping (identical across
         samples); the indices there are the ones used in the
-        ``pareto_fronts/eval_step_<step>_prompt_<idx>.parquet`` filenames.
+        ``pareto_front_evals/eval_step_<step>_prompt_<idx>.parquet``
+        filenames.
         """
         per_member: List[Dict[str, PredictionResult]] = [
             {p.sample_id: p for p in preds} for preds in front_predictions
@@ -2463,11 +2497,11 @@ class EmoPrompt(PromptAlgorithm):
         index -> prompt mapping of the evaluated front (the same mapping
         on every row).  This override additionally writes, for every
         evaluated front member,
-        pareto_fronts/eval_step_{step}_prompt_{idx}.parquet with that
-        member's individual per-sample predictions and ground-truths (the
-        ``prompt`` column there carries the member's actual prompt);
-        ``idx`` matches the keys of the aggregate ``pareto-front``
-        mapping.
+        pareto_front_evals/eval_step_{step}_prompt_{idx}.parquet with
+        that member's individual per-sample predictions and
+        ground-truths (the ``prompt`` column there carries the member's
+        actual prompt); ``idx`` matches the keys of the aggregate
+        ``pareto-front`` mapping.
         """
         super()._record_evaluation(
             observer=observer,
@@ -2517,7 +2551,7 @@ class EmoPrompt(PromptAlgorithm):
 
         Returns:
             Absolute path of the written
-            pareto_fronts/eval_step_{step}_prompt_{idx}.parquet file.
+            pareto_front_evals/eval_step_{step}_prompt_{idx}.parquet file.
         """
         pred_map: Dict[str, PredictionResult] = {
             p.sample_id: p for p in predictions
@@ -2560,8 +2594,74 @@ class EmoPrompt(PromptAlgorithm):
         dataframe: pd.DataFrame = pd.DataFrame(rows)
         return observer.write_parquet(
             relative_path=(
-                f"pareto_fronts/eval_step_{step}_prompt_{pareto_idx}.parquet"
+                f"pareto_front_evals/eval_step_{step}_prompt_{pareto_idx}.parquet"
             ),
+            dataframe=dataframe,
+        )
+
+    def _record_pareto_front_snapshot(
+        self,
+        *,
+        observer: ObservabilityManager,
+        step: int,
+    ) -> str:
+        """Write pareto_fronts/pareto_front_{step}.parquet: one row per
+        rank-0 front member.
+
+        A snapshot of the NSGA-II Pareto-front state after the step's
+        environmental selection (step 0 = the seeded population's front,
+        before the evolution loop).  Each row holds one front member:
+
+        - ``pareto_idx`` — 0-based index within the front;
+        - ``member_id``, ``rank`` (always 0 here), ``crowding_distance``;
+        - ``prompt`` — rendered instruction text of the member;
+        - ``instructions`` — JSON {task_name: instruction};
+        - ``performance`` — JSON {task_name: {"metric", "value"}}
+          (one entry per task, in task order);
+        - ``avg_performance`` — mean normalized score across tasks
+          (= the member's fitness_score);
+        - ``metadata`` — lineage (source, step, decision, parent_ids).
+
+        Returns:
+            Absolute path of the written
+            pareto_fronts/pareto_front_{step}.parquet file.
+        """
+        crowding_by_member: Dict[int, float] = {}
+        if self._state is not None:
+            crowding_by_member = {
+                member.member_id: crowding
+                for member, crowding in zip(
+                    self._state.population,
+                    self._state.population_crowding,
+                )
+            }
+        rows: List[Dict[str, Any]] = []
+        for pareto_idx, member in enumerate(self.pareto_front):
+            performance: Dict[str, Dict[str, Any]] = {}
+            for task, metric in zip(self.tasks, member.performance_list):
+                performance[task.task_name] = {
+                    "metric": metric.name,
+                    "value": metric.value,
+                }
+            rows.append(
+                {
+                    "step": step,
+                    "pareto_idx": pareto_idx,
+                    "member_id": member.member_id,
+                    "rank": 0,
+                    "crowding_distance": crowding_by_member.get(
+                        member.member_id,
+                    ),
+                    "prompt": member.prompt_template.render_instructions(),
+                    "instructions": member.instructions,
+                    "performance": performance,
+                    "avg_performance": member.fitness_score,
+                    "metadata": member.metadata,
+                }
+            )
+        dataframe: pd.DataFrame = pd.DataFrame(rows)
+        return observer.write_parquet(
+            relative_path=f"pareto_fronts/pareto_front_{step}.parquet",
             dataframe=dataframe,
         )
 
@@ -2645,15 +2745,25 @@ class EmoPrompt(PromptAlgorithm):
         task_name: str,
         values: List[Any],
     ) -> Any:
-        """Majority vote for discrete tasks, arithmetic mean for continuous.
+        """Aggregate the front members' predictions for one task.
 
-        The discriminator is TaskOutputSpec.num_classes: > 0 means
-        discrete output (vote), == 0 means continuous output (mean).
-        When no spec is cached for the task, string values are voted on
-        and numeric values are averaged.  Vote ties are broken
-        **deterministically** — the label that first reached its (tied)
-        maximum count in front order wins.
+        The rule is controlled by :attr:`aggregation_mode`:
+
+        - ``"majority_vote"`` — modal value for every task; vote ties
+          are broken **deterministically** (the label that first
+          reached its tied maximum count in front order wins).
+        - ``"mean"`` — arithmetic mean for every task (falls back to
+          majority vote when the values are not numeric).
+        - ``"auto"`` (default) — spec-driven: TaskOutputSpec.num_classes
+          > 0 means discrete output (vote), == 0 means continuous
+          output (mean).  When no spec is cached for the task, string
+          values are voted on and numeric values are averaged.
         """
+        if self.aggregation_mode == "majority_vote":
+            return self._majority_vote(values)
+        if self.aggregation_mode == "mean":
+            return self._mean_of_values(values)
+
         spec: Optional[Any] = None
         if self._task_output_specs is not None:
             spec = self._task_output_specs.get(task_name)

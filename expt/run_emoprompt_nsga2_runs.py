@@ -16,7 +16,10 @@ launches one EmoPrompt job per run with:
 EmoPrompt never returns a single final prompt: at every ``eval_every`` step the
 rank-0 Pareto front is evaluated as an ensemble (``eval_step_N.parquet``, where
 the ``prompt`` column reads ``pareto-front``), and each front member gets its
-own per-member evidence file (``pareto_fronts/eval_step_N_prompt_IDX.parquet``).
+own per-member evidence file (``pareto_front_evals/eval_step_N_prompt_IDX.parquet``).
+The Pareto-front state itself is snapshotted per step (plus the seeded baseline
+as step 0) in ``pareto_fronts/pareto_front_N.parquet`` — one row per rank-0
+front member with its prompt, task-wise performance, and average performance.
 """
 
 import os
@@ -222,7 +225,7 @@ def extract_metrics(
 def extract_front_sizes(run_dir: str) -> Dict[int, int]:
     """Count pareto-front members per step from the per-member eval files."""
     front_sizes: Dict[int, int] = {}
-    pf_dir: str = os.path.join(run_dir, "pareto_fronts")
+    pf_dir: str = os.path.join(run_dir, "pareto_front_evals")
     if not os.path.isdir(pf_dir):
         return front_sizes
     for fname in os.listdir(pf_dir):
@@ -340,7 +343,7 @@ def run_dataset(ds_config: Dict[str, Any]) -> None:
             print(
                 f"  {'pareto-front size':>20}: "
                 f"{front_sizes.get(0, 0)} -> {front_sizes.get(last_step, 0)} "
-                f"members (per-member files in pareto_fronts/)"
+                f"members (per-member files in pareto_front_evals/)"
             )
 
 
