@@ -6,7 +6,7 @@ only needs evaluated members plus an ObservabilityManager in a tmp dir.
 
 import json
 import os
-from typing import Any, Dict, List
+from typing import Any, ClassVar, Dict, List
 
 import pandas as pd
 import pytest
@@ -15,6 +15,7 @@ from prompt_moo.algorithm.emoprompt import (
     EmoPrompt,
     EmoPromptPopulationMember,
 )
+from prompt_moo.data_input import Dataset
 from prompt_moo.data_structures import Task
 from prompt_moo.metrics import Accuracy
 from prompt_moo.observability import ObservabilityManager
@@ -28,6 +29,24 @@ TASKS = [
     Task(task_name="flu", task_description="fluency",
          task_instruction="Rate fluency", gt_col="flu"),
 ]
+
+
+class _MockTrainDataset(Dataset):
+    """Minimal Dataset so the snapshot can reconstruct train batches."""
+
+    _allow_subclass_override = True
+
+    dataset_name: ClassVar[str] = "MockTrain"
+    train_size: ClassVar[int] = 3
+    test_size: ClassVar[int] = 1
+    input_cols: ClassVar[List[str]] = ["text"]
+    gt_cols: ClassVar[List[str]] = ["coh", "flu"]
+    input_col_labels: ClassVar[Dict[str, str]] = {"text": "Text"}
+    task_output_specs: ClassVar[Dict[str, TaskOutputSpec]] = {}
+
+    @classmethod
+    def setup(cls, base_dir=None, force_download=False):
+        pass
 
 
 def _make_algo(**overrides: Any) -> EmoPrompt:
@@ -137,6 +156,13 @@ class TestParetoFrontSnapshot:
             member = members[i]
             assert member.prompt_template.render_instructions() in row["prompt"]
             assert _as_dict(row["instructions"]) == {"coh": "i1", "flu": "i2"}
+            system = _as_dict(row["system"])
+            assert system["skeleton"] == "SKEL"
+            assert system["input_col_labels"] == {}
+            assert system["task_output_formats"] == {}
+            assert system["task_output_mappings"] == {}
+            # No batch available -> no per-sample records.
+            assert list(row["train_records"]) == []
             perf = _as_dict(row["performance"])
             assert set(perf) == {"coh", "flu"}
             assert perf["coh"] == {"metric": "accuracy", "value": 1.0 - 0.5 * i}
@@ -213,3 +239,92 @@ class TestParetoFrontSnapshot:
         # Rank-0 rows carry real crowding distances (boundaries are inf).
         assert df["crowding_distance"].notna().all()
         assert (df["crowding_distance"] > 0).all()
+
+    def test_snapshot_train_records_join_predictions_and_ground_truths(
+        self, tmp_path,
+    ):
+        """With train_data + dataset, each member's train samples get
+        inputs, the full rendered prompt (instruction + sample), the
+        train-set prediction, and the ground truths."""
+        algo = _make_algo()
+        template = PromptTemplate(
+            skeleton="SKEL",
+            instruction={"coh": "i1", "flu": "i2"},
+            tasks=TASKS,
+            input_col_labels={"text": "Text"},
+        )
+        train_df = pd.DataFrame(
+            {
+                "text": ["alpha", "beta", "gamma"],
+                "coh": [1, 2, 3],
+                "flu": [0.1, 0.2, 0.3],
+            }
+        )
+        mock_dataset = _MockTrainDataset(data_dir=str(tmp_path))
+
+        # The batch is drawn deterministically (but shuffled); build the
+        # member's predictions in the SAME batch order the snapshot will
+        # reconstruct, exactly like a real evaluation would.
+        batch = algo._sample_batch(data=train_df, dataset=mock_dataset, step=0)
+        text_to_values = {
+            "alpha": {"coh": 1, "flu": 0.1},
+            "beta": {"coh": 2, "flu": 0.2},
+            "gamma": {"coh": 3, "flu": 0.3},
+        }
+        member = EmoPromptPopulationMember(
+            member_id=0,
+            prompt_template=template,
+            predictions=[
+                {
+                    "sample_id": sample.sample_id,
+                    "task_outputs": dict(
+                        text_to_values[sample.inputs["text"]],
+                    ),
+                }
+                for sample in batch.samples
+            ],
+            performance_list=[Accuracy(value=1.0), Accuracy(value=0.0)],
+            metadata={"source": "initial_prompt", "seed_index": 0},
+        )
+        algo.population[:] = [member]
+
+        output_dir = str(tmp_path / "run")
+        os.makedirs(output_dir, exist_ok=True)
+        observer = ObservabilityManager(output_dir=output_dir)
+
+        path = algo._record_pareto_front_snapshot(
+            observer=observer,
+            step=0,
+            train_data=train_df,
+            dataset=mock_dataset,
+        )
+        df = pd.read_parquet(path)
+        row = df.iloc[0]
+        # list<struct> cells round-trip as numpy object arrays of dicts.
+        records = list(row["train_records"])
+        assert len(records) == len(batch.samples)
+        for record, sample in zip(records, batch.samples):
+            text = sample.inputs["text"]
+            expected = text_to_values[text]
+            assert record["sample_id"] == sample.sample_id
+            assert _as_dict(record["inputs"]) == {"text": text}
+            assert _as_dict(record["ground_truths"]) == expected
+            assert _as_dict(record["prediction"]) == expected
+            assert record["parser_error"] is None
+            # The full LLM input for the sample: instruction + sample.
+            assert "i1" in record["prompt"] and "i2" in record["prompt"]
+            assert "## Sample:" in record["prompt"]
+            assert text in record["prompt"]
+
+        # Without train_data, records degrade to predictions-only.
+        path2 = algo._record_pareto_front_snapshot(observer=observer, step=0)
+        df2 = pd.read_parquet(path2)
+        degraded = list(df2.iloc[0]["train_records"])
+        assert len(degraded) == len(batch.samples)
+        for record, sample in zip(degraded, batch.samples):
+            expected = text_to_values[sample.inputs["text"]]
+            assert record["sample_id"] == sample.sample_id
+            assert _as_dict(record["prediction"]) == expected
+            assert record["inputs"] is None
+            assert record["prompt"] is None
+            assert record["ground_truths"] is None

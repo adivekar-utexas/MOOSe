@@ -2001,9 +2001,12 @@ class EmoPrompt(PromptAlgorithm):
         ``pareto_fronts/pareto_front_<step>.parquet`` — one row per
         prompt evaluated at the step (the post-selection population
         plus the generated children, i.e. population_size +
-        num_children rows), covering every front (rank 0, 1, ...) with
-        each member's prompt, task-wise performance, and average
-        performance across tasks.
+        num_children rows), covering every front (rank 0, 1, ...).
+        Each row carries the member's input-system (skeleton, input
+        labels, output formats), its rendered instruction prompt,
+        task-wise performance and average performance, plus
+        per-training-sample records with the full prompt (instruction +
+        sample), the train-set prediction, and the ground truths.
 
         Whenever eval_every triggers, the rank-0 Pareto front is
         evaluated as an ensemble on the test split (majority vote for
@@ -2079,7 +2082,12 @@ class EmoPrompt(PromptAlgorithm):
 
         # Baseline population-state snapshot (before the evolution
         # loop starts): the seeded population, all fronts.
-        self._record_pareto_front_snapshot(observer=observer, step=0)
+        self._record_pareto_front_snapshot(
+            observer=observer,
+            step=0,
+            train_data=train_data,
+            dataset=dataset,
+        )
 
         # should_evaluate_at_step requires total_steps >= 1.
         total_steps: int = max(1, self.num_steps)
@@ -2204,6 +2212,8 @@ class EmoPrompt(PromptAlgorithm):
                 self._record_pareto_front_snapshot(
                     observer=observer,
                     step=step,
+                    train_data=train_data,
+                    dataset=dataset,
                 )
 
                 # ---- 5. Per-child ledger: one run_logs file per child ----
@@ -2609,6 +2619,8 @@ class EmoPrompt(PromptAlgorithm):
         *,
         observer: ObservabilityManager,
         step: int,
+        train_data: Optional[pd.DataFrame] = None,
+        dataset: Optional[Dataset] = None,
     ) -> str:
         """Write pareto_fronts/pareto_front_{step}.parquet: one row per
         prompt evaluated at the step.
@@ -2630,13 +2642,36 @@ class EmoPrompt(PromptAlgorithm):
           "child" (generated this step);
         - ``survived`` — whether the member is in the post-selection
           population;
-        - ``prompt`` — rendered instruction text of the member;
+        - ``system`` — the input-system of the member's prompt: its
+          skeleton, input column labels, and per-task output
+          formats / label mappings (JSON);
+        - ``prompt`` — rendered instruction text of the member (the
+          system section of the LLM input);
         - ``instructions`` — JSON {task_name: instruction};
+        - ``train_records`` — one JSON entry per training sample the
+          member was evaluated on, in batch order: ``sample_id``,
+          ``inputs``, ``prompt`` (the full LLM input for that sample —
+          instruction + sample), ``prediction`` (per-task predicted
+          values, train-set only), ``parser_error`` (when parsing
+          failed), and ``ground_truths``;
         - ``performance`` — JSON {task_name: {"metric", "value"}}
           (one entry per task, in task order);
         - ``avg_performance`` — mean normalized score across tasks
           (= the member's fitness_score);
         - ``metadata`` — lineage (source, step, decision, parent_ids).
+
+        Args:
+            observer: Observability manager writing into the run dir.
+            step: Evolution step (0 = seeded baseline).
+            train_data: Full training DataFrame.  Each member's birth
+                batch is reconstructed deterministically via
+                :meth:`_sample_batch` so the member's cached
+                train-set predictions can be joined with the exact
+                samples (inputs, prompts, ground truths) they were
+                evaluated on.  When None, ``train_records`` carries
+                the member's predictions only.
+            dataset: Dataset object (column info for batch sampling);
+                required when ``train_data`` is given.
 
         Returns:
             Absolute path of the written
@@ -2668,6 +2703,24 @@ class EmoPrompt(PromptAlgorithm):
 
         survived_ids = {m.member_id for m in self.population}
         n_population: int = len(self.population)
+
+        # Reconstruct each member's birth batch on demand (batch draws
+        # are deterministic per step via _sample_batch), so every
+        # member's cached train-set predictions can be joined with the
+        # exact samples they were evaluated on.
+        batches_by_step: Dict[int, Batch] = {}
+        if train_data is not None and dataset is not None:
+            for birth_step in {self._member_birth_step(m) for m in pool}:
+                try:
+                    batches_by_step[birth_step] = self._sample_batch(
+                        data=train_data, dataset=dataset, step=birth_step,
+                    )
+                except Exception:
+                    # Batch reconstruction failure: degrade gracefully
+                    # to predictions-only train records.
+                    batches_by_step.clear()
+                    break
+
         rows: List[Dict[str, Any]] = []
         for pool_idx, member in enumerate(pool):
             performance: Dict[str, Dict[str, Any]] = {}
@@ -2676,6 +2729,9 @@ class EmoPrompt(PromptAlgorithm):
                     "metric": metric.name,
                     "value": metric.value,
                 }
+            birth_batch: Optional[Batch] = batches_by_step.get(
+                self._member_birth_step(member),
+            )
             rows.append(
                 {
                     "step": step,
@@ -2687,8 +2743,14 @@ class EmoPrompt(PromptAlgorithm):
                         else "population"
                     ),
                     "survived": member.member_id in survived_ids,
+                    "system": json.dumps(
+                        self._prompt_input_system(member.prompt_template),
+                    ),
                     "prompt": member.prompt_template.render_instructions(),
                     "instructions": member.instructions,
+                    "train_records": self._train_records_for_member(
+                        member, batch=birth_batch,
+                    ),
                     "performance": performance,
                     "avg_performance": member.fitness_score,
                     "metadata": member.metadata,
@@ -2699,6 +2761,100 @@ class EmoPrompt(PromptAlgorithm):
             relative_path=f"pareto_fronts/pareto_front_{step}.parquet",
             dataframe=dataframe,
         )
+
+    @staticmethod
+    def _member_birth_step(member: EmoPromptPopulationMember) -> int:
+        """The step whose train batch evaluated *member*.
+
+        Seeded members were evaluated at step 0; children at the step
+        recorded in their metadata.
+        """
+        metadata: Dict[str, Any] = member.metadata or {}
+        if metadata.get("source") == "initial_prompt" or "seed_index" in metadata:
+            return 0
+        try:
+            return int(metadata.get("step", 0))
+        except (TypeError, ValueError):
+            return 0
+
+    @staticmethod
+    def _prompt_input_system(prompt_template: PromptTemplate) -> Dict[str, Any]:
+        """The input-system of a prompt template (structure, not data).
+
+        Skeleton, input column labels, and per-task output formats /
+        label mappings — everything needed to reproduce how the
+        template turns dataset samples into LLM inputs.
+        """
+        return {
+            "skeleton": prompt_template.skeleton,
+            "input_col_labels": dict(prompt_template.input_col_labels),
+            "task_output_formats": dict(prompt_template.task_output_formats),
+            "task_output_mappings": {
+                task_name: dict(mapping)
+                for task_name, mapping in prompt_template.task_output_mappings.items()
+            },
+        }
+
+    def _train_records_for_member(
+        self,
+        member: EmoPromptPopulationMember,
+        *,
+        batch: Optional[Batch],
+    ) -> List[Dict[str, Any]]:
+        """Per-training-sample records for one member.
+
+        Each entry joins the member's cached train-set prediction with
+        the sample it was made on: inputs, the full rendered LLM input
+        (instruction + sample), the predicted per-task values, and the
+        ground truths.  When no batch is available, the records carry
+        the member's predictions only (sample ids and task outputs).
+        """
+        predictions: List[Dict[str, Any]] = member.predictions or []
+        if batch is None or len(batch.samples) == 0:
+            return [
+                {
+                    "sample_id": pred.get("sample_id"),
+                    "inputs": None,
+                    "prompt": None,
+                    "prediction": dict(pred.get("task_outputs") or {}),
+                    "parser_error": pred.get("parser_error"),
+                    "ground_truths": None,
+                }
+                for pred in predictions
+            ]
+
+        # Predictions come back in batch order; fall back to a
+        # sample-id join when the lengths disagree.
+        position_join: bool = len(predictions) == len(batch.samples)
+        pred_by_sample_id: Dict[str, Dict[str, Any]] = (
+            {}
+            if position_join
+            else {p.get("sample_id"): p for p in predictions}
+        )
+        records: List[Dict[str, Any]] = []
+        for idx, sample in enumerate(batch.samples):
+            pred: Optional[Dict[str, Any]] = (
+                predictions[idx]
+                if position_join and idx < len(predictions)
+                else pred_by_sample_id.get(sample.sample_id)
+            )
+            records.append(
+                {
+                    "sample_id": sample.sample_id,
+                    "inputs": dict(sample.inputs),
+                    "prompt": member.prompt_template.render_task_prompt(
+                        sample=sample,
+                    ),
+                    "prediction": (
+                        dict(pred.get("task_outputs") or {}) if pred else None
+                    ),
+                    "parser_error": (
+                        pred.get("parser_error") if pred else None
+                    ),
+                    "ground_truths": dict(sample.ground_truths),
+                }
+            )
+        return records
 
     def _record_child_ledgers(
         self,
