@@ -106,6 +106,75 @@ class TestAggregationModes:
         assert abs(algo._aggregate_task_values("flu", [0.2, 0.6, 1.0]) - 0.6) < 1e-9
 
 
+class TestMemberIds:
+    def test_new_member_id_is_monotonic(self):
+        """Ids come from a monotonic counter, never from positions."""
+        algo = _make_algo()
+        algo._next_member_id = 0
+        assert [algo._new_member_id() for _ in range(4)] == [0, 1, 2, 3]
+        assert algo._new_member_id() == 4
+        assert algo._next_member_id == 5
+
+    def test_children_draw_run_unique_ids(self, monkeypatch):
+        """Children continue the run-wide counter instead of reusing
+        len(population) + index ids."""
+        from prompt_moo.data_structures import PredictionResult
+
+        algo = _make_algo()
+        template = PromptTemplate(
+            skeleton="SKEL",
+            instruction={"coh": "i1", "flu": "i2"},
+            tasks=TASKS,
+        )
+
+        def fake_evaluate(
+            self, *, prompt, batch, predictor, loss_comp, verbosity,
+        ):
+            return (
+                [
+                    PredictionResult(
+                        sample_id="s0",
+                        prompt="p",
+                        task_outputs={"coh": 1, "flu": 0.5},
+                        raw_response="{}",
+                    )
+                ],
+                [Accuracy(value=1.0), Accuracy(value=1.0)],
+            )
+
+        monkeypatch.setattr(EmoPrompt, "_evaluate_prompt_on_batch", fake_evaluate)
+        algo._next_member_id = 5  # as if five members already exist
+        generated = [
+            (
+                {
+                    "prompts": [template],
+                    "decision": "mutate",
+                    "parent_ids": [1],
+                },
+                template,
+            ),
+            (
+                {
+                    "prompts": [template, template],
+                    "decision": "combine",
+                    "parent_ids": [2, 4],
+                },
+                template,
+            ),
+        ]
+        children = algo._evaluate_children(
+            generated=generated,
+            batch=None,
+            predictor=None,
+            loss_comp=None,
+            step=2,
+        )
+        assert [c.member_id for c in children] == [5, 6]
+        assert algo._next_member_id == 7
+        assert children[0].metadata["parent_ids"] == [1]
+        assert children[1].metadata["parent_ids"] == [2, 4]
+
+
 class TestParetoFrontSnapshot:
     def _triangle_population(self) -> List[EmoPromptPopulationMember]:
         """Three mutually non-dominated members on the rank-0 front."""

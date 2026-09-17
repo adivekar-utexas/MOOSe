@@ -113,7 +113,8 @@ class EmoPromptPopulationMember(Typed):
        preserved for multi-objective selection.
 
     Attributes:
-        member_id: Unique identifier within the population.
+        member_id: Run-unique identifier (drawn from a monotonic
+            counter at creation; never reused across the run).
         prompt_template: The full prompt (skeleton + per-task instructions).
         predictions: Per-sample prediction dicts (one per training sample).
         performance_list: Task-wise fitness Metric instances cached
@@ -315,10 +316,11 @@ class EmoPromptChildSpec(TypedDict):
     - "decision" — "mutate" (single parent: the one with the
       higher crowding distance) or "combine" (both parents'
       prompt-instructions are to be combined).
-    - "parent_ids" — the member ids of the sampled parents, in the
-      same order as "prompts" (1 id for "mutate", 2 for
-      "combine").  Carried so the child's lineage (which members
-      it descended from, and via which operator) can be logged.
+    - "parent_ids" — the run-unique member ids of the sampled
+      parents, in the same order as "prompts" (1 id for "mutate",
+      2 for "combine").  Carried so the child's lineage (which
+      members it descended from, and via which operator) can be
+      logged.
     """
 
     prompts: List[PromptTemplate]
@@ -1591,6 +1593,12 @@ class EmoPrompt(PromptAlgorithm):
         default_factory=list,
     )
 
+    # Monotonic run-unique member id counter.  Reset at the start of
+    # every run (in _before_train); seeds and children draw the next
+    # value via _new_member_id, so an id identifies exactly one member
+    # for the whole run and is never recycled across steps.
+    _next_member_id: int = PrivateAttr(default=0)
+
     # ------------------------------------------------------------------
     # Pre/post initialization
     # ------------------------------------------------------------------
@@ -1842,7 +1850,7 @@ class EmoPrompt(PromptAlgorithm):
                     )
                 continue
             member = EmoPromptPopulationMember(
-                member_id=len(self.population) + len(children),
+                member_id=self._new_member_id(),
                 prompt_template=child_prompt,
                 predictions=(
                     EmoPromptPopulationMember.predictions_from_results(
@@ -1867,6 +1875,17 @@ class EmoPrompt(PromptAlgorithm):
                     f"fitness={member.fitness_score:.4f}"
                 )
         return children
+
+    def _new_member_id(self) -> int:
+        """Draw the next run-unique member id from the monotonic counter.
+
+        Seeds and children both allocate their ids here, so an id
+        identifies exactly one member for the whole run — parents,
+        children, and survivors never share or recycle ids.
+        """
+        member_id: int = self._next_member_id
+        self._next_member_id += 1
+        return member_id
 
     # ------------------------------------------------------------------
     # Population seeding (hook: called once at the start of train())
@@ -1905,6 +1924,7 @@ class EmoPrompt(PromptAlgorithm):
 
         self.population[:] = []
         self._last_children[:] = []
+        self._next_member_id = 0
         for idx, seed_prompt in enumerate(seeds):
             try:
                 predictions, performance = self._evaluate_prompt_on_batch(
@@ -1924,7 +1944,7 @@ class EmoPrompt(PromptAlgorithm):
                     traceback.print_exc()
                 continue
             member = EmoPromptPopulationMember(
-                member_id=len(self.population),
+                member_id=self._new_member_id(),
                 prompt_template=seed_prompt,
                 predictions=EmoPromptPopulationMember.predictions_from_results(
                     predictions,
