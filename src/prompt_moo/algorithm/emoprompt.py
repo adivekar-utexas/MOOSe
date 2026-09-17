@@ -1904,6 +1904,7 @@ class EmoPrompt(PromptAlgorithm):
             )
 
         self.population[:] = []
+        self._last_children[:] = []
         for idx, seed_prompt in enumerate(seeds):
             try:
                 predictions, performance = self._evaluate_prompt_on_batch(
@@ -1995,11 +1996,14 @@ class EmoPrompt(PromptAlgorithm):
         and prompts, the generated prompt, its fitness, and whether it
         survived environmental selection.
 
-        A Pareto-front state snapshot is also written per step (plus
-        once for the seeded baseline as step 0) as
+        A population-state snapshot is also written per step (plus once
+        for the seeded baseline as step 0) as
         ``pareto_fronts/pareto_front_<step>.parquet`` — one row per
-        rank-0 front member with its prompt, task-wise performance,
-        and average performance across tasks.
+        prompt evaluated at the step (the post-selection population
+        plus the generated children, i.e. population_size +
+        num_children rows), covering every front (rank 0, 1, ...) with
+        each member's prompt, task-wise performance, and average
+        performance across tasks.
 
         Whenever eval_every triggers, the rank-0 Pareto front is
         evaluated as an ensemble on the test split (majority vote for
@@ -2073,8 +2077,8 @@ class EmoPrompt(PromptAlgorithm):
         self._task_demonstrations = []
         self._before_train(dataset=dataset, initial_prompt=initial_prompt)
 
-        # Baseline Pareto-front state snapshot (before the evolution
-        # loop starts).
+        # Baseline population-state snapshot (before the evolution
+        # loop starts): the seeded population, all fronts.
         self._record_pareto_front_snapshot(observer=observer, step=0)
 
         # should_evaluate_at_step requires total_steps >= 1.
@@ -2193,9 +2197,10 @@ class EmoPrompt(PromptAlgorithm):
                         f"{len(self.pareto_front)}"
                     )
 
-                # ---- 4b. Pareto-front state snapshot ----
-                # One row per rank-0 front member after this step's
-                # environmental selection.
+                # ---- 4b. Population-state snapshot ----
+                # One row per prompt evaluated at this step — the
+                # post-selection population plus the generated
+                # children, covering every front (rank 0, 1, ...).
                 self._record_pareto_front_snapshot(
                     observer=observer,
                     step=step,
@@ -2606,14 +2611,25 @@ class EmoPrompt(PromptAlgorithm):
         step: int,
     ) -> str:
         """Write pareto_fronts/pareto_front_{step}.parquet: one row per
-        rank-0 front member.
+        prompt evaluated at the step.
 
-        A snapshot of the NSGA-II Pareto-front state after the step's
-        environmental selection (step 0 = the seeded population's front,
-        before the evolution loop).  Each row holds one front member:
+        A snapshot of the NSGA-II population state: the post-selection
+        population plus the step's generated children — i.e.
+        population_size + num_children rows (step 0 = the seeded
+        population only, before the evolution loop).  Ranks and
+        crowding distances are recomputed over the pooled members with
+        the same front machinery as :meth:`EmoPromptState.advance`, so
+        every front is represented (rank 0 = Pareto front, rank 1,
+        ...), including children that did not survive truncation.
+        Surviving children appear once per role (population row and
+        child row), like the reference pool.  Each row holds:
 
-        - ``pareto_idx`` — 0-based index within the front;
-        - ``member_id``, ``rank`` (always 0 here), ``crowding_distance``;
+        - ``rank`` — non-dominated front index of the member;
+        - ``member_id``, ``crowding_distance`` (within its front);
+        - ``source`` — "population" (post-selection survivor) or
+          "child" (generated this step);
+        - ``survived`` — whether the member is in the post-selection
+          population;
         - ``prompt`` — rendered instruction text of the member;
         - ``instructions`` — JSON {task_name: instruction};
         - ``performance`` — JSON {task_name: {"metric", "value"}}
@@ -2626,17 +2642,34 @@ class EmoPrompt(PromptAlgorithm):
             Absolute path of the written
             pareto_fronts/pareto_front_{step}.parquet file.
         """
-        crowding_by_member: Dict[int, float] = {}
-        if self._state is not None:
-            crowding_by_member = {
-                member.member_id: crowding
-                for member, crowding in zip(
-                    self._state.population,
-                    self._state.population_crowding,
-                )
-            }
+        children: List[EmoPromptPopulationMember] = list(
+            self._last_children,
+        )
+        pool: List[EmoPromptPopulationMember] = (
+            list(self.population) + children
+        )
+        ranks: List[int]
+        crowding: List[Optional[float]]
+        if self._state is not None and len(pool) > 0:
+            # Recompute the NSGA-II fronts over the pool (the same
+            # machinery as EmoPromptState.advance) so every member gets
+            # its rank and crowding — including the children that did
+            # not survive truncation (the state keeps only survivors).
+            pool_ranks: List[int]
+            pool_crowding: List[float]
+            pool_ranks, pool_crowding = self._state.tournament_info(pool)
+            ranks = pool_ranks
+            crowding = list(pool_crowding)
+        else:
+            # No bookkeeping state (e.g. a caller that only seeded a
+            # population): everything is reported on front 0.
+            ranks = [0] * len(pool)
+            crowding = [None] * len(pool)
+
+        survived_ids = {m.member_id for m in self.population}
+        n_population: int = len(self.population)
         rows: List[Dict[str, Any]] = []
-        for pareto_idx, member in enumerate(self.pareto_front):
+        for pool_idx, member in enumerate(pool):
             performance: Dict[str, Dict[str, Any]] = {}
             for task, metric in zip(self.tasks, member.performance_list):
                 performance[task.task_name] = {
@@ -2646,12 +2679,14 @@ class EmoPrompt(PromptAlgorithm):
             rows.append(
                 {
                     "step": step,
-                    "pareto_idx": pareto_idx,
+                    "rank": ranks[pool_idx],
                     "member_id": member.member_id,
-                    "rank": 0,
-                    "crowding_distance": crowding_by_member.get(
-                        member.member_id,
+                    "crowding_distance": crowding[pool_idx],
+                    "source": (
+                        "child" if pool_idx >= n_population
+                        else "population"
                     ),
+                    "survived": member.member_id in survived_ids,
                     "prompt": member.prompt_template.render_instructions(),
                     "instructions": member.instructions,
                     "performance": performance,

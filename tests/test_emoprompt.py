@@ -110,7 +110,7 @@ class TestParetoFrontSnapshot:
         ]
 
     def test_snapshot_rows_and_columns(self, tmp_path):
-        """One row per front member with prompt, per-task perf, avg perf."""
+        """One row per population member with prompt, per-task perf, avg perf."""
         algo = _make_algo()
         members = self._triangle_population()
         algo.population[:] = members
@@ -120,14 +120,18 @@ class TestParetoFrontSnapshot:
         observer = ObservabilityManager(output_dir=output_dir)
 
         path = algo._record_pareto_front_snapshot(observer=observer, step=0)
-        assert path.endswith("pareto_fronts" + os.sep + "pareto_front_0.parquet")
+        assert os.path.normpath(path).endswith(
+            os.path.join("pareto_fronts", "pareto_front_0.parquet")
+        )
         assert os.path.exists(path)
 
         df = pd.read_parquet(path)
+        assert len(df) == 3
         assert list(df["step"]) == [0, 0, 0]
-        assert list(df["pareto_idx"]) == [0, 1, 2]
-        assert list(df["member_id"]) == [0, 1, 2]
         assert list(df["rank"]) == [0, 0, 0]
+        assert list(df["member_id"]) == [0, 1, 2]
+        assert list(df["source"]) == ["population", "population", "population"]
+        assert list(df["survived"]) == [True, True, True]
 
         for i, row in df.iterrows():
             member = members[i]
@@ -135,8 +139,8 @@ class TestParetoFrontSnapshot:
             assert _as_dict(row["instructions"]) == {"coh": "i1", "flu": "i2"}
             perf = _as_dict(row["performance"])
             assert set(perf) == {"coh", "flu"}
-            assert perf["coh"] == {"metric": "Accuracy", "value": 1.0 - 0.5 * i}
-            assert perf["flu"] == {"metric": "Accuracy", "value": 0.5 * i}
+            assert perf["coh"] == {"metric": "accuracy", "value": 1.0 - 0.5 * i}
+            assert perf["flu"] == {"metric": "accuracy", "value": 0.5 * i}
             assert abs(row["avg_performance"] - member.fitness_score) < 1e-9
             assert _as_dict(row["metadata"])["seed_index"] == i
 
@@ -150,6 +154,62 @@ class TestParetoFrontSnapshot:
         observer = ObservabilityManager(output_dir=output_dir)
 
         path = algo._record_pareto_front_snapshot(observer=observer, step=7)
-        assert path.endswith("pareto_fronts" + os.sep + "pareto_front_7.parquet")
+        assert os.path.normpath(path).endswith(
+            os.path.join("pareto_fronts", "pareto_front_7.parquet")
+        )
         df = pd.read_parquet(path)
         assert list(df["step"]) == [7, 7, 7]
+
+    def test_snapshot_includes_children_with_all_ranks(self, tmp_path):
+        """Rows = population + children; rank covers every front (0, 1, ...)."""
+        from prompt_moo.algorithm.emoprompt import EmoPromptState
+
+        algo = _make_algo()
+        population = self._triangle_population()  # (1,0), (.5,.5), (0,1)
+        algo.population[:] = population
+        template = population[0].prompt_template
+
+        # Child 10 (0.9, 0.9) dominates member 1 (0.5, 0.5) and is not
+        # dominated itself -> rank 0.  Child 11 (0.1, 0.1) is dominated
+        # by everyone -> rank 2.  Member 1 drops to rank 1.
+        children = [
+            EmoPromptPopulationMember(
+                member_id=10,
+                prompt_template=template,
+                performance_list=[
+                    Accuracy(value=0.9),
+                    Accuracy(value=0.9),
+                ],
+                metadata={"source": "child", "child_index": 1},
+            ),
+            EmoPromptPopulationMember(
+                member_id=11,
+                prompt_template=template,
+                performance_list=[
+                    Accuracy(value=0.1),
+                    Accuracy(value=0.1),
+                ],
+                metadata={"source": "child", "child_index": 2},
+            ),
+        ]
+        algo._last_children[:] = children
+        algo._state = EmoPromptState(pop_size=5)
+
+        output_dir = str(tmp_path / "run")
+        os.makedirs(output_dir, exist_ok=True)
+        observer = ObservabilityManager(output_dir=output_dir)
+
+        path = algo._record_pareto_front_snapshot(observer=observer, step=1)
+        df = pd.read_parquet(path)
+        assert len(df) == 5  # 3 population + 2 children
+        assert list(df["source"]) == [
+            "population", "population", "population", "child", "child",
+        ]
+        assert list(df["survived"]) == [True, True, True, False, False]
+        # Front 0 = (1,0), (0,1), child 10; member (0.5,0.5) is rank 1;
+        # child 11 is rank 2.
+        assert list(df["rank"]) == [0, 1, 0, 0, 2]
+        assert list(df["member_id"]) == [0, 1, 2, 10, 11]
+        # Rank-0 rows carry real crowding distances (boundaries are inf).
+        assert df["crowding_distance"].notna().all()
+        assert (df["crowding_distance"] > 0).all()

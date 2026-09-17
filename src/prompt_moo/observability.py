@@ -651,7 +651,7 @@ class ObservabilityManager(Typed):
                 "- `pareto_front_evals/eval_step_N_prompt_IDX.parquet` — per-member evaluation evidence for EmoPrompt: one file per Pareto-front member (0-based IDX in the front) at logical step N, holding that single prompt's sample-level predictions and ground-truths."
             )
             dir_structure.append(
-                "- `pareto_fronts/pareto_front_N.parquet` — Pareto-front state snapshot for step N (N=0 is the seeded baseline): one row per rank-0 front member with `pareto_idx`, `member_id`, `rank`, `crowding_distance`, `prompt`, `instructions`, `performance` (per-task metric/value), `avg_performance` (mean across tasks), and `metadata`."
+                "- `pareto_fronts/pareto_front_N.parquet` — population-state snapshot for step N (N=0 is the seeded baseline): one row per prompt evaluated at the step — the post-selection population plus the generated children (population_size + num_children rows) — with `rank` (non-dominated front index, 0 = Pareto front), `member_id`, `crowding_distance`, `source` (population/child), `survived`, `prompt`, `instructions`, `performance` (per-task metric/value), `avg_performance` (mean across tasks), and `metadata`."
             )
             dir_structure.append(
                 "- `run_logs/step_N_child_I.parquet` — per-child optimizer state for EmoPrompt: step N, child I (1-based index of the generated prompt). Columns `child_index`, `decision` (mutate/combine), `parent_ids`, `parent_prompts`, `child_prompt`, `member_id`, `evaluated`, `fitness_score`, `performance`, and `survived` track each generated prompt's lineage and outcome; the remaining columns (batch, algorithm_context, algorithm_state, evaluation) duplicate the step-level page."
@@ -695,7 +695,7 @@ class ObservabilityManager(Typed):
                 "- For EmoPrompt runs, `eval_step_N.parquet` holds the aggregated Pareto-front ensemble; its `pareto-front` column is a JSON index -> prompt mapping of the evaluated front, and each `pareto_front_evals/eval_step_N_prompt_IDX.parquet` (IDX from that mapping) holds one front member's individual predictions with the member's actual prompt in the `prompt` column."
             )
             artifact_relationships.append(
-                "- For EmoPrompt runs, `pareto_fronts/pareto_front_N.parquet` snapshots the Pareto-front state after step N's environmental selection (step 0 = seeded baseline); `pareto_idx` indexes rows within the front and `member_id` links each row to the members tracked in the child ledgers."
+                "- For EmoPrompt runs, `pareto_fronts/pareto_front_N.parquet` snapshots the NSGA-II population state at step N (step 0 = seeded baseline) with one row per evaluated prompt — post-selection population plus generated children; `rank` gives each member's non-dominated front (0 = Pareto front) and `member_id` links each row to the members tracked in the child ledgers."
             )
             artifact_relationships.append(
                 "- For EmoPrompt runs, optimizer state is written per generated child as `run_logs/step_N_child_I.parquet` (no plain `run_logs/step_N.parquet` file exists); `child_index` (I in the filename) is the 1-based index of the generated prompt, `decision` records whether it was produced by mutation (single `parent_ids` entry) or combination (two entries), and `survived` records whether the evaluated child was kept by NSGA-II environmental selection."
