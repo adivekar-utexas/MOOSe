@@ -3,6 +3,8 @@ import json
 import os
 from typing import Any, ClassVar, Dict, Optional, Tuple, Type
 
+import pandas as pd
+
 from morphic import Registry, Typed
 
 
@@ -101,6 +103,58 @@ class SingleRunContext(Typed, Registry):
 
     def has_summary(self) -> bool:
         return os.path.exists(self.summary_path)
+
+    # ---------------------------------------------------------
+    # Artifact loading
+    # ---------------------------------------------------------
+    def eval_step_path(self, step: int) -> str:
+        """Absolute path of the run-level ``eval_step_<step>.parquet``.
+
+        Every algorithm writes one of these at evaluation steps (plus a
+        baseline ``eval_step_0.parquet``) directly under ``run_dir``.
+        """
+        return os.path.join(self.run_dir, f"eval_step_{step}.parquet")
+
+    def step_log_path(self, step: int) -> str:
+        """Absolute path of ``run_logs/step_NNNN.parquet`` (NNNN = step
+        zero-padded to 4 digits).
+
+        Written by GPO, OPRO and TextGrad (one row per optimization
+        step).  EmoPrompt instead writes one ``step_NNNN_child_I.parquet``
+        per generated child; see :meth:`EmoPromptSingleRunContext.child_log_path`.
+        """
+        return os.path.join(self.logs_path, f"step_{step:04d}.parquet")
+
+    def _load_parquet_or_report(self, path: str) -> Optional[pd.DataFrame]:
+        """Load a parquet file, or report to the user when it is missing.
+
+        Returns ``None`` (after printing ``File does not exist: <path>``)
+        instead of raising so exploratory notebooks can keep iterating
+        over steps.
+        """
+        if not os.path.exists(path):
+            print(f"File does not exist: {path}")
+            return None
+        return pd.read_parquet(path)
+
+    def load_eval_step_data(self, step: int) -> Optional[pd.DataFrame]:
+        """Load the run-level ``eval_step_<step>.parquet`` evaluation data.
+
+        The returned DataFrame has one row per evaluated sample (columns
+        include ``step``, ``sample_id``, per-task predictions and ground
+        truths).  Returns ``None`` (with a printed message) when the file
+        does not exist.
+        """
+        return self._load_parquet_or_report(self.eval_step_path(step))
+
+    def load_step_data(self, step: int) -> Optional[pd.DataFrame]:
+        """Load ``run_logs/step_NNNN.parquet`` for one optimization step.
+
+        Returns the step's single-row ledger (batch, algorithm state,
+        gradients, optimization context, ...), or ``None`` (with a printed
+        message) when the file does not exist.
+        """
+        return self._load_parquet_or_report(self.step_log_path(step))
 
     # ---------------------------------------------------------
     # Run Status

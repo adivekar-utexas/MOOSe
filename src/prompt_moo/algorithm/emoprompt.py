@@ -3128,3 +3128,79 @@ class EmoPromptSingleRunContext(SingleRunContext):
             "pareto_front_evals_dir",
             os.path.join(data["run_dir"], "pareto_front_evals"),
         )
+
+    # ---------------------------------------------------------
+    # EmoPrompt-specific artifact loading
+    # ---------------------------------------------------------
+    def child_log_path(self, step: int, child_index: int) -> str:
+        """Absolute path of ``run_logs/step_NNNN_child_I.parquet``.
+
+        ``child_index`` is the 1-based index of the generated child
+        prompt (the ``I`` in the filename, matching the ``child_index``
+        column written into the ledger).
+        """
+        return os.path.join(
+            self.logs_path,
+            f"step_{step:04d}_child_{child_index}.parquet",
+        )
+
+    def pareto_front_path(self, step: int) -> str:
+        """Absolute path of ``pareto_fronts/pareto_front_<step>.parquet``."""
+        return os.path.join(self.pareto_fronts_dir, f"pareto_front_{step}.parquet")
+
+    def pareto_front_eval_path(self, step: int, prompt_index: int) -> str:
+        """Absolute path of
+        ``pareto_front_evals/eval_step_<step>_prompt_<idx>.parquet``.
+
+        ``prompt_index`` is the 1-based ``pareto_idx`` of the member
+        within the evaluated pareto front.
+        """
+        return os.path.join(
+            self.pareto_front_evals_dir,
+            f"eval_step_{step}_prompt_{prompt_index}.parquet",
+        )
+
+    def load_child_data(
+        self,
+        step: int,
+        child_index: int,
+    ) -> Optional[pd.DataFrame]:
+        """Load one generated child's ledger from
+        ``run_logs/step_NNNN_child_I.parquet``.
+
+        Args:
+            step: Optimization step number.
+            child_index: 1-based index of the generated child prompt.
+
+        Returns:
+            The child's single-row ledger, or ``None`` (with a printed
+            message) when the file does not exist.
+        """
+        return self._load_parquet_or_report(
+            self.child_log_path(step, child_index)
+        )
+
+    def load_pareto_front_data(self, step: int) -> Optional[pd.DataFrame]:
+        """Load the ``pareto_fronts/pareto_front_<step>.parquet`` snapshot.
+
+        The returned DataFrame has one row per prompt evaluated at the
+        step (post-selection population plus generated children), or
+        ``None`` (with a printed message) when the file does not exist.
+        """
+        return self._load_parquet_or_report(self.pareto_front_path(step))
+
+    def load_pareto_front_eval_data(
+        self,
+        step: int,
+        prompt_index: int,
+    ) -> Optional[pd.DataFrame]:
+        """Load per-member evaluation evidence from
+        ``pareto_front_evals/eval_step_<step>_prompt_<idx>.parquet``.
+
+        The returned DataFrame has one row per test sample for the
+        member whose 1-based ``pareto_idx`` is *prompt_index*, or ``None``
+        (with a printed message) when the file does not exist.
+        """
+        return self._load_parquet_or_report(
+            self.pareto_front_eval_path(step, prompt_index)
+        )
