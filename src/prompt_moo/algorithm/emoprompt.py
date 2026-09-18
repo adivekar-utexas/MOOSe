@@ -3102,11 +3102,16 @@ class EmoPromptSingleRunContext(SingleRunContext):
       eval_step_<step>_prompt_<idx>.parquet`` per-member ensemble
       evaluation evidence.
 
-    Initialize from the run's output directory:
-    ``EmoPromptSingleRunContext.produce(run_dir=..., dataset_config=...)``.
+    Initialize from the run's output directory::
+
+        ctx = SingleRunContext.of("EmoPrompt", run_dir=..., dataset_config=...)
     """
 
     context_algo_name: ClassVar[str] = "EmoPrompt"
+
+    #: Registry keys: morphic normalizes to "emoprompt" (so the legacy
+    #: "emo_prompt" spelling also matches), "emopromptingleruncontext".
+    aliases: ClassVar[Tuple[str, ...]] = ("EmoPrompt", "emo_prompt", "emoprompt")
 
     pareto_fronts_dir: str
     pareto_front_evals_dir: str
@@ -3148,7 +3153,7 @@ class EmoPromptSingleRunContext(SingleRunContext):
         """Absolute path of ``pareto_fronts/pareto_front_<step>.parquet``."""
         return os.path.join(self.pareto_fronts_dir, f"pareto_front_{step}.parquet")
 
-    def pareto_front_eval_path(self, step: int, prompt_index: int) -> str:
+    def pareto_front_member_eval_path(self, step: int, prompt_index: int) -> str:
         """Absolute path of
         ``pareto_front_evals/eval_step_<step>_prompt_<idx>.parquet``.
 
@@ -3189,7 +3194,7 @@ class EmoPromptSingleRunContext(SingleRunContext):
         """
         return self._load_parquet_or_report(self.pareto_front_path(step))
 
-    def load_pareto_front_eval_data(
+    def load_pareto_front_member_eval_data(
         self,
         step: int,
         prompt_index: int,
@@ -3202,5 +3207,5 @@ class EmoPromptSingleRunContext(SingleRunContext):
         (with a printed message) when the file does not exist.
         """
         return self._load_parquet_or_report(
-            self.pareto_front_eval_path(step, prompt_index)
+            self.pareto_front_member_eval_path(step, prompt_index)
         )

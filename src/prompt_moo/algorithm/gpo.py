@@ -1,6 +1,6 @@
 """GPO algorithm, optimizer, gradient computer, and loss computer."""
 
-from typing import Any, Callable, ClassVar, Dict, List, Literal, Optional, Union
+from typing import Any, Callable, ClassVar, Dict, List, Literal, Optional, Tuple, Union
 
 import numpy as np
 from morphic import validate
@@ -1152,8 +1152,12 @@ class GPOSingleRunContext(SingleRunContext):
     ``AGENTS.md``), so this subclass carries the inherited paths without
     additional algorithm-specific directories.
 
-    Initialize from the run's output directory:
-    ``GPOSingleRunContext.produce(run_dir=..., dataset_config=...)``.
+    Initialize from the run's output directory::
+
+        ctx = SingleRunContext.of("GPO", run_dir=..., dataset_config=...)
     """
 
     context_algo_name: ClassVar[str] = "GPO"
+
+    #: Registry keys: morphic normalizes to "gpo", "gposingleruncontext".
+    aliases: ClassVar[Tuple[str, ...]] = ("GPO", "gpo")

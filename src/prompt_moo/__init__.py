@@ -43,7 +43,7 @@ from .algo_builder import AlgorithmBuilder
 LLMBuilder = AlgorithmBuilder
 
 # Supporting modules
-from .context_manager import SingleRunContext, build_run_contexts
+from .context_manager import SingleRunContext
 from .data_input import Dataset
 
 # Data structures
@@ -140,7 +140,6 @@ __all__ = [
     "OPROSingleRunContext",
     "TextGradSingleRunContext",
     "EmoPromptSingleRunContext",
-    "build_run_contexts",
 ]
 
 # Resolve deferred forward references now that all types are defined.

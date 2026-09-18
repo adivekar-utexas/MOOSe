@@ -1,6 +1,6 @@
 """TextGrad algorithm, optimizer, gradient computer, and loss computer."""
 
-from typing import Any, ClassVar, Dict, List, Literal, Optional, Set, Type, Union
+from typing import Any, ClassVar, Dict, List, Literal, Optional, Set, Tuple, Type, Union
 
 from morphic import validate
 from morphic.typed import format_exception_msg
@@ -1818,8 +1818,13 @@ class TextGradSingleRunContext(SingleRunContext):
     ``AGENTS.md``), so this subclass carries the inherited paths without
     additional algorithm-specific directories.
 
-    Initialize from the run's output directory:
-    ``TextGradSingleRunContext.produce(run_dir=..., dataset_config=...)``.
+    Initialize from the run's output directory::
+
+        ctx = SingleRunContext.of("TextGrad", run_dir=..., dataset_config=...)
     """
 
     context_algo_name: ClassVar[str] = "TextGrad"
+
+    #: Registry keys: morphic normalizes to "textgrad",
+    #: "textgradsingleruncontext".
+    aliases: ClassVar[Tuple[str, ...]] = ("TextGrad", "TG", "textgrad")

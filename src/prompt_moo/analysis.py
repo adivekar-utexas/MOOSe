@@ -1,3 +1,4 @@
+import json
 import os
 
 import holoviews as hv
@@ -10,7 +11,7 @@ from typing import ClassVar, Dict, List, Optional, Tuple
 from morphic import Registry, Typed, validate
 from morphic.typed import format_exception_msg
 
-from .context_manager import SingleRunContext, build_run_contexts
+from .context_manager import SingleRunContext
 from .data_structures import StepMultiMetricResult, TaskMetricResult
 from .metrics import F1, Accuracy, Metric, Precision, Recall  # noqa: F401 (re-exported)
 
@@ -376,10 +377,41 @@ if __name__ == "__main__":
 
     for dir in dirs:
         dir_path = mega_dir_path + dir
-        ctx = build_run_contexts(
-            expt_dir=dir_path,
-            dataset_configuration=dataset_config,
-        )
+
+        runs: Dict[str, SingleRunContext] = {}
+        for run_name in sorted(os.listdir(dir_path)):
+            run_dir = os.path.join(dir_path, run_name)
+            if not os.path.isdir(run_dir):
+                continue
+
+            summary_path = os.path.join(run_dir, "run_summary.json")
+            algo_name = None
+            if os.path.exists(summary_path):
+                with open(summary_path, "r") as f:
+                    summary = json.load(f)
+                summary_config = summary.get("config") or {}
+                algo_name = (
+                    summary_config.get("algo_name")
+                    or summary_config.get("algorithm")
+                )
+            if not algo_name:
+                continue
+
+            try:
+                ctx_val = SingleRunContext.of(
+                    algo_name,
+                    run_dir=run_dir,
+                    dataset_config=dataset_config,
+                )
+            except KeyError:
+                continue
+
+            key = ctx_val.algo_name
+            if key in runs:
+                key = f"{ctx_val.algo_name}_{run_name}"
+            runs[key] = ctx_val
+
+        ctx = runs
 
         print(ctx.keys())
 

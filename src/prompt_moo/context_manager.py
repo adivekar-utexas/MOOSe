@@ -1,20 +1,28 @@
-import importlib
 import json
 import os
-from typing import Any, ClassVar, Dict, Optional, Tuple, Type
+from typing import Any, ClassVar, Dict, Optional
 
 import pandas as pd
 
-from morphic import Registry, Typed
+from morphic import Registry, Typed, normalize
 
 
 class SingleRunContext(Typed, Registry):
     """
     Full execution context for a single algorithm run.
 
-    A context is initialized from the path of the run's output directory
-    (the ``output_dir`` produced by ``PromptAlgorithm.train``) plus the
-    dataset configuration used to interpret that run's artifacts.
+    A context is created from the run's output directory (the
+    ``output_dir`` returned by ``PromptAlgorithm.train``) plus the
+    dataset configuration used to interpret that run's artifacts, using
+    Morphic's registry factory.  The registry key selects the
+    algorithm-specific subclass and all artifact paths are derived
+    automatically::
+
+        ctx = SingleRunContext.of(
+            "GPO",                        # → GPOSingleRunContext
+            run_dir=output_dir,
+            dataset_config=cfg,
+        )
 
     Algorithm-specific subclasses (``GPOSingleRunContext``,
     ``OPROSingleRunContext``, ``TextGradSingleRunContext``,
@@ -23,6 +31,8 @@ class SingleRunContext(Typed, Registry):
 
     Attributes:
         algo_name: Name of the algorithm that produced the run.
+            Auto-derived from the resolved class (``context_algo_name``);
+            pass explicitly only for custom names.
         run_dir: Absolute path to the run's output directory.
         dataset_config: Dataset configuration for interpreting artifacts.
         prompts_dir: Deprecated prompt-logging directory.
@@ -35,8 +45,8 @@ class SingleRunContext(Typed, Registry):
     _allow_subclass_override: ClassVar[bool] = True
 
     #: Algorithm name baked into an algorithm-specific subclass (e.g. "GPO").
-    #: ``produce`` prefers this over inspecting ``run_summary.json`` so that
-    #: subclasses never depend on the summary file existing.
+    #: ``pre_initialize`` uses it to default ``algo_name``, so the
+    #: registry-resolved subclass never depends on ``run_summary.json``.
     context_algo_name: ClassVar[Optional[str]] = None
 
     algo_name: str
@@ -52,42 +62,68 @@ class SingleRunContext(Typed, Registry):
     agents_md_path: str
 
     @classmethod
-    # @validate omitted: return type "SingleRunContext" is a forward reference
-    # that Pydantic's validate_call cannot resolve at class-definition time.
-    def produce(
-        cls,
-        *,
-        run_dir: str,
-        dataset_config: Dict[str, Any],
-        algo_name: Optional[str] = None,
-    ) -> "SingleRunContext":
-        """Build a run context from the run's output directory path.
+    def pre_initialize(cls, data: dict) -> None:
+        """Derive every run path and default ``algo_name`` from ``run_dir``.
 
-        Algorithm-specific subclasses set ``context_algo_name``, so calling
-        e.g. ``EmoPromptSingleRunContext.produce(run_dir=...,
-        dataset_config=...)`` yields the EmoPrompt context without touching
-        the summary file.  The base class falls back to reading
-        ``run_summary.json`` (``algo_name="unknown"`` when absent).
+        Morphic calls ``pre_initialize`` per MRO class (base → derived)
+        before pydantic validation, so a full context is created from
+        just the run directory plus its algorithm name::
+
+            ctx = SingleRunContext.of(
+                "GPO",                        # registry key → subclass
+                run_dir=output_dir,           # returned by train()
+                dataset_config=cfg,
+            )
+
+        The registry-resolved subclass knows its algorithm name
+        (``context_algo_name``), so ``algo_name`` only needs to be
+        passed explicitly for custom names.  Explicit values for any
+        field are always kept (``setdefault``).
+
+        Raises:
+            ValueError: If the run's ``run_summary.json`` records a
+                different algorithm name than the initialized one.
         """
-        run_directory = os.path.abspath(run_dir)
+        run_dir = os.path.abspath(data["run_dir"])
+        data["run_dir"] = run_dir
 
-        summary_path = os.path.join(run_directory, "run_summary.json")
-
-        if algo_name is None:
-            algo_name = cls.context_algo_name
-        if algo_name is None:
-            algo_name = _read_algo_name_from_summary(summary_path) or "unknown"
-
-        return cls.of(
-            algo_name=algo_name,
-            run_dir=run_directory,
-            dataset_config=dataset_config,
-            prompts_dir=os.path.join(run_directory, "prompts"),
-            logs_path=os.path.join(run_directory, "run_logs"),
-            summary_path=summary_path,
-            steps_jsonl_path=os.path.join(run_directory, "steps_summary.jsonl"),
-            agents_md_path=os.path.join(run_directory, "AGENTS.md"),
+        data.setdefault("algo_name", cls.context_algo_name or "unknown")
+        data.setdefault("prompts_dir", os.path.join(run_dir, "prompts"))
+        data.setdefault("logs_path", os.path.join(run_dir, "run_logs"))
+        data.setdefault(
+            "summary_path", os.path.join(run_dir, "run_summary.json")
         )
+        data.setdefault(
+            "steps_jsonl_path", os.path.join(run_dir, "steps_summary.jsonl")
+        )
+        data.setdefault("agents_md_path", os.path.join(run_dir, "AGENTS.md"))
+
+        # Consistency check against the run's own summary, when present.
+        algo_name = data["algo_name"]
+        summary_path = data["summary_path"]
+        if algo_name == "unknown" or not os.path.exists(summary_path):
+            return
+
+        try:
+            with open(summary_path, "r") as f:
+                summary = json.load(f)
+            summary_config = summary.get("config") or {}
+            summary_algo_name = (
+                summary_config.get("algo_name")
+                or summary_config.get("algorithm")
+            )
+        except (OSError, ValueError):
+            # Unreadable summary; nothing to compare against.
+            return
+
+        if summary_algo_name and (
+            normalize(algo_name) != normalize(summary_algo_name)
+        ):
+            raise ValueError(
+                f"algo_name mismatch: initialized with {algo_name!r} but "
+                f"the run summary at {summary_path!r} records "
+                f"{summary_algo_name!r}."
+            )
 
     # ---------------------------------------------------------
     # Filesystem checks
@@ -180,103 +216,3 @@ class SingleRunContext(Typed, Registry):
             return "initialized"
 
         return "not_started"
-
-
-# Small dispatch table for algorithm-specific context classes.  Modules are
-# imported lazily (algorithm modules import ``..data_structures``, which
-# imports this module) and only when a matching run is discovered.
-_CONTEXT_CLASS_BY_ALGO: Dict[str, Tuple[str, str]] = {
-    "gpo": ("prompt_moo.algorithm.gpo", "GPOSingleRunContext"),
-    "opro": ("prompt_moo.algorithm.opro", "OPROSingleRunContext"),
-    "textgrad": ("prompt_moo.algorithm.textgrad", "TextGradSingleRunContext"),
-    "emoprompt": ("prompt_moo.algorithm.emoprompt", "EmoPromptSingleRunContext"),
-    "emo_prompt": ("prompt_moo.algorithm.emoprompt", "EmoPromptSingleRunContext"),
-}
-
-
-def _read_algo_name_from_summary(summary_path: str) -> Optional[str]:
-    """Return the algorithm name recorded in ``run_summary.json`` if present."""
-    if not os.path.exists(summary_path):
-        return None
-
-    with open(summary_path, "r") as f:
-        summary = json.load(f)
-
-        if "config" not in summary:
-            raise ValueError(
-                f"Run summary at {summary_path} is missing 'config' key. "
-                f"Available keys: {list(summary.keys())}."
-            )
-        summary_config = summary["config"]
-
-        if (
-            "algo_name" not in summary_config
-            and "algorithm" not in summary_config
-        ):
-            raise ValueError(
-                f"Run summary config at {summary_path} is missing both 'algo_name' "
-                f"and 'algorithm' keys. Available keys: {list(summary_config.keys())}."
-            )
-        return (
-            summary_config.get("algo_name")
-            or summary_config.get("algorithm")
-            or None
-        )
-
-
-def _context_class_for_algo(algo_name: str) -> Type["SingleRunContext"]:
-    """Resolve the run-context class for an algorithm name (lazy import)."""
-    module_name, class_name = _CONTEXT_CLASS_BY_ALGO.get(
-        algo_name.lower(), (None, None)
-    )
-    if module_name is None:
-        return SingleRunContext
-
-    module = importlib.import_module(module_name)
-    context_cls = getattr(module, class_name)
-    if not issubclass(context_cls, SingleRunContext):
-        raise TypeError(
-            f"Resolved {class_name} from {module_name} is not a "
-            f"SingleRunContext subclass."
-        )
-    return context_cls
-
-
-def build_run_contexts(
-    *,
-    expt_dir: str,
-    dataset_configuration: Dict[str, Any],
-) -> Dict[str, SingleRunContext]:
-    """Build a run context for every run directory under ``expt_dir``.
-
-    Replacement for the removed ``ExptRunContext.build``.  Each run's
-    ``algo_name`` (read from its ``run_summary.json``) selects the
-    algorithm-specific context class.  Returned dict keys are the run's
-    algorithm name, disambiguated with the run-directory basename when the
-    same algorithm appears more than once.
-    """
-    expt_dir = os.path.abspath(expt_dir)
-
-    runs: Dict[str, SingleRunContext] = {}
-    if os.path.isdir(expt_dir):
-        for item in sorted(os.listdir(expt_dir)):
-            run_dir = os.path.join(expt_dir, item)
-            if not os.path.isdir(run_dir):
-                continue
-
-            summary_path = os.path.join(run_dir, "run_summary.json")
-            algo_name = _read_algo_name_from_summary(summary_path) or "unknown"
-            context_cls = _context_class_for_algo(algo_name)
-            ctx = context_cls.produce(
-                run_dir=run_dir,
-                dataset_config=dataset_configuration,
-            )
-
-            key = ctx.algo_name
-            if key in runs:
-                key = f"{ctx.algo_name}_{os.path.basename(run_dir)}"
-            runs[key] = ctx
-    else:
-        print(f"{expt_dir} - Not found!")
-
-    return runs

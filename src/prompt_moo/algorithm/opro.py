@@ -1,7 +1,7 @@
 """OPRO algorithm, optimizer, gradient computer, and loss computer."""
 
 import warnings
-from typing import Any, ClassVar, Dict, List, Literal, Optional, Union
+from typing import Any, ClassVar, Dict, List, Literal, Optional, Tuple, Union
 
 from morphic import validate
 from pydantic import Field, PrivateAttr
@@ -639,8 +639,12 @@ class OPROSingleRunContext(SingleRunContext):
     ``AGENTS.md``), so this subclass carries the inherited paths without
     additional algorithm-specific directories.
 
-    Initialize from the run's output directory:
-    ``OPROSingleRunContext.produce(run_dir=..., dataset_config=...)``.
+    Initialize from the run's output directory::
+
+        ctx = SingleRunContext.of("OPRO", run_dir=..., dataset_config=...)
     """
 
     context_algo_name: ClassVar[str] = "OPRO"
+
+    #: Registry keys: morphic normalizes to "opro", "oprosingleruncontext".
+    aliases: ClassVar[Tuple[str, ...]] = ("OPRO", "opro")
