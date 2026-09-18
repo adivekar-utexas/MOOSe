@@ -6,6 +6,7 @@ from typing import Any, ClassVar, Dict, List, Literal, Optional, Union
 from morphic import validate
 from pydantic import Field, PrivateAttr
 
+from ..context_manager import SingleRunContext
 from ..data_structures import (
     Batch,
     DatasetSample,
@@ -628,3 +629,18 @@ class OPROGradientComputer(GradientComputer):
                 result[task] = []
 
         return result
+
+
+class OPROSingleRunContext(SingleRunContext):
+    """Run context for an OPRO run.
+
+    OPRO writes only the generic run artifacts (``run_logs/``,
+    ``eval_step_*.parquet``, ``run_summary.json``, ``steps_summary.jsonl``,
+    ``AGENTS.md``), so this subclass carries the inherited paths without
+    additional algorithm-specific directories.
+
+    Initialize from the run's output directory:
+    ``OPROSingleRunContext.produce(run_dir=..., dataset_config=...)``.
+    """
+
+    context_algo_name: ClassVar[str] = "OPRO"

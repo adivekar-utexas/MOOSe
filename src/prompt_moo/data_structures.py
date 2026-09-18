@@ -20,7 +20,7 @@ from pydantic import Field, PrivateAttr
 
 from morphic import Typed
 
-from .context_manager import SingleRunContext, ExptRunContext
+from .context_manager import SingleRunContext
 from .metrics import Metric
 
 
@@ -388,22 +388,6 @@ class AlgoMetricSeries(Typed):
     steps: List[StepMetricResult]
 
 
-class ExptMetricReport(Typed):
-    """Metric report aggregating all algorithm runs in one experiment.
-
-    Attributes:
-        expt_ctx: Reference to the full ExptRunContext.
-        split: Dataset split (e.g. "eval").
-        metric_name: Name of the metric (e.g. "accuracy", "f1").
-        algo_reports: Mapping of algo_name -> AlgoMetricSeries.
-    """
-
-    expt_ctx: Optional[ExptRunContext]
-    split: str
-    metric_name: str
-    algo_reports: Dict[str, AlgoMetricSeries]
-
-
 class TaskMetricResult(Typed):
     """
     Metrics computed for a single task at a single step.
@@ -421,7 +405,6 @@ class StepMultiMetricResult(Typed):
     All task metrics for a single step.
     """
 
-    unique_id: str
     algo_name: str
     step: int
     split: str

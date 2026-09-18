@@ -12,7 +12,6 @@ import pytest
 
 from prompt_moo.data_structures import (
     AlgoMetricSeries,
-    ExptMetricReport,
     StepMetricResult,
 )
 from prompt_moo.context_manager import SingleRunContext
@@ -134,26 +133,6 @@ class TestAlgoMetricSeries:
         assert len(series.steps) == 3
 
 
-class TestExptMetricReport:
-    def test_creation(self):
-        algo_series = AlgoMetricSeries(
-            algo_name="GPO",
-            run_ctx=None,
-            split="eval",
-            metric_name="accuracy",
-            steps=[],
-        )
-
-        report = ExptMetricReport(
-            expt_ctx=None,
-            split="eval",
-            metric_name="accuracy",
-            algo_reports={"GPO_unique": algo_series},
-        )
-
-        assert "GPO_unique" in report.algo_reports
-
-
 class TestComputeAllMetrics:
     def test_compute_all_metrics_structure(self, tmp_path):
 
@@ -164,13 +143,13 @@ class TestComputeAllMetrics:
 
         run_ctx = SingleRunContext.of(
             algo_name="TestAlgo",
-            run_id="run001",
-            unique_id="TestAlgo_abc123",
             run_dir=str(algo_dir),
             dataset_config=DATASET_CONFIG,
             prompts_dir=str(algo_dir / "prompts"),
             logs_path=str(algo_dir / "run_logs"),
             summary_path=str(algo_dir / "run_summary.json"),
+            steps_jsonl_path=str(algo_dir / "steps_summary.jsonl"),
+            agents_md_path=str(algo_dir / "AGENTS.md"),
         )
 
         parquet_path = os.path.join(str(algo_dir), "eval_step_0.parquet")
@@ -184,7 +163,6 @@ class TestComputeAllMetrics:
             metrics=["accuracy", "f1", "precision", "recall"],
         )
 
-        assert result.unique_id == run_ctx.unique_id
         assert result.algo_name == run_ctx.algo_name
         assert len(result.task_metrics) == 2
 
@@ -204,13 +182,13 @@ class TestGenerateSingleRunDF:
 
         run_ctx = SingleRunContext.of(
             algo_name="Algo",
-            run_id="r1",
-            unique_id="Algo_hash123",
             run_dir=str(algo_dir),
             dataset_config=DATASET_CONFIG,
             prompts_dir=str(algo_dir / "prompts"),
             logs_path=str(algo_dir / "run_logs"),
             summary_path=str(algo_dir / "run_summary.json"),
+            steps_jsonl_path=str(algo_dir / "steps_summary.jsonl"),
+            agents_md_path=str(algo_dir / "AGENTS.md"),
         )
 
         df = ExptEvaluator.generate_single_run_df(
@@ -223,7 +201,6 @@ class TestGenerateSingleRunDF:
         assert len(df) == 4
 
         assert set(df.columns) == {
-            "unique_id",
             "algo_name",
             "step",
             "split",
@@ -234,7 +211,6 @@ class TestGenerateSingleRunDF:
             "recall",
         }
 
-        assert df["unique_id"].iloc[0] == run_ctx.unique_id
         assert df["algo_name"].iloc[0] == run_ctx.algo_name
 
         assert sorted(df["step"].unique().tolist()) == [0, 5]

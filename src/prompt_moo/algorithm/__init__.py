@@ -11,11 +11,17 @@ from .cople import (
     CopleInfluentialTokens,
     CopleOptimizer,
 )
-from .emoprompt import EmoPrompt, EmoPromptOptimizer, EmoPromptSampler, EmoPromptState
-from .gpo import GPO
-from .opro import OPRO
+from .emoprompt import (
+    EmoPrompt,
+    EmoPromptOptimizer,
+    EmoPromptSampler,
+    EmoPromptSingleRunContext,
+    EmoPromptState,
+)
+from .gpo import GPO, GPOSingleRunContext
+from .opro import OPRO, OPROSingleRunContext
 from .pe2 import PE2
-from .textgrad import TextGrad
+from .textgrad import TextGrad, TextGradSingleRunContext
 from .evo_prompt import EvoPrompt
 
 __all__ = [
@@ -32,4 +38,9 @@ __all__ = [
     "CopleInfluentialTokens",
     "CopleOptimizer",
     "CopleGradientComputer",
+    # Single-run contexts
+    "GPOSingleRunContext",
+    "OPROSingleRunContext",
+    "TextGradSingleRunContext",
+    "EmoPromptSingleRunContext",
 ]

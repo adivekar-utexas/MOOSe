@@ -338,7 +338,7 @@ class NumericFeedback(Typed):
     metric: Any  # Metric instance (Any: forward ref)
 
 class AlgoMetricSeries(Typed):
-    run_ctx: Any  # SingleRunContext (Any: forward ref)
+    run_ctx: Any  # SingleRunContext (use Optional[SingleRunContext] for nullable series)
 ```
 
 ✅ Good (import the type and use it directly):

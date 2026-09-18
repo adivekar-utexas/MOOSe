@@ -8,6 +8,7 @@ import pandas as pd
 from pydantic import Field, PrivateAttr, conint
 
 from ..config import promptmoo_config
+from ..context_manager import SingleRunContext
 from ..data_input import Dataset
 from ..data_structures import (
     Batch,
@@ -1807,3 +1808,18 @@ class TextGradLossComputer(LossComputer):
         )
 
         return prompt
+
+
+class TextGradSingleRunContext(SingleRunContext):
+    """Run context for a TextGrad run.
+
+    TextGrad writes only the generic run artifacts (``run_logs/``,
+    ``eval_step_*.parquet``, ``run_summary.json``, ``steps_summary.jsonl``,
+    ``AGENTS.md``), so this subclass carries the inherited paths without
+    additional algorithm-specific directories.
+
+    Initialize from the run's output directory:
+    ``TextGradSingleRunContext.produce(run_dir=..., dataset_config=...)``.
+    """
+
+    context_algo_name: ClassVar[str] = "TextGrad"

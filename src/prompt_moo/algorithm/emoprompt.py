@@ -39,7 +39,7 @@ import time
 import traceback
 import warnings
 from datetime import datetime
-from typing import Any, Dict, List, Literal, Optional, Tuple, TypedDict
+from typing import Any, ClassVar, Dict, List, Literal, Optional, Tuple, TypedDict
 
 import numpy as np
 import pandas as pd
@@ -50,6 +50,7 @@ from pydantic import Field, PrivateAttr
 from pymoo.indicators.hv import HV
 
 from ..config import promptmoo_config
+from ..context_manager import SingleRunContext
 from ..data_input import Dataset
 from ..data_structures import (
     Batch,
@@ -78,6 +79,7 @@ __all__ = [
     "EmoPromptState",
     "EmoPromptOptimizer",
     "EmoPrompt",
+    "EmoPromptSingleRunContext",
 ]
 
 
@@ -3085,3 +3087,44 @@ class EmoPrompt(PromptAlgorithm):
                 for m in self.population
             ],
         }
+
+
+class EmoPromptSingleRunContext(SingleRunContext):
+    """Run context for an EmoPrompt run.
+
+    Adds the EmoPrompt-specific artifact directories to the common run
+    layout:
+
+    - ``pareto_fronts_dir`` — ``pareto_fronts/pareto_front_<step>.parquet``
+      population-state snapshots (one row per prompt evaluated at the
+      step: post-selection population plus generated children).
+    - ``pareto_front_evals_dir`` — ``pareto_front_evals/
+      eval_step_<step>_prompt_<idx>.parquet`` per-member ensemble
+      evaluation evidence.
+
+    Initialize from the run's output directory:
+    ``EmoPromptSingleRunContext.produce(run_dir=..., dataset_config=...)``.
+    """
+
+    context_algo_name: ClassVar[str] = "EmoPrompt"
+
+    pareto_fronts_dir: str
+    pareto_front_evals_dir: str
+
+    @classmethod
+    def pre_initialize(cls, data: dict) -> None:
+        """Derive the EmoPrompt artifact directories from ``run_dir``.
+
+        ``setdefault`` keeps values the caller passed explicitly.  The
+        fields intentionally have no defaults: Morphic applies field
+        defaults *before* ``pre_initialize`` runs, so a default would make
+        this assignment a no-op.
+        """
+        data.setdefault(
+            "pareto_fronts_dir",
+            os.path.join(data["run_dir"], "pareto_fronts"),
+        )
+        data.setdefault(
+            "pareto_front_evals_dir",
+            os.path.join(data["run_dir"], "pareto_front_evals"),
+        )

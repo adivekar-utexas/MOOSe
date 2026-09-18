@@ -9,6 +9,7 @@ from morphic.typed import format_exception_msg
 from pydantic import Field, PrivateAttr
 
 from ..config import promptmoo_config
+from ..context_manager import SingleRunContext
 from ..data_structures import (
     Batch,
     CombinedFeedback,
@@ -1141,3 +1142,18 @@ Instead, write the specific sentences or phrases that should be added to, remove
 Return concrete, ready-to-use instruction text in plain text.
 """
         return prompt
+
+
+class GPOSingleRunContext(SingleRunContext):
+    """Run context for a GPO run.
+
+    GPO writes only the generic run artifacts (``run_logs/``,
+    ``eval_step_*.parquet``, ``run_summary.json``, ``steps_summary.jsonl``,
+    ``AGENTS.md``), so this subclass carries the inherited paths without
+    additional algorithm-specific directories.
+
+    Initialize from the run's output directory:
+    ``GPOSingleRunContext.produce(run_dir=..., dataset_config=...)``.
+    """
+
+    context_algo_name: ClassVar[str] = "GPO"

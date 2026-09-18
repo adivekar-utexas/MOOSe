@@ -10,7 +10,7 @@ from typing import ClassVar, Dict, List, Optional, Tuple
 from morphic import Registry, Typed, validate
 from morphic.typed import format_exception_msg
 
-from .context_manager import ExptRunContext, SingleRunContext
+from .context_manager import SingleRunContext, build_run_contexts
 from .data_structures import StepMultiMetricResult, TaskMetricResult
 from .metrics import F1, Accuracy, Metric, Precision, Recall  # noqa: F401 (re-exported)
 
@@ -298,7 +298,6 @@ class ExptEvaluator(Typed, Registry):
             )
 
         return StepMultiMetricResult.of(
-            unique_id=run_ctx.unique_id,
             algo_name=run_ctx.algo_name,
             step=step,
             split=split,
@@ -348,7 +347,6 @@ class ExptEvaluator(Typed, Registry):
 
             for task_metric in step_result.task_metrics:
                 row = {
-                    "unique_id": step_result.unique_id,
                     "algo_name": step_result.algo_name,
                     "step": step_result.step,
                     "split": step_result.split,
@@ -378,7 +376,7 @@ if __name__ == "__main__":
 
     for dir in dirs:
         dir_path = mega_dir_path + dir
-        ctx = ExptRunContext.build(
+        ctx = build_run_contexts(
             expt_dir=dir_path,
             dataset_configuration=dataset_config,
         )

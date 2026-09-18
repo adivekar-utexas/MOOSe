@@ -101,7 +101,7 @@ Additional GPO features:
   - Cost budgets and rate limits per time window
   - `AlgorithmRunner` (concurry Worker) for Ray cluster deployment
   - `resume_failed_runs()` checkpoint recovery
-- **`ExptRunContext` / `SingleRunContext`**: structured experiment directory management
+- **`SingleRunContext` + per-algorithm subclasses** (`GPOSingleRunContext`, `OPROSingleRunContext`, `TextGradSingleRunContext`, `EmoPromptSingleRunContext`) and `build_run_contexts()`: structured experiment directory management
 
 ### 2.6 Publication-Quality Plotting Scripts (in `tests/`)
 
@@ -160,11 +160,11 @@ src/prompt_moo/
 ├── metrics.py               # 12 metrics with Registry
 ├── analysis.py              # LinePlot, HeatmapPlot, ExptEvaluator
 ├── observability.py         # Per-step parquet logging
-├── context_manager.py       # SingleRunContext, ExptRunContext
+├── context_manager.py       # SingleRunContext + per-algo subclasses, build_run_contexts()
 ├── llm_utils.py             # LLM utility functions
 ├── exceptions.py            # Custom exceptions
 └── algorithm/
-    ├── __init__.py           # Exports: OPRO, GPO, TextGrad, PE2
+    ├── __init__.py           # Exports: OPRO, GPO, TextGrad, PE2 + per-algo run contexts
     ├── opro.py               # OPRO algorithm + components
     ├── gpo.py                # GPO algorithm + components
     ├── textgrad.py           # TextGrad algorithm + components
@@ -465,7 +465,7 @@ The heavy lifting is already done — you're **wrapping**, not rebuilding:
 | **Pareto/hypervolume** | `tests/plot_textgrad_mode_metrics.py` | `moocore.filter_dominated`, `moocore.hypervolume` |
 | **12 metrics** | `metrics.py` | Direction-aware, normalized scores |
 | **Observability** | `observability.py` | Per-step parquet logging |
-| **Experiment infra** | `runner.py`, `ExptRunContext` | Ray deployment, checkpoint recovery |
+| **Experiment infra** | `runner.py`, `context_manager.py` (`build_run_contexts`) | Ray deployment, checkpoint recovery |
 | **Sentence-transformers** | GPO algorithm | Embedding-based retrieval for observations |
 | **Config system** | `config.py` | `temp_config` context manager |
 

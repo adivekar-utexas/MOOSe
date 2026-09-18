@@ -23,10 +23,14 @@ from .algorithm import (
     CopleGradientComputer,
     CopleInfluentialTokens,
     CopleOptimizer,
+    EmoPromptSingleRunContext,
     GPO,
+    GPOSingleRunContext,
     OPRO,
+    OPROSingleRunContext,
     PE2,
     TextGrad,
+    TextGradSingleRunContext,
 )
 
 # Configuration
@@ -39,6 +43,7 @@ from .algo_builder import AlgorithmBuilder
 LLMBuilder = AlgorithmBuilder
 
 # Supporting modules
+from .context_manager import SingleRunContext, build_run_contexts
 from .data_input import Dataset
 
 # Data structures
@@ -47,7 +52,6 @@ from .data_structures import (
     Batch,
     CombinedFeedback,
     DatasetSample,
-    ExptMetricReport,
     NumericFeedback,
     OptimizerResult,
     PredictionResult,
@@ -130,6 +134,13 @@ __all__ = [
     "PromptTrajectory",
     "TrajectoryElement",
     "TaskOutputSpec",
+    # Run contexts
+    "SingleRunContext",
+    "GPOSingleRunContext",
+    "OPROSingleRunContext",
+    "TextGradSingleRunContext",
+    "EmoPromptSingleRunContext",
+    "build_run_contexts",
 ]
 
 # Resolve deferred forward references now that all types are defined.
