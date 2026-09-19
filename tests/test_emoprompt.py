@@ -309,6 +309,72 @@ class TestParetoFrontSnapshot:
         assert df["crowding_distance"].notna().all()
         assert (df["crowding_distance"] > 0).all()
 
+    def test_snapshot_deduplicates_surviving_children(self, tmp_path):
+        """A child that survived truncation appears once, as a population
+        row — no member id clash, and survived=True counts == population."""
+        from prompt_moo.algorithm.emoprompt import EmoPromptState
+
+        algo = _make_algo()
+        population = self._triangle_population()  # (1,0), (.5,.5), (0,1)
+        template = population[0].prompt_template
+
+        # Child 10 is strong enough to survive truncation.
+        child = EmoPromptPopulationMember(
+            member_id=10,
+            prompt_template=template,
+            performance_list=[
+                Accuracy(value=0.95),
+                Accuracy(value=0.95),
+            ],
+            metadata={"source": "child", "child_index": 1},
+        )
+        algo._last_children[:] = [child]
+        # Post-selection population: child 10 admitted, member 1 dropped.
+        algo.population[:] = [population[0], population[2], child]
+        algo._state = EmoPromptState(pop_size=3)
+
+        output_dir = str(tmp_path / "run")
+        os.makedirs(output_dir, exist_ok=True)
+        observer = ObservabilityManager(output_dir=output_dir)
+
+        path = algo._record_pareto_front_snapshot(observer=observer, step=1)
+        df = pd.read_parquet(path)
+
+        # One row per unique member: 3 population rows, no duplicate
+        # child row for the surviving child.
+        assert len(df) == 3
+        assert list(df["member_id"]) == [0, 2, 10]
+        assert list(df["source"]) == ["population"] * 3
+        # Exactly the population rows survive — never more.
+        assert list(df["survived"]) == [True, True, True]
+        assert int(df["survived"].sum()) == len(algo.population)
+
+    def test_non_dominated_fronts_eliminate_and_rerank(self):
+        """Rank-0 is found by N² comparison; leftovers are re-compared
+        for rank 1, and so on."""
+        from prompt_moo.algorithm.emoprompt import _non_dominated_fronts
+
+        import numpy as np
+
+        X = np.array(
+            [
+                [1.0, 0.0],  # 0: rank 0
+                [0.5, 0.5],  # 1: dominated by 3 -> rank 1
+                [0.0, 1.0],  # 2: rank 0
+                [0.9, 0.9],  # 3: rank 0
+                [0.1, 0.1],  # 4: rank 2
+            ]
+        )
+        fronts = _non_dominated_fronts(X)
+        ranks = {
+            row: rank for rank, front in enumerate(fronts) for row in front
+        }
+        assert ranks[0] == 0
+        assert ranks[2] == 0
+        assert ranks[3] == 0
+        assert ranks[1] == 1
+        assert ranks[4] == 2
+
     def test_snapshot_train_records_join_predictions_and_ground_truths(
         self, tmp_path,
     ):

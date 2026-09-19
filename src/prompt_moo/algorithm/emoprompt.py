@@ -39,7 +39,17 @@ import time
 import traceback
 import warnings
 from datetime import datetime
-from typing import Any, ClassVar, Dict, List, Literal, Optional, Tuple, TypedDict
+from typing import (
+    Any,
+    ClassVar,
+    Dict,
+    List,
+    Literal,
+    Optional,
+    Set,
+    Tuple,
+    TypedDict,
+)
 
 import numpy as np
 import pandas as pd
@@ -378,38 +388,37 @@ def _dominates(a: np.ndarray, b: np.ndarray) -> bool:
 
 
 def _non_dominated_fronts(X: np.ndarray) -> List[List[int]]:
-    """Fast non-dominated sort of *X* (rows, all objectives maximized).
+    """Non-dominated sort of *X* (rows, all objectives maximized).
+
+    Rank-by-rank elimination: a full N² comparison checks every prompt
+    against every other prompt in the pool; a prompt is non-dominated
+    when no other prompt dominates it (i.e. no other prompt is at least
+    as good on every metric and strictly better on at least one).  The
+    non-dominated prompts form the rank-0 Pareto front.  They are then
+    eliminated from the pool and the N² comparison repeats on the
+    leftovers for rank 1, and so on until the pool is empty.
 
     Returns:
         List of fronts; each front is a list of row indices, ordered from
         the Pareto front (rank 0) down to the most-dominated members.
     """
-    n: int = X.shape[0]
-    dominated_by_count: List[int] = [0] * n
-    dominates: List[List[int]] = [[] for _ in range(n)]
-    first_front: List[int] = []
-    for i in range(n):
-        for j in range(n):
-            if i == j:
-                continue
-            if _dominates(X[i], X[j]):
-                dominates[i].append(j)
-            elif _dominates(X[j], X[i]):
-                dominated_by_count[i] += 1
-        if dominated_by_count[i] == 0:
-            first_front.append(i)
-
+    remaining: List[int] = list(range(X.shape[0]))
     fronts: List[List[int]] = []
-    current: List[int] = first_front
-    while current:
-        fronts.append(current)
-        next_front: List[int] = []
-        for i in current:
-            for j in dominates[i]:
-                dominated_by_count[j] -= 1
-                if dominated_by_count[j] == 0:
-                    next_front.append(j)
-        current = next_front
+    while remaining:
+        front: List[int] = []
+        leftovers: List[int] = []
+        for i in remaining:
+            dominated: bool = any(
+                _dominates(X[j], X[i])
+                for j in remaining
+                if j != i
+            )
+            if dominated:
+                leftovers.append(i)
+            else:
+                front.append(i)
+        fronts.append(front)
+        remaining = leftovers
     return fronts
 
 
@@ -2021,9 +2030,10 @@ class EmoPrompt(PromptAlgorithm):
         A population-state snapshot is also written per step (plus once
         for the seeded baseline as step 0) as
         ``pareto_fronts/pareto_front_<step>.parquet`` — one row per
-        prompt evaluated at the step (the post-selection population
-        plus the generated children, i.e. population_size +
-        num_children rows), covering every front (rank 0, 1, ...).
+        unique prompt evaluated at the step (the post-selection
+        population plus the generated children that did not survive,
+        with no repeated member ids), covering every front
+        (rank 0, 1, ...).
         Each row carries the member's input-system (skeleton, input
         labels, output formats), its rendered instruction prompt,
         task-wise performance and average performance, plus
@@ -2648,15 +2658,16 @@ class EmoPrompt(PromptAlgorithm):
         prompt evaluated at the step.
 
         A snapshot of the NSGA-II population state: the post-selection
-        population plus the step's generated children — i.e.
-        population_size + num_children rows (step 0 = the seeded
-        population only, before the evolution loop).  Ranks and
-        crowding distances are recomputed over the pooled members with
-        the same front machinery as :meth:`EmoPromptState.advance`, so
-        every front is represented (rank 0 = Pareto front, rank 1,
-        ...), including children that did not survive truncation.
-        Surviving children appear once per role (population row and
-        child row), like the reference pool.  Each row holds:
+        population plus the step's generated children — one row per
+        **unique** member id (step 0 = the seeded population only,
+        before the evolution loop).  Ranks and crowding distances are
+        recomputed over the pooled members with the same front
+        machinery as :meth:`EmoPromptState.advance`, so every front is
+        represented (rank 0 = Pareto front, rank 1, ...), including
+        children that did not survive truncation.  A child that
+        survived truncation is already in the population, so it
+        appears exactly once, as a population row — member ids never
+        repeat within a snapshot.  Each row holds:
 
         - ``rank`` — non-dominated front index of the member;
         - ``member_id``, ``crowding_distance`` (within its front);
@@ -2702,9 +2713,16 @@ class EmoPrompt(PromptAlgorithm):
         children: List[EmoPromptPopulationMember] = list(
             self._last_children,
         )
-        pool: List[EmoPromptPopulationMember] = (
-            list(self.population) + children
-        )
+        # One row per unique member: a child that survived truncation
+        # is already in the post-selection population, so it must not
+        # be listed again as a child (its member id would clash with
+        # the population row, double-counting ``survived``).
+        pool: List[EmoPromptPopulationMember] = list(self.population)
+        pool_ids: Set[int] = {m.member_id for m in pool}
+        for child in children:
+            if child.member_id not in pool_ids:
+                pool.append(child)
+                pool_ids.add(child.member_id)
         ranks: List[int]
         crowding: List[Optional[float]]
         if self._state is not None and len(pool) > 0:
