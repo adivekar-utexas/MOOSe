@@ -463,3 +463,38 @@ class TestParetoFrontSnapshot:
             assert record["inputs"] is None
             assert record["prompt"] is None
             assert record["ground_truths"] is None
+
+    def test_load_child_data_reads_row_from_step_parquet(self, tmp_path):
+        """load_child_data(step, child_index) filters step_NNNN.parquet rows."""
+        from prompt_moo.algorithm.emoprompt import EmoPromptSingleRunContext
+
+        run_dir = tmp_path / "run"
+        os.makedirs(run_dir, exist_ok=True)
+        observer = ObservabilityManager(output_dir=str(run_dir))
+        observer.log_step_start(1)
+        observer.log_children_end(
+            step=1,
+            child_rows=[
+                {"child_index": 1, "decision": "mutate"},
+                {"child_index": 2, "decision": "combine"},
+            ],
+        )
+        observer.log_step_end(1, write_step_parquet=False)
+
+        ctx = EmoPromptSingleRunContext.of(
+            run_dir=str(run_dir),
+            dataset_config={},
+        )
+
+        df = ctx.load_child_data(step=1, child_index=2)
+        assert df is not None
+        assert len(df) == 1
+        assert df["child_index"].iloc[0] == 2
+        assert df["decision"].iloc[0] == "combine"
+
+        # Step exists but has no such child -> empty DataFrame.
+        missing = ctx.load_child_data(step=1, child_index=9)
+        assert missing is not None and len(missing) == 0
+
+        # Step file absent -> None (with a printed report).
+        assert ctx.load_child_data(step=2, child_index=1) is None

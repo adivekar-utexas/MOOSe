@@ -25,11 +25,12 @@ Module contents:
         advance) by EmoPrompt, which owns the loop length.
     EmoPromptOptimizer — LLM mutation/combination of a child spec.
     EmoPrompt — the algorithm class (custom NSGA-II train loop).  Its
-        observability ledger is written per generated child prompt as
-        ``run_logs/step_NNNN_child_I.parquet`` (I = 1-based generation
-        index), each file carrying the step-level page plus that
-        child's lineage: decision (mutate/combine), parent ids and
-        prompts, fitness, and survival after environmental selection.
+        observability ledger is written per step as
+        ``run_logs/step_NNNN.parquet`` holding one row per generated
+        child prompt (``child_index`` = 1-based generation index),
+        each row carrying the step-level page plus that child's
+        lineage: decision (mutate/combine), parent ids and prompts,
+        fitness, and survival after environmental selection.
 """
 
 import json
@@ -2018,10 +2019,10 @@ class EmoPrompt(PromptAlgorithm):
            population_size members via NSGA-II environmental
            selection (crowding-distance trimming).
 
-        After the selection, one
-        ``run_logs/step_NNNN_child_I.parquet`` ledger is written per
-        generated child prompt (``I`` = 1-based generation index); each
-        file holds the step-level page (batch, algorithm context,
+        After the selection, one ``run_logs/step_NNNN.parquet`` ledger
+        is written per step, holding one row per generated child
+        prompt (``child_index`` = 1-based generation index); each row
+        carries the step-level page (batch, algorithm context,
         post-selection algorithm state, evaluation when present) plus
         that child's lineage — decision (mutate/combine), parent ids
         and prompts, the generated prompt, its fitness, and whether it
@@ -2248,10 +2249,10 @@ class EmoPrompt(PromptAlgorithm):
                     dataset=dataset,
                 )
 
-                # ---- 5. Per-child ledger: one run_logs file per child ----
-                # Each generated prompt gets its own
-                # step_NNNN_child_I.parquet holding the shared step page
-                # plus that child's lineage (parents, decision, outcome).
+                # ---- 5. Step ledger: one run_logs file with one row
+                # per child ---- Each generated prompt gets one row of
+                # step_NNNN.parquet, carrying the shared step page plus
+                # that child's lineage (parents, decision, outcome).
                 self._record_child_ledgers(
                     observer=observer,
                     step=step,
@@ -2283,10 +2284,10 @@ class EmoPrompt(PromptAlgorithm):
                             f"{len(eval_results['prompt_predictions'])} predictions"
                         )
 
-                # No plain step_NNNN.parquet: the step page has already
-                # been written once per generated child (see
-                # _record_child_ledgers).  This call only appends the
-                # steps_summary.jsonl entry and clears the page.
+                # The step_NNNN.parquet (one row per child) has already
+                # been written by _record_child_ledgers.  This call only
+                # appends the steps_summary.jsonl entry and clears the
+                # page.
                 observer.log_step_end(step, write_step_parquet=False)
 
             observer.finalize()
@@ -2903,21 +2904,21 @@ class EmoPrompt(PromptAlgorithm):
         step: int,
         generated: List[Tuple[EmoPromptChildSpec, PromptTemplate]],
     ) -> None:
-        """Write one run_logs/step_NNNN_child_I.parquet per generated prompt.
+        """Write run_logs/step_NNNN.parquet: one row per generated prompt.
 
         Called once per step, after environmental selection (so the
         step page already holds batch, algorithm_context,
         algorithm_state, and — on eval steps — evaluation).  Each
-        generated child gets its own parquet file: the shared step
-        page plus that child's lineage — decision (mutate/combine),
-        parent ids and rendered parent prompts, the generated prompt,
-        its member id, fitness, and whether it survived into the next
-        population.
+        generated child becomes one row of the step's parquet file:
+        the shared step page plus that child's lineage — decision
+        (mutate/combine), parent ids and rendered parent prompts, the
+        generated prompt, its member id, fitness, and whether it
+        survived into the next population.
 
-        ``I`` in the filename (and the ``child_index`` column) is the
-        1-based index of the prompt among this step's successfully
-        generated children, matching the ``child_index`` metadata of
-        the corresponding population member.
+        ``child_index`` is the 1-based index of the prompt among this
+        step's successfully generated children, matching the
+        ``child_index`` metadata of the corresponding population
+        member.
 
         Args:
             observer: The run's ObservabilityManager.
@@ -2930,6 +2931,7 @@ class EmoPrompt(PromptAlgorithm):
             for m in self._last_children
         }
         survived_ids = {m.member_id for m in self.population}
+        child_rows: List[Dict[str, Any]] = []
         for child_i, (spec, child_prompt) in enumerate(generated, start=1):
             member: Optional[EmoPromptPopulationMember] = (
                 evaluated_by_index.get(child_i)
@@ -2944,32 +2946,31 @@ class EmoPrompt(PromptAlgorithm):
                     }
                     for met in member.performance_list
                 ]
-            child_data: Dict[str, Any] = {
-                "decision": spec["decision"],
-                "parent_ids": list(spec.get("parent_ids", [])),
-                "parent_prompts": [
-                    parent.render_instructions()
-                    for parent in spec["prompts"]
-                ],
-                "child_prompt": child_prompt.render_instructions(),
-                "member_id": (
-                    member.member_id if member is not None else None
-                ),
-                "evaluated": member is not None,
-                "fitness_score": (
-                    member.fitness_score if member is not None else None
-                ),
-                "performance": performance,
-                "survived": bool(
-                    member is not None
-                    and member.member_id in survived_ids
-                ),
-            }
-            observer.log_child_end(
-                step=step,
-                child_index=child_i,
-                child_data=child_data,
+            child_rows.append(
+                {
+                    "child_index": child_i,
+                    "decision": spec["decision"],
+                    "parent_ids": list(spec.get("parent_ids", [])),
+                    "parent_prompts": [
+                        parent.render_instructions()
+                        for parent in spec["prompts"]
+                    ],
+                    "child_prompt": child_prompt.render_instructions(),
+                    "member_id": (
+                        member.member_id if member is not None else None
+                    ),
+                    "evaluated": member is not None,
+                    "fitness_score": (
+                        member.fitness_score if member is not None else None
+                    ),
+                    "performance": performance,
+                    "survived": bool(
+                        member is not None
+                        and member.member_id in survived_ids
+                    ),
+                }
             )
+        observer.log_children_end(step=step, child_rows=child_rows)
 
     def _aggregate_task_values(
         self,
@@ -3155,18 +3156,6 @@ class EmoPromptSingleRunContext(SingleRunContext):
     # ---------------------------------------------------------
     # EmoPrompt-specific artifact loading
     # ---------------------------------------------------------
-    def child_log_path(self, step: int, child_index: int) -> str:
-        """Absolute path of ``run_logs/step_NNNN_child_I.parquet``.
-
-        ``child_index`` is the 1-based index of the generated child
-        prompt (the ``I`` in the filename, matching the ``child_index``
-        column written into the ledger).
-        """
-        return os.path.join(
-            self.logs_path,
-            f"step_{step:04d}_child_{child_index}.parquet",
-        )
-
     def pareto_front_path(self, step: int) -> str:
         """Absolute path of ``pareto_fronts/pareto_front_<step>.parquet``."""
         return os.path.join(self.pareto_fronts_dir, f"pareto_front_{step}.parquet")
@@ -3188,20 +3177,25 @@ class EmoPromptSingleRunContext(SingleRunContext):
         step: int,
         child_index: int,
     ) -> Optional[pd.DataFrame]:
-        """Load one generated child's ledger from
-        ``run_logs/step_NNNN_child_I.parquet``.
+        """Load one generated child's row from ``run_logs/step_NNNN.parquet``.
+
+        The step parquet holds one row per generated child; the
+        returned DataFrame is the subset of rows whose ``child_index``
+        column equals *child_index* (1-based generation index).
 
         Args:
             step: Optimization step number.
             child_index: 1-based index of the generated child prompt.
 
         Returns:
-            The child's single-row ledger, or ``None`` (with a printed
-            message) when the file does not exist.
+            The child's row as a single-row DataFrame (empty when the
+            step file exists but has no such child), or ``None`` (with
+            a printed message) when the step file does not exist.
         """
-        return self._load_parquet_or_report(
-            self.child_log_path(step, child_index)
-        )
+        step_df: Optional[pd.DataFrame] = self.load_step_data(step)
+        if step_df is None:
+            return None
+        return step_df[step_df["child_index"] == child_index]
 
     def load_pareto_front_data(self, step: int) -> Optional[pd.DataFrame]:
         """Load the ``pareto_fronts/pareto_front_<step>.parquet`` snapshot.

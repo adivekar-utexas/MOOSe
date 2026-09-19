@@ -156,8 +156,9 @@ class SingleRunContext(Typed, Registry):
         zero-padded to 4 digits).
 
         Written by GPO, OPRO and TextGrad (one row per optimization
-        step).  EmoPrompt instead writes one ``step_NNNN_child_I.parquet``
-        per generated child; see :meth:`EmoPromptSingleRunContext.child_log_path`.
+        step).  EmoPrompt writes the same file with one row per
+        generated child; see
+        :meth:`EmoPromptSingleRunContext.load_child_data`.
         """
         return os.path.join(self.logs_path, f"step_{step:04d}.parquet")
 

@@ -12,11 +12,10 @@ algorithms, trajectories, prompts, or tasks. It provides three primitives:
 2. ``log_step_end(step)`` — Flush the current page to a Parquet file and
    start a new blank page.
 
-3. ``log_child_end(step, child_index, child_data)`` — Flush the current
-   page plus child-specific key-values to
-   ``run_logs/step_NNNN_child_I.parquet`` (used by EmoPrompt, where each
-   step generates several child prompts and each child gets its own
-   ledger file with parent tracking).
+3. ``log_children_end(step, child_rows)`` — Flush the current page
+   plus per-child key-values to ``run_logs/step_NNNN.parquet`` as one
+   row per child (used by EmoPrompt, where each step generates several
+   child prompts with parent tracking).
 
 4. ``write_file(relative_path, content)`` — Write arbitrary text to a file
    under the output directory.
@@ -38,14 +37,13 @@ File layout per run::
             step_0002.parquet
             ...
 
-    For EmoPrompt, run_logs/ instead holds one parquet per generated
-    child prompt (the step-level page is duplicated in every child file,
-    so each file is self-contained)::
+    For EmoPrompt, the step parquet holds one row per generated child
+    prompt (the step-level page is duplicated in every child row, so
+    each row is self-contained)::
 
         run_logs/
-            step_0001_child_1.parquet   — Step 1, 1st generated prompt
-            step_0001_child_2.parquet   — Step 1, 2nd generated prompt
-            step_0002_child_1.parquet   — Step 2, 1st generated prompt
+            step_0001.parquet     — Step 1, one row per generated prompt
+            step_0002.parquet     — Step 2, one row per generated prompt
             ...
         eval_step_0.parquet       — baseline (initial prompt, before optimization)
         eval_step_1.parquet       — after Step 1
@@ -223,10 +221,11 @@ class ObservabilityManager(Typed):
         ) -> Tuple[int, Optional[int], str]:
             """Extract (step, child_index_or_None, fpath) from a filename.
 
-            Accepts both ``step_NNNN.parquet`` (plain per-step ledger)
-            and ``step_NNNN_child_I.parquet`` (EmoPrompt per-child
-            ledger).  For child files the returned child index is 1-based
-            as written by :meth:`log_child_end`.
+            Accepts both ``step_NNNN.parquet`` (plain per-step ledger;
+            for EmoPrompt it holds one row per generated child) and the
+            legacy ``step_NNNN_child_I.parquet`` naming written by runs
+            before child rows were consolidated into the step file.
+            For child files the returned child index is 1-based.
             """
             basename = os.path.basename(fpath)
             stem = (
@@ -385,11 +384,11 @@ class ObservabilityManager(Typed):
         Each step is written as ``run_logs/step_NNNN.parquet``.
         No previous files are read — O(1) per step.
 
-        Algorithms that write one parquet per generated child instead
-        (EmoPrompt, via :meth:`log_child_end`) pass
-        ``write_step_parquet=False`` to skip the per-step file while
-        still appending the steps_summary.jsonl entry and clearing the
-        page.
+        Algorithms whose step parquet is written with one row per
+        generated child instead (EmoPrompt, via
+        :meth:`log_children_end`) pass ``write_step_parquet=False`` to
+        skip the per-step file while still appending the
+        steps_summary.jsonl entry and clearing the page.
 
         Args:
             step: Step number.
@@ -425,60 +424,65 @@ class ObservabilityManager(Typed):
         self._current_step_data = {}
 
     @validate
-    def log_child_end(
+    def log_children_end(
         self,
         *,
         step: int,
-        child_index: int,
-        child_data: Dict[str, Any],
-    ) -> str:
-        """Write one child's ledger row as
-        ``run_logs/step_NNNN_child_I.parquet``.
+        child_rows: List[Dict[str, Any]],
+    ) -> Optional[str]:
+        """Write ``run_logs/step_NNNN.parquet``: one row per child.
 
         Used by EmoPrompt: each optimization step generates several
-        child prompts and each generated child gets its own parquet
-        file.  The written row is the current step page — ``batch``,
-        ``algorithm_context``, ``algorithm_state``, ``evaluation``,
-        i.e. everything shared by all children of the step — merged
-        with the child-specific key-values in *child_data* (decision,
-        parent ids/prompts, the generated prompt, fitness, ...), plus
-        a ``child_index`` column equal to *child_index*.
+        child prompts and they are all stored as rows of the step's
+        single parquet file.  Every row is the current step page —
+        ``batch``, ``algorithm_context``, ``algorithm_state``,
+        ``evaluation``, i.e. everything shared by all children of the
+        step — merged with the child-specific key-values of that child
+        (decision, parent ids/prompts, the generated prompt, fitness,
+        ...), plus a ``child_index`` column.
 
-        The current page is NOT cleared and no steps_summary.jsonl
-        entry is appended; callers finalize the step afterwards with
+        When *child_rows* is empty (no child was generated this step),
+        no parquet is written and ``None`` is returned.  The current
+        page is NOT cleared and no steps_summary.jsonl entry is
+        appended; callers finalize the step afterwards with
         ``log_step_end(step, write_step_parquet=False)``.
 
         Args:
             step: Step number.
-            child_index: 1-based index of the generated child prompt
-                (``I`` in the filename).
-            child_data: Child-specific key-value dict merged into the
-                row.  Values are serialized exactly like
-                :meth:`record` values.
+            child_rows: One dict per generated child, in generation
+                order.  A "child_index" key in a row takes precedence;
+                otherwise rows are numbered 1-based by position.
 
         Returns:
-            Absolute path of the written parquet file.
+            Absolute path of the written parquet file, or ``None`` when
+            *child_rows* is empty.
         """
-        page: Dict[str, Any] = dict(self._current_step_data)
-        # The child index is always written as its own column (the
-        # ``I`` in the filename), regardless of what the caller puts
-        # in child_data, so every child file is self-describing.
-        page["child_index"] = child_index
-        for key, value in child_data.items():
-            page[key] = _serialize_value(value)
-        serialized_row = self._serialize_step(page)
-        child_df = pd.DataFrame([serialized_row])
-        child_path = os.path.join(
+        if len(child_rows) == 0:
+            return None
+        serialized_rows: List[Dict[str, Any]] = []
+        for position, child_data in enumerate(child_rows, start=1):
+            page: Dict[str, Any] = dict(self._current_step_data)
+            # The child index is always written as its own column,
+            # regardless of what the caller puts in child_data, so
+            # every row of the step file is self-describing.
+            page["child_index"] = child_data.get("child_index", position)
+            for key, value in child_data.items():
+                if key == "child_index":
+                    continue
+                page[key] = _serialize_value(value)
+            serialized_rows.append(self._serialize_step(page))
+        step_df = pd.DataFrame(serialized_rows)
+        step_parquet_path = os.path.join(
             self.run_logs_dir,
-            f"step_{step:04d}_child_{child_index}.parquet",
+            f"step_{step:04d}.parquet",
         )
-        child_df.to_parquet(child_path, engine="pyarrow")
+        step_df.to_parquet(step_parquet_path, engine="pyarrow")
         if self.verbosity >= 2:
             print(
-                f"[Observer] Wrote step {step} child {child_index} "
-                f"→ {child_path}"
+                f"[Observer] Wrote step {step} "
+                f"({len(serialized_rows)} children) → {step_parquet_path}"
             )
-        return child_path
+        return step_parquet_path
 
     # ------------------------------------------------------------------
     # Error logging
@@ -654,7 +658,7 @@ class ObservabilityManager(Typed):
                 "- `pareto_fronts/pareto_front_N.parquet` — population-state snapshot for step N (N=0 is the seeded baseline): one row per unique prompt evaluated at the step — the post-selection population plus the generated children that did not survive (no repeated `member_id`s) — with `rank` (non-dominated front index, 0 = Pareto front), `member_id`, `crowding_distance`, `source` (population/child), `survived`, `system` (the prompt's input-system: skeleton, input column labels, output formats/mappings), `prompt` (rendered instructions), `instructions`, `train_records` (one entry per training sample: sample_id, inputs, full prompt with sample, train-set prediction, ground truths), `performance` (per-task metric/value), `avg_performance` (mean across tasks), and `metadata`."
             )
             dir_structure.append(
-                "- `run_logs/step_N_child_I.parquet` — per-child optimizer state for EmoPrompt: step N, child I (1-based index of the generated prompt). Columns `child_index`, `decision` (mutate/combine), `parent_ids`, `parent_prompts`, `child_prompt`, `member_id`, `evaluated`, `fitness_score`, `performance`, and `survived` track each generated prompt's lineage and outcome; the remaining columns (batch, algorithm_context, algorithm_state, evaluation) duplicate the step-level page."
+                "- `run_logs/step_N.parquet` — per-step optimizer state for EmoPrompt: one row per generated child (I = 1-based generation index). Columns `child_index`, `decision` (mutate/combine), `parent_ids`, `parent_prompts`, `child_prompt`, `member_id`, `evaluated`, `fitness_score`, `performance`, and `survived` track each generated prompt's lineage and outcome; the remaining columns (batch, algorithm_context, algorithm_state, evaluation) duplicate the step-level page."
             )
 
         # prompts/ logging is deprecated; mention that explicitly rather than
@@ -698,7 +702,7 @@ class ObservabilityManager(Typed):
                 "- For EmoPrompt runs, `pareto_fronts/pareto_front_N.parquet` snapshots the NSGA-II population state at step N (step 0 = seeded baseline) with one row per evaluated prompt — post-selection population plus generated children; `rank` gives each member's non-dominated front (0 = Pareto front) and `member_id` (a run-unique monotonic id, never recycled across steps) links each row to the members tracked in the child ledgers. The `train_records` column is self-contained: per training sample it holds the full LLM prompt (instruction + sample), the member's train-set prediction, and the ground truth."
             )
             artifact_relationships.append(
-                "- For EmoPrompt runs, optimizer state is written per generated child as `run_logs/step_N_child_I.parquet` (no plain `run_logs/step_N.parquet` file exists); `child_index` (I in the filename) is the 1-based index of the generated prompt, `decision` records whether it was produced by mutation (single `parent_ids` entry) or combination (two entries), and `survived` records whether the evaluated child was kept by NSGA-II environmental selection."
+                "- For EmoPrompt runs, the step ledger `run_logs/step_N.parquet` holds one row per generated child; `child_index` (1-based) identifies the generated prompt within the step, `decision` records whether it was produced by mutation (single `parent_ids` entry) or combination (two entries), and `survived` records whether the evaluated child was kept by NSGA-II environmental selection."
             )
 
         artifact_relationships.extend([
