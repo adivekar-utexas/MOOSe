@@ -266,79 +266,95 @@ def extract_front_sizes(run_dir: str) -> Dict[int, int]:
     return front_sizes
 
 
-def _normalized_objective_value(metric_name: str, value: float) -> float:
-    """Map a raw metric value into maximized objective space (higher=better)."""
-    try:
-        from prompt_moo.metrics import Metric
-
-        mcls = Metric.get_subclass(metric_name)
-        if getattr(mcls, "optimization_direction", "maximize") == "minimize":
-            return -float(value)
-        return float(value)
-    except Exception:
-        return float(value)
-
-
-def _snapshot_objective_matrix(
-    run_dir: str,
-    step: int,
-    task_names: List[str],
-) -> "np.ndarray":
-    """Load the post-selection population's objective matrix for one step.
-
-    Reads ``pareto_fronts/pareto_front_<step>.parquet`` and keeps only the
-    ``survived`` rows (the post-selection population). Each member's
-    ``performance`` entry (``{task: {metric, value}}``) is mapped to
-    maximized objective space via :func:`_normalized_objective_value`,
-    column-ordered by ``task_names``. Members missing any task are skipped
-    (mirrors ``_objective_matrix`` skipping metric-less members).
-    """
-    import json
-
-    path: str = os.path.join(run_dir, "pareto_fronts", f"pareto_front_{step}.parquet")
-    if not os.path.exists(path):
-        return np.zeros((0, len(task_names)))
-    df: pd.DataFrame = pd.read_parquet(path)
-    if len(df) == 0:
-        return np.zeros((0, len(task_names)))
-    if "survived" in df.columns:
+def _as_plain_dict(value: Any) -> Any:
+    """Normalize parquet struct/dict cells back to plain Python dicts."""
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str):
         try:
-            pop_df: pd.DataFrame = df[df["survived"] == True]  # noqa: E712
-            if len(pop_df) > 0:
-                df = pop_df
+            import json
+
+            return json.loads(value)
+        except Exception:
+            return value
+    try:
+        return dict(value)
+    except Exception:
+        return value
+
+
+def _member_task_pairs(
+    train_records: Any, task: str,
+) -> Tuple[List[Any], List[Any]]:
+    """Extract (y_true, y_pred) pairs for one task from train_records.
+
+    Each record holds ``ground_truths`` and ``prediction`` dicts plus the
+    train-set prediction for that sample. Pairs with missing gt/pred are
+    skipped; metric ``compute`` handles the rest (NaN filtering, etc.).
+    """
+    import math
+
+    if train_records is None:
+        return [], []
+    try:
+        recs = list(train_records)
+    except Exception:
+        return [], []
+    y_true: List[Any] = []
+    y_pred: List[Any] = []
+    for rec in recs:
+        if not isinstance(rec, dict):
+            rec = _as_plain_dict(rec)
+            if not isinstance(rec, dict):
+                continue
+        gt = _as_plain_dict(rec.get("ground_truths", None))
+        pr = _as_plain_dict(rec.get("prediction", None))
+        gt_val: Any = gt.get(task, None) if isinstance(gt, dict) else None
+        pr_val: Any = pr.get(task, None) if isinstance(pr, dict) else None
+        if gt_val is None or pr_val is None:
+            continue
+        try:
+            if isinstance(gt_val, float) and math.isnan(gt_val):
+                continue
+            if isinstance(pr_val, float) and math.isnan(pr_val):
+                continue
         except Exception:
             pass
+        y_true.append(gt_val)
+        y_pred.append(pr_val)
+    return y_true, y_pred
+
+
+def _metric_objective_matrix(
+    df: pd.DataFrame,
+    task_names: List[str],
+    metric_name: str,
+) -> "np.ndarray":
+    """Objective matrix for one metric: rows=members, cols=tasks.
+
+    Each cell is ``Metric.compute`` over that member's ``train_records``
+    pairs for that task (post-selection population only — caller filters
+    ``survived``). Non-finite values are mapped to 0.0 so HV clipping
+    treats them as worst-than-reference.
+    """
+    from prompt_moo.metrics import Metric
+
+    mcls = Metric.get_subclass(metric_name)
     rows: List[List[float]] = []
     for _, row in df.iterrows():
-        perf: Any = row["performance"] if "performance" in row else None
-        if isinstance(perf, str):
-            try:
-                perf = json.loads(perf)
-            except Exception:
-                continue
-        if not isinstance(perf, dict):
-            continue
+        recs: Any = row["train_records"] if "train_records" in row else []
         vals: List[float] = []
         complete: bool = True
         for task in task_names:
-            entry: Any = perf.get(task)
-            if entry is None:
-                complete = False
-                break
-            if isinstance(entry, dict):
-                mname: str = str(entry.get("metric", "accuracy"))
-                raw_val: Any = entry.get("value", None)
-            else:
-                mname = "accuracy"
-                raw_val = entry
-            if raw_val is None:
-                complete = False
-                break
+            yt, yp = _member_task_pairs(recs, task)
             try:
-                vals.append(_normalized_objective_value(mname, float(raw_val)))
+                v: float = float(mcls.compute(y_true=yt, y_pred=yp))
             except Exception:
                 complete = False
                 break
+            if not np.isfinite(v):
+                v = 0.0
+            vals.append(v)
         if complete and len(vals) == len(task_names):
             rows.append(vals)
     if len(rows) == 0:
@@ -350,52 +366,134 @@ def extract_hvi(
     run_dir: str,
     task_names: List[str],
     max_step: int,
-) -> Tuple[Dict[int, float], List[float]]:
-    """Hypervolume indicator per snapshot step over a shared reference point.
+) -> Tuple[Dict[str, Dict[int, float]], Dict[str, List[float]]]:
+    """Per-metric hypervolume indicator over snapshot steps.
 
-    The HVI is computed from the train-fitness objectives stored in the
-    ``pareto_fronts/pareto_front_<step>.parquet`` snapshots (post-selection
-    population only), using the same pymoo max-orientation convention as
-    ``EmoPromptState`` (``HV(-ref).do(minimum(-X, -ref))``). The reference
-    point is the pooled nadir across all available snapshot steps minus a
-    small margin, shared by every step so start-vs-end values are directly
-    comparable (a per-step nadir would move the reference and make the
-    delta meaningless).
+    For every name in ``METRIC_NAMES`` the objective matrix is rebuilt
+    from the ``pareto_fronts/pareto_front_<step>.parquet`` snapshots
+    (post-selection ``survived`` rows only): each cell is that metric
+    computed over the member's ``train_records`` pairs for that task.
+    Objectives are columns ordered by ``task_names``, rows are members.
+
+    Reference points (shared across steps, so start-vs-end is comparable):
+
+    * higher=better (Accuracy, OffByOne/Two/Three, Spearman, KendallTau):
+      ``ref = [0.0, 0.0, ...]`` per your spec, with the same pymoo
+      max-orientation convention as ``EmoPromptState``
+      (``HV(-ref).do(minimum(-X, -ref))``).
+    * lower=better (MAE): ``ref = [worst, worst, ...]`` where worst is
+      the observed ground-truth range (max-min across snapshots,
+      fallback 4.0), minimized directly via ``HV(ref).do(minimum(X, ref))``
+      so a lower MAE gives a larger HVI.
 
     Returns:
-        (hvi_by_step, reference_point): HVI per step with a snapshot file
-        and non-empty population, plus the shared reference vector in
-        maximized objective space (empty list when no snapshots found).
+        (hvi_by_metric, ref_by_metric): ``hvi_by_metric[mname][step]``
+        plus the shared reference vector per metric (empty dicts when no
+        snapshots found).
     """
     try:
         from pymoo.indicators.hv import HV
     except Exception as e:
         print(f"  [HVI] skipped (pymoo HV unavailable: {e})")
-        return {}, []
+        return {}, {}
 
-    matrices: Dict[int, "np.ndarray"] = {}
+    try:
+        from prompt_moo.metrics import Metric
+    except Exception as e:
+        print(f"  [HVI] skipped (metrics unavailable: {e})")
+        return {}, {}
+
+    snapshots: Dict[int, pd.DataFrame] = {}
     for step in range(0, max_step + 1):
         path: str = os.path.join(
             run_dir, "pareto_fronts", f"pareto_front_{step}.parquet"
         )
         if not os.path.exists(path):
             continue
-        matrices[step] = _snapshot_objective_matrix(run_dir, step, task_names)
+        try:
+            df: pd.DataFrame = pd.read_parquet(path)
+        except Exception:
+            continue
+        if len(df) == 0:
+            continue
+        if "survived" in df.columns:
+            try:
+                pop_df: pd.DataFrame = df[df["survived"] == True]  # noqa: E712
+                if len(pop_df) > 0:
+                    df = pop_df
+            except Exception:
+                pass
+        snapshots[step] = df
+    if len(snapshots) == 0:
+        return {}, {}
 
-    non_empty: Dict[int, "np.ndarray"] = {
-        s: X for s, X in matrices.items() if X.shape[0] > 0
-    }
-    if len(non_empty) == 0:
-        return {}, []
+    # Worst-case ref for minimize metrics: observed GT range across all
+    # snapshots (BRIGHTER 0-3 -> 3.0, SummEval 1-5 -> 4.0).
+    gt_vals: List[float] = []
+    for df in snapshots.values():
+        for _, row in df.iterrows():
+            try:
+                recs = list(row["train_records"])
+            except Exception:
+                continue
+            for rec in recs:
+                if not isinstance(rec, dict):
+                    rec = _as_plain_dict(rec)
+                    if not isinstance(rec, dict):
+                        continue
+                gt = _as_plain_dict(rec.get("ground_truths", None))
+                if not isinstance(gt, dict):
+                    continue
+                for task in task_names:
+                    v = gt.get(task, None)
+                    if v is None:
+                        continue
+                    try:
+                        fv: float = float(v)
+                    except Exception:
+                        continue
+                    if np.isfinite(fv):
+                        gt_vals.append(fv)
+    if len(gt_vals) >= 2:
+        gt_range: float = float(max(gt_vals) - min(gt_vals))
+        if not np.isfinite(gt_range) or gt_range <= 0:
+            gt_range = 4.0
+    else:
+        gt_range = 4.0
 
-    pooled: "np.ndarray" = np.vstack(list(non_empty.values()))
-    ref: "np.ndarray" = pooled.min(axis=0) - 1e-6
-
-    hvi: Dict[int, float] = {}
-    for step, X in non_empty.items():
-        clipped: "np.ndarray" = np.minimum(-X, -ref)
-        hvi[step] = float(HV(ref_point=-ref).do(clipped))
-    return hvi, [float(v) for v in ref.tolist()]
+    hvi_by_metric: Dict[str, Dict[int, float]] = {}
+    ref_by_metric: Dict[str, List[float]] = {}
+    for mname in METRIC_NAMES:
+        try:
+            mcls = Metric.get_subclass(mname)
+        except Exception:
+            continue
+        direction: str = getattr(mcls, "optimization_direction", "maximize")
+        matrices: Dict[int, "np.ndarray"] = {
+            s: _metric_objective_matrix(df, task_names, mname)
+            for s, df in snapshots.items()
+        }
+        non_empty: Dict[int, "np.ndarray"] = {
+            s: X for s, X in matrices.items() if X.shape[0] > 0
+        }
+        if len(non_empty) == 0:
+            continue
+        n_tasks: int = len(task_names)
+        if direction == "minimize":
+            ref: "np.ndarray" = np.full(n_tasks, gt_range, dtype=float)
+            hvi: Dict[int, float] = {}
+            for s, X in non_empty.items():
+                clipped: "np.ndarray" = np.minimum(X, ref)
+                hvi[s] = float(HV(ref_point=ref).do(clipped))
+        else:
+            ref = np.zeros(n_tasks, dtype=float)
+            hvi = {}
+            for s, X in non_empty.items():
+                clipped = np.minimum(-X, -ref)
+                hvi[s] = float(HV(ref_point=-ref).do(clipped))
+        hvi_by_metric[mname] = hvi
+        ref_by_metric[mname] = [float(v) for v in ref.tolist()]
+    return hvi_by_metric, ref_by_metric
 
 
 JobSpec = Tuple[str, str, Optional[List[str]], List[str]]
@@ -480,7 +578,7 @@ def run_dataset(ds_config: Dict[str, Any]) -> None:
         out_dir, eval_tasks = output_dirs[job_name]
         metrics = extract_metrics(out_dir, eval_tasks, STEPS)
         front_sizes = extract_front_sizes(out_dir)
-        hvi_by_step, hvi_ref = extract_hvi(out_dir, eval_tasks, STEPS)
+        hvi_by_metric, ref_by_metric = extract_hvi(out_dir, eval_tasks, STEPS)
 
         if 0 not in metrics:
             print(f"\n{job_name}: No Step 0 data")
@@ -509,32 +607,34 @@ def run_dataset(ds_config: Dict[str, Any]) -> None:
                 f"members (per-member files in pareto_front_evals/)"
             )
 
-        if hvi_by_step and 0 in hvi_by_step:
-            last_hvi_step: int = max(hvi_by_step.keys())
-            h0: float = hvi_by_step[0]
-            h_last: float = hvi_by_step[last_hvi_step]
+        print(f"  {'HVI (train pop)':>20}: step 0 -> step {last_step} per metric")
+        if not hvi_by_metric:
+            print(f"  {'HVI':>20}: no pareto_front snapshots found")
+        for mn in METRIC_NAMES:
+            hvi_steps: Dict[int, float] = hvi_by_metric.get(mn, {})
+            if not hvi_steps:
+                print(f"  {'HVI-' + mn:>20}: no data")
+                continue
+            ref = ref_by_metric.get(mn, [])
+            ref_str: str = (
+                "[" + ", ".join(f"{v:.2f}" for v in ref) + "]" if ref else "n/a"
+            )
+            if 0 not in hvi_steps:
+                trace: str = ", ".join(
+                    f"{s}:{hvi_steps[s]:.4f}" for s in sorted(hvi_steps.keys())
+                )
+                print(f"  {'HVI-' + mn:>20}: (no step 0) {trace}  ref={ref_str}")
+                continue
+            last_hvi_step: int = max(hvi_steps.keys())
+            h0: float = hvi_steps[0]
+            h_last: float = hvi_steps[last_hvi_step]
             h_delta: float = h_last - h0
             h_pct: float = (h_delta / abs(h0) * 100) if h0 != 0 else 0.0
             print(
-                f"  {'HVI':>20}: {h0:.6f} -> {h_last:.6f}  "
-                f"({h_delta:+.6f}, {h_pct:+.1f}%)  [higher=better]  "
-                f"(steps 0 -> {last_hvi_step}, train-fitness objectives, "
-                f"shared ref)"
+                f"  {'HVI-' + mn:>20}: {h0:.6f} -> {h_last:.6f}  "
+                f"({h_delta:+.6f}, {h_pct:+.1f}%)  [HVI higher=better]  "
+                f"ref={ref_str}"
             )
-            if len(hvi_by_step) > 2 or last_hvi_step != last_step:
-                trace: str = ", ".join(
-                    f"{s}:{hvi_by_step[s]:.4f}"
-                    for s in sorted(hvi_by_step.keys())
-                )
-                print(f"  {'HVI trace':>20}: {trace}")
-        elif hvi_by_step:
-            trace: str = ", ".join(
-                f"{s}:{hvi_by_step[s]:.4f}"
-                for s in sorted(hvi_by_step.keys())
-            )
-            print(f"  {'HVI (no step 0)':>20}: {trace}")
-        else:
-            print(f"  {'HVI':>20}: no pareto_front snapshots found")
 
 
 def main() -> None:
