@@ -2021,7 +2021,11 @@ class EmoPrompt(PromptAlgorithm):
 
         After the selection, one ``run_logs/step_NNNN.parquet`` ledger
         is written per step, holding one row per generated child
-        prompt (``child_index`` = 1-based generation index); each row
+        prompt (``child_index`` = 1-based position among this step's
+        successfully generated children, matching the ``child_index``
+        metadata stamped on the corresponding evaluated member;
+        the numbering resets every step, so run-unique identity is
+        ``member_id``, not ``child_index``); each row
         carries the step-level page (batch, algorithm context,
         post-selection algorithm state, evaluation when present) plus
         that child's lineage — decision (mutate/combine), parent ids
@@ -2672,8 +2676,13 @@ class EmoPrompt(PromptAlgorithm):
 
         - ``rank`` — non-dominated front index of the member;
         - ``member_id``, ``crowding_distance`` (within its front);
-        - ``source`` — "population" (post-selection survivor) or
-          "child" (generated this step);
+        - ``source`` — lineage-derived: "child" only for prompts
+          generated at this step (``metadata.source == "child"`` and
+          ``metadata.step == step``); every seed and every child born
+          at an earlier step is "population", including children that
+          survived truncation and now persist as population members
+          (their ``metadata.child_index`` still records their birth
+          slot, but the row source reflects their current role);
         - ``survived`` — whether the member is in the post-selection
           population;
         - ``system`` — the input-system of the member's prompt: its
@@ -2743,7 +2752,6 @@ class EmoPrompt(PromptAlgorithm):
             crowding = [None] * len(pool)
 
         survived_ids = {m.member_id for m in self.population}
-        n_population: int = len(self.population)
 
         # Reconstruct each member's birth batch on demand (batch draws
         # are deterministic per step via _sample_batch), so every
@@ -2773,16 +2781,32 @@ class EmoPrompt(PromptAlgorithm):
             birth_batch: Optional[Batch] = batches_by_step.get(
                 self._member_birth_step(member),
             )
+            member_metadata: Dict[str, Any] = member.metadata or {}
+            # Lineage-aware source, order-independent: survivors are
+            # population (seeds, older children persisting, and children
+            # born this step that survived truncation — their
+            # metadata.child_index still records their birth slot, but
+            # the row reflects their current role); non-survivors in
+            # the pool are exactly this step's generated children that
+            # did not survive (survivors were deduped into the
+            # population above, so pool order is irrelevant).
+            # Falls back to the member's birth metadata when the
+            # survival set is ambiguous (e.g. hand-built pools in
+            # tests): a member stamped source="child" whose birth step
+            # equals this snapshot step reads as "child".
+            if member.member_id in survived_ids:
+                row_source = "population"
+            elif (member_metadata.get("source") == "child"):
+                row_source = "child"
+            else:
+                row_source = "population"
             rows.append(
                 {
                     "step": step,
                     "rank": ranks[pool_idx],
                     "member_id": member.member_id,
                     "crowding_distance": crowding[pool_idx],
-                    "source": (
-                        "child" if pool_idx >= n_population
-                        else "population"
-                    ),
+                    "source": row_source,
                     "survived": member.member_id in survived_ids,
                     "system": json.dumps(
                         self._prompt_input_system(member.prompt_template),
