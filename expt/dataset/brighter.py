@@ -1,7 +1,7 @@
 """BRIGHTER dataset definition and preparation."""
 
 import os
-from typing import ClassVar, List, Optional
+from typing import ClassVar, Dict, List, Optional
 
 from datasets import load_dataset
 
@@ -9,6 +9,101 @@ from prompt_moo.data_input import Dataset
 from prompt_moo.data_structures import Task
 from prompt_moo.task_output_spec import TaskOutputSpec
 
+# ---------------------------------------------------------------------------
+# Hardcoded seed prompt population for EmoPrompt/EvoPrompt.
+#
+# Each entry maps task name -> per-task instruction text.  These seeds are
+# only consumed by ``initialize_prompt_population`` when the dataset is
+# BRIGHTER and no explicit ``population`` is supplied.
+# ---------------------------------------------------------------------------
+_BRIGHTER_SEED_PROMPT: List[Dict[str, str]] = [
+    # 1. Default — matches `Task.task_instruction` exactly.
+    {
+        "anger": "Rate anger intensity from 0 (none) to 3 (most intense).",
+        "fear": "Rate fear intensity from 0 (none) to 3 (most intense).",
+        "joy": "Rate joy intensity from 0 (none) to 3 (most intense).",
+        "sadness": "Rate sadness intensity from 0 (none) to 3 (most intense).",
+        "surprise": "Rate surprise intensity from 0 (none) to 3 (most intense).",
+    },
+    # 2. Verbose / explicit — names the emotion dimension per task.
+    {
+        "anger": (
+            "Evaluate the anger expressed in the text. Assign an integer "
+            "from 0 to 3, where 0 is no anger and 3 is the most intense anger."
+        ),
+        "fear": (
+            "Evaluate the fear expressed in the text. Assign an integer "
+            "from 0 to 3, where 0 is no fear and 3 is the most intense fear."
+        ),
+        "joy": (
+            "Evaluate the joy expressed in the text. Assign an integer "
+            "from 0 to 3, where 0 is no joy and 3 is the most intense joy."
+        ),
+        "sadness": (
+            "Evaluate the sadness expressed in the text. Assign an integer "
+            "from 0 to 3, where 0 is no sadness and 3 is the most intense sadness."
+        ),
+        "surprise": (
+            "Evaluate the surprise expressed in the text. Assign an integer "
+            "from 0 to 3, where 0 is no surprise and 3 is the most intense surprise."
+        ),
+    },
+    # 3. Calibrated / severity-anchored — instructs the LLM to weigh
+    #    subtle cues vs. overt expressions.
+    {
+        "anger": (
+            "Rate the anger intensity in the text from 0 to 3. Consider both "
+            "subtle cues and overt expressions; a neutral text merits a 0."
+        ),
+        "fear": (
+            "Rate the fear intensity in the text from 0 to 3. Consider both "
+            "subtle cues and overt expressions; a neutral text merits a 0."
+        ),
+        "joy": (
+            "Rate the joy intensity in the text from 0 to 3. Consider both "
+            "subtle cues and overt expressions; a neutral text merits a 0."
+        ),
+        "sadness": (
+            "Rate the sadness intensity in the text from 0 to 3. Consider both "
+            "subtle cues and overt expressions; a neutral text merits a 0."
+        ),
+        "surprise": (
+            "Rate the surprise intensity in the text from 0 to 3. Consider both "
+            "subtle cues and overt expressions; a neutral text merits a 0."
+        ),
+    },
+    # 4. Short imperative — terse one-liner per task.
+    {
+        "anger": "Score anger intensity 0-3.",
+        "fear": "Score fear intensity 0-3.",
+        "joy": "Score joy intensity 0-3.",
+        "sadness": "Score sadness intensity 0-3.",
+        "surprise": "Score surprise intensity 0-3.",
+    },
+    # 5. Calibrator-first — explicitly asks for careful consideration.
+    {
+        "anger": (
+            "Carefully read the text and consider its anger intensity. "
+            "Output a single integer score between 0 and 3."
+        ),
+        "fear": (
+            "Carefully read the text and consider its fear intensity. "
+            "Output a single integer score between 0 and 3."
+        ),
+        "joy": (
+            "Carefully read the text and consider its joy intensity. "
+            "Output a single integer score between 0 and 3."
+        ),
+        "sadness": (
+            "Carefully read the text and consider its sadness intensity. "
+            "Output a single integer score between 0 and 3."
+        ),
+        "surprise": (
+            "Carefully read the text and consider its surprise intensity. "
+            "Output a single integer score between 0 and 3."
+        ),
+    },
+]
 
 class BRIGHTER(Dataset):
     dataset_name: ClassVar[str] = "BRIGHTER"

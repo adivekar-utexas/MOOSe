@@ -435,6 +435,10 @@ def _get_seed_population(
         from dataset.wildguard import _WILDGUARD_SEED_PROMPT
 
         return _WILDGUARD_SEED_PROMPT
+    if dataset_name == "BRIGHTER":
+        from dataset.brighter import _BRIGHTER_SEED_PROMPT
+
+        return _BRIGHTER_SEED_PROMPT
     raise NotImplementedError(
         f"No default seed prompts are defined for dataset {dataset_name!r}. "
         "Pass population explicitly."

@@ -3195,7 +3195,7 @@ class EmoPromptSingleRunContext(SingleRunContext):
         step_df: Optional[pd.DataFrame] = self.load_step_data(step)
         if step_df is None:
             return None
-        return step_df[step_df["child_index"] == child_index].reset_index(drop=True)
+        return step_df[step_df["child_index"] == child_index]
 
     def load_pareto_front_data(self, step: int) -> Optional[pd.DataFrame]:
         """Load the ``pareto_fronts/pareto_front_<step>.parquet`` snapshot.

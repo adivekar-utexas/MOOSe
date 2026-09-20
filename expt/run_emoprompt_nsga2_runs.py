@@ -1,17 +1,22 @@
-"""Run EmoPrompt (NSGA-II) experiments on the SummEval dataset.
+"""Run EmoPrompt (NSGA-II) experiments on SummEval and BRIGHTER datasets.
 
-This script is tailored to the SummEval multi-task evaluation dataset defined in
-expt/dataset/summeval.py.  It reuses the existing train/test parquet splits and
+This script supports the SummEval multi-task evaluation dataset defined in
+expt/dataset/summeval.py and the BRIGHTER emotion-intensity dataset defined in
+expt/dataset/brighter.py.  It reuses the existing train/test parquet splits and
 launches one EmoPrompt job per run with:
 
-  * ``population_size = 5`` — seeded with SummEval's default prompt
+  * ``population_size = 5`` — seeded with the dataset's default prompt
     population (the dataset's hardcoded 5 seed prompts via
     ``AlgorithmBuilder.initialize_prompt_population``);
   * ``num_candidates = 3`` — 3 children generated per evolution step;
   * ``batch_size = 32`` — fixed training batch used for fitness scoring;
   * ``eval_batch_size = 160`` — the pareto-front ensemble evaluation uses
     the first 160 samples of the deterministic full-test shuffle (set to
-    ``None`` to evaluate on the complete 480-sample test split instead).
+    ``None`` to evaluate on the complete test split instead:
+    480 samples for SummEval, 2767 for BRIGHTER).
+
+Use the ``DATASET`` toggle below to select which dataset to run:
+``"SummEval"``, ``"BRIGHTER"``, or ``"both"``.
 
 EmoPrompt never returns a single final prompt: at every ``eval_every`` step the
 rank-0 Pareto front is evaluated as an ensemble (``eval_step_N.parquet``, where
@@ -80,6 +85,7 @@ NUM_CANDIDATES: int = 3         # children generated per evolution step
 LLM_FAMILY: str = "DeepSeek"
 DATE_PREFIX: str = "14Sep2026"
 RUNS: List[int] = [1]
+DATASET: str = "BRIGHTER"
 
 # The SummEval tasks optimized in every job.
 SUMMEVAL_TASK_NAMES: List[str] = [
@@ -89,27 +95,48 @@ SUMMEVAL_TASK_NAMES: List[str] = [
     "consistency",
 ]
 
+# The BRIGHTER tasks optimized in every job (same configs as SummEval).
+BRIGHTER_TASK_NAMES: List[str] = [
+    "anger",
+    "fear",
+    "joy",
+    "sadness",
+    "surprise",
+]
+
 DATASET_CONFIGS: List[Dict[str, Any]] = [
     {
         "name": "SummEval",
         "dataset_class": "SummEval",
         "all_task_names": SUMMEVAL_TASK_NAMES,
     },
+    {
+        "name": "BRIGHTER",
+        "dataset_class": "BRIGHTER",
+        "all_task_names": BRIGHTER_TASK_NAMES,
+    },
 ]
 
 
 def run_single(
     job_name: str,
+    dataset_class_name: str,
     task_names_subset: Optional[List[str]],
 ) -> str:
     from prompt_moo.algo_builder import AlgorithmBuilder
     from prompt_moo.algorithm import EmoPrompt
     from prompt_moo.config import temp_config
-    from dataset import SummEval
 
-    dataset = SummEval(data_dir=DATA_DIR)
+    if dataset_class_name == "SummEval":
+        from dataset import SummEval as dataset_cls
+    elif dataset_class_name == "BRIGHTER":
+        from dataset import BRIGHTER as dataset_cls
+    else:
+        raise ValueError(f"Unknown dataset class: {dataset_class_name}")
 
-    print(f"[{job_name}] Preparing SummEval dataset parquet files...")
+    dataset = dataset_cls(data_dir=DATA_DIR)
+
+    print(f"[{job_name}] Preparing {dataset_class_name} dataset parquet files...")
     dataset.setup(base_dir=DATA_DIR)
 
     if task_names_subset is not None:
@@ -119,7 +146,7 @@ def run_single(
             found: List[str] = [t.task_name for t in tasks]
             raise ValueError(
                 f"Expected tasks {task_names_subset} but found {found} "
-                f"in SummEval.tasks"
+                f"in {dataset_class_name}.tasks"
             )
     else:
         tasks = dataset.tasks
@@ -134,8 +161,10 @@ def run_single(
     with temp_config(substep_delay=1.0, verbosity=1):
         builder = AlgorithmBuilder(llm_family=LLM_FAMILY, dataset=dataset)
         initial_prompt = builder.get_initial_prompt(tasks=tasks)
-        # SummEval's default prompt population (the dataset's hardcoded
-        # 5 seed prompts) seeds the NSGA-II population.
+        # Seed population comes from the dataset module itself
+        # (SummEval: dataset/summeval.py::_SUMMEVAL_SEED_PROMPT,
+        #  BRIGHTER: dataset/brighter.py::_BRIGHTER_SEED_PROMPT)
+        # via AlgorithmBuilder.initialize_prompt_population.
         seed_population = builder.initialize_prompt_population(
             n=POPULATION_SIZE,
             tasks=tasks,
@@ -156,7 +185,7 @@ def run_single(
                 batch_size=BATCH_SIZE,
                 eval_batch_size=EVAL_BATCH_SIZE,
                 eval_every=1,
-                dataset_name="SummEval",
+                dataset_name=dataset_class_name,
                 task_losses=builder.get_task_losses(tasks=tasks),
                 tasks=tasks,
                 name=f"emoprompt_nsga2_{job_name}",
@@ -237,11 +266,12 @@ def extract_front_sizes(run_dir: str) -> Dict[int, int]:
     return front_sizes
 
 
-JobSpec = Tuple[str, Optional[List[str]], List[str]]
+JobSpec = Tuple[str, str, Optional[List[str]], List[str]]
 
 
 def build_jobs(ds_config: Dict[str, Any]) -> List[JobSpec]:
     ds_name: str = ds_config["name"]
+    ds_class: str = ds_config["dataset_class"]
     all_tasks: List[str] = ds_config["all_task_names"]
 
     jobs: List[JobSpec] = []
@@ -251,7 +281,7 @@ def build_jobs(ds_config: Dict[str, Any]) -> List[JobSpec]:
             f"EmoPrompt-{ds_name}-{DATE_PREFIX}-pop{POPULATION_SIZE}"
             f"-cand{NUM_CANDIDATES}-run_{run_n}"
         )
-        jobs.append((job_name, None, all_tasks))
+        jobs.append((job_name, ds_class, None, all_tasks))
 
     return jobs
 
@@ -269,7 +299,7 @@ def run_dataset(ds_config: Dict[str, Any]) -> None:
     )
     print(f"{'=' * 90}")
 
-    for job_name, subset, _ in jobs:
+    for job_name, _, subset, _ in jobs:
         task_tag: str = f"  tasks={subset}" if subset is not None else ""
         print(f"  {job_name}{task_tag}")
 
@@ -281,8 +311,8 @@ def run_dataset(ds_config: Dict[str, Any]) -> None:
 
     with ProcessPoolExecutor(max_workers=max_workers) as executor:
         futures = {
-            executor.submit(run_single, job_name, subset): (job_name, eval_tasks)
-            for job_name, subset, eval_tasks in jobs
+            executor.submit(run_single, job_name, ds_class, subset): (job_name, eval_tasks)
+            for job_name, ds_class, subset, eval_tasks in jobs
         }
 
         errors: Dict[str, BaseException] = {}
@@ -303,7 +333,7 @@ def run_dataset(ds_config: Dict[str, Any]) -> None:
     print(f"DELTA Step 0 -> Step {STEPS}: {ds_name}")
     print(f"{'=' * 150}")
 
-    for job_name, _, _ in jobs:
+    for job_name, _, _, _ in jobs:
         if job_name in errors:
             import traceback
 
@@ -350,11 +380,27 @@ def run_dataset(ds_config: Dict[str, Any]) -> None:
 def main() -> None:
     total_start: float = time.time()
 
-    for ds_config in DATASET_CONFIGS:
+    selected = DATASET.strip().lower()
+    if selected in {"both", "all"}:
+        active_configs = DATASET_CONFIGS
+    else:
+        active_configs = [
+            cfg
+            for cfg in DATASET_CONFIGS
+            if cfg["name"].lower() == selected
+            or cfg["dataset_class"].lower() == selected
+        ]
+        if not active_configs:
+            valid = [cfg["name"] for cfg in DATASET_CONFIGS] + ["both"]
+            raise ValueError(f"Unknown DATASET={DATASET!r}. Valid options: {valid}")
+
+    print(f"DATASET selector: {DATASET!r} -> {[c['name'] for c in active_configs]}")
+    for ds_config in active_configs:
         run_dataset(ds_config)
 
     total_elapsed: float = time.time() - total_start
-    print(f"\n\nTotal time for SummEval EmoPrompt experiments: {total_elapsed / 60:.1f} minutes")
+    ds_label = "+".join(c["name"] for c in active_configs)
+    print(f"\n\nTotal time for {ds_label} EmoPrompt experiments: {total_elapsed / 60:.1f} minutes")
 
 
 if __name__ == "__main__":
