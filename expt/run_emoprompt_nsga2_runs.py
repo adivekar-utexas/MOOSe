@@ -77,7 +77,7 @@ METRIC_NAMES: List[str] = [
 # ---------------------------------------------------------------------------
 # Experiment configuration
 # ---------------------------------------------------------------------------
-STEPS: int = 8
+STEPS: int = 4
 BATCH_SIZE: int = 32            # training batch used for NSGA-II fitness
 EVAL_BATCH_SIZE: Optional[int] = 160  # test samples per ensemble evaluation
 POPULATION_SIZE: int = 5        # NSGA-II population size
