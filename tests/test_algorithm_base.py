@@ -11,12 +11,17 @@ OPRO-specific tests despite testing base-class and cross-algorithm behavior.
 
 import pytest
 
-from typing import Any
+import pandas as pd
+
+from typing import Any, ClassVar, Dict, List
 
 from prompt_moo.algorithm import GPO, OPRO, TextGrad
 from prompt_moo.prompt_algorithm import PromptAlgorithm
+from prompt_moo.data_input import Dataset
 from prompt_moo.data_structures import NumericFeedback, Task
 from prompt_moo.metrics import Metric
+from prompt_moo.prompt_template import PromptTemplate
+from prompt_moo.task_output_spec import TaskOutputSpec
 
 
 TASKS = [
@@ -162,3 +167,159 @@ class TestMultiCandidateDefaults:
 
     def test_base_default_1(self):
         assert PromptAlgorithm.model_fields["num_candidates"].default == 1
+
+
+MOCK_TEST_SIZE = 60
+
+
+class _MockEvalDataset(Dataset):
+    """Minimal Dataset whose test() returns a synthetic frame (no parquet)."""
+
+    _allow_subclass_override = True
+
+    dataset_name: ClassVar[str] = "MockEval"
+    train_size: ClassVar[int] = 4
+    test_size: ClassVar[int] = MOCK_TEST_SIZE
+    input_cols: ClassVar[List[str]] = ["text"]
+    gt_cols: ClassVar[List[str]] = ["fluency", "consistency"]
+    input_col_labels: ClassVar[Dict[str, str]] = {"text": "Text"}
+    task_output_specs: ClassVar[Dict[str, TaskOutputSpec]] = {}
+
+    @classmethod
+    def setup(cls, base_dir=None, force_download=False):
+        pass
+
+    def test(self) -> pd.DataFrame:
+        n = MOCK_TEST_SIZE
+        return pd.DataFrame(
+            {
+                "text": [f"t{i}" for i in range(n)],
+                "fluency": [1 + (i % 5) for i in range(n)],
+                "consistency": [1 + (i % 5) for i in range(n)],
+            }
+        )
+
+
+class _FakeLLMPool:
+    """Duck-typed LLMPool returning one canned JSON response per prompt."""
+
+    _prompt_suffix = ""
+
+    def __init__(self) -> None:
+        self.batch_sizes: List[int] = []
+
+    def call_llm_batch(self, *, prompts: List[str], **kwargs: Any) -> Any:
+        self.batch_sizes.append(len(prompts))
+
+        class _Future:
+            def result(self, **result_kwargs: Any) -> List[str]:
+                return ['{"fluency": 4, "consistency": 3}'] * len(prompts)
+
+        return _Future()
+
+
+def _make_eval_algo(**overrides: Any) -> OPRO:
+    kwargs: Dict[str, Any] = dict(
+        task_llm=None,
+        optimizer_llm=None,
+        tasks=TASKS,
+        steps=1,
+        batch_size=8,
+        loss_batch_size=8,
+        gradient_batch_size=8,
+        eval_every=1,
+        name="t",
+        task_losses=TASK_LOSSES,
+    )
+    kwargs.update(overrides)
+    algo = OPRO(**kwargs)
+    algo._task_demonstrations = []
+    return algo
+
+
+def _eval_template() -> PromptTemplate:
+    return PromptTemplate(
+        skeleton="SKEL",
+        instruction={"fluency": "i1", "consistency": "i2"},
+        tasks=TASKS,
+        input_col_labels={"text": "Text"},
+    )
+
+
+class TestEvalBatchTruncation:
+    """eval_batch_size caps the test set evaluated by the base evaluate().
+
+    Replicates EmoPrompt's truncation logic: the deterministic full-test
+    shuffle is cut to its first eval_batch_size samples (same subset at
+    every step) so large test sets (e.g., BRIGHTER's 2767 rows) stay
+    within the batch-invocation timeout.
+    """
+
+    def test_default_eval_batch_size_is_none(self):
+        assert PromptAlgorithm.model_fields["eval_batch_size"].default is None
+
+    def test_evaluate_truncates_to_eval_batch_size(self):
+        pool = _FakeLLMPool()
+        algo = _make_eval_algo(task_llm=pool, eval_batch_size=25)
+        dataset = _MockEvalDataset(data_dir=".")
+
+        res_a = algo.evaluate(
+            dataset=dataset, prompt=_eval_template(), step=1
+        )
+        res_b = algo.evaluate(
+            dataset=dataset, prompt=_eval_template(), step=3
+        )
+
+        # Only eval_batch_size prompts hit the LLM, at every step.
+        assert pool.batch_sizes == [25, 25]
+        assert len(res_a["prompt_predictions"]) == 25
+        # The truncated subset is the same at every step.
+        texts_a = [s.inputs["text"] for s in res_a["dataset_inputs"]]
+        texts_b = [s.inputs["text"] for s in res_b["dataset_inputs"]]
+        assert texts_a == texts_b
+        assert len(set(texts_a)) == 25
+
+    def test_evaluate_full_when_unset(self):
+        pool = _FakeLLMPool()
+        algo = _make_eval_algo(task_llm=pool)
+        dataset = _MockEvalDataset(data_dir=".")
+
+        results = algo.evaluate(
+            dataset=dataset, prompt=_eval_template(), step=1
+        )
+
+        assert pool.batch_sizes == [MOCK_TEST_SIZE]
+        assert len(results["prompt_predictions"]) == MOCK_TEST_SIZE
+
+    def test_full_eval_shuffle_is_step_independent(self):
+        """full=True uses a fixed shuffle seed even when the training
+        batch is re-sampled per step (GPO/TextGrad default)."""
+        gpo = GPO(
+            task_llm=None,
+            optimizer_llm=None,
+            tasks=TASKS,
+            steps=1,
+            batch_size=8,
+            loss_batch_size=8,
+            gradient_batch_size=8,
+            eval_every=1,
+            name="t",
+            task_losses=TASK_LOSSES,
+        )
+        assert gpo.use_fixed_training_batch is False
+        dataset = _MockEvalDataset(data_dir=".")
+        data = dataset.test()
+
+        full_1 = gpo._sample_batch(data=data, dataset=dataset, step=1, full=True)
+        full_3 = gpo._sample_batch(data=data, dataset=dataset, step=3, full=True)
+        texts_1 = [s.inputs["text"] for s in full_1.samples]
+        texts_3 = [s.inputs["text"] for s in full_3.samples]
+        assert texts_1 == texts_3
+        assert len(texts_1) == MOCK_TEST_SIZE
+
+        # Training batches keep their per-step diversity.
+        train_1 = gpo._sample_batch(data=data, dataset=dataset, step=1)
+        train_2 = gpo._sample_batch(data=data, dataset=dataset, step=2)
+        assert [s.inputs["text"] for s in train_1.samples] != [
+            s.inputs["text"] for s in train_2.samples
+        ]

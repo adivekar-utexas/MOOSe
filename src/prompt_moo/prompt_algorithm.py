@@ -134,6 +134,13 @@ class PromptAlgorithm(Typed, Registry, ABC):
     eval_initial_prompt: bool = True
     eval_first_step: bool = True
     eval_last_step: bool = True
+    # Cap on the number of test samples used per evaluation.  None (default)
+    # evaluates the full test set.  When set, the deterministic full-test
+    # shuffle is truncated to its first eval_batch_size samples (the same
+    # subset at every step), keeping evaluation within the batch-invocation
+    # timeout on large test sets (e.g., BRIGHTER's 2767 rows).  Mirrors
+    # EmoPrompt's eval_batch_size behavior.
+    eval_batch_size: Optional[int] = Field(default=None, ge=1)
     name: str
     verbosity: int = (
         1  # 0=silent, 1=default (progress bar), 2=detailed, 3=debug (with LLM I/O)
@@ -1227,6 +1234,9 @@ class PromptAlgorithm(Typed, Registry, ABC):
 
         When ``use_fixed_training_batch`` is False (default), each step
         samples a different batch using ``step`` as the random seed.
+        ``full=True`` calls (evaluation) always use a fixed shuffle seed
+        (``random_state=0``) so a truncated eval subset (``eval_batch_size``)
+        is the same samples at every step.
 
         Args:
             data: Full dataset DataFrame
@@ -1251,7 +1261,9 @@ class PromptAlgorithm(Typed, Registry, ABC):
 
         shuffled: pd.DataFrame = data.sample(
             frac=1,
-            random_state=0 if self.use_fixed_training_batch else abs(int(step)),
+            random_state=(
+                0 if (self.use_fixed_training_batch or full) else abs(int(step))
+            ),
         ).reset_index(drop=True)
         batch_data: pd.DataFrame = shuffled if full else shuffled.head(self.batch_size)
 
@@ -1349,6 +1361,10 @@ class PromptAlgorithm(Typed, Registry, ABC):
     ) -> Dict[str, Any]:
         """Evaluate prompt on test set.
 
+        When ``eval_batch_size`` is set, only the first that many samples of
+        the deterministic full-test shuffle are evaluated (the same subset at
+        every step), mirroring EmoPrompt's ``_evaluate_pareto_front``.
+
         Args:
             dataset: Dataset object
             prompt: Prompt template to evaluate
@@ -1366,6 +1382,16 @@ class PromptAlgorithm(Typed, Registry, ABC):
             step=step,
             full=True,
         )
+        if (
+            self.eval_batch_size is not None
+            and len(test_batch.samples) > self.eval_batch_size
+        ):
+            # full=True shuffles with a fixed random state, so the first
+            # eval_batch_size samples are the same at every step.
+            test_batch = Batch(
+                step=test_batch.step,
+                samples=test_batch.samples[: self.eval_batch_size],
+            )
 
         predictor: TaskPredictor = TaskPredictor.of(self.task_predictor["name"])
         if self.verbosity >= 2:

@@ -182,24 +182,24 @@ DATASET_MAE_WORST: Dict[str, float] = {
 # ---------------------------------------------------------------------------
 # Experiment configuration
 # ---------------------------------------------------------------------------
-STEPS: int = 4
+STEPS: int = 8
 BATCH_SIZE: int = 32            # training batch used for fitness scoring
 EVAL_BATCH_SIZE: Optional[int] = 160  # test samples per ensemble evaluation
 POPULATION_SIZE: int = 5        # EmoPrompt (NSGA-II) population size
 NUM_CANDIDATES: int = 3         # children generated per evolution step
 LLM_FAMILY: str = "GPT-5.6"  # or "GPT-5.6" (see gpt_family_configs above)
 DATE_PREFIX: str = "22Sep2026"
-RUNS: List[int] = [1]
-DATASET: str = "BRIGHTER"
+RUNS: List[int] = [1, 2, 3]
+DATASET: str = "WildGuard"
 
 # ---------------------------------------------------------------------------
 # Algorithm selection — exactly ONE may be uncommented at a time.
 # (The corresponding constructor blocks live in ``run_single`` below.)
 # ---------------------------------------------------------------------------
 # ALGORITHM = "OPRO"        # OPRO (Yang et al., ICLR 2024)
-# ALGORITHM = "GPO"         # GPO (Tang et al., AAAI 2025)
+ALGORITHM = "GPO"         # GPO (Tang et al., AAAI 2025)
 # ALGORITHM = "TextGrad"    # TextGrad (Yuksekgonul et al., 2024)
-ALGORITHM = "EmoPrompt"   # EmoPrompt (NSGA-II) — uncommented by default
+# ALGORITHM = "EmoPrompt"   # EmoPrompt (NSGA-II) — uncommented by default
 
 # The BRIGHTER tasks optimized in every job.
 BRIGHTER_TASK_NAMES: List[str] = [
@@ -270,7 +270,7 @@ def run_single(
         tasks = dataset.tasks
 
     output_dir: str = os.path.join(
-        REPO_ROOT, "tests", "e2e_outputs", "unified", job_name, "run",
+        REPO_ROOT, "tests", "e2e_outputs", "analysis", ALGORITHM, job_name, "run",
     )
     if os.path.exists(output_dir):
         shutil.rmtree(output_dir)
@@ -325,54 +325,54 @@ def run_single(
             # # GPO (Tang et al., AAAI 2025): prompt trajectory with
             # # analogical momentum (relevance/importance retrieval) and a
             # # cosine-decay edit-distance constraint.
-            # algo = GPO(
-            #     task_llm=task_llm,
-            #     optimizer_llm=optimizer_llm,
-            #     task_losses=builder.get_task_losses(tasks=tasks),
-            #     tasks=tasks,
-            #     steps=STEPS,
-            #     batch_size=BATCH_SIZE,
-            #     eval_every=1,
-            #     name=f"gpo_{job_name}",
-            #     verbosity=1,
-            # )
+            algo = GPO(
+                task_llm=task_llm,
+                optimizer_llm=optimizer_llm,
+                task_losses=builder.get_task_losses(tasks=tasks),
+                tasks=tasks,
+                steps=STEPS,
+                batch_size=BATCH_SIZE,
+                eval_every=1,
+                name=f"gpo_{job_name}",
+                verbosity=1,
+            )
 
             # # TextGrad (Yuksekgonul et al., 2024): natural-language
             # # gradients backpropagated through the computation graph.
             # # Needs all four LLM roles plus a validation_metric.
-            # algo = TextGrad(
-            #     task_llm=task_llm,
-            #     gradient_llm=gradient_llm,
-            #     optimizer_llm=optimizer_llm,
-            #     loss_llm=loss_llm,
-            #     tasks=tasks,
-            #     steps=STEPS,
-            #     batch_size=BATCH_SIZE,
-            #     eval_every=1,
-            #     validation_metric="mae",
-            #     name=f"textgrad_{job_name}",
-            #     verbosity=1,
-            # )
+            algo = TextGrad(
+                task_llm=task_llm,
+                gradient_llm=gradient_llm,
+                optimizer_llm=optimizer_llm,
+                loss_llm=loss_llm,
+                tasks=tasks,
+                steps=STEPS,
+                batch_size=BATCH_SIZE,
+                eval_every=1,
+                validation_metric="mae",
+                name=f"textgrad_{job_name}",
+                verbosity=1,
+            )
 
             # EmoPrompt (NSGA-II): population search with Pareto-front
             # selection; the rank-0 front is evaluated as an ensemble at
             # every eval_every step.
-            algo = EmoPrompt(
-                task_llm=task_llm,
-                optimizer_llm=optimizer_llm,
-                initial_prompts=seed_population,
-                population_size=POPULATION_SIZE,
-                num_candidates=NUM_CANDIDATES,
-                num_steps=STEPS,
-                batch_size=BATCH_SIZE,
-                eval_batch_size=EVAL_BATCH_SIZE,
-                eval_every=1,
-                dataset_name=dataset_class_name,
-                task_losses=builder.get_task_losses(tasks=tasks),
-                tasks=tasks,
-                name=f"emoprompt_nsga2_{job_name}",
-                verbosity=1,
-            )
+            # algo = EmoPrompt(
+            #     task_llm=task_llm,
+            #     optimizer_llm=optimizer_llm,
+            #     initial_prompts=seed_population,
+            #     population_size=POPULATION_SIZE,
+            #     num_candidates=NUM_CANDIDATES,
+            #     num_steps=STEPS,
+            #     batch_size=BATCH_SIZE,
+            #     eval_batch_size=EVAL_BATCH_SIZE,
+            #     eval_every=1,
+            #     dataset_name=dataset_class_name,
+            #     task_losses=builder.get_task_losses(tasks=tasks),
+            #     tasks=tasks,
+            #     name=f"emoprompt_nsga2_{job_name}",
+            #     verbosity=1,
+            # )
 
             algo.train(
                 dataset=dataset,
@@ -695,7 +695,7 @@ def build_jobs(ds_config: Dict[str, Any]) -> List[JobSpec]:
     for run_n in RUNS:
         job_name: str = (
             f"{ALGORITHM}-{ds_name}-{DATE_PREFIX}-pop{POPULATION_SIZE}"
-            f"-cand{NUM_CANDIDATES}-run_{run_n}"
+            f"-cand{NUM_CANDIDATES}-run_{run_n}-LLM-{LLM_FAMILY}"
         )
         jobs.append((job_name, ds_class, None, all_tasks))
 
@@ -724,7 +724,7 @@ def run_dataset(ds_config: Dict[str, Any]) -> None:
     start_time: float = time.time()
 
     output_dirs: Dict[str, Tuple[str, List[str]]] = {}
-    max_workers: int = min(len(jobs), 2)
+    max_workers: int = min(len(jobs), 3)
 
     with ProcessPoolExecutor(max_workers=max_workers) as executor:
         futures = {
