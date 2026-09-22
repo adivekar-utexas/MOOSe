@@ -87,6 +87,65 @@ assert os.getenv("AG0") not in {"", None}
 sys.path.insert(0, os.path.join(REPO_ROOT, "expt"))
 sys.path.insert(0, os.path.join(REPO_ROOT, "src"))
 
+# ---------------------------------------------------------------------------
+# GPT-5.6 family config — a solitary entry kept OUTSIDE LLM_CONFIGS
+# (src/prompt_moo/config.py).  LLM_CONFIGS is only a fallback registry of
+# known families: this dict is passed DIRECTLY to
+# AlgorithmBuilder(llm_family_config=...) in ``run_single``, so arbitrary
+# families work without ever editing config.py.
+# Structure mirrors the "DeepSeek" entry in config.py; only the model names
+# and per-token pricing differ.  Set LLM_FAMILY = "GPT-5.6" below to use it.
+# ---------------------------------------------------------------------------
+gpt_family_configs = {
+    "GPT-5.6": {
+        "reasoning": False,
+        "provider_order": {},
+
+        # One shared API base for all GPT-5.6 OpenRouter endpoints
+        "api_base": "https://openrouter.ai/api/v1",
+        "load_balancing": "RoundRobin",
+        "endpoint_env_vars": ["AG0", "AG1", "AG2", "AG3", "AG4", "AG5"],
+
+        # Per-role model configs (task/optimizer/loss/gradient)
+        "task_model": {
+            "name": "openai/gpt-5.6-luna",
+            "max_calls_5h": 30000,
+            "max_calls_1w": 78000,
+            "budget_5h_usd": 7.0,
+            "max_concurrent": 10,
+            "input_cost_per_token": 0.2 / 1_000_000,
+            "output_cost_per_token": 1.2 / 1_000_000,
+        },
+        "optimizer_model": {
+            "name": "openai/gpt-5.6-sol-pro",
+            "max_calls_5h": 3000,
+            "max_calls_1w": 8000,
+            "budget_5h_usd": 3.0,
+            "max_concurrent": 10,
+            "input_cost_per_token": 2 / 1_000_000,
+            "output_cost_per_token": 10 / 1_000_000,
+        },
+        "loss_model": {
+            "name": "openai/gpt-5.6-sol-pro",
+            "max_calls_5h": 3000,
+            "max_calls_1w": 8000,
+            "budget_5h_usd": 3.0,
+            "max_concurrent": 10,
+            "input_cost_per_token": 2 / 1_000_000,
+            "output_cost_per_token": 10 / 1_000_000,
+        },
+        "gradient_model": {
+            "name": "openai/gpt-5.6-sol-pro",
+            "max_calls_5h": 3000,
+            "max_calls_1w": 8000,
+            "budget_5h_usd": 3.0,
+            "max_concurrent": 10,
+            "input_cost_per_token": 2 / 1_000_000,
+            "output_cost_per_token": 10 / 1_000_000,
+        },
+    },
+}
+
 METRIC_NAMES: List[str] = [
     "Accuracy",
     "MAE",
@@ -128,7 +187,7 @@ BATCH_SIZE: int = 32            # training batch used for fitness scoring
 EVAL_BATCH_SIZE: Optional[int] = 160  # test samples per ensemble evaluation
 POPULATION_SIZE: int = 5        # EmoPrompt (NSGA-II) population size
 NUM_CANDIDATES: int = 3         # children generated per evolution step
-LLM_FAMILY: str = "DeepSeek"
+LLM_FAMILY: str = "GPT-5.6"  # or "GPT-5.6" (see gpt_family_configs above)
 DATE_PREFIX: str = "22Sep2026"
 RUNS: List[int] = [1]
 DATASET: str = "BRIGHTER"
@@ -218,7 +277,14 @@ def run_single(
     os.makedirs(output_dir, exist_ok=True)
 
     with temp_config(substep_delay=1.0, verbosity=1):
-        builder = AlgorithmBuilder(llm_family=LLM_FAMILY, dataset=dataset)
+        # Arbitrary family configs (like the GPT-5.6 entry in
+        # gpt_family_configs above) are passed directly; LLM_CONFIGS in
+        # config.py is only the fallback registry of known families.
+        builder = AlgorithmBuilder(
+            llm_family=LLM_FAMILY,
+            llm_family_config=gpt_family_configs.get(LLM_FAMILY),
+            dataset=dataset,
+        )
         initial_prompt = builder.get_initial_prompt(tasks=tasks)
         # Seed population comes from the dataset module itself
         # (BRIGHTER: dataset/brighter.py::_BRIGHTER_SEED_PROMPT,

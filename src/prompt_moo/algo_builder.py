@@ -196,17 +196,91 @@ def _resolve_role_field(*, config: dict, role_short: str, field: str) -> Any:
     return getattr(defaults, f"{role_short}_llm_{field}")
 
 
+def _resolve_role_model_name(config: dict, role: str) -> str:
+    """Resolve the model name for one role from a family config.
+
+    Prefers ``config[f"{role_short}_model"]`` (a plain model-name string or
+    a dict with a ``name`` key); falls back to the family-level ``role``
+    key (plain string or dict).  Raises ``ValueError`` when the role has no
+    resolvable model name.
+    """
+    role_short = role.replace("_model", "")
+    role_cfg = config.get(f"{role_short}_model")
+    if isinstance(role_cfg, str):
+        return role_cfg
+    model_name = (role_cfg or config.get(role) or {}).get("name")
+    if not model_name:
+        raise ValueError(
+            f"LLM family config has no resolvable model name for role "
+            f"{role!r}: set '{role_short}_model' to a model-name string or "
+            f"a dict with a 'name' key."
+        )
+    return model_name
+
+
+def _validate_family_config(config: dict) -> None:
+    """Validate an arbitrary LLM family config dict.
+
+    ``LLM_CONFIGS`` in ``prompt_moo.config`` is only a fallback registry of
+    known families: any config dict may be passed directly (e.g. to
+    ``AlgorithmBuilder(llm_family_config=...)`` or
+    ``create_role_llm(family_config=...)``) as long as it carries the
+    family-level fields the pool builder consumes and a resolvable model
+    name for every role.
+
+    Missing or ``None`` per-role tuning fields (max_tokens, timeouts,
+    limits, ...) are NOT an error — they fall back to
+    ``promptmoo_config.defaults``.
+    """
+    if not isinstance(config, dict):
+        raise ValueError(
+            f"LLM family config must be a dict, got {type(config).__name__!r}."
+        )
+
+    api_base = config.get("api_base")
+    if not isinstance(api_base, str) or not api_base.strip():
+        raise ValueError(
+            "LLM family config is missing a non-empty 'api_base' string."
+        )
+
+    endpoints = config.get("endpoint_env_vars")
+    if (
+        not isinstance(endpoints, (list, tuple))
+        or len(endpoints) == 0
+        or not all(isinstance(e, str) and e for e in endpoints)
+    ):
+        raise ValueError(
+            "LLM family config is missing a non-empty 'endpoint_env_vars' "
+            "list of API-key env-var names."
+        )
+
+    for role in _ROLES:
+        _resolve_role_model_name(config, role)
+
+
 def create_role_llm(
-    *, llm: str, role: str, reasoning: bool = False, temperature: Optional[float] = None
+    *,
+    llm: Optional[str] = None,
+    role: str,
+    reasoning: bool = False,
+    temperature: Optional[float] = None,
+    family_config: Optional[dict] = None,
 ) -> Any:
-    """Build an LLM pool for a single role from the ``LLM_CONFIGS`` entry.
+    """Build an LLM pool for a single role.
+
+    The family config is resolved with this precedence:
+
+    1. ``family_config`` — an arbitrary config dict passed directly.
+       ``LLM_CONFIGS`` in ``prompt_moo.config`` is only a fallback registry,
+       so unknown families never need to be registered in ``config.py``.
+    2. ``LLM_CONFIGS[llm]`` — the known-family fallback lookup by name.
 
     Every tuning value (model name, ``max_tokens``, ``timeout``,
-    ``temperature``, and the endpoint/cost limits) is resolved with this
-    precedence:
+    ``temperature``, and the endpoint/cost limits) is then resolved with
+    this precedence:
 
     1. Explicit ``temperature`` argument (algorithm-level override).
-    2. The role config in ``LLM_CONFIGS[llm][f"{role_short}_model"]``.
+    2. The role config in the family config (``{role_short}_model``).
     3. ``promptmoo_config.defaults.<role_short>_llm_*``.
 
     If a per-role config field is missing or ``None``, the global
@@ -214,36 +288,47 @@ def create_role_llm(
     plain model-name string get every limit from defaults).
 
     Args:
-        llm: Key into ``LLM_CONFIGS`` (e.g. ``"DeepSeek"``).
+        llm: Key into ``LLM_CONFIGS`` (e.g. ``"DeepSeek"``).  Ignored when
+            ``family_config`` is provided.
         role: One of ``"task_model"``, ``"optimizer_model"``,
             ``"gradient_model"``, ``"loss_model"``.
         reasoning: Unused; the family-level ``config.get("reasoning")`` flag
             is authoritative.
         temperature: Explicit temperature override (highest precedence).
+        family_config: Optional arbitrary family config dict (takes
+            precedence over the ``LLM_CONFIGS`` fallback lookup).
 
     Returns:
         A slowburn LLM pool configured for the given role.
 
     Raises:
-        ValueError: If ``llm`` or ``role`` is unknown.
+        ValueError: If neither ``family_config`` nor a known ``llm`` is
+            given, if ``role`` is unknown, or if the family config fails
+            validation (see ``_validate_family_config``).
     """
-    if llm not in LLM_CONFIGS:
-        raise ValueError(f"Unknown LLM: {llm}. Options: {list(LLM_CONFIGS.keys())}")
     if role not in _ROLES:
         raise ValueError(f"Unknown role: {role!r}. Options: {list(_ROLES)}")
 
-    config = LLM_CONFIGS[llm]
+    if family_config is not None:
+        config = family_config
+    elif llm is not None and llm in LLM_CONFIGS:
+        config = LLM_CONFIGS[llm]
+    elif llm is not None:
+        raise ValueError(
+            f"Unknown LLM: {llm}. Options: {list(LLM_CONFIGS.keys())}. "
+            f"Pass family_config=... to use an arbitrary config dict."
+        )
+    else:
+        raise ValueError(
+            "create_role_llm requires llm=... (a key in LLM_CONFIGS) or "
+            "family_config=... (an arbitrary config dict)."
+        )
+
+    _validate_family_config(config)
+
     role_short = role.replace("_model", "")
     _register_model_cost(config, role)
-
-    # Resolve the model config. Prefer the family-level role config dict; if
-    # it is a plain string or missing, fall back to the family-level ``role``
-    # key, then error.
-    role_cfg = config.get(f"{role_short}_model")
-    if isinstance(role_cfg, str):
-        model_name = role_cfg
-    else:
-        model_name = (role_cfg or config.get(role) or {}).get("name")
+    model_name = _resolve_role_model_name(config, role)
 
     # Family-level per-role overrides for the tuning knobs.
     resolved = {
@@ -526,7 +611,13 @@ class AlgorithmBuilder:
         Key into ``LLM_CONFIGS`` (e.g. ``"DeepSeek"``, ``"claude4.6"``).
         May be omitted when only the prompt-construction helpers are
         needed; ``build_llms()`` raises ``ValueError`` if invoked without
-        an LLM family.
+        an LLM family or family config.
+    llm_family_config : Optional[dict]
+        Arbitrary family config dict passed directly (e.g. a ``GPT-5.6``
+        entry kept outside ``LLM_CONFIGS``).  Takes precedence over
+        ``llm_family``.  ``LLM_CONFIGS`` in ``prompt_moo.config`` is only a
+        fallback registry of known families, so unknown families never need
+        to be registered in ``config.py``.
     dataset : Optional[Dataset]
         Dataset instance used by the prompt-construction helpers.  May be
         omitted when only ``build_llms()`` is needed; the prompt helpers
@@ -537,16 +628,24 @@ class AlgorithmBuilder:
         self,
         llm_family: Optional[str] = None,
         dataset: Optional[Dataset] = None,
+        llm_family_config: Optional[dict] = None,
     ) -> None:
-        if llm_family is not None and llm_family not in LLM_CONFIGS:
-            raise ValueError(
-                f"Unknown LLM family: {llm_family!r}. "
-                f"Options: {list(LLM_CONFIGS.keys())}"
-            )
+        if llm_family_config is not None:
+            # An arbitrary config dict passed directly: LLM_CONFIGS in
+            # config.py is only a fallback registry of known families.
+            _validate_family_config(llm_family_config)
+            self._config: Optional[dict] = llm_family_config
+        elif llm_family is not None:
+            if llm_family not in LLM_CONFIGS:
+                raise ValueError(
+                    f"Unknown LLM family: {llm_family!r}. "
+                    f"Options: {list(LLM_CONFIGS.keys())}. "
+                    f"Pass llm_family_config=... to use an arbitrary config dict."
+                )
+            self._config = LLM_CONFIGS[llm_family]
+        else:
+            self._config = None
         self.llm_family = llm_family
-        self._config: Optional[dict] = (
-            LLM_CONFIGS[llm_family] if llm_family is not None else None
-        )
         self.dataset = dataset
 
     # -- cost registration --------------------------------------------------
@@ -561,7 +660,8 @@ class AlgorithmBuilder:
         if self._config is None:
             raise ValueError(
                 "AlgorithmBuilder: no LLM family bound. Pass ``llm_family=...`` "
-                "to the constructor to register model costs."
+                "or ``llm_family_config=...`` to the constructor to register "
+                "model costs."
             )
         for role in _ROLES:
             _register_model_cost(self._config, role)
@@ -584,10 +684,11 @@ class AlgorithmBuilder:
             ``{"task_model": ..., "optimizer_model": ...,
                "gradient_model": ..., "loss_model": ...}``
         """
-        if self.llm_family is None:
+        if self._config is None:
             raise ValueError(
                 "AlgorithmBuilder.build_llms: no LLM family bound. Pass "
-                "``llm_family=...`` to the constructor."
+                "``llm_family=...`` or ``llm_family_config=...`` to the "
+                "constructor."
             )
         self._register_model_costs()
 
@@ -604,6 +705,7 @@ class AlgorithmBuilder:
                 llm=self.llm_family,
                 role=role,
                 temperature=temperatures[role],
+                family_config=self._config,
             )
         return llms
 
