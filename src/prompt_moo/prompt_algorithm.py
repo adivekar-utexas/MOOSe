@@ -690,11 +690,47 @@ class PromptAlgorithm(Typed, Registry, ABC):
         algo_config["initial_prompt"] = initial_prompt.render_instructions()
         algo_config["start_step"] = start_step
 
+        def _resolve_llm_model_name(worker: Any) -> str:
+            """Extract the LLM model name from a pool/worker object.
+
+            PromptMOO holds concurry ``WorkerProxy`` objects (slowburn pools)
+            whose ``__getattr__`` returns a callable wrapper for ANY unknown
+            attribute, so ``getattr(worker, "model_name", None)`` yields a
+            bound function instead of raising ``AttributeError`` (the
+            fallback never fires and the function repr gets logged).  The
+            real worker configuration therefore lives in the proxy's
+            ``init_kwargs``; read it from there and only fall back to the
+            class name when nothing else is available.
+            """
+            for attr in ("model_name", "model"):
+                value: Any = getattr(worker, attr, None)
+                if isinstance(value, str):
+                    return value
+            init_kwargs: Any = getattr(worker, "init_kwargs", None) or {}
+            if isinstance(init_kwargs, dict):
+                model: Any = (
+                    init_kwargs.get("model_name") or init_kwargs.get("model")
+                )
+                if isinstance(model, str):
+                    return model
+                endpoints: Any = init_kwargs.get("endpoints")
+                if isinstance(endpoints, (list, tuple)):
+                    names: List[str] = []
+                    for ep in endpoints:
+                        if not isinstance(ep, dict):
+                            continue
+                        name: Any = ep.get("model") or ep.get("model_name")
+                        if isinstance(name, str):
+                            names.append(name)
+                    if names:
+                        return ", ".join(names)
+            return type(worker).__name__
+
         llm_models: Dict[str, Optional[str]] = {}
         for role in llm_field_names:
             worker: Any = getattr(self, role, None)
             if worker is not None:
-                llm_models[role] = getattr(worker, "model_name", type(worker).__name__)
+                llm_models[role] = _resolve_llm_model_name(worker)
             else:
                 llm_models[role] = None
         algo_config["llm_models"] = llm_models

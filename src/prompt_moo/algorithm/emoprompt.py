@@ -1564,8 +1564,11 @@ class EmoPrompt(PromptAlgorithm):
     loss_computer: Dict[str, Any] = Field(
         default_factory=lambda: {"name": "task-level"},
     )
+    # EmoPrompt performs no gradient step (train() is fully overridden and
+    # never instantiates a GradientComputer); "none" marks the component as
+    # unused in the logged run config.
     gradient_computer: Dict[str, Any] = Field(
-        default_factory=lambda: {"name": "evo_prompt"},
+        default_factory=lambda: {"name": "none"},
     )
     prompt_optimizer: Dict[str, Any] = Field(
         default_factory=lambda: {"name": "emo_prompt"},
