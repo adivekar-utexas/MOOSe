@@ -184,7 +184,7 @@ DATASET_MAE_WORST: Dict[str, float] = {
 # ---------------------------------------------------------------------------
 STEPS: int = 8
 BATCH_SIZE: int = 32            # training batch used for fitness scoring
-EVAL_BATCH_SIZE: Optional[int] = 160  # test samples per ensemble evaluation
+EVAL_BATCH_SIZE: Optional[int] = 160  # test samples per evaluation (None = full test set)
 POPULATION_SIZE: int = 5        # EmoPrompt (NSGA-II) population size
 NUM_CANDIDATES: int = 3         # children generated per evolution step
 LLM_FAMILY: str = "GPT-5.6"  # or "GPT-5.6" (see gpt_family_configs above)
@@ -318,6 +318,7 @@ def run_single(
             #     steps=STEPS,
             #     batch_size=BATCH_SIZE,
             #     eval_every=1,
+            #     eval_batch_size=EVAL_BATCH_SIZE,
             #     name=f"opro_{job_name}",
             #     verbosity=1,
             # )
@@ -332,6 +333,7 @@ def run_single(
                 tasks=tasks,
                 steps=STEPS,
                 batch_size=BATCH_SIZE,
+                eval_batch_size=EVAL_BATCH_SIZE,
                 eval_every=1,
                 name=f"gpo_{job_name}",
                 verbosity=1,
@@ -348,6 +350,7 @@ def run_single(
                 tasks=tasks,
                 steps=STEPS,
                 batch_size=BATCH_SIZE,
+                eval_batch_size=EVAL_BATCH_SIZE,
                 eval_every=1,
                 validation_metric="mae",
                 name=f"textgrad_{job_name}",
