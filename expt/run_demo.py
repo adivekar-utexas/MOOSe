@@ -102,13 +102,13 @@ gpt_family_configs = {
         "provider_order": {},
 
         # One shared API base for all GPT-5.6 OpenRouter endpoints
-        "api_base": "https://openrouter.ai/api/v1",
+        "api_base": "https://adivekar-server.tailfcaae5.ts.net/1c32-018b-e83f/v1",
         "load_balancing": "RoundRobin",
         "endpoint_env_vars": ["AG0", "AG1", "AG2", "AG3", "AG4", "AG5"],
 
         # Per-role model configs (task/optimizer/loss/gradient)
         "task_model": {
-            "name": "openai/gpt-5.6-luna",
+            "name": "openai/gpt-5.6-luna-non-reasoning",
             "max_calls_5h": 30000,
             "max_calls_1w": 78000,
             "budget_5h_usd": 7.0,
@@ -117,7 +117,7 @@ gpt_family_configs = {
             "output_cost_per_token": 1.2 / 1_000_000,
         },
         "optimizer_model": {
-            "name": "openai/gpt-5.6-sol-pro",
+            "name": "openai/gpt-5.6-sol-max",
             "max_calls_5h": 3000,
             "max_calls_1w": 8000,
             "budget_5h_usd": 3.0,
@@ -126,7 +126,7 @@ gpt_family_configs = {
             "output_cost_per_token": 10 / 1_000_000,
         },
         "loss_model": {
-            "name": "openai/gpt-5.6-sol-pro",
+            "name": "openai/gpt-5.6-sol-max",
             "max_calls_5h": 3000,
             "max_calls_1w": 8000,
             "budget_5h_usd": 3.0,
@@ -135,7 +135,7 @@ gpt_family_configs = {
             "output_cost_per_token": 10 / 1_000_000,
         },
         "gradient_model": {
-            "name": "openai/gpt-5.6-sol-pro",
+            "name": "openai/gpt-5.6-sol-max",
             "max_calls_5h": 3000,
             "max_calls_1w": 8000,
             "budget_5h_usd": 3.0,
@@ -184,21 +184,21 @@ DATASET_MAE_WORST: Dict[str, float] = {
 # ---------------------------------------------------------------------------
 STEPS: int = 8
 BATCH_SIZE: int = 32            # training batch used for fitness scoring
-EVAL_BATCH_SIZE: Optional[int] = 160  # test samples per evaluation (None = full test set)
+EVAL_BATCH_SIZE: Optional[int] = 160  # test samples per ensemble evaluation
 POPULATION_SIZE: int = 5        # EmoPrompt (NSGA-II) population size
 NUM_CANDIDATES: int = 3         # children generated per evolution step
 LLM_FAMILY: str = "GPT-5.6"  # or "GPT-5.6" (see gpt_family_configs above)
 DATE_PREFIX: str = "22Sep2026"
 RUNS: List[int] = [1, 2, 3]
-DATASET: str = "WildGuard"
+DATASET: str = "BRIGHTER"
 
 # ---------------------------------------------------------------------------
 # Algorithm selection — exactly ONE may be uncommented at a time.
 # (The corresponding constructor blocks live in ``run_single`` below.)
 # ---------------------------------------------------------------------------
 # ALGORITHM = "OPRO"        # OPRO (Yang et al., ICLR 2024)
-ALGORITHM = "GPO"         # GPO (Tang et al., AAAI 2025)
-# ALGORITHM = "TextGrad"    # TextGrad (Yuksekgonul et al., 2024)
+# ALGORITHM = "GPO"         # GPO (Tang et al., AAAI 2025)
+ALGORITHM = "TextGrad"    # TextGrad (Yuksekgonul et al., 2024)
 # ALGORITHM = "EmoPrompt"   # EmoPrompt (NSGA-II) — uncommented by default
 
 # The BRIGHTER tasks optimized in every job.
@@ -318,7 +318,7 @@ def run_single(
             #     steps=STEPS,
             #     batch_size=BATCH_SIZE,
             #     eval_every=1,
-            #     eval_batch_size=EVAL_BATCH_SIZE,
+            #     eval_batch_size=160,
             #     name=f"opro_{job_name}",
             #     verbosity=1,
             # )
@@ -326,18 +326,18 @@ def run_single(
             # # GPO (Tang et al., AAAI 2025): prompt trajectory with
             # # analogical momentum (relevance/importance retrieval) and a
             # # cosine-decay edit-distance constraint.
-            algo = GPO(
-                task_llm=task_llm,
-                optimizer_llm=optimizer_llm,
-                task_losses=builder.get_task_losses(tasks=tasks),
-                tasks=tasks,
-                steps=STEPS,
-                batch_size=BATCH_SIZE,
-                eval_batch_size=EVAL_BATCH_SIZE,
-                eval_every=1,
-                name=f"gpo_{job_name}",
-                verbosity=1,
-            )
+            # algo = GPO(
+            #     task_llm=task_llm,
+            #     optimizer_llm=optimizer_llm,
+            #     task_losses=builder.get_task_losses(tasks=tasks),
+            #     tasks=tasks,
+            #     steps=STEPS,
+            #     batch_size=BATCH_SIZE,
+            #     eval_every=1,
+            #     eval_batch_size=160,
+            #     name=f"gpo_{job_name}",
+            #     verbosity=1,
+            # )
 
             # # TextGrad (Yuksekgonul et al., 2024): natural-language
             # # gradients backpropagated through the computation graph.
@@ -350,11 +350,11 @@ def run_single(
                 tasks=tasks,
                 steps=STEPS,
                 batch_size=BATCH_SIZE,
-                eval_batch_size=EVAL_BATCH_SIZE,
                 eval_every=1,
+                eval_batch_size=160,
                 validation_metric="mae",
                 name=f"textgrad_{job_name}",
-                verbosity=1,
+                verbosity=2,
             )
 
             # EmoPrompt (NSGA-II): population search with Pareto-front
