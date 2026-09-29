@@ -160,7 +160,7 @@ LLM_CONFIGS: Dict[str, dict] = {
 
         # Per-role model configs (task/optimizer/loss/gradient)
         "task_model": {
-            "name": "openrouter/deepseek/deepseek-v4-flash",
+            "name": "openai/openrouter/deepseek/deepseek-v4-flash",
             "max_calls_5h": 30000,
             "max_calls_1w": 78000,
             "budget_5h_usd": 7.0,
@@ -169,7 +169,7 @@ LLM_CONFIGS: Dict[str, dict] = {
             "output_cost_per_token": 0.28 / 1_000_000,
         },
         "optimizer_model": {
-            "name": "openrouter/deepseek/deepseek-v4-pro",
+            "name": "openai/openrouter/deepseek/deepseek-v4-pro",
             "max_calls_5h": 3000,
             "max_calls_1w": 8000,
             "budget_5h_usd": 3.0,
@@ -178,7 +178,7 @@ LLM_CONFIGS: Dict[str, dict] = {
             "output_cost_per_token": 0.87 / 1_000_000,
         },
         "loss_model": {
-            "name": "openrouter/deepseek/deepseek-v4-pro",
+            "name": "openai/openrouter/deepseek/deepseek-v4-pro",
             "max_calls_5h": 3000,
             "max_calls_1w": 8000,
             "budget_5h_usd": 3.0,
@@ -187,7 +187,7 @@ LLM_CONFIGS: Dict[str, dict] = {
             "output_cost_per_token": 0.87 / 1_000_000,
         },
         "gradient_model": {
-            "name": "openrouter/deepseek/deepseek-v4-pro",
+            "name": "openai/openrouter/deepseek/deepseek-v4-pro",
             "max_calls_5h": 3000,
             "max_calls_1w": 8000,
             "budget_5h_usd": 3.0,
