@@ -79,10 +79,12 @@ def _find_repo_root(start_path: str) -> str:
 
 REPO_ROOT = _find_repo_root(os.path.dirname(__file__))
 DATA_DIR = os.path.abspath(os.path.join(REPO_ROOT, "expt"))
-load_dotenv(os.path.join(REPO_ROOT, "_env"))
+# load_dotenv(os.path.join(REPO_ROOT, "_env"))
 load_dotenv(os.path.join(REPO_ROOT, ".env"))
 
 assert os.getenv("AG0") not in {"", None}
+print(os.getenv("AG0"))
+# print(os.getenv("OMNIROUTE_API_BASE"))
 
 sys.path.insert(0, os.path.join(REPO_ROOT, "expt"))
 sys.path.insert(0, os.path.join(REPO_ROOT, "src"))
@@ -102,7 +104,7 @@ gpt_family_configs = {
         "provider_order": {},
 
         # One shared API base for all GPT-5.6 OpenRouter endpoints
-        "api_base": "https://adivekar-server.tailfcaae5.ts.net/1c32-018b-e83f/v1",
+        "api_base": "http://localhost:20128/v1",# "https://adivekar-server.tailfcaae5.ts.net/1c32-018b-e83f/v1",
         "load_balancing": "RoundRobin",
         "endpoint_env_vars": ["AG0", "AG1", "AG2", "AG3", "AG4", "AG5"],
 
@@ -146,6 +148,8 @@ gpt_family_configs = {
     },
 }
 
+print("Base: ", gpt_family_configs["GPT-5.6"]["api_base"])
+
 METRIC_NAMES: List[str] = [
     "Accuracy",
     "MAE",
@@ -182,15 +186,15 @@ DATASET_MAE_WORST: Dict[str, float] = {
 # ---------------------------------------------------------------------------
 # Experiment configuration
 # ---------------------------------------------------------------------------
-STEPS: int = 8
+STEPS: int = 1
 BATCH_SIZE: int = 32            # training batch used for fitness scoring
 EVAL_BATCH_SIZE: Optional[int] = 160  # test samples per ensemble evaluation
 POPULATION_SIZE: int = 5        # EmoPrompt (NSGA-II) population size
 NUM_CANDIDATES: int = 3         # children generated per evolution step
 LLM_FAMILY: str = "GPT-5.6"  # or "GPT-5.6" (see gpt_family_configs above)
-DATE_PREFIX: str = "22Sep2026"
-RUNS: List[int] = [1, 2, 3]
-DATASET: str = "BRIGHTER"
+DATE_PREFIX: str = "29Sep2026"
+RUNS: List[int] = [0]
+DATASET: str = "WildGuard"
 
 # ---------------------------------------------------------------------------
 # Algorithm selection — exactly ONE may be uncommented at a time.
