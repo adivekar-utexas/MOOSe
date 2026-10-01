@@ -1161,3 +1161,152 @@ class GPOSingleRunContext(SingleRunContext):
 
     #: Registry keys: morphic normalizes to "gpo", "gposingleruncontext".
     aliases: ClassVar[Tuple[str, ...]] = ("GPO", "gpo")
+
+
+# ---------------------------------------------------------------------------
+# CLI config generator (CLI_DESIGN.md sec. 4.2.2)
+# ---------------------------------------------------------------------------
+
+from ..config_generator import (  # noqa: E402  (colocated, self-registering)
+    COMMON_CONFIG_PARAMS,
+    AlgorithmConfigGenerator,
+    ConfigParam,
+    RunContext,
+    register_config_generator,
+)
+
+
+class GpoConfigGenerator(AlgorithmConfigGenerator):
+    """Config generator for GPO (Gradient-Based Prompt Optimization).
+
+    Extends the shared :class:`AlgorithmConfigGenerator` with the
+    GPO-specific ``algorithm.*`` parameters and constructs a
+    :class:`GPO` instance in :meth:`build_algorithm`.
+    """
+
+    algo_name: ClassVar[str] = "gpo"
+    aliases: ClassVar[Tuple[str, ...]] = ("gpo",)
+    algorithm_title = "GPO"
+    description = "Gradient-Based Prompt Optimization via textual gradient feedback."
+    llm_roles: ClassVar[Tuple[str, ...]] = ("task", "optimizer")
+    temperature_defaults: ClassVar[Dict[str, float]] = {
+        "task": 0.0,
+        "optimizer": 1.0,
+        "gradient": 0.7,
+        "loss": 0.7,
+    }
+    run_defaults: ClassVar[Dict[str, Any]] = {
+        "use_fixed_training_batch": True,
+        "num_task_demonstrations": 3,
+        "num_candidates": 8,
+    }
+
+    params: ClassVar[List[ConfigParam]] = COMMON_CONFIG_PARAMS + [
+        ConfigParam(
+            key="algorithm.k",
+            type="int",
+            default=7,
+            comment="Number of gradient feedback trajectories to collect per step.",
+        ),
+        ConfigParam(
+            key="algorithm.warmup_steps",
+            type="int",
+            default=0,
+            comment="Number of initial steps to run without gradient feedback upgrades.",
+        ),
+        ConfigParam(
+            key="algorithm.initial_step_size",
+            type="int",
+            default=25,
+            comment="Beam width applied to the initial prompt.",
+        ),
+        ConfigParam(
+            key="algorithm.final_step_size",
+            type="int",
+            default=5,
+            comment="Beam width applied to the final prompt.",
+        ),
+        ConfigParam(
+            key="algorithm.num_task_demonstrations",
+            type="int",
+            default=3,
+            comment="Number of task demonstrations shown to the task model per prompt.",
+        ),
+        ConfigParam(
+            key="algorithm.num_candidates",
+            type="int",
+            default=8,
+            comment="Number of candidate prompts generated/considered per step.",
+        ),
+        ConfigParam(
+            key="algorithm.use_textual_feedback",
+            type="bool",
+            default=False,
+            comment="When True, textual feedback uses dedicated loss and gradient LLM roles.",
+        ),
+        ConfigParam(
+            key="algorithm.trajectory_strategy",
+            type="enum",
+            default="relevance",
+            choices=("relevance", "importance"),
+            comment="Strategy for selecting the trajectory used for gradient feedback.",
+        ),
+        ConfigParam(
+            key="algorithm.embedding_model_name",
+            type="str",
+            default="mixedbread-ai/mxbai-embed-xsmall-v1",
+            comment="Embedding model name used for trajectory selection.",
+        ),
+        ConfigParam(
+            key="algorithm.trajectory_order",
+            type="enum",
+            default="worst_to_best",
+            choices=("worst_to_best", "best_to_worst"),
+            comment="Order in which trajectory demonstrations are presented.",
+        ),
+    ]
+
+    def build_algorithm(self, config: Dict[str, Any], ctx: RunContext) -> GPO:
+        """Build a :class:`GPO` instance from the generated config.
+
+        Args:
+            config: The fully validated configuration dictionary.
+            ctx: Run context carrying resolved LLM configs and tasks.
+
+        Returns:
+            A configured :class:`GPO` instance ready for use.
+        """
+        algorithm: Dict[str, Any] = config["algorithm"]
+        use_textual_feedback: bool = algorithm["use_textual_feedback"]
+        kwargs: Dict[str, Any] = {
+            **self._training_kwargs(config),
+            "task_llm": ctx.role("task"),
+            "optimizer_llm": ctx.role("optimizer"),
+            "task_losses": self._resolve_task_losses(config, ctx),
+        }
+        if use_textual_feedback:
+            kwargs["loss_llm"] = ctx.role("loss")
+            kwargs["gradient_llm"] = ctx.role("gradient")
+            temperature_roles = ("task", "optimizer", "gradient", "loss")
+        else:
+            temperature_roles = ("task", "optimizer")
+
+        kwargs.update(self._temperature_kwargs(config, temperature_roles))
+        kwargs.update(
+            {
+                "k": algorithm["k"],
+                "warmup_steps": algorithm["warmup_steps"],
+                "initial_step_size": algorithm["initial_step_size"],
+                "final_step_size": algorithm["final_step_size"],
+                "num_task_demonstrations": algorithm["num_task_demonstrations"],
+                "num_candidates": algorithm["num_candidates"],
+                "use_textual_feedback": use_textual_feedback,
+                "trajectory_strategy": algorithm["trajectory_strategy"],
+                "embedding_model_name": algorithm["embedding_model_name"],
+                "trajectory_order": algorithm["trajectory_order"],
+            }
+        )
+        return GPO(**kwargs)
+
+
+register_config_generator("gpo", GpoConfigGenerator)

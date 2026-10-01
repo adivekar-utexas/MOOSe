@@ -1828,3 +1828,128 @@ class TextGradSingleRunContext(SingleRunContext):
     #: Registry keys: morphic normalizes to "textgrad",
     #: "textgradsingleruncontext".
     aliases: ClassVar[Tuple[str, ...]] = ("TextGrad", "TG", "textgrad")
+
+
+# ---------------------------------------------------------------------------
+# CLI config generator (CLI_DESIGN.md sec. 4.2.3)
+# ---------------------------------------------------------------------------
+
+from ..config_generator import (  # noqa: E402  (colocated, self-registering)
+    COMMON_CONFIG_PARAMS,
+    AlgorithmConfigGenerator,
+    ConfigParam,
+    RunContext,
+    register_config_generator,
+)
+
+
+class TextGradConfigGenerator(AlgorithmConfigGenerator):
+    """Config generator for TextGrad (Yuksekgonul et al., 2024).
+
+    Owns the ``algorithm:`` parameter block with the TextGrad paper
+    defaults (separate loss/gradient tasks, combined optimizer, MAE
+    validation gate on 100 samples) and the constructor wiring for all
+    four LLM roles.  Enforces the paper's minibatch SGD design:
+    ``loss_batch_size == gradient_batch_size == 1`` regardless of the
+    ``run:`` block.
+    """
+
+    algo_name: ClassVar[str] = "textgrad"
+    aliases: ClassVar[Tuple[str, ...]] = ("textgrad", "text-g")
+    algorithm_title = "TextGrad"
+    description = "TextGrad textual backpropagation with per-instance loss and gradient feedback."
+    llm_roles: ClassVar[Tuple[str, ...]] = ("task", "optimizer", "gradient", "loss")
+
+    # Paper: task LLM near-deterministic (0.1); loss/gradient/optimizer at 0.7.
+    temperature_defaults = {
+        "task": 0.1,
+        "optimizer": 0.7,
+        "gradient": 0.7,
+        "loss": 0.7,
+    }
+    # Paper's minibatch SGD design: per-instance loss and gradient.
+    run_defaults = {
+        "loss_batch_size": 1,
+        "gradient_batch_size": 1,
+    }
+
+    params: ClassVar[List[ConfigParam]] = COMMON_CONFIG_PARAMS + [
+        ConfigParam(
+            key="algorithm.loss_task_strategy",
+            type="enum",
+            default="separate_tasks",
+            choices=["separate_tasks", "combine_all_tasks"],
+            comment="How the loss stage processes tasks: per-task loss "
+            "instructions, or one combined critique.",
+        ),
+        ConfigParam(
+            key="algorithm.gradient_task_strategy",
+            type="enum",
+            default="separate_tasks",
+            choices=["separate_tasks", "combine_all_tasks"],
+            comment="How the gradient stage processes tasks: per-task "
+            "gradients, or one combined edit instruction.",
+        ),
+        ConfigParam(
+            key="algorithm.optimizer_task_strategy",
+            type="enum",
+            default="combine_all_tasks",
+            choices=["separate_tasks", "combine_all_tasks"],
+            comment="How the optimizer stage processes tasks: rewrite "
+            "prompts per task, or update all tasks together.",
+        ),
+        ConfigParam(
+            key="algorithm.validation_metric",
+            type="str",
+            default="mae",
+            comment="Metric registry name used by the validation gate "
+            '(e.g. "accuracy", "f1", "mae"); see TextGrad paper Section 3.3.',
+        ),
+        ConfigParam(
+            key="algorithm.validation_gate_samples",
+            type="int",
+            default=100,
+            comment="Held-out validation batch size evaluated after each "
+            "optimization step by the validation gate.",
+        ),
+    ]
+
+    def build_algorithm(
+        self, config: Dict[str, Any], ctx: RunContext
+    ) -> TextGrad:
+        """Build a :class:`TextGrad` instance from the generated config.
+
+        Args:
+            config: The fully validated configuration dictionary.
+            ctx: Run context carrying resolved LLM configs and tasks.
+
+        Returns:
+            A configured :class:`TextGrad` instance ready for use.
+        """
+        algorithm: Dict[str, Any] = config["algorithm"]
+        kwargs: Dict[str, Any] = {
+            **self._training_kwargs(config, ctx),
+            # Paper's minibatch SGD design: per-instance loss and gradient
+            # regardless of the run: block.
+            "loss_batch_size": 1,
+            "gradient_batch_size": 1,
+            "task_llm": ctx.role("task"),
+            "optimizer_llm": ctx.role("optimizer"),
+            "gradient_llm": ctx.role("gradient"),
+            "loss_llm": ctx.role("loss"),
+            "task_losses": self._resolve_task_losses(config, ctx),
+            "loss_task_strategy": algorithm["loss_task_strategy"],
+            "gradient_task_strategy": algorithm["gradient_task_strategy"],
+            "optimizer_task_strategy": algorithm["optimizer_task_strategy"],
+            "validation_metric": algorithm["validation_metric"],
+            "validation_gate_samples": algorithm["validation_gate_samples"],
+        }
+        kwargs.update(
+            self._temperature_kwargs(
+                config, ("task", "optimizer", "gradient", "loss")
+            )
+        )
+        return TextGrad(**kwargs)
+
+
+register_config_generator("textgrad", TextGradConfigGenerator, aliases=("text-g",))

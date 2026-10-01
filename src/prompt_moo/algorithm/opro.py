@@ -648,3 +648,107 @@ class OPROSingleRunContext(SingleRunContext):
 
     #: Registry keys: morphic normalizes to "opro", "oprosingleruncontext".
     aliases: ClassVar[Tuple[str, ...]] = ("OPRO", "opro")
+
+
+# ---------------------------------------------------------------------------
+# CLI config generator (CLI_DESIGN.md sec. 4.2.1)
+# ---------------------------------------------------------------------------
+
+from ..config_generator import (  # noqa: E402  (colocated, self-registering)
+    COMMON_CONFIG_PARAMS,
+    AlgorithmConfigGenerator,
+    ConfigParam,
+    RunContext,
+    register_config_generator,
+)
+
+
+class OproConfigGenerator(AlgorithmConfigGenerator):
+    """Config generator for OPRO (Yang et al., ICLR 2024).
+
+    Owns the ``algorithm:`` parameter block with the OPRO paper defaults
+    (k=20, 8 candidates, 3 demonstrations, worst-to-best trajectory) and
+    the constructor wiring: task + optimizer LLMs only — the class
+    nullifies loss/gradient LLMs by design.
+    """
+
+    algo_name = "opro"
+    aliases = ("opro",)
+    algorithm_title = "OPRO"
+    description = (
+        "OPRO (Yang et al., ICLR 2024): top-k (prompt, score) trajectory "
+        "with an optimizer LLM proposing candidates."
+    )
+    llm_roles = ("task", "optimizer")
+
+    # Paper (exp.tex L33-34): scorer temperature 0 (greedy), optimizer 1.0.
+    temperature_defaults = {
+        "task": 0.0,
+        "optimizer": 1.0,
+        "gradient": 0.7,
+        "loss": 0.7,
+    }
+
+    # Paper: same training subset across all steps; 8 candidates; 3 demos.
+    run_defaults = {
+        "use_fixed_training_batch": True,
+        "num_task_demonstrations": 3,
+        "num_candidates": 8,
+    }
+
+    params = COMMON_CONFIG_PARAMS + [
+        ConfigParam(
+            key="algorithm.k",
+            type="int",
+            default=20,
+            comment="Top-k (prompt, score) entries kept in the optimizer's "
+            "trajectory.",
+        ),
+        ConfigParam(
+            key="algorithm.num_candidates",
+            type="int",
+            default=8,
+            comment="Candidate instructions generated per step.",
+        ),
+        ConfigParam(
+            key="algorithm.num_task_demonstrations",
+            type="int",
+            default=3,
+            comment="Exemplar samples shown in the optimizer meta-prompt.",
+        ),
+        ConfigParam(
+            key="algorithm.trajectory_order",
+            type="enum",
+            default="worst_to_best",
+            choices=["worst_to_best", "best_to_worst"],
+            comment="Trajectory presentation order: worst_to_best puts the "
+            "best entry closest to the query.",
+        ),
+        ConfigParam(
+            key="algorithm.use_fixed_training_batch",
+            type="bool",
+            default=True,
+            comment="Paper design: same training subset across all steps so "
+            "scores are comparable.",
+        ),
+    ]
+
+    def build_algorithm(self, config: Dict[str, Any], ctx: RunContext) -> OPRO:
+        """Wire the validated config onto the OPRO constructor."""
+        algo = config["algorithm"]
+        kwargs = self._training_kwargs(config, ctx)
+        kwargs.update(
+            task_llm=ctx.role("task"),
+            optimizer_llm=ctx.role("optimizer"),
+            task_losses=self._resolve_task_losses(config, ctx),
+            k=algo["k"],
+            num_candidates=algo["num_candidates"],
+            num_task_demonstrations=algo["num_task_demonstrations"],
+            trajectory_order=algo["trajectory_order"],
+            use_fixed_training_batch=algo["use_fixed_training_batch"],
+        )
+        kwargs.update(self._temperature_kwargs(config, ("task", "optimizer")))
+        return OPRO(**kwargs)
+
+
+register_config_generator("opro", OproConfigGenerator)
