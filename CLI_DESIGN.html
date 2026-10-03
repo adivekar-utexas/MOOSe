@@ -145,11 +145,11 @@
             <span id="markdown-mermaid" aria-hidden="true" data-config="{&quot;darkModeTheme&quot;:&quot;vscode&quot;,&quot;lightModeTheme&quot;:&quot;vscode&quot;,&quot;maxTextSize&quot;:50000,&quot;clickDrag&quot;:&quot;alt&quot;,&quot;showControls&quot;:&quot;onHoverOrFocus&quot;,&quot;resizable&quot;:true,&quot;maxHeight&quot;:&quot;&quot;}"></span>
 				<h1 id="promptmoo-cli--single-run-architecture-design">PromptMOO CLI — Single-Run Architecture Design</h1>
 <p><strong>Status:</strong> Proposal (design only — no code written yet)
-<strong>Scope:</strong> A <code>promptmoo</code> command-line entry point that (1) registers datasets,
-(2) generates fully-commented YAML configs for any supported algorithm, and
-(3) executes a single optimization run from one of those YAML files — i.e. the
-programmatic flow currently living in <code>expt/run_demo.py::run_single</code>, made
-reproducible and scriptable.</p>
+<strong>Scope:</strong> A <code>promptmoo</code> command-line entry point that registers datasets and
+LLM configurations, generates fully-commented YAML configs for supported
+algorithms, and executes a single optimization run from one of those YAML
+files — i.e. the programmatic flow currently living in
+<code>expt/run_demo.py::run_single</code>, made reproducible and scriptable.</p>
 <hr>
 <h2 id="table-of-contents">Table of contents</h2>
 <ol>
@@ -170,6 +170,10 @@ reproducible and scriptable.</p>
 <ul>
 <li><code>promptmoo --register-dataset=&lt;name&gt;</code> — register a dataset so it can be
 referenced by name in generated configs and runs.</li>
+<li><code>promptmoo --register-llm-configs=&lt;LLM_Model_Config&gt;</code> — create and open a
+JSON template for an LLM family in the package LLM-config registry.</li>
+<li><code>promptmoo --set-default-llm-config=&lt;LLM_Model_Config&gt;</code> — select a
+registered LLM family as the default for generated YAML files.</li>
 <li><code>promptmoo generate-configs -&lt;algo&gt; --default</code> — emit a YAML file where
 <em>every</em> parameter is present at its default value and <em>every</em> parameter
 carries a comment explaining its purpose.</li>
@@ -203,10 +207,14 @@ are accepted verbatim):</p>
 <pre><code class="language-text">promptmoo --register-dataset=&lt;dataset-name&gt; [--module=&lt;module-or-file&gt;]
           [--class=&lt;ClassName&gt;] [--data-dir=&lt;dir&gt;] [--prepare]
 
-promptmoo generate-configs -&lt;algo-name&gt; --default [--out=&lt;path&gt;]
+promptmoo --register-llm-configs=&lt;LLM_Model_Config&gt;
+promptmoo --set-default-llm-config=&lt;LLM_Model_Config&gt;
+
+promptmoo generate-configs -&lt;algo-name&gt; --default
+          [-filepath=&lt;path&gt;] [-run_name=&lt;name&gt;]
 
 promptmoo generate-configs -&lt;algo-name&gt; --&lt;param&gt;=&lt;value&gt; [&lt;param&gt;=&lt;value&gt; ...]
-          [--out=&lt;path&gt;]
+          [-filepath=&lt;path&gt;] [-run_name=&lt;name&gt;]
 
 promptmoo run -&lt;algo-name&gt; --&lt;yaml-file-path&gt;
           [--out-dir=&lt;dir&gt;] [--overwrite | --no-overwrite]
@@ -229,12 +237,32 @@ promptmoo run -&lt;algo-name&gt; --&lt;yaml-file-path&gt;
 <td>Parameter override, e.g. <code>--steps=12</code>, <code>--llm.task_model.name=openai/gpt-5.6-luna</code>, <code>--dataset.tasks=anger,fear</code>. Dotted paths address nested keys. A bare <code>&lt;param&gt;=&lt;value&gt;</code> token (no leading <code>--</code>) is also accepted, per the requested command shape.</td>
 </tr>
 <tr>
+<td><code>-filepath=&lt;path&gt;</code></td>
+<td>Where to write the generated YAML (any path, relative or absolute; parent directories are created). When omitted, the file is written to <code>&lt;cwd&gt;/configs/&lt;run_name&gt;.yaml</code>. <code>--out=&lt;path&gt;</code> remains accepted as an alias.</td>
+</tr>
+<tr>
+<td><code>-run_name=&lt;name&gt;</code></td>
+<td>Base name for the run: also written as <code>run.name</code> in the emitted YAML (and used to form <code>output.dir</code>). When <code>-filepath</code> is omitted the file lands at <code>&lt;cwd&gt;/configs/&lt;run_name&gt;.yaml</code>. Default when omitted: <code>&lt;algo&gt;_&lt;YYYYmmdd_HHMMSS&gt;</code>.</td>
+</tr>
+<tr>
 <td><code>--&lt;yaml-file-path&gt;</code> (e.g. <code>--configs/textgrad_run.yaml</code>)</td>
 <td>Config path for <code>run</code>. Also accepted: <code>--config=&lt;path&gt;</code> or a positional <code>&lt;path&gt;</code> after the algorithm. A <code>--</code> token ending in <code>.yaml</code>/<code>.yml</code> is treated as the config path.</td>
 </tr>
 <tr>
 <td><code>--default</code></td>
 <td>Generate with every parameter at its algorithm default.</td>
+</tr>
+<tr>
+<td><code>--register-llm-configs=&lt;name&gt;</code></td>
+<td>Create <code>&lt;name&gt;.json</code> under <code>src/prompt_moo/registery/llm_configs/</code>, prefilled from <code>config.py</code> except for the role model names, <code>api_base</code>, and <code>endpoint_env_vars</code>; open it in the system default editor. <code>config_name</code> is fixed to <code>&lt;name&gt;</code>.</td>
+</tr>
+<tr>
+<td><code>--set-default-llm-config=&lt;name&gt;</code></td>
+<td>Select a registered config and write its resolved data to <code>src/prompt_moo/registery/llm_configs/default_config.json</code>. When exactly one LLM config exists, it is selected as the default automatically.</td>
+</tr>
+<tr>
+<td><code>llm.config_name</code></td>
+<td>Optional YAML selector for a registered LLM config; omitted values resolve to the selected default config. Unknown names must be rejected before YAML output is created.</td>
 </tr>
 </tbody>
 </table>
@@ -246,21 +274,36 @@ promptmoo run -&lt;algo-name&gt; --&lt;yaml-file-path&gt;
 <pre><code class="language-bash"><span class="hljs-comment"># 1) Register the built-in BRIGHTER dataset (found in expt/dataset/brighter.py)</span>
 promptmoo --register-dataset=BRIGHTER
 
-<span class="hljs-comment"># 1b) Register a user-defined dataset living anywhere on disk</span>
+<span class="hljs-comment"># 1b) Create and open a user LLM config template in the default editor.</span>
+<span class="hljs-comment">#     Fill in config_name (already set), model names, api_base, and</span>
+<span class="hljs-comment">#     endpoint_env_vars. Review token pricing before using it.</span>
+promptmoo --register-llm-configs=MyLLM
+
+<span class="hljs-comment"># 1c) Select the registered config as the default for YAML generation.</span>
+promptmoo --set-default-llm-config=MyLLM
+
+<span class="hljs-comment"># 1d) Register a user-defined dataset living anywhere on disk</span>
 <span class="hljs-comment">#     (--prepare materializes the train/test parquet files immediately)</span>
 promptmoo --register-dataset=MyData --module=C:\research\mydata\my_dataset.py --prepare
 
-<span class="hljs-comment"># 2a) Generate a TextGrad config with all defaults</span>
-promptmoo generate-configs -textgrad --default
-<span class="hljs-comment"># -&gt; Config written to: D:\promptMOOC\configs\textgrad\textgrad_20260925_101530.yaml</span>
+<span class="hljs-comment"># 2a) Generate a TextGrad config using the selected default LLM config.</span>
+<span class="hljs-comment">#     An explicit registered config can be selected with llm.config_name.</span>
+promptmoo generate-configs -textgrad --default -run_name=textgrad_BRIGHTER
+<span class="hljs-comment"># Or: promptmoo generate-configs -textgrad --default --llm.config_name=MyLLM</span>
+<span class="hljs-comment"># -&gt; Config written to: D:\promptMOOC\configs\textgrad_BRIGHTER.yaml</span>
 
-<span class="hljs-comment"># 2b) Generate a TextGrad config with a few overrides</span>
+<span class="hljs-comment"># 2b) Same, but pinned to a chosen location (parent dirs are created)</span>
+promptmoo generate-configs -textgrad --default -filepath=E:\runs\model6.yaml
+<span class="hljs-comment"># -&gt; Config written to: E:\runs\model6.yaml</span>
+
+<span class="hljs-comment"># 2c) Generate a TextGrad config with a few overrides</span>
 promptmoo generate-configs -textgrad --steps=12 --llm.family=DeepSeek \
     --dataset.tasks=anger,fear --validation_metric=accuracy
-<span class="hljs-comment"># -&gt; Config written to: D:\promptMOOC\configs\textgrad\textgrad_20260925_101745.yaml</span>
+    -run_name=tg_anger_fear
+<span class="hljs-comment"># -&gt; Config written to: D:\promptMOOC\configs\tg_anger_fear.yaml</span>
 
 <span class="hljs-comment"># 3) Run it</span>
-promptmoo run -textgrad --configs\textgrad\textgrad_20260925_101745.yaml
+promptmoo run -textgrad --configs\tg_anger_fear.yaml
 <span class="hljs-comment"># -&gt; Run complete: D:\promptMOOC\outputs\textgrad_BRIGHTER_20260925_101902</span>
 </code></pre>
 <p><strong>Hard requirement (from the spec):</strong> both <code>generate-configs</code> invocations must
@@ -274,15 +317,20 @@ promptmoo run -textgrad --configs\textgrad\textgrad_20260925_101745.yaml
         REG["--register-dataset"]
         GEN["generate-configs"]
         RUN["run"]
+        LLMREG["--register-llm-configs"]
+        LLMDEFAULT["--set-default-llm-config"]
     end
 
     REG --&gt; DR[DatasetRegistry]
     DR --&gt; MAN[("promptmoo.datasets.json&lt;br/&gt;dataset manifest")]
+    LLMREG --&gt; LLMR[LLMRegistry]
+    LLMDEFAULT --&gt; LLMR
+    LLMR --&gt; LLMFILES[("registery/llm_configs/*.json&lt;br/&gt;default_config.json")]
 
     GEN --&gt; ACG[AlgorithmConfigGenerator&lt;br/&gt;+ per-algorithm subclasses]
     ACG --&gt; SCHEMA[ConfigParam schema&lt;br/&gt;per algorithm]
     ACG --&gt; EMIT[Commenting YAML emitter]
-    EMIT --&gt; YML[("configs/&amp;lt;algo&amp;gt;/&amp;lt;algo&amp;gt;_&amp;lt;ts&amp;gt;.yaml")]
+    EMIT --&gt; YML[("&amp;lt;cwd&amp;gt;/configs/&amp;lt;run_name&amp;gt;.yaml&lt;br/&gt;or -filepath target")]
 
     RUN --&gt; YML
     RUN --&gt; CR[AlgorithmCLIRunner]
@@ -295,7 +343,13 @@ promptmoo run -textgrad --configs\textgrad\textgrad_20260925_101745.yaml
 <h3 id="32-module-layout">3.2 Module layout</h3>
 <pre><code class="language-text">src/prompt_moo/
 ├── cli.py                    # argparse entry point + subcommand dispatch
-├── dataset_registry.py       # DatasetRegistry + manifest persistence
+├── registery/
+│   ├── llm_registry.py       # LLM config creation, selection, and resolution
+│   ├── dataset_registry.py   # Dataset registry (future implementation)
+│   └── llm_configs/
+│       ├── &lt;LLM_Model_Config&gt;.json
+│       └── default_config.json
+├── dataset_registry.py       # DatasetRegistry + manifest persistence (CLI datasets)
 ├── config_generator.py       # ConfigParam, AlgorithmConfigGenerator base,
 │                             # commenting YAML emitter, register/get helpers
 ├── cli_runner.py             # AlgorithmCLIRunner
@@ -318,7 +372,86 @@ in <code>config_generator.py</code>. Each algorithm module self-registers its ge
 at import time, so importing <code>prompt_moo.algorithm</code> populates the lookup —
 <code>config_generator.py</code> never imports the algorithm modules itself (no
 circular imports).</p>
-<h3 id="33-algorithmconfiggenerator-class-hierarchy--required">3.3 <code>AlgorithmConfigGenerator</code> (class hierarchy — required)</h3>
+<h3 id="33-llm-config-registry">3.3 LLM config registry</h3>
+<p><code>src/prompt_moo/registery/llm_registry.py</code> manages reusable family
+configurations. The directory name <code>registery</code> is intentional and is the
+on-disk package path specified for this feature; the separate
+<code>registery/dataset_registry.py</code> file is reserved for future dataset-registry
+work and is not part of this implementation.</p>
+<h4 id="storage-layout">Storage layout</h4>
+<pre><code class="language-text">src/prompt_moo/registery/
+├── llm_registry.py
+├── dataset_registry.py       # reserved; not implemented in this change
+└── llm_configs/
+    ├── &lt;LLM_Model_Config&gt;.json
+    └── default_config.json   # generated from the selected family config
+</code></pre>
+<p>Each user config is a strict JSON document. To keep JSON valid while displaying
+the requested prominent pricing reminder at the top, it contains a top-level
+<code>_note</code> field immediately before <code>config_name</code>:</p>
+<pre><code class="language-json"><span class="hljs-punctuation">{</span>
+  <span class="hljs-attr">&quot;_note&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;IMPORTANT: Edit input_cost_per_token and output_cost_per_token for every model role to track accurate pricing.&quot;</span><span class="hljs-punctuation">,</span>
+  <span class="hljs-attr">&quot;config_name&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;MyLLM&quot;</span><span class="hljs-punctuation">,</span>
+  <span class="hljs-attr">&quot;reasoning&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-keyword">false</span><span class="hljs-punctuation">,</span>
+  <span class="hljs-attr">&quot;provider_order&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span><span class="hljs-punctuation">}</span><span class="hljs-punctuation">,</span>
+  <span class="hljs-attr">&quot;api_base&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;&quot;</span><span class="hljs-punctuation">,</span>
+  <span class="hljs-attr">&quot;load_balancing&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;RoundRobin&quot;</span><span class="hljs-punctuation">,</span>
+  <span class="hljs-attr">&quot;endpoint_env_vars&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">[</span><span class="hljs-punctuation">]</span><span class="hljs-punctuation">,</span>
+  <span class="hljs-attr">&quot;task_model&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span>
+    <span class="hljs-attr">&quot;name&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;&quot;</span><span class="hljs-punctuation">,</span>
+    <span class="hljs-attr">&quot;max_calls_5h&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-number">30000</span><span class="hljs-punctuation">,</span>
+    <span class="hljs-attr">&quot;max_calls_1w&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-number">78000</span><span class="hljs-punctuation">,</span>
+    <span class="hljs-attr">&quot;budget_5h_usd&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-number">7.0</span><span class="hljs-punctuation">,</span>
+    <span class="hljs-attr">&quot;max_concurrent&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-number">10</span><span class="hljs-punctuation">,</span>
+    <span class="hljs-attr">&quot;input_cost_per_token&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-number">1.4e-7</span><span class="hljs-punctuation">,</span>
+    <span class="hljs-attr">&quot;output_cost_per_token&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-number">2.8e-7</span>
+  <span class="hljs-punctuation">}</span><span class="hljs-punctuation">,</span>
+  <span class="hljs-attr">&quot;optimizer_model&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span> <span class="hljs-attr">&quot;name&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;&quot;</span><span class="hljs-punctuation">,</span> <span class="hljs-attr">&quot;max_calls_5h&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-number">3000</span><span class="hljs-punctuation">,</span> <span class="hljs-attr">&quot;max_calls_1w&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-number">8000</span><span class="hljs-punctuation">,</span> <span class="hljs-attr">&quot;budget_5h_usd&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-number">3.0</span><span class="hljs-punctuation">,</span> <span class="hljs-attr">&quot;max_concurrent&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-number">10</span><span class="hljs-punctuation">,</span> <span class="hljs-attr">&quot;input_cost_per_token&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-number">4.35e-7</span><span class="hljs-punctuation">,</span> <span class="hljs-attr">&quot;output_cost_per_token&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-number">8.7e-7</span> <span class="hljs-punctuation">}</span><span class="hljs-punctuation">,</span>
+  <span class="hljs-attr">&quot;loss_model&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span> <span class="hljs-attr">&quot;name&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;&quot;</span><span class="hljs-punctuation">,</span> <span class="hljs-attr">&quot;max_calls_5h&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-number">3000</span><span class="hljs-punctuation">,</span> <span class="hljs-attr">&quot;max_calls_1w&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-number">8000</span><span class="hljs-punctuation">,</span> <span class="hljs-attr">&quot;budget_5h_usd&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-number">3.0</span><span class="hljs-punctuation">,</span> <span class="hljs-attr">&quot;max_concurrent&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-number">10</span><span class="hljs-punctuation">,</span> <span class="hljs-attr">&quot;input_cost_per_token&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-number">4.35e-7</span><span class="hljs-punctuation">,</span> <span class="hljs-attr">&quot;output_cost_per_token&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-number">8.7e-7</span> <span class="hljs-punctuation">}</span><span class="hljs-punctuation">,</span>
+  <span class="hljs-attr">&quot;gradient_model&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-punctuation">{</span> <span class="hljs-attr">&quot;name&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-string">&quot;&quot;</span><span class="hljs-punctuation">,</span> <span class="hljs-attr">&quot;max_calls_5h&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-number">3000</span><span class="hljs-punctuation">,</span> <span class="hljs-attr">&quot;max_calls_1w&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-number">8000</span><span class="hljs-punctuation">,</span> <span class="hljs-attr">&quot;budget_5h_usd&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-number">3.0</span><span class="hljs-punctuation">,</span> <span class="hljs-attr">&quot;max_concurrent&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-number">10</span><span class="hljs-punctuation">,</span> <span class="hljs-attr">&quot;input_cost_per_token&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-number">4.35e-7</span><span class="hljs-punctuation">,</span> <span class="hljs-attr">&quot;output_cost_per_token&quot;</span><span class="hljs-punctuation">:</span> <span class="hljs-number">8.7e-7</span> <span class="hljs-punctuation">}</span>
+<span class="hljs-punctuation">}</span>
+</code></pre>
+<p>All fields except model <code>name</code> values, <code>api_base</code>, and
+<code>endpoint_env_vars</code> are initialized from <code>config.py::LLM_CONFIGS[&quot;DeepSeek&quot;]</code>;
+the user edits the three excluded fields in the template. Model role values
+retain the full nested structure required by <code>AlgorithmBuilder</code>. Registering
+an existing name must not silently overwrite its file. After writing a new
+file, the CLI opens it with the operating system's default editor and reports
+an actionable error if the editor cannot be launched.</p>
+<h4 id="register-and-select-a-default">Register and select a default</h4>
+<ul>
+<li><code>promptmoo --register-llm-configs=&lt;name&gt;</code> creates
+<code>registery/llm_configs/&lt;name&gt;.json</code>, sets <code>config_name</code> to exactly <code>&lt;name&gt;</code>,
+and opens it for editing.</li>
+<li><code>promptmoo --set-default-llm-config=&lt;name&gt;</code> resolves and validates the
+named registry entry, then writes its full configuration to
+<code>registery/llm_configs/default_config.json</code>. The default file is generated
+from the registry source, not hand-copied; it retains the selected
+<code>config_name</code> and all role, endpoint, pricing, and family fields.</li>
+<li>When exactly one valid user LLM config exists and no default has been
+explicitly chosen, it is the implicit default. With multiple configs and no
+selection, YAML generation must request a default selection rather than
+silently reverting to DeepSeek.</li>
+<li>Explicit <code>llm.config_name=&lt;name&gt;</code> in YAML selects that registered config;
+when omitted, resolve the explicit <code>default_config.json</code> first and otherwise
+the single-config implicit default. The config's family data populates the
+generated YAML's <code>llm.family_config</code> and model-role fields.</li>
+</ul>
+<h4 id="yaml-generation-and-early-validation">YAML generation and early validation</h4>
+<p>The generator accepts <code>llm.config_name</code> as a schema parameter. When a
+registered name is explicitly supplied, it resolves and validates the name
+before it writes or echoes a YAML file; unknown, malformed, or mismatched
+registry entries fail before YAML creation, and registered entries must have
+model, <code>api_base</code>, and endpoint environment-variable values. The selected
+family's model names, provider settings, rate limits, and pricing populate the
+YAML together with the <code>llm.config_name</code>. Algorithm-specific sampling
+<code>llm.temperatures</code> remain independently configurable. If the YAML omits
+<code>llm.config_name</code>, the selected default or the sole registered config is
+resolved and materialized in the generated YAML. Without any registered
+configs, legacy <code>llm.family</code> / <code>LLM_CONFIGS</code> generation remains available; a
+missing config name is an error when registration exists but the requested
+name cannot be resolved.</p>
+<h3 id="34-algorithmconfiggenerator-class-hierarchy--required">3.4 <code>AlgorithmConfigGenerator</code> (class hierarchy — required)</h3>
 <p>Abstract base (<code>config_generator.py</code>) + one subclass per algorithm,
 <strong>colocated inside each algorithm's module</strong> (<code>algorithm/opro.py</code> defines
 <code>OproConfigGenerator</code> next to <code>OPRO</code>, etc.), as requested. Each subclass
@@ -352,14 +485,19 @@ an explanatory comment</strong> — the spec's central requirement.</p>
 (nested dicts from dotted keys).</p>
 </li>
 <li>
-<p><strong><code>generate(overrides: dict, out: Optional[str]) -&gt; str</code></strong></p>
+<p><strong><code>generate(overrides, *, filepath=None, run_name=None) -&gt; str</code></strong></p>
 <ul>
-<li>Merge <code>overrides</code> (already coerced by schema) over the defaults.</li>
+<li>Merge <code>overrides</code> (already coerced by schema) over the defaults;
+<code>run_name</code> (the CLI's <code>-run_name</code>) replaces the default <code>run.name</code>
+(and <code>output.dir</code>) in the emitted YAML.</li>
 <li>Render YAML with the hand-rolled <strong>commenting emitter</strong> (deterministic
 section order; one <code>#</code> comment block per key; section headers). We do not
 use <code>yaml.dump</code> because it cannot emit comments; generation is one-way so
 round-tripping is not needed.</li>
-<li>Write to <code>configs/&lt;algo&gt;/&lt;algo&gt;_&lt;YYYYmmdd_HHMMSS&gt;.yaml</code> (or <code>--out</code>).</li>
+<li><strong>Resolve the write path:</strong> <code>-filepath</code> (alias <code>--out</code>) if given — any
+path, parent directories created, existing file overwritten. Otherwise
+<code>&lt;os.getcwd()&gt;/configs/&lt;run_name&gt;.yaml</code>, where <code>-run_name</code> defaults to
+<code>&lt;algo&gt;_&lt;YYYYmmdd_HHMMSS&gt;</code> when omitted.</li>
 <li><strong>Echo <code>Config written to: &lt;absolute path&gt;</code></strong> and return the path.</li>
 </ul>
 </li>
@@ -393,7 +531,7 @@ from config (experimental).</li>
 </ul>
 </li>
 </ol>
-<h3 id="34-algorithmclirunner--verdict-yes-implement-it-thin-no-subclasses">3.4 <code>AlgorithmCLIRunner</code> — verdict: <strong>yes, implement it</strong> (thin, no subclasses)</h3>
+<h3 id="35-algorithmclirunner--verdict-yes-implement-it-thin-no-subclasses">3.5 <code>AlgorithmCLIRunner</code> — verdict: <strong>yes, implement it</strong> (thin, no subclasses)</h3>
 <p>The question was whether this class is required at all. <strong>It is</strong>, because the
 <code>run</code> path is materially more than &quot;call <code>algo.train()</code>&quot;:</p>
 <table>
@@ -463,7 +601,7 @@ needed, but it stays ~200 lines and knows nothing algorithm-specific.</p>
         <span class="hljs-built_in">print</span>(<span class="hljs-string">f&quot;Run complete: <span class="hljs-subst">{result[<span class="hljs-string">&#x27;output_dir&#x27;</span>]}</span>&quot;</span>)
         <span class="hljs-keyword">return</span> result[<span class="hljs-string">&quot;output_dir&quot;</span>]
 </code></pre>
-<h3 id="35-datasetregistry--backing-promptmoo---register-datasetname">3.5 <code>DatasetRegistry</code> — backing <code>promptmoo --register-dataset=&lt;name&gt;</code></h3>
+<h3 id="36-datasetregistry--backing-promptmoo---register-datasetname">3.6 <code>DatasetRegistry</code> — backing <code>promptmoo --register-dataset=&lt;name&gt;</code></h3>
 <p>The registry exists precisely so that <strong>users can run their own datasets</strong>:
 a dataset is <em>any</em> Python class subclassing <code>prompt_moo.data_input.Dataset</code>,
 living <strong>anywhere on disk</strong> — a research folder, a scratch repo, not just
@@ -590,7 +728,7 @@ with a clear error rather than a mid-run crash.</li>
 <code>seed_prompts</code> is opt-in and only needed for population algorithms without
 YAML-provided seeds.</li>
 </ul>
-<h3 id="36-end-to-end-flow-run">3.6 End-to-end flow: <code>run</code></h3>
+<h3 id="37-end-to-end-flow-run">3.7 End-to-end flow: <code>run</code></h3>
 <pre class="mermaid" style="all: unset;">sequenceDiagram
     participant U as User
     participant CLI as cli.py
@@ -814,12 +952,15 @@ YAML-provided seeds.</li>
 </table>
 <h4 id="414-llm--llm-families-roles-limits-c">4.1.4 <code>llm:</code> — LLM families, roles, limits (C)</h4>
 <p>The <code>llm:</code> block mirrors <code>LLM_CONFIGS</code> entries in
-<code>src/prompt_moo/config.py</code> and the <code>gpt_family_configs</code> dict in
-<code>expt/run_demo.py</code>. At run time the whole <code>family_config</code> subtree is passed to
-<code>AlgorithmBuilder(llm_family_config=...)</code>; <code>llm.family</code> alone selects a
-<code>LLM_CONFIGS</code> fallback entry. Per-role <em>tuning</em> fields missing from the family
-block fall back to <code>promptmoo_config.defaults</code> (existing
-<code>_validate_family_config</code> behavior — no change needed).</p>
+<code>src/prompt_moo/config.py</code>, the <code>gpt_family_configs</code> dict in
+<code>expt/run_demo.py</code>, and registered files in <code>registery/llm_configs/</code>. At run
+time, <code>llm.config_name</code> selects a registered family (or the selected default
+is used when the key is omitted); the resolved family config is passed to
+<code>AlgorithmBuilder(llm_family_config=...)</code>. <code>llm.family</code> remains the legacy
+<code>LLM_CONFIGS</code> fallback for YAML files without a registered config selection.
+Per-role <em>tuning</em> fields missing from the family block fall back to
+<code>promptmoo_config.defaults</code> (existing <code>_validate_family_config</code> behavior —
+no change needed).</p>
 <table>
 <thead>
 <tr>
@@ -831,16 +972,22 @@ block fall back to <code>promptmoo_config.defaults</code> (existing
 </thead>
 <tbody>
 <tr>
+<td><code>llm.config_name</code></td>
+<td>str or null</td>
+<td>Selected default / sole registered config</td>
+<td>Registered LLM config name; null resolves the selected default. Resolve and validate before writing YAML.</td>
+</tr>
+<tr>
 <td><code>llm.family</code></td>
 <td>str</td>
-<td><code>&quot;DeepSeek&quot;</code></td>
-<td>Key into <code>LLM_CONFIGS</code> (fallback registry). Ignored when <code>llm.family_config</code> is present.</td>
+<td><code>&quot;DeepSeek&quot;</code> (legacy fallback)</td>
+<td>Key into <code>LLM_CONFIGS</code> only when no registered config name/default is selected.</td>
 </tr>
 <tr>
 <td><code>llm.family_config.api_base</code></td>
 <td>str</td>
-<td><code>https://openrouter.ai/api/v1</code></td>
-<td>OpenAI-compatible API base shared by all endpoints of the family.</td>
+<td><code>null</code> — <strong>user-supplied</strong></td>
+<td>OpenAI-compatible API base shared by all endpoints of the family. Required when the <code>family_config</code> block is present; delete the block to use <code>llm.family</code>.</td>
 </tr>
 <tr>
 <td><code>llm.family_config.load_balancing</code></td>
@@ -851,8 +998,8 @@ block fall back to <code>promptmoo_config.defaults</code> (existing
 <tr>
 <td><code>llm.family_config.endpoint_env_vars</code></td>
 <td>list[str]</td>
-<td><code>[AG0..AG5]</code></td>
-<td>Env vars holding per-endpoint API keys for the pool.</td>
+<td><code>null</code> — <strong>user-supplied</strong></td>
+<td>Env var names holding per-endpoint API keys for the pool. Required when the <code>family_config</code> block is present.</td>
 </tr>
 <tr>
 <td><code>llm.family_config.reasoning</code></td>
@@ -1238,6 +1385,18 @@ computation is programmatic (<code>task-level</code>).</p>
 <td>Evolution framework: <code>ga</code> (genetic algorithm) or <code>de</code> (differential evolution, strict 1-to-1 replacement).</td>
 </tr>
 <tr>
+<td><code>seed_population_size</code></td>
+<td>int</td>
+<td><code>5</code></td>
+<td>Number of seed prompts (population size K); sourced from the dataset module's seed prompts via <code>AlgorithmBuilder.initialize_prompt_population</code>.</td>
+</tr>
+<tr>
+<td><code>seed_population</code></td>
+<td>list[dict] | null</td>
+<td><code>null</code></td>
+<td>Explicit seeds as <code>{task_name: instruction}</code> maps; <code>null</code> = dataset seeds (<code>_BRIGHTER_SEED_PROMPT</code>, <code>_WILDGUARD_SEED_PROMPT</code>, …).</td>
+</tr>
+<tr>
 <td><code>dataset_name</code></td>
 <td>str</td>
 <td>dataset name</td>
@@ -1251,9 +1410,6 @@ computation is programmatic (<code>task-level</code>).</p>
 </tr>
 </tbody>
 </table>
-<p>Population seeds are <strong>not</strong> set here — they live in the shared <code>prompt:</code>
-section (<code>prompt.initial_prompts</code> / <code>prompt.seed_population_size</code>, §4.1.2);
-for EvoPrompt the population size K equals the number of materialized seeds.</p>
 <h4 id="426-emoprompt-emoprompt--baumann--kramer-2024-nsga-ii">4.2.6 EmoPrompt (<code>emoprompt</code>) — Baumann &amp; Kramer, 2024 (NSGA-II)</h4>
 <p>LLM roles: <strong>task + optimizer</strong>. <code>use_fixed_training_batch</code> forced <code>true</code>
 (parents and children must be scored on identical samples for dominance
@@ -1293,6 +1449,18 @@ comparisons).</p>
 <td>Pareto-front ensemble aggregation: <code>auto</code> (spec-driven: majority vote for discrete outputs, mean for continuous), <code>majority_vote</code>, or <code>mean</code> for all tasks.</td>
 </tr>
 <tr>
+<td><code>seed_population_size</code></td>
+<td>int</td>
+<td>= <code>population_size</code></td>
+<td>Seed prompts evaluated before step 1 (dataset seeds by default).</td>
+</tr>
+<tr>
+<td><code>seed_population</code></td>
+<td>list[dict] | null</td>
+<td><code>null</code></td>
+<td>Explicit seed prompts (same shape as EvoPrompt).</td>
+</tr>
+<tr>
 <td><code>dataset_name</code></td>
 <td>str</td>
 <td>dataset name</td>
@@ -1306,9 +1474,6 @@ comparisons).</p>
 </tr>
 </tbody>
 </table>
-<p>The seed population comes from the shared <code>prompt:</code> section
-(<code>prompt.initial_prompts</code> / <code>prompt.seed_population_size</code>, §4.1.2); it is
-evaluated before step 1 and seeds the NSGA-II pool.</p>
 <p>Extra artifacts written: <code>pareto_fronts/</code> (population snapshots with
 rank/crowding/survival) and <code>pareto_front_evals/</code> (per-member ensemble
 evidence).</p>
@@ -1417,9 +1582,14 @@ completeness but marked experimental in the CLI help.</p>
 <hr>
 <h2 id="5-yaml-config-skeleton">5. YAML config skeleton</h2>
 <h3 id="51-full-example--promptmoo-generate-configs--textgrad---default">5.1 Full example — <code>promptmoo generate-configs -textgrad --default</code></h3>
+<p>This example assumes <code>MyLLM</code> is selected as the default, or is explicitly
+selected with <code>--llm.config_name=MyLLM</code>. The generator writes the selected
+config name and resolved family/model settings into the YAML; the example
+model IDs and endpoint values below are placeholders.</p>
 <pre><code class="language-yaml"><span class="hljs-comment"># =====================================================================</span>
 <span class="hljs-comment"># PromptMOO single-run configuration — TextGrad</span>
 <span class="hljs-comment"># Generated by: promptmoo generate-configs -textgrad --default</span>
+<span class="hljs-comment">#              -run_name=textgrad_BRIGHTER</span>
 <span class="hljs-comment"># Every parameter below carries a comment describing its purpose.</span>
 <span class="hljs-comment"># Edit values freely; unknown keys are rejected by `promptmoo run`.</span>
 <span class="hljs-comment"># =====================================================================</span>
@@ -1468,29 +1638,6 @@ completeness but marked experimental in the CLI help.</p>
   <span class="hljs-comment"># Logging detail: 0 quiet .. 3 debug (&gt;=3 also silences litellm noise).</span>
   <span class="hljs-attr">verbosity:</span> <span class="hljs-number">1</span>
 
-<span class="hljs-comment"># ---- prompt: starting prompt(s) ----</span>
-
-<span class="hljs-attr">prompt:</span>
-  <span class="hljs-comment"># Initial prompt for single-prompt algorithms (OPRO, GPO, TextGrad, PE2,</span>
-  <span class="hljs-comment"># COPLE). null = derive from the dataset: per-task instructions come from</span>
-  <span class="hljs-comment"># each Task.task_instruction, the skeleton from the dataset metadata.</span>
-  <span class="hljs-comment"># Override with a {task_name: instruction} map (keys must cover exactly the</span>
-  <span class="hljs-comment"># selected dataset.tasks; the frozen skeleton stays dataset-derived), or a</span>
-  <span class="hljs-comment"># path to a .yaml/.json file holding that map. Example:</span>
-  <span class="hljs-comment">#   initial_prompt:</span>
-  <span class="hljs-comment">#     anger: &quot;Rate anger intensity from 0 (none) to 3 (most intense).&quot;</span>
-  <span class="hljs-comment">#     fear: &quot;Rate fear intensity from 0 (none) to 3 (most intense).&quot;</span>
-  <span class="hljs-attr">initial_prompt:</span> <span class="hljs-literal">null</span>
-  <span class="hljs-comment"># Seed population for population-based algorithms (EmoPrompt, EvoPrompt).</span>
-  <span class="hljs-comment"># null = cycle `seed_population_size` seeds from the dataset&#x27;s seed_prompts.</span>
-  <span class="hljs-comment"># Override with a list of {task_name: instruction} maps (one per member,</span>
-  <span class="hljs-comment"># covering exactly the selected dataset.tasks), or a list of file paths.</span>
-  <span class="hljs-comment"># For EvoPrompt the population size K = number of entries.</span>
-  <span class="hljs-attr">initial_prompts:</span> <span class="hljs-literal">null</span>
-  <span class="hljs-comment"># Number of dataset-seed prompts materialized when initial_prompts is null</span>
-  <span class="hljs-comment"># (also EmoPrompt&#x27;s initial pool size before selection).</span>
-  <span class="hljs-attr">seed_population_size:</span> <span class="hljs-number">5</span>
-
 <span class="hljs-comment"># ---- dataset: registered data source and split sizes ----</span>
 
 <span class="hljs-attr">dataset:</span>
@@ -1511,18 +1658,22 @@ completeness but marked experimental in the CLI help.</p>
 <span class="hljs-comment"># ---- llm: family, per-role models, limits ----</span>
 
 <span class="hljs-attr">llm:</span>
-  <span class="hljs-comment"># LLM_CONFIGS fallback key (e.g. DeepSeek). Ignored when family_config is set.</span>
+  <span class="hljs-comment"># Registered LLM family config selected by --llm.config_name or the default.</span>
+  <span class="hljs-attr">config_name:</span> <span class="hljs-string">MyLLM</span>
+  <span class="hljs-comment"># Legacy LLM_CONFIGS fallback key; ignored when config_name is selected.</span>
   <span class="hljs-attr">family:</span> <span class="hljs-string">DeepSeek</span>
-  <span class="hljs-comment"># Inline family config (like gpt_family_configs in expt/run_demo.py).</span>
-  <span class="hljs-comment"># Takes precedence over `family` and is passed to</span>
-  <span class="hljs-comment"># AlgorithmBuilder(llm_family_config=...); delete this block to use `family`.</span>
+  <span class="hljs-comment"># Inline family config resolved from registery/llm_configs/MyLLM.json.</span>
+  <span class="hljs-comment"># Passed to AlgorithmBuilder(llm_family_config=...) with the selected family;</span>
+  <span class="hljs-comment"># delete this block to use the legacy llm.family fallback.</span>
   <span class="hljs-attr">family_config:</span>
     <span class="hljs-comment"># Shared OpenAI-compatible API base for all endpoints of this family.</span>
-    <span class="hljs-attr">api_base:</span> <span class="hljs-string">https://openrouter.ai/api/v1</span>
+    <span class="hljs-comment"># REQUIRED (user-supplied): fill in, or delete this block to use `family`.</span>
+    <span class="hljs-attr">api_base:</span> <span class="hljs-literal">null</span>
     <span class="hljs-comment"># Endpoint pool balancing strategy (RoundRobin | ...).</span>
     <span class="hljs-attr">load_balancing:</span> <span class="hljs-string">RoundRobin</span>
-    <span class="hljs-comment"># Env vars holding per-endpoint API keys for the pool.</span>
-    <span class="hljs-attr">endpoint_env_vars:</span> [<span class="hljs-string">AG0</span>, <span class="hljs-string">AG1</span>, <span class="hljs-string">AG2</span>, <span class="hljs-string">AG3</span>, <span class="hljs-string">AG4</span>, <span class="hljs-string">AG5</span>]
+    <span class="hljs-comment"># Env var names holding per-endpoint API keys for the pool.</span>
+    <span class="hljs-comment"># REQUIRED (user-supplied): fill in, or delete this block to use `family`.</span>
+    <span class="hljs-attr">endpoint_env_vars:</span> <span class="hljs-literal">null</span>
     <span class="hljs-comment"># Whether the family uses extended-thinking prompt suffixes.</span>
     <span class="hljs-attr">reasoning:</span> <span class="hljs-literal">false</span>
   <span class="hljs-comment"># Per-role model configs (roles: task_model, optimizer_model,</span>
@@ -1729,9 +1880,10 @@ etc. differ — the generator writes the right values automatically).</p>
 <pre><code class="language-yaml"><span class="hljs-attr">algorithm:</span>
   <span class="hljs-comment"># Evolution framework: ga (genetic algorithm) | de (differential evolution).</span>
   <span class="hljs-attr">strategy:</span> <span class="hljs-string">ga</span>
-  <span class="hljs-comment"># Seed population lives in the shared `prompt:` section (prompt.initial_prompts</span>
-  <span class="hljs-comment"># / prompt.seed_population_size); K = number of materialized seeds, and the</span>
-  <span class="hljs-comment"># top-K most fit prompts are kept at all times.</span>
+  <span class="hljs-comment"># Seed prompts = population size K (top-K survivors kept at all times).</span>
+  <span class="hljs-attr">seed_population_size:</span> <span class="hljs-number">5</span>
+  <span class="hljs-comment"># Explicit seeds as [{task_name: instruction}, ...]; null = dataset seeds.</span>
+  <span class="hljs-attr">seed_population:</span> <span class="hljs-literal">null</span>
   <span class="hljs-comment"># Selects the default fitness metric for the run.</span>
   <span class="hljs-attr">dataset_name:</span> <span class="hljs-string">BRIGHTER</span>
   <span class="hljs-comment"># Per-task fitness metric overrides {task_name: metric_name}.</span>
@@ -1750,8 +1902,10 @@ etc. differ — the generator writes the right values automatically).</p>
   <span class="hljs-comment">#   majority_vote = modal value for every task</span>
   <span class="hljs-comment">#   mean          = arithmetic mean for every task</span>
   <span class="hljs-attr">aggregation_mode:</span> <span class="hljs-string">auto</span>
-  <span class="hljs-comment"># Seed population lives in the shared `prompt:` section (prompt.initial_prompts</span>
-  <span class="hljs-comment"># / prompt.seed_population_size) and is evaluated before step 1.</span>
+  <span class="hljs-comment"># Seed prompts evaluated before step 1 (default: population_size seeds).</span>
+  <span class="hljs-attr">seed_population_size:</span> <span class="hljs-number">5</span>
+  <span class="hljs-comment"># Explicit seeds as [{task_name: instruction}, ...]; null = dataset seeds.</span>
+  <span class="hljs-attr">seed_population:</span> <span class="hljs-literal">null</span>
   <span class="hljs-comment"># Drives the default fitness-metric resolution.</span>
   <span class="hljs-attr">dataset_name:</span> <span class="hljs-string">BRIGHTER</span>
   <span class="hljs-comment"># Per-task fitness metric overrides {task_name: metric_name}.</span>
@@ -1801,16 +1955,12 @@ etc. differ — the generator writes the right values automatically).</p>
 <td><code>main(argv=None)</code> with argparse: top-level <code>--register-dataset</code> flag plus <code>generate-configs</code> and <code>run</code> subcommands. Token normalization (§2): algorithm selector in any dash form, <code>k=v</code> / <code>--k=v</code> overrides, <code>--&lt;path&gt;</code> config shorthand. Wires to <code>DatasetRegistry</code>, <code>ALGORITHM_GENERATORS</code>, <code>AlgorithmCLIRunner</code>.</td>
 </tr>
 <tr>
-<td><code>src/prompt_moo/cli_config/base.py</code></td>
-<td><code>ConfigParam</code> dataclass; <code>AlgorithmConfigGenerator</code> ABC (<code>default_config</code>, <code>generate</code>, <code>build_algorithm</code>); the <strong>commenting YAML emitter</strong> (hand-rolled — <code>yaml.dump</code> cannot emit comments; deterministic section/key order; one comment block per key).</td>
+<td><code>src/prompt_moo/config_generator.py</code></td>
+<td><code>ConfigParam</code> dataclass; <code>AlgorithmConfigGenerator</code> ABC (<code>default_config</code>, <code>generate</code>, <code>build_algorithm</code>, <code>validate</code>); the shared common-parameter schema; the <strong>commenting YAML emitter</strong> (hand-rolled — <code>yaml.dump</code> cannot emit comments; deterministic section/key order; one comment block per key); <code>register_config_generator()</code> / <code>get_config_generator(name)</code> / <code>ALGORITHM_GENERATORS</code>.</td>
 </tr>
 <tr>
-<td><code>src/prompt_moo/cli_config/{opro,gpo,textgrad,pe2,evo_prompt,emoprompt,cople,gepa}.py</code></td>
-<td>One generator subclass per algorithm: its <code>ConfigParam</code> list (common defaults overridden with paper defaults where they differ) + <code>build_algorithm()</code> constructor wiring (incl. forced fields like TextGrad's <code>loss_batch_size=1</code>).</td>
-</tr>
-<tr>
-<td><code>src/prompt_moo/cli_config/__init__.py</code></td>
-<td><code>ALGORITHM_GENERATORS: Dict[str, Type[AlgorithmConfigGenerator]]</code> keyed by CLI name (<code>&quot;opro&quot;</code>, <code>&quot;gpo&quot;</code>, <code>&quot;textgrad&quot;</code>, <code>&quot;pe2&quot;</code>, <code>&quot;evo_prompt&quot;</code>, <code>&quot;emoprompt&quot;</code>, <code>&quot;cople&quot;</code>, <code>&quot;gepa&quot;</code>).</td>
+<td><code>src/prompt_moo/algorithm/{opro,gpo,textgrad,pe2,evo_prompt,emoprompt,cople,gepa}.py</code> <em>(modified)</em></td>
+<td>One generator subclass per algorithm, colocated next to its algorithm class: its <code>ConfigParam</code> list (algorithm block + common defaults overridden with paper defaults where they differ) + <code>build_algorithm()</code> constructor wiring (incl. forced fields like TextGrad's <code>loss_batch_size=1</code>). Each module self-registers its generator at import time.</td>
 </tr>
 <tr>
 <td><code>src/prompt_moo/cli_runner.py</code></td>
@@ -1819,6 +1969,22 @@ etc. differ — the generator writes the right values automatically).</p>
 <tr>
 <td><code>src/prompt_moo/dataset_registry.py</code></td>
 <td><code>DatasetRegistry</code>: manifest read/write (<code>promptmoo.datasets.json</code>), module/class resolution (<code>importlib</code> from file path or module spec), validation, optional <code>--prepare</code> (<code>setup()</code> run), pre-seeding of built-ins.</td>
+</tr>
+<tr>
+<td><code>src/prompt_moo/registery/llm_registry.py</code></td>
+<td>Create/open named LLM JSON templates from <code>config.py</code> defaults; validate and resolve configs; select defaults and write <code>llm_configs/default_config.json</code>.</td>
+</tr>
+<tr>
+<td><code>src/prompt_moo/registery/dataset_registry.py</code></td>
+<td>Reserved for future registry work; no implementation in this change.</td>
+</tr>
+<tr>
+<td><code>src/prompt_moo/registery/llm_configs/*.json</code></td>
+<td>Per-family JSON files and generated <code>default_config.json</code>; template carries a top-level pricing reminder and <code>config_name</code>.</td>
+</tr>
+<tr>
+<td><code>tests/test_llm_registry.py</code></td>
+<td>Template defaults and JSON validity; config-name matching; implicit/explicit defaults; default snapshot; editor launch and early generation errors.</td>
 </tr>
 <tr>
 <td><code>tests/test_cli_config_generator.py</code></td>
@@ -1954,13 +2120,19 @@ parsing, comma-splitting for <code>list[str]</code>, JSON for <code>dict</code> 
 <li><strong>Unknown YAML key at <code>run</code> time</strong> → exit 2 naming the offending key and its
 section (strict schema; typo protection). <code>algo_name</code> in the YAML must match
 the CLI selector.</li>
+<li><strong>Unknown or invalid LLM config</strong> → exit 2 before YAML creation; report the
+requested <code>llm.config_name</code>, or prompt the user to select a default when
+multiple configs exist and none is selected. Never silently use DeepSeek in
+place of a missing registered config.</li>
 <li><strong>Dataset not registered</strong> → exit 2 with
 <code>Dataset '&lt;name&gt;' is not registered. Run: promptmoo --register-dataset=&lt;name&gt;</code>.</li>
 <li><strong>Missing parquet files</strong> → the runner runs <code>dataset.setup()</code> automatically
 (idempotent); setup failures surface the dataset's own error message.</li>
 <li><strong>Worker cleanup</strong> is unconditional (<code>finally</code>), mirroring <code>run_single</code>.</li>
-<li>Generated configs and run outputs never collide: config filenames are
-timestamped; run dirs honor <code>output.overwrite</code>.</li>
+<li>Generated configs and run outputs never collide: without <code>-filepath</code> the
+default target embeds the user's <code>-run_name</code> (timestamped when the user
+does not supply one); an explicit <code>-filepath</code> is overwritten in place and
+run dirs honor <code>output.overwrite</code>.</li>
 </ul>
 <hr>
 <h2 id="8-open-questions--future-work">8. Open questions / future work</h2>
@@ -1986,6 +2158,12 @@ top of the runner's validation half.</li>
 fallbacks. The YAML <code>llm.temperatures</code> maps onto the constructor fields
 (algorithm paper defaults win at generation time); document this precedence
 in the generated file header once implemented.</li>
+<li><strong>LLM config registry:</strong> implementation is specified in §3.2.1 and uses
+named JSON files under <code>src/prompt_moo/registery/llm_configs/</code>, with
+<code>--register-llm-configs</code>, <code>--set-default-llm-config</code>, an optional
+<code>llm.config_name</code> YAML selector, and <code>default_config.json</code>. The legacy
+<code>LLM_CONFIGS</code> fallback remains available for older YAML without a
+registered-config selection.</li>
 </ol>
 
             

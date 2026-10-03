@@ -43,7 +43,7 @@ __all__ = [
     "COMMON_CONFIG_PARAMS",
     "ConfigParam",
     "DefaultDataset",
-     RunConfigContext",
+    "RunConfigContext",
     "get_config_generator",
     "register_config_generator",
 ]
