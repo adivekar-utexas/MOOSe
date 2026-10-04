@@ -41,12 +41,60 @@ class PromptTemplate(Typed):
             for the ``## Sample:`` section.
     """
 
-    skeleton: str
+    prefix: str = ""
+    evaluation_directive: str = ""
+    skeleton: str = ""
     tasks: List[Task]
     instruction: Dict[str, str]
     input_col_labels: Dict[str, str] = Field(default_factory=dict)
     task_output_formats: Dict[str, str] = Field(default_factory=dict)
     task_output_mappings: Dict[str, Dict[str, int]] = Field(default_factory=dict)
+
+    def artifact(self) -> dict:
+        """Self-contained portable prompt payload, independent of a training run."""
+        def output_type(task_name):
+            format_str = self.task_output_formats.get(task_name, "")
+            parts = format_str.split("|")
+            kind = "ordinal_int" if format_str and all(p.strip().lstrip("-").isdigit() for p in parts) else "categorical" if "|" in format_str else "unspecified"
+            return {"type": kind, "format": format_str or None,
+                    "mapping": self.task_output_mappings.get(task_name)}
+        return {"artifact_version": 1, **self.model_dump(mode="json"),
+                "required_inputs": list(self.input_col_labels),
+                "output_types": {t.task_name: output_type(t.task_name) for t in self.tasks}}
+
+    @classmethod
+    def from_artifact(cls, payload: dict):
+        payload = dict(payload)
+        if payload.pop("artifact_version", 1) != 1:
+            raise ValueError("Unsupported prompt artifact version")
+        inputs = payload.pop("required_inputs", None)
+        payload.pop("output_types", None)
+        prompt = cls(**payload)
+        if inputs is not None and inputs != list(prompt.input_col_labels):
+            raise ValueError("Prompt input metadata does not match its column labels")
+        if set(prompt.instruction) != {t.task_name for t in prompt.tasks}:
+            raise ValueError("Prompt instructions do not match its tasks")
+        return prompt
+
+    @classmethod
+    def load_artifact(cls, path: str):
+        import json
+        with open(path, encoding="utf-8") as stream:
+            return cls.from_artifact(json.load(stream))
+
+    def save_artifact(self, directory: str) -> str:
+        """Content-addressed JSON: identical complete prompts share one file."""
+        import hashlib
+        import json
+        import os
+        content = json.dumps(self.artifact(), sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+        prompt_id = hashlib.sha256(content.encode("utf-8")).hexdigest()
+        os.makedirs(directory, exist_ok=True)
+        path = os.path.join(directory, prompt_id + ".json")
+        if not os.path.exists(path):
+            with open(path, "w", encoding="utf-8") as stream:
+                stream.write(content + "\n")
+        return path
 
     def render_instructions(self, *, task_filter: Optional[str] = None) -> str:
         """Render skeleton + output format + per-task instructions (no sample data).
@@ -85,7 +133,21 @@ class PromptTemplate(Typed):
                 instr_lines.append(f"- {task.task_name}: {instr_text}")
             instr_str = "\n".join(instr_lines)
 
-        parts: List[str] = [self.skeleton.strip()]
+        parts: List[str] = [text.strip() for text in
+                            (self.prefix, self.evaluation_directive, self.skeleton) if text.strip()]
+
+        mapping_lines = []
+        for task in self.tasks:
+            if task_filter is not None and task.task_name != task_filter:
+                continue
+            mapping = self.task_output_mappings.get(task.task_name, {})
+            if mapping:
+                values = ", ".join(f"{code} = {label}" for label, code in
+                                   sorted(mapping.items(), key=lambda item: item[1]))
+                mapping_lines.append(f"- {task.task_name}: {values}.")
+        if mapping_lines:
+            parts.append("Use the following fixed label-to-integer mappings for the task outputs:\n"
+                         + "\n".join(mapping_lines))
 
         if len(self.task_output_formats) > 0:
             if task_filter is not None:

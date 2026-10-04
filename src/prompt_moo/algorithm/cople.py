@@ -144,6 +144,8 @@ def _prompt_with_instructions(
 
     return PromptTemplate(
         skeleton=prompt.skeleton,
+        prefix=prompt.prefix,
+        evaluation_directive=prompt.evaluation_directive,
         tasks=updated_tasks,
         instruction=dict(instructions),
         input_col_labels=prompt.input_col_labels,
@@ -1363,7 +1365,7 @@ class COPLE(PromptAlgorithm):
         )
         observer.log_config(run_config)
 
-        self._input_col_labels = dataset.input_col_labels
+        self._input_col_labels = initial_prompt.input_col_labels
         self._task_output_specs = {
             task.task_name: dataset.task_output_specs[task.task_name]
             for task in self.tasks

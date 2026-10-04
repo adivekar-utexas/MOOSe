@@ -1,6 +1,6 @@
 """GPO algorithm, optimizer, gradient computer, and loss computer."""
 
-from typing import Any, Callable, ClassVar, Dict, List, Literal, Optional, Tuple, Union
+from typing import Any, Callable, ClassVar, Dict, List, Optional, Tuple, Union
 
 import numpy as np
 from morphic import validate
@@ -31,7 +31,11 @@ from ..prompt_trajectory import (
     TrajectoryElement,
     _instructions_to_text,
 )
-from ..types import extract_instructions_json
+from ..types import (
+    TrajectoryOrder,
+    TrajectoryStrategy,
+    extract_instructions_json,
+)
 
 
 class GPOTrajectoryElement(TrajectoryElement):
@@ -135,7 +139,7 @@ class GPO(PromptAlgorithm):
     # Trajectory retrieval strategy (GPO paper Section 3.1).
     # "relevance" = paper-faithful: semantic similarity via sentence-transformer.
     # "importance" = fallback: top-k by score (same as OPRO).
-    trajectory_strategy: Literal["relevance", "importance"] = "relevance"
+    trajectory_strategy: TrajectoryStrategy = TrajectoryStrategy.RELEVANCE
 
     # Sentence-transformer model for embedding prompt instructions when
     # trajectory_strategy="relevance".  Only loaded when first needed.
@@ -146,7 +150,7 @@ class GPO(PromptAlgorithm):
     # so the optimizer sees the best examples most recently in context.
     # For "relevance" strategy, elements are sorted by ascending similarity
     # regardless of this setting.
-    trajectory_order: Literal["worst_to_best", "best_to_worst"] = "worst_to_best"
+    trajectory_order: TrajectoryOrder = TrajectoryOrder.WORST_TO_BEST
 
     # Trajectory — stores ALL past (prompt, score) pairs (k=None → unbounded).
     _trajectory: Optional[PromptTrajectory] = PrivateAttr(default=None)
@@ -295,9 +299,9 @@ class GPO(PromptAlgorithm):
             "trajectory_strategy": self.trajectory_strategy,
         }
 
-        if self.trajectory_strategy == "relevance":
+        if self.trajectory_strategy.value == "relevance":
             context["embed_fn"] = self._embed_instructions
-        elif self.trajectory_strategy == "importance":
+        elif self.trajectory_strategy.value == "importance":
             pass
         else:
             raise ValueError(
@@ -330,7 +334,7 @@ class GPO(PromptAlgorithm):
         When ``trajectory_strategy="relevance"``, the element is embedded
         at push time so ``get_most_similar()`` can retrieve it later.
         """
-        use_embeddings = self.trajectory_strategy == "relevance"
+        use_embeddings = self.trajectory_strategy.value == "relevance"
 
         numeric_scores: Dict[str, List[NumericFeedback]] = {}
         for task, feedback_list in feedbacks.items():
@@ -373,7 +377,7 @@ class GPO(PromptAlgorithm):
         ALL candidates and their evaluation scores are pushed, matching
         the GPO paper where all candidates per step enter the history.
         """
-        use_embeddings = self.trajectory_strategy == "relevance"
+        use_embeddings = self.trajectory_strategy.value == "relevance"
 
         if all_candidates is not None and all_candidate_scores is not None:
             for cand, cand_scores in zip(all_candidates, all_candidate_scores):
@@ -537,7 +541,12 @@ class GPOOptimizer(PromptOptimizer):
         )
 
         # --- Retrieve trajectory elements ---
-        if trajectory_strategy == "relevance":
+        strategy_value = (
+            trajectory_strategy.value
+            if isinstance(trajectory_strategy, TrajectoryStrategy)
+            else trajectory_strategy
+        )
+        if strategy_value == "relevance":
             if embed_fn is None:
                 raise ValueError(
                     "[GPOOptimizer] trajectory_strategy='relevance' requires "
@@ -550,7 +559,7 @@ class GPOOptimizer(PromptOptimizer):
                 query_embedding=query_embedding,
                 limit=top_k_retrieve,
             )
-        elif trajectory_strategy == "importance":
+        elif strategy_value == "importance":
             top_k_elements: List[TrajectoryElement] = trajectory.get_topk(
                 limit=top_k_retrieve
             )

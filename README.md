@@ -20,6 +20,72 @@ pip install uv
 uv pip install -r requirements.txt
 ```
 
+## Stateless YAML configuration (version 2)
+
+The registered generators remain the schema/comment source. `generate()` now emits
+version 2 for OPRO, TextGrad and EmoPrompt (also GPO). `default_config()` remains a
+version-1 compatibility adapter for existing Python callers.
+
+```python
+import prompt_moo.algorithm  # imports the colocated generators
+from prompt_moo.config_generator import get_config_generator
+
+generator = get_config_generator("textgrad")()
+path = generator.generate(dataset_name="WildGuard", filepath="configs/tg.yaml")
+# Fill in algorithm.<role>_llm.name before instantiation.
+algorithm, context = generator.instantiate_file(path)
+# Caller owns context.llms: stop each pool in a finally block after use.
+```
+
+- `algorithm.name` selects the algorithm; steps, batches, evaluation controls,
+  initial prompt and per-role `task_llm` / `optimizer_llm` / `gradient_llm` /
+  `loss_llm` objects belong under `algorithm`. Only required roles are emitted.
+- `run` holds execution/logging/resume/output settings. `algorithm.prompt` holds
+  prefix, skeleton, evaluation directive, input labels, output formats and mappings.
+  These are prompt-owned typed fields, not dataset requirements. Built-in defaults
+  live in `prompt_presets.py`; overrides never mutate datasets.
+- Each LLM requires a provider-prefixed model name. `api_key_name` defaults to
+  `PROMPTMOO_API_KEY` and names **one environment variable**, never a secret.
+  `api_base: null` enables provider routing. Reasoning uses Morphic AutoEnum:
+  `none`, `low`, `medium`, `high`, `xhigh`, `max`. Pricing and budgets are optional.
+- `dataset.mode` is `file` or `huggingface`. Local `path` maps train/test/optional
+  val to CSV/parquet files. BRIGHTER and WildGuard metadata is available without
+  importing experiment modules or registering datasets. HF uses `hf_id`,
+  `hf_config`, optional `hf_token_env`, and `split_map` expressions. WildGuard's
+  built-in train configuration uses `wildguardtest` for its test source.
+- Missing validation sources deterministically hold out `val_fraction` (default
+  0.2) or `val_size` from training **before** applying train_size. Explicit val
+  sources are read separately. This is a data contract, not new train/eval command
+  semantics. Local paths and initial-prompt JSON paths resolve from the YAML's
+  directory when using `instantiate_file()`; direct dictionaries use cwd.
+- `dataset.tasks` is an explicit 1-to-1 mapping keyed by task name: each entry
+  carries `task_name`, `task_description` and `gt_col` (an empty map selects
+  every preset task; `task_name` is auto-filled from the key when omitted).
+  `algorithm.prompt.initial_instructions` is a list of `{task_name: instruction}`
+  maps, generated with placeholder values the user fills in — keep a single map
+  for OPRO/TG/GPO and use one map per seed for EmoPrompt (a single EmoPrompt map
+  seeds the whole `seed_population_size`). Validation fails with the
+  exact missing/unexpected tasks (and seed index for lists).
+- The generated YAML no longer carries `algorithm.initial_prompt`: the starting
+  prompt derives from the task metadata plus `initial_instructions`. (A prompt
+  JSON object/path or seed list is still accepted programmatically via
+  `instantiate()` for advanced use.) Prompt task/input contracts must match the
+  selected dataset.
+- `PromptTemplate.save_artifact(directory)` writes one content-addressed JSON per
+  unique complete prompt; `load_artifact(path)` round-trips without a training
+  job. Artifacts include tasks, prefix, evaluation directive, skeleton, instructions, required input keys,
+  output formats and mappings. Logs keep their existing evidence fields and add
+  artifact pointers; EmoPrompt Pareto snapshots include `prompt_artifact`.
+
+Morphic **0.2.1** installed in this workspace provides `Typed`, Registry and
+Pydantic-native validation/serialization, but **not TypedPath or CLI BaseSettings**.
+`DatasetConfig` and `LLMConfig` use those supported native APIs. Section-file plus
+nested CLI override composition remains a documented future Morphic contract;
+no custom CLI parser or monolithic `cli.py` has been introduced. YAML/JSON files
+are decoded with PyYAML and validated against the existing descriptors and typed
+models. `validate()` supports both schema versions; legacy construction remains
+available through `build_algorithm()` and `RunConfigContext`.
+
 ## Architecture
 
 ### Core Components

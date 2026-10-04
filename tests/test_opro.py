@@ -472,9 +472,6 @@ class TestOPROE2E:
             test_size = 2
             input_cols = ["machine_summary", "text"]
             gt_cols = ["fluency", "consistency"]
-            input_col_labels = INPUT_COL_LABELS
-            prompt_prefix = "Evaluate."
-            task_output_formats = {"fluency": "1|2|3|4|5", "consistency": "1|2|3|4|5"}
             task_losses = TASK_LOSSES
             tasks: ClassVar[List[Task]] = TASKS
 
@@ -613,9 +610,6 @@ class TestOPROFixedTrainingBatch:
             test_size = 2
             input_cols = ["machine_summary", "text"]
             gt_cols = ["fluency", "consistency"]
-            input_col_labels = INPUT_COL_LABELS
-            prompt_prefix = "Evaluate."
-            task_output_formats = {"fluency": "1|2|3|4|5", "consistency": "1|2|3|4|5"}
             task_losses = TASK_LOSSES
             tasks: ClassVar[List[Task]] = TASKS
 
@@ -851,9 +845,6 @@ class TestMultiCandidateE2E:
             test_size = 2
             input_cols = ["machine_summary", "text"]
             gt_cols = ["fluency", "consistency"]
-            input_col_labels = INPUT_COL_LABELS
-            prompt_prefix = "Evaluate."
-            task_output_formats = {"fluency": "1|2|3|4|5", "consistency": "1|2|3|4|5"}
             task_losses = TASK_LOSSES
             tasks: ClassVar[List[Task]] = TASKS
 

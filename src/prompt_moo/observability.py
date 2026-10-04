@@ -342,7 +342,23 @@ class ObservabilityManager(Typed):
             value: The data to store. Must be JSON-serializable
                    (after automatic model_dump conversion).
         """
-        self._current_step_data[key] = _serialize_value(value)
+        from .prompt_template import PromptTemplate
+        def export(item):
+            if isinstance(item, PromptTemplate):
+                path = item.save_artifact(os.path.join(self.output_dir, "prompts"))
+                return os.path.relpath(path, self.output_dir)
+            if isinstance(item, dict) and {"skeleton", "tasks", "instruction"} <= set(item):
+                return export(PromptTemplate.from_artifact(item))
+            if isinstance(item, dict):
+                return {k: export(v) for k, v in item.items()}
+            if isinstance(item, (list, tuple)):
+                return [export(v) for v in item]
+            return item
+        serialized = _serialize_value(value)
+        pointers = export(value if isinstance(value, PromptTemplate) else serialized)
+        if pointers != serialized:
+            self._current_step_data[key + "_artifact"] = pointers
+        self._current_step_data[key] = serialized
 
     @validate
     def write_file(self, *, relative_path: str, content: str) -> None:

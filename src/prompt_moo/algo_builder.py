@@ -9,7 +9,6 @@ from prompt_moo.config import LLM_CONFIGS, promptmoo_config
 from prompt_moo.data_input import Dataset
 from prompt_moo.data_structures import Task
 from prompt_moo.prompt_template import PromptTemplate
-from prompt_moo.task_output_spec import collective_output_noun
 
 
 WINDOW_5H = 5 * 3600
@@ -370,118 +369,37 @@ def create_role_llm(
 
 @validate
 def _build_prompt_skeleton(*, dataset: Dataset, tasks: List[Task]) -> str:
-    """Build the frozen prompt skeleton for ``tasks``."""
-    task_output_specs: Dict[str, Any] = dataset.task_output_specs
-    evaluation_directive: str = dataset.evaluation_directive
-
-    if len(evaluation_directive) == 0:
-        if len(dataset.prompt_prefix) > 0:
-            evaluation_directive = dataset.prompt_prefix
-        else:
-            raise ValueError(
-                f"Dataset {dataset.dataset_name!r} has empty evaluation_directive. "
-                "Define it as a ClassVar on the Dataset subclass."
-            )
-
-    if len(task_output_specs) == 0:
-        task_output_formats: Dict[str, str] = dataset.task_output_formats
-        if len(task_output_formats) == 0:
-            raise ValueError(
-                f"Dataset {dataset.dataset_name!r} has empty task_output_specs "
-                "and task_output_formats. Define task_output_specs."
-            )
-        for task in tasks:
-            if task.task_name not in task_output_formats:
-                raise ValueError(
-                    f"Task '{task.task_name}' not found in task_output_formats "
-                    f"for dataset '{dataset.dataset_name}'"
-                )
-        output_noun_plural: str = "values"
-    else:
-        for task in tasks:
-            if task.task_name not in task_output_specs:
-                raise ValueError(
-                    f"Task '{task.task_name}' not found in task_output_specs "
-                    f"for dataset '{dataset.dataset_name}'"
-                )
-        output_noun_plural = collective_output_noun(
-            {task.task_name: task_output_specs[task.task_name] for task in tasks}
-        )
-
-    skeleton: str = (
-        f"{evaluation_directive.strip()}"
-        "\nUse the Instructions below to perform your evaluation. "
-        f"Output a JSON with the requested {output_noun_plural}. "
-        "Do NOT include reasoning or explanations.\n"
-    )
-
-    task_output_mappings = getattr(dataset, "task_output_mappings", None)
-    if isinstance(task_output_mappings, dict) and len(task_output_mappings) > 0:
-        mapping_lines: List[str] = []
-        for task in tasks:
-            mapping = task_output_mappings.get(task.task_name)
-            if not isinstance(mapping, dict):
-                continue
-            ordered_pairs = sorted(mapping.items(), key=lambda item: item[1])
-            mapping_text = ", ".join(
-                f"{code} = {label}" for label, code in ordered_pairs
-            )
-            mapping_lines.append(f"- {task.task_name}: {mapping_text}.")
-
-        if len(mapping_lines) > 0:
-            skeleton += (
-                "\nUse the following fixed label-to-integer mappings for the task outputs:\n"
-                + "\n".join(mapping_lines)
-                + "\n"
-            )
-
-    return skeleton
+    """Compatibility helper: render the prompt-owned structural fields."""
+    prompt = _get_initial_prompt(dataset=dataset, tasks=tasks)
+    return "\n".join(part for part in (prompt.prefix, prompt.evaluation_directive, prompt.skeleton) if part)
 
 
 @validate
-def _build_task_output_formats(
-    *, dataset: Dataset, tasks: List[Task]
-) -> Dict[str, str]:
-    """Build per-task output formats for a prompt template."""
-    task_output_specs: Dict[str, Any] = dataset.task_output_specs
-    if len(task_output_specs) > 0:
-        result: Dict[str, str] = {}
-        for task in tasks:
-            if task.task_name not in task_output_specs:
-                raise ValueError(
-                    f"Task '{task.task_name}' not found in task_output_specs "
-                    f"for dataset '{dataset.dataset_name}'"
-                )
-            result[task.task_name] = task_output_specs[task.task_name].format_str
-        return result
-
-    task_output_formats: Dict[str, str] = dataset.task_output_formats
-    if len(task_output_formats) == 0:
-        raise ValueError(
-            f"Dataset {dataset.dataset_name!r} has empty task_output_specs "
-            "and task_output_formats. Define task_output_specs."
-        )
-    result = {}
-    for task in tasks:
-        if task.task_name not in task_output_formats:
-            raise ValueError(
-                f"Task '{task.task_name}' not found in task_output_formats "
-                f"for dataset '{dataset.dataset_name}'"
-            )
-        result[task.task_name] = task_output_formats[task.task_name]
-    return result
+def _build_task_output_formats(*, dataset: Dataset, tasks: List[Task]) -> Dict[str, str]:
+    return _get_initial_prompt(dataset=dataset, tasks=tasks).task_output_formats
 
 
 @validate
 def _get_initial_prompt(*, dataset: Dataset, tasks: List[Task]) -> PromptTemplate:
-    """Build the initial prompt for ``tasks``."""
-    return PromptTemplate(
-        skeleton=_build_prompt_skeleton(dataset=dataset, tasks=tasks),
-        instruction={task.task_name: task.task_instruction for task in tasks},
-        tasks=tasks,
-        input_col_labels=dataset.input_col_labels,
-        task_output_formats=_build_task_output_formats(dataset=dataset, tasks=tasks),
-    )
+    """Build a prompt preset, adapting legacy custom dataset metadata if needed."""
+    from .prompt_presets import prompt_preset
+    settings = prompt_preset(dataset.dataset_name)
+    names = {t.task_name for t in tasks}
+    if not settings:
+        settings = {
+            "prefix": getattr(dataset, "prompt_prefix", ""),
+            "evaluation_directive": getattr(dataset, "evaluation_directive", ""),
+            "input_col_labels": getattr(dataset, "input_col_labels", {}) or {c: c for c in dataset.input_cols},
+            "task_output_formats": getattr(dataset, "task_output_formats", {}) or
+                {t.task_name: dataset.task_output_specs[t.task_name].format_str
+                 for t in tasks if t.task_name in dataset.task_output_specs},
+            "instruction": {t.task_name: t.task_instruction for t in tasks},
+        }
+    for field in ("instruction", "task_output_formats"):
+        settings[field] = {k: v for k, v in settings[field].items() if k in names}
+    settings["task_output_mappings"] = {t.task_name: dataset.task_output_mappings[t.task_name]
+                                        for t in tasks if t.task_name in dataset.task_output_mappings}
+    return PromptTemplate(tasks=tasks, **settings)
 
 
 @validate
@@ -505,25 +423,20 @@ def _get_task_losses(
 def _get_seed_population(
     *, dataset: Dataset, population: Optional[List[Dict[str, str]]]
 ) -> List[Dict[str, str]]:
-    """Return explicit seeds or the matching dataset-owned default seeds."""
+    """Return explicit seeds or the matching prompt-side default seeds."""
     if population is not None:
         if len(population) == 0:
             raise ValueError("population must contain at least one prompt")
         return population
 
     dataset_name = dataset.dataset_name
+    from .prompt_presets import seed_prompt_preset
+    seeds = seed_prompt_preset(dataset_name)
+    if seeds is not None:
+        return seeds
     if dataset_name == "SummEval":
         from dataset.summeval import _SUMMEVAL_SEED_PROMPT
-
         return _SUMMEVAL_SEED_PROMPT
-    if dataset_name == "WildGuard":
-        from dataset.wildguard import _WILDGUARD_SEED_PROMPT
-
-        return _WILDGUARD_SEED_PROMPT
-    if dataset_name == "BRIGHTER":
-        from dataset.brighter import _BRIGHTER_SEED_PROMPT
-
-        return _BRIGHTER_SEED_PROMPT
     raise NotImplementedError(
         f"No default seed prompts are defined for dataset {dataset_name!r}. "
         "Pass population explicitly."
@@ -538,44 +451,26 @@ def _initialize_prompt_population(
     population: Optional[List[Dict[str, str]]] = None,
     tasks: Optional[List[Task]] = None,
 ) -> List[PromptTemplate]:
-    """Build ``n`` prompt templates from explicit or dataset-owned seeds."""
+    """Build ``n`` prompt templates from explicit or prompt-side seeds."""
     if n <= 0:
         raise ValueError(f"initialize_prompt_population: n must be > 0, got {n}.")
 
     selected_tasks = tasks if tasks is not None else dataset.tasks
     seeds = _get_seed_population(dataset=dataset, population=population)
-    skeleton = _build_prompt_skeleton(dataset=dataset, tasks=selected_tasks)
-    task_output_formats = _build_task_output_formats(
-        dataset=dataset, tasks=selected_tasks
-    )
-
+    template = _get_initial_prompt(dataset=dataset, tasks=selected_tasks)
     result: List[PromptTemplate] = []
     for index in range(n):
         seed = seeds[index % len(seeds)]
-        instruction = {
+        result.append(template.model_copy(update={"instruction": {
             task.task_name: seed[task.task_name] for task in selected_tasks
-        }
-        result.append(
-            PromptTemplate(
-                skeleton=skeleton,
-                instruction=instruction,
-                tasks=list(selected_tasks),
-                input_col_labels=dataset.input_col_labels,
-                task_output_formats=dict(task_output_formats),
-            )
-        )
+        }}))
     return result
 
 
 @validate
 def _get_single_task_prompt(*, dataset: Dataset, task: Task) -> PromptTemplate:
     """Build the initial prompt for one task."""
-    return PromptTemplate(
-        skeleton=_build_prompt_skeleton(dataset=dataset, tasks=[task]),
-        instruction={task.task_name: task.task_instruction},
-        tasks=[task],
-        input_col_labels=dataset.input_col_labels,
-    )
+    return _get_initial_prompt(dataset=dataset, tasks=[task])
 
 
 # ---------------------------------------------------------------------------

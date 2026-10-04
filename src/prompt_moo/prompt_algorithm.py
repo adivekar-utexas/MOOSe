@@ -245,6 +245,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
         observer: ObservabilityManager = ObservabilityManager(
             output_dir=output_dir, verbosity=self.verbosity
         )
+        run_config["initial_prompt_artifact"] = os.path.relpath(initial_prompt.save_artifact(os.path.join(output_dir, "prompts")), output_dir)
         observer.log_config(run_config)
 
         predictor: TaskPredictor = TaskPredictor.of(self.task_predictor["name"])
@@ -256,7 +257,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
 
         current_prompt: PromptTemplate = initial_prompt
         train_data: pd.DataFrame = dataset.train()
-        self._input_col_labels = dataset.input_col_labels
+        self._input_col_labels = initial_prompt.input_col_labels
         self._task_output_specs = {
             task.task_name: dataset.task_output_specs[task.task_name]
             for task in self.tasks
@@ -409,6 +410,9 @@ class PromptAlgorithm(Typed, Registry, ABC):
                     batch=batch,
                     step=step,
                 )
+                for candidate in candidate_prompts or [new_prompt]:
+                    candidate.save_artifact(os.path.join(output_dir, "prompts"))
+                observer.record(key="candidate_prompt_artifacts", value=[os.path.relpath(p.save_artifact(os.path.join(output_dir, "prompts")), output_dir) for p in candidate_prompts or [new_prompt]])
                 self._record_prompt_update(
                     observer=observer,
                     old_prompt=current_prompt,
@@ -493,6 +497,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
                 "run_config": run_config,
                 "output_dir": output_dir,
                 "final_prompt": final_prompt,
+                "final_prompt_artifact": final_prompt.save_artifact(os.path.join(output_dir, "prompts")),
                 "run_logs": run_logs,
             }
         except Exception as e:
@@ -831,6 +836,8 @@ class PromptAlgorithm(Typed, Registry, ABC):
             key="old_prompt_template",
             value=old_prompt.render_instructions(),
         )
+        observer.record(key="old_prompt_artifact", value=os.path.relpath(old_prompt.save_artifact(os.path.join(observer.output_dir, "prompts")), observer.output_dir))
+        observer.record(key="new_prompt_artifact", value=os.path.relpath(new_prompt.save_artifact(os.path.join(observer.output_dir, "prompts")), observer.output_dir))
         observer.record(key="meta_prompt", value=meta_prompt)
         observer.record(key="meta_prompt_response", value=optimizer_response)
         observer.record(
@@ -1074,7 +1081,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
                 f"{self.__class__.__name__}._input_col_labels is None. "
                 f"This field is set at the start of train(). "
                 f"If calling _get_algorithm_context outside of train(), "
-                f"set _input_col_labels = dataset.input_col_labels first."
+                f"set _input_col_labels = initial_prompt.input_col_labels first."
             )
         return self._input_col_labels
 

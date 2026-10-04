@@ -290,9 +290,9 @@ def run_single(
             dataset=dataset,
         )
         initial_prompt = builder.get_initial_prompt(tasks=tasks)
-        # Seed population comes from the dataset module itself
-        # (BRIGHTER: dataset/brighter.py::_BRIGHTER_SEED_PROMPT,
-        #  WildGuard: dataset/wildguard.py::_WILDGUARD_SEED_PROMPT)
+        # Seed population comes from prompt-side presets
+        # (BRIGHTER: prompt_moo/prompt_presets.py::_BRIGHTER_SEED_PROMPT,
+        #  WildGuard: prompt_moo/prompt_presets.py::_WILDGUARD_SEED_PROMPT)
         # via AlgorithmBuilder.initialize_prompt_population.
         seed_population = builder.initialize_prompt_population(
             n=POPULATION_SIZE,

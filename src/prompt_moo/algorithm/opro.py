@@ -1,7 +1,7 @@
 """OPRO algorithm, optimizer, gradient computer, and loss computer."""
 
 import warnings
-from typing import Any, ClassVar, Dict, List, Literal, Optional, Tuple, Union
+from typing import Any, ClassVar, Dict, List, Optional, Tuple, Union
 
 from morphic import validate
 from pydantic import Field, PrivateAttr
@@ -25,7 +25,7 @@ from ..prompt_trajectory import (
     PromptTrajectory,
     TrajectoryElement,
 )
-from ..types import extract_instructions_json
+from ..types import TrajectoryOrder, extract_instructions_json
 
 
 class OPROTrajectoryElement(TrajectoryElement):
@@ -78,7 +78,7 @@ class OPRO(PromptAlgorithm):
     task_losses: Dict[str, str] = Field(default_factory=dict)
     num_task_demonstrations: int = 3
     num_candidates: int = 8  # Paper: 8 candidates per step
-    trajectory_order: Literal["worst_to_best", "best_to_worst"] = "worst_to_best"
+    trajectory_order: TrajectoryOrder = TrajectoryOrder.WORST_TO_BEST
     use_fixed_training_batch: bool = True  # Paper: same subset across all steps
 
     # Paper (exp.tex L33-34): scorer LLM uses temperature 0 for greedy
@@ -376,12 +376,12 @@ class OPROOptimizer(PromptOptimizer):
             loss_functions=loss_functions,
         )
 
-        if trajectory.order == "worst_to_best":
+        if trajectory.order.value == "worst_to_best":
             order_description: str = (
                 "The instructions are arranged from worst to best, "
                 "where the best-performing instructions appear last."
             )
-        elif trajectory.order == "best_to_worst":
+        elif trajectory.order.value == "best_to_worst":
             order_description: str = (
                 "The instructions are arranged from best to worst, "
                 "where the best-performing instructions appear first."

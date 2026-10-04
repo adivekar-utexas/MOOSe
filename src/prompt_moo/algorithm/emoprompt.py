@@ -45,7 +45,6 @@ from typing import (
     ClassVar,
     Dict,
     List,
-    Literal,
     Optional,
     Set,
     Tuple,
@@ -78,6 +77,7 @@ from ..metrics import Metric
 from ..observability import ObservabilityManager
 from ..prompt_algorithm import PromptAlgorithm, should_evaluate_at_step
 from ..prompt_optimizer import PromptOptimizer
+from ..types import AggregationMode, EmoChildDecision, EmoSamplerStrategy
 from ..prompt_template import PromptTemplate
 from ..prompt_trajectory import PromptTrajectory
 from ..task_predictor import TaskPredictor
@@ -337,7 +337,7 @@ class EmoPromptChildSpec(TypedDict):
     """
 
     prompts: List[PromptTemplate]
-    decision: Literal["mutate", "combine"]
+    decision: EmoChildDecision
     parent_ids: List[int]
 
 
@@ -520,7 +520,7 @@ class EmoPromptSampler(Typed):
             p_combine = 1 - p_mutate.
     """
 
-    strategy: Literal["nsga2", "moead"] = "nsga2"
+    strategy: EmoSamplerStrategy = EmoSamplerStrategy.NSGA2
     p_mutate: float = Field(default=0.5, ge=0.0, le=1.0)
 
     @property
@@ -530,7 +530,7 @@ class EmoPromptSampler(Typed):
 
     def _check_strategy(self) -> None:
         """Raise unless the implemented "nsga2" strategy is selected."""
-        if self.strategy != "nsga2":
+        if self.strategy != EmoSamplerStrategy.NSGA2:
             raise NotImplementedError(
                 f"EmoPromptSampler: strategy={self.strategy!r} is not "
                 f"implemented yet; only 'nsga2' is supported."
@@ -690,7 +690,7 @@ class EmoPromptSampler(Typed):
             )
             return EmoPromptChildSpec(
                 prompts=[population[winner].prompt_template],
-                decision="mutate",
+                decision=EmoChildDecision.MUTATE,
                 parent_ids=[population[winner].member_id],
             )
 
@@ -698,7 +698,7 @@ class EmoPromptSampler(Typed):
         # can combine their prompt-instructions into one new prompt.
         return EmoPromptChildSpec(
             prompts=[population[i].prompt_template for i in indices],
-            decision="combine",
+            decision=EmoChildDecision.COMBINE,
             parent_ids=[population[i].member_id for i in indices],
         )
 
@@ -1374,12 +1374,12 @@ class EmoPromptOptimizer(PromptOptimizer):
                 "EmoPromptOptimizer.create_meta_prompt requires "
                 "child_spec=<EmoPromptChildSpec>."
             )
-        decision: Literal["mutate", "combine"] = child_spec["decision"]
-        if decision == "mutate":
+        decision = EmoChildDecision(child_spec["decision"])
+        if decision == EmoChildDecision.MUTATE:
             return self._build_mutate_meta_prompt(
                 child_spec=child_spec, tasks=tasks,
             )
-        if decision == "combine":
+        if decision == EmoChildDecision.COMBINE:
             return self._build_combine_meta_prompt(
                 child_spec=child_spec, tasks=tasks,
             )
@@ -1552,7 +1552,7 @@ class EmoPrompt(PromptAlgorithm):
     #                      first-seen tie-break in front order).
     #   "mean"           — arithmetic mean for every task (falls back to
     #                      majority vote on non-numeric values).
-    aggregation_mode: Literal["majority_vote", "mean", "auto"] = "auto"
+    aggregation_mode: AggregationMode = AggregationMode.AUTO
 
     # Per-task fitness metric configuration (resolution order:
     # fitness_metric_overrides > task_losses > fallback "mae").
@@ -2100,6 +2100,7 @@ class EmoPrompt(PromptAlgorithm):
         observer: ObservabilityManager = ObservabilityManager(
             output_dir=output_dir, verbosity=self.verbosity,
         )
+        run_config["initial_prompt_artifact"] = os.path.relpath(initial_prompt.save_artifact(os.path.join(output_dir, "prompts")), output_dir)
         observer.log_config(run_config)
 
         predictor: TaskPredictor = TaskPredictor.of(self.task_predictor["name"])
@@ -2109,7 +2110,7 @@ class EmoPrompt(PromptAlgorithm):
         )
 
         train_data: pd.DataFrame = dataset.train()
-        self._input_col_labels = dataset.input_col_labels
+        self._input_col_labels = initial_prompt.input_col_labels
         self._task_output_specs = {
             task.task_name: dataset.task_output_specs[task.task_name]
             for task in self.tasks
@@ -2814,6 +2815,7 @@ class EmoPrompt(PromptAlgorithm):
                     "system": json.dumps(
                         self._prompt_input_system(member.prompt_template),
                     ),
+                    "prompt_artifact": os.path.relpath(member.prompt_template.save_artifact(os.path.join(observer.output_dir, "prompts")), observer.output_dir),
                     "prompt": member.prompt_template.render_instructions(),
                     "instructions": member.instructions,
                     "train_records": self._train_records_for_member(
@@ -2854,6 +2856,8 @@ class EmoPrompt(PromptAlgorithm):
         template turns dataset samples into LLM inputs.
         """
         return {
+            "prefix": prompt_template.prefix,
+            "evaluation_directive": prompt_template.evaluation_directive,
             "skeleton": prompt_template.skeleton,
             "input_col_labels": dict(prompt_template.input_col_labels),
             "task_output_formats": dict(prompt_template.task_output_formats),
@@ -3018,9 +3022,9 @@ class EmoPrompt(PromptAlgorithm):
           output (mean).  When no spec is cached for the task, string
           values are voted on and numeric values are averaged.
         """
-        if self.aggregation_mode == "majority_vote":
+        if self.aggregation_mode == AggregationMode.MAJORITY_VOTE:
             return self._majority_vote(values)
-        if self.aggregation_mode == "mean":
+        if self.aggregation_mode == AggregationMode.MEAN:
             return self._mean_of_values(values)
 
         spec: Optional[Any] = None

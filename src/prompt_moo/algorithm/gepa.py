@@ -20,7 +20,7 @@ Design constraints:
 from __future__ import annotations
 import os
 
-from typing import Any, Callable, Dict, List, Optional, Literal, Tuple, Union, Set
+from typing import Any, Callable, Dict, List, Optional, Tuple, Union, Set
 
 import numpy as np
 import pandas as pd
@@ -48,6 +48,7 @@ from ..task_predictor import TaskPredictor
 from ..types import (
     COMBINE_ALL_TASKS,
     SEPARATE_TASKS,
+    GepaTaskStrategy,
     extract_instructions_json,
     strip_smart_quotes,
 )
@@ -673,9 +674,9 @@ class GEPAMutator(Typed):
 
 	# Task strategy knobs are passed through to the underlying components (same naming
 	# conventions as your textgrad.py).
-	loss_task_strategy: Literal["separate_tasks", "combine_all_tasks"] = ("separate_tasks")
-	gradient_task_strategy: Literal["separate_tasks", "combine_all_tasks"] = ("separate_tasks")
-	optimizer_task_strategy: Literal["separate_tasks", "combine_all_tasks"] = ("combine_all_tasks")
+	loss_task_strategy: GepaTaskStrategy = GepaTaskStrategy.SEPARATE_TASKS
+	gradient_task_strategy: GepaTaskStrategy = GepaTaskStrategy.SEPARATE_TASKS
+	optimizer_task_strategy: GepaTaskStrategy = GepaTaskStrategy.COMBINE_ALL_TASKS
 
 	# Optional loss function config (per-task metric selection, etc.)
 	loss_functions: Optional[Dict[str, Dict[str, Any]]] = None
@@ -1034,7 +1035,7 @@ class GEPA(PromptAlgorithm):
 		observer.log_config(run_config)
 		self._observer = observer
 
-		self._input_col_labels = dataset.input_col_labels
+		self._input_col_labels = initial_prompt.input_col_labels
 		self._task_demonstrations = []
 
 		# Fixed eval set, ground truth, frontier wiring, root seeding.
@@ -1312,6 +1313,8 @@ class GEPAOptimizer(PromptOptimizer):
                     predictions=predictions,
                     ground_truths=ground_truths,
                     input_col_labels=current_prompt.input_col_labels,
+            task_output_formats=current_prompt.task_output_formats,
+            task_output_mappings=current_prompt.task_output_mappings,
                 )
             )
 
@@ -1344,9 +1347,13 @@ class GEPAOptimizer(PromptOptimizer):
 
         new_prompt = PromptTemplate(
             skeleton=current_prompt.skeleton,
+            prefix=current_prompt.prefix,
+            evaluation_directive=current_prompt.evaluation_directive,
             instruction=all_new_instructions,
             tasks=updated_tasks,
             input_col_labels=current_prompt.input_col_labels,
+            task_output_formats=current_prompt.task_output_formats,
+            task_output_mappings=current_prompt.task_output_mappings,
         )
 
         combined_meta = "\n\n---\n\n".join(all_meta_prompts)

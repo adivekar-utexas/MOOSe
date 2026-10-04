@@ -1,6 +1,6 @@
 """TextGrad algorithm, optimizer, gradient computer, and loss computer."""
 
-from typing import Any, ClassVar, Dict, List, Literal, Optional, Set, Tuple, Type, Union
+from typing import Any, ClassVar, Dict, List, Optional, Set, Tuple, Type, Union
 
 from morphic import validate
 from morphic.typed import format_exception_msg
@@ -32,6 +32,7 @@ from ..prompt_trajectory import PromptTrajectory
 from ..types import (
     COMBINE_ALL_TASKS,
     SEPARATE_TASKS,
+    TaskStrategy,
     extract_instructions_json,
     strip_smart_quotes,
 )
@@ -117,15 +118,9 @@ class TextGrad(PromptAlgorithm):
         default_factory=lambda: {"name": "textgrad"}
     )
 
-    loss_task_strategy: Literal["separate_tasks", "combine_all_tasks"] = (
-        "separate_tasks"
-    )
-    gradient_task_strategy: Literal["separate_tasks", "combine_all_tasks"] = (
-        "separate_tasks"
-    )
-    optimizer_task_strategy: Literal["separate_tasks", "combine_all_tasks"] = (
-        "combine_all_tasks"
-    )
+    loss_task_strategy: TaskStrategy = TaskStrategy.SEPARATE_TASKS
+    gradient_task_strategy: TaskStrategy = TaskStrategy.SEPARATE_TASKS
+    optimizer_task_strategy: TaskStrategy = TaskStrategy.COMBINE_ALL_TASKS
 
     # Paper: task LLM uses low temperature for deterministic predictions;
     # loss, gradient, and optimizer LLMs use higher temperature for
@@ -184,16 +179,16 @@ class TextGrad(PromptAlgorithm):
                 f"TextGrad requires gradient_batch_size=1 (got {self.gradient_batch_size})."
             )
 
-        if self.loss_task_strategy == COMBINE_ALL_TASKS:
-            if self.gradient_task_strategy != COMBINE_ALL_TASKS:
+        if self.loss_task_strategy == TaskStrategy.COMBINE_ALL_TASKS:
+            if self.gradient_task_strategy != TaskStrategy.COMBINE_ALL_TASKS:
                 raise ValueError(
                     f"loss_task_strategy='{COMBINE_ALL_TASKS}' produces combined "
                     f"multi-task feedback that cannot be split back into per-task "
                     f"pieces. gradient_task_strategy must also be '{COMBINE_ALL_TASKS}' "
                     f"(got '{self.gradient_task_strategy}')."
                 )
-        if self.gradient_task_strategy == COMBINE_ALL_TASKS:
-            if self.optimizer_task_strategy != COMBINE_ALL_TASKS:
+        if self.gradient_task_strategy == TaskStrategy.COMBINE_ALL_TASKS:
+            if self.optimizer_task_strategy != TaskStrategy.COMBINE_ALL_TASKS:
                 raise ValueError(
                     f"gradient_task_strategy='{COMBINE_ALL_TASKS}' produces combined "
                     f"multi-task gradients that cannot be split back into per-task "
@@ -664,9 +659,13 @@ class TextGradOptimizer(PromptOptimizer):
 
         new_prompt: PromptTemplate = PromptTemplate(
             skeleton=current_prompt.skeleton,
+            prefix=current_prompt.prefix,
+            evaluation_directive=current_prompt.evaluation_directive,
             instruction=all_new_instructions,
             tasks=updated_tasks,
             input_col_labels=current_prompt.input_col_labels,
+            task_output_formats=current_prompt.task_output_formats,
+            task_output_mappings=current_prompt.task_output_mappings,
         )
 
         combined_meta: str = "\n\n---\n\n".join(all_meta_prompts)

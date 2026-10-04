@@ -1,4 +1,13 @@
 import os
+
+
+def __getattr__(name):
+    if name in ("DatasetConfig", "FileDataset", "HuggingFaceDataset"):
+        from . import runtime_config
+        return getattr(runtime_config, name)
+    raise AttributeError(name)
+
+
 from abc import ABC, abstractmethod
 from typing import ClassVar, Dict, List, Optional
 
@@ -25,33 +34,12 @@ class Dataset(Typed, Registry, ABC):
     # insertion order (which must match Dataset.tasks ordering).
     task_output_specs: ClassVar[Dict[str, TaskOutputSpec]] = {}
 
-    # Human-readable labels for input columns used in the task LLM prompt.
-    # Maps raw column name -> display label shown to the task LLM.
-    input_col_labels: ClassVar[Dict[str, str]] = {}
-
-    # One-sentence description of what the LLM should evaluate and what
-    # input data to focus on.  Referenced in the prompt as:
-    #   "{evaluation_directive}. Use the instructions below ..."
-    # Example: "Evaluate the Summary of the Source Text"
-    evaluation_directive: ClassVar[str] = ""
-
-    # ---- Legacy fields (derived from task_output_specs) ------------------
-    # These exist for backward compatibility with code that reads them.
-    # New datasets should set task_output_specs only; these are computed
-    # automatically from it.
-
-    # Maps task_name -> output format string (e.g., "1|2|3|4|5").
-    task_output_formats: ClassVar[dict] = {}
-
     # Optional fixed label-to-integer mappings for string-valued ground truths.
     # When present, Dataset.train()/test() will normalize string labels to integers.
     task_output_mappings: ClassVar[Dict[str, Dict[str, int]]] = {}
 
     # Maps task_name -> loss metric name (e.g., "accuracy", "f1").
     task_losses: ClassVar[Dict[str, str]] = {}
-
-    # Legacy alias for evaluation_directive.
-    prompt_prefix: ClassVar[str] = ""
 
     data_dir: str
 

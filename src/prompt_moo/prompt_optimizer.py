@@ -260,9 +260,13 @@ class PromptOptimizer(Typed, Registry, ABC):
         # Create new prompt template
         new_prompt: PromptTemplate = PromptTemplate(
             skeleton=current_prompt.skeleton,
+            prefix=current_prompt.prefix,
+            evaluation_directive=current_prompt.evaluation_directive,
             instruction=new_instructions,
             tasks=updated_tasks,
             input_col_labels=current_prompt.input_col_labels,
+            task_output_formats=current_prompt.task_output_formats,
+            task_output_mappings=current_prompt.task_output_mappings,
         )
 
         return OptimizerResult(

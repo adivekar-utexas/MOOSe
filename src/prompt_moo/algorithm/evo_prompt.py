@@ -49,7 +49,6 @@ from typing import (
     ClassVar,
     Dict,
     List,
-    Literal,
     Optional,
     Tuple,
     Union,
@@ -87,7 +86,7 @@ from ..prompt_trajectory import (
     PromptTrajectory,
     TrajectoryElement,
 )
-from ..types import extract_instructions_json
+from ..types import EvoStrategy, extract_instructions_json
 
 # ---------------------------------------------------------------------
 # Selection / Sampling
@@ -116,7 +115,7 @@ class EvoPromptSampler(Typed):
         temperature: Softmax temperature for GA selection (ignored for DE).
     """
 
-    strategy: Literal["ga", "de"]
+    strategy: EvoStrategy
     temperature: float = 1.0
 
     # ------------------------------------------------------------------
@@ -152,9 +151,9 @@ class EvoPromptSampler(Typed):
                 f"{len(population)} (excluding index {exclude})."
             )
 
-        if self.strategy == "ga":
+        if self.strategy == EvoStrategy.GA:
             indices: List[int] = self._roulette_wheel_indices(population, n, exclude=exclude)
-        elif self.strategy == "de":
+        elif self.strategy == EvoStrategy.DE:
             indices = self._uniform_random_indices(population, n, exclude=exclude)
         else:
             raise ValueError(
@@ -793,7 +792,7 @@ class EvoPrompt(PromptAlgorithm):
     aliases = ["evo_prompt", "evoprompt"]
 
     # Evolutionary strategy
-    strategy: Literal["ga", "de"] = "ga"
+    strategy: EvoStrategy = EvoStrategy.GA
 
     # Seed prompts — population size K = len(initial_prompts).
     initial_prompts: List[PromptTemplate] = Field(default_factory=list)  # List[PromptTemplate]
@@ -979,7 +978,7 @@ class EvoPrompt(PromptAlgorithm):
 
         current_prompt: PromptTemplate = initial_prompt
         train_data: pd.DataFrame = dataset.train()
-        self._input_col_labels = dataset.input_col_labels
+        self._input_col_labels = initial_prompt.input_col_labels
         self._task_output_specs = {
             task.task_name: dataset.task_output_specs[task.task_name]
             for task in self.tasks
@@ -1375,8 +1374,8 @@ class EvoPrompt(PromptAlgorithm):
 
         # GA does not need a gradient LLM (score summary only).
         # DE needs it for difference extraction.
-        strategy = data.get("strategy", "ga")
-        if strategy == "ga" and data.get("gradient_llm") is not None:
+        strategy = EvoStrategy(data.get("strategy", "ga"))
+        if strategy == EvoStrategy.GA and data.get("gradient_llm") is not None:
             warnings.warn(
                 "EvoPrompt GA does not use a gradient LLM. "
                 "The provided gradient_llm will be ignored and set to None.",
@@ -1746,13 +1745,13 @@ class EvoPrompt(PromptAlgorithm):
         Returns:
             ``(new_prompt, meta_prompt, raw_response, None, None)``
         """
-        if self.strategy == "ga":
+        if self.strategy == EvoStrategy.GA:
             return self._run_optimize_ga(
                 optimizer=optimizer,
                 current_prompt=current_prompt,
                 step=step,
             )
-        elif self.strategy == "de":
+        elif self.strategy == EvoStrategy.DE:
             return self._run_optimize_de(
                 optimizer=optimizer,
                 current_prompt=current_prompt,
@@ -1823,9 +1822,12 @@ class EvoPrompt(PromptAlgorithm):
             )
         return PromptTemplate(
             skeleton=current_prompt.skeleton,
+            prefix=current_prompt.prefix,
+            evaluation_directive=current_prompt.evaluation_directive,
             instruction=instructions,
             tasks=updated_tasks,
             input_col_labels=current_prompt.input_col_labels,
+            task_output_mappings=current_prompt.task_output_mappings,
             task_output_formats=current_prompt.task_output_formats,
         )
 

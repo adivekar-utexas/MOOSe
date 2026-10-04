@@ -43,10 +43,43 @@ __all__ = [
     "COMMON_CONFIG_PARAMS",
     "ConfigParam",
     "DefaultDataset",
+    "MORPHIC_CLI_CONTRACT",
     "RunConfigContext",
+    # Back-compat alias: pre-Step-1 algorithm modules import ``RunContext``.
+    "RunContext",
     "get_config_generator",
     "register_config_generator",
 ]
+
+
+#: Future Morphic-native CLI nesting contract (not executable with installed
+#: Morphic 0.2.1: it lacks TypedPath and CLI BaseSettings). Consumed by ``cli/common.py`` in
+#: Step 7; documented here so the schema source owns it).
+#:
+#: Intended invocation shape (section files compose with dotted overrides;
+#: Morphic handles the merge — no hand parser)::
+#:
+#:     promptmoo run --dataset <file> --dataset.tasks anger,fear \
+#:         --algorithm <file> --algorithm.k 20 \
+#:         --prompt <file> --run.output_dir outputs/x
+#:
+#: Rules:
+#:
+#: - The future CLI root is a Morphic ``Typed`` model. Annotate file-backed
+#:   sections with ``Annotated[Section, TypedPath]`` and use Morphic's native
+#:   CLI loading; the section class itself is the schema. This requires a
+#:   Morphic release providing TypedPath and Typed CLI support.
+#: - ``--<section> <file>`` loads a YAML/JSON file into that section's
+#:   Typed model via ``TypedPath``.
+#: - ``--<section>.<key> <val>`` dotted overrides apply on top of the
+#:   file, coerced through the section model's schema types
+#:   (e.g. ``algorithm.k=7`` coerces ``"7"`` to ``int``).
+#: - The two forms must compose: file first, then dotted overrides.
+MORPHIC_CLI_CONTRACT: str = (
+    "--dataset <file> --dataset.tasks anger,fear "
+    "--algorithm <file> --algorithm.k 20 "
+    "--prompt <file> --run.output_dir outputs/x"
+)
 
 
 # ---------------------------------------------------------------------------
@@ -735,6 +768,43 @@ def _flatten(config: dict, prefix: str = "") -> Dict[str, Any]:
     return flat
 
 
+def _validate_instruction_maps(
+    maps: Any, task_names: List[str], label: str, allow_multiple: bool = False
+) -> None:
+    """Require every selected task to have an instruction entry.
+
+    ``maps`` is either a single ``{task_name: instruction}`` dict or a list of
+    such dicts (one seed each).  ``allow_multiple`` gates lists longer than
+    one; only EmoPrompt passes ``True``.  Errors name the exact
+    missing/unexpected tasks and the seed index for lists.
+    """
+    if isinstance(maps, dict):
+        maps = [maps]
+    if not isinstance(maps, list) or not all(isinstance(m, dict) for m in maps):
+        raise ValueError(
+            f"{label}: expected a single {{task_name: instruction}} map or a "
+            f"list of maps; got {maps!r}"
+        )
+    if not maps:
+        raise ValueError(f"{label}: at least one instruction map is required")
+    if len(maps) > 1 and not allow_multiple:
+        raise ValueError(
+            f"{label}: multiple instruction maps are only valid for EmoPrompt; "
+            f"keep a single map"
+        )
+    for index, instruction_map in enumerate(maps):
+        where = f"{label}[{index}]" if len(maps) > 1 else label
+        missing = [t for t in task_names if t not in instruction_map]
+        unexpected = sorted(set(instruction_map) - set(task_names))
+        problems = []
+        if missing:
+            problems.append(f"missing instruction for task(s): {', '.join(missing)}")
+        if unexpected:
+            problems.append(f"unexpected task(s): {', '.join(unexpected)}")
+        if problems:
+            raise ValueError(f"{where}: " + "; ".join(problems))
+
+
 # ---------------------------------------------------------------------------
 # RunConfigContext — the materialized inputs build_algorithm consumes
 # ---------------------------------------------------------------------------
@@ -770,6 +840,10 @@ class RunConfigContext:
     def role(self, name: str) -> Any:
         """Shortcut: ``ctx.role("task")`` -> ``ctx.llms["task_model"]``."""
         return self.llms[f"{name}_model"]
+
+
+#: Back-compat alias for algorithm modules that import ``RunContext``.
+RunContext = RunConfigContext
 
 
 # ---------------------------------------------------------------------------
@@ -1000,11 +1074,14 @@ class AlgorithmConfigGenerator(Typed, Registry):
                 return [piece.strip() for piece in text.split(",") if piece.strip()]
             if param.type in ("dict", "list[dict]"):
                 try:
-                    return json.loads(raw)
+                    parsed = json.loads(raw)
                 except json.JSONDecodeError:
                     raise ValueError(
                         f"Invalid JSON for {param.key!r}: {raw!r}."
                     ) from None
+                if param.type == "list[dict]" and isinstance(parsed, dict):
+                    return [parsed]
+                return parsed
             if param.type == "str":
                 return raw
         # Native (non-string) values from YAML / programmatic overrides.
@@ -1066,6 +1143,8 @@ class AlgorithmConfigGenerator(Typed, Registry):
                 )
             return value
         if param.type == "list[dict]":
+            if isinstance(value, dict):
+                value = [value]
             if not isinstance(value, list) or not all(
                 isinstance(v, dict) for v in value
             ):
@@ -1126,6 +1205,9 @@ class AlgorithmConfigGenerator(Typed, Registry):
         """
         if not isinstance(config, dict):
             raise ValueError("Config root must be a mapping.")
+        if config.get("config_version") == 2:
+            cls.validate_runtime(config)
+            return
         if config.get("algo_name") not in (cls.algo_name, *cls.aliases):
             raise ValueError(
                 f"algo_name mismatch: config declares {config.get('algo_name')!r} "
@@ -1214,10 +1296,8 @@ class AlgorithmConfigGenerator(Typed, Registry):
                 f"{datetime.now().strftime('%Y%m%d_%H%M%S')}"
             )
 
-        config = self.default_config(
-            run_name=run_name, dataset_name=dataset_name
-        )
-        self.apply_overrides(config, overrides)
+        config = self.runtime_config(run_name=run_name, dataset_name=dataset_name)
+        self.apply_runtime_overrides(config, overrides)
 
         if filepath:
             target = os.path.abspath(os.path.expanduser(filepath))
@@ -1227,6 +1307,22 @@ class AlgorithmConfigGenerator(Typed, Registry):
             )
 
         os.makedirs(os.path.dirname(target) or ".", exist_ok=True)
+        # Preserve source paths when the YAML lives in a different directory.
+        origin = os.getcwd()
+        config_dir = os.path.dirname(target)
+        def source_path(path):
+            absolute = os.path.abspath(os.path.join(origin, path))
+            try:
+                return os.path.relpath(absolute, config_dir)
+            except ValueError:
+                # Windows cannot express a relative path across drives.
+                return absolute
+
+        config["dataset"]["data_dir"] = source_path(config["dataset"]["data_dir"])
+        config["dataset"]["path"] = {
+            split: source_path(path)
+            for split, path in config["dataset"]["path"].items()
+        }
         rendered = _CommentingYamlEmitter(self, config).render()
         with open(target, "w", encoding="utf-8") as fh:
             fh.write(rendered)
@@ -1235,6 +1331,270 @@ class AlgorithmConfigGenerator(Typed, Registry):
             print(f"Config written to: {target}")
 
         return target
+
+    @classmethod
+    def runtime_params(cls):
+        """Version-2 schema derived from the existing commented descriptors."""
+        from dataclasses import replace
+        from .runtime_config import LLMConfig, ReasoningLevel
+        result = []
+        for param in cls.params:
+            key = param.key
+            if key.startswith("llm.") or key in ("prompt.initial_prompts", "prompt.initial_prompt", "prompt.seed_population_size", "algorithm.num_steps", "algorithm.dataset_name", "algorithm.seed_population", "dataset.tasks"):
+                continue
+            if key == "algo_name":
+                key = "algorithm.name"
+            elif key.startswith("run.") and key not in ("run.name", "run.start_step", "run.verbosity", "run.substep_delay"):
+                key = "algorithm." + key[4:]
+            elif key.startswith("output."):
+                key = "run." + ("output_dir" if key == "output.dir" else key[7:])
+            comment = param.comment
+            if key == "dataset.name":
+                comment = "Dataset metadata preset: BRIGHTER or WildGuard; no registration required."
+            result.append(replace(param, key=key, comment=comment))
+        result.append(ConfigParam("algorithm.prompt", "dict", {}, "Prompt rendering metadata; independent of the dataset."))
+        for key, typ, default, comment in [
+            ("dataset.mode", "enum", "file", "Data source: local files or Hugging Face (loaded only at runtime)."),
+            ("dataset.path", "dict", {}, "Split-to-path mapping; train/test required in file mode. Relative paths resolve from the config file."),
+            ("dataset.format", "enum", "parquet", "Local file format: parquet or csv."),
+            ("dataset.hf_id", "str", None, "Hugging Face dataset ID; required in huggingface mode."),
+            ("dataset.hf_config", "str", None, "Optional Hugging Face configuration name."),
+            ("dataset.hf_token_env", "str", None, "Optional environment-variable name for a Hugging Face token; never a token value."),
+            ("dataset.split_map", "dict", {"train": "train", "test": "test"}, "Logical split to HF split expression; missing val uses a deterministic held-out training subset."),
+            ("dataset.tasks", "dict", {}, "1-to-1 task metadata keyed by task name: each task needs task_name, task_description and gt_col; empty selects every preset task."),
+            ("dataset.val_size", "int", None, "Validation size; null uses val_fraction of the source training split."),
+            ("dataset.val_fraction", "float", 0.2, "Fraction held out from training when no explicit validation source exists."),
+            ("algorithm.prompt.prefix", "str", "", "Prompt prefix, rendered once and preserved in artifacts."),
+            ("algorithm.prompt.skeleton", "str", "", "Frozen prompt skeleton; independent of data-source metadata."),
+            ("algorithm.prompt.task_output_mappings", "dict", {}, "Prompt output label mappings."),
+            ("algorithm.prompt.evaluation_directive", "str", None, "Prompt evaluation directive; null uses the prompt preset."),
+            ("algorithm.prompt.task_output_formats", "dict", {}, "Per-task output format overrides; stored with the prompt, not the data source."),
+            ("algorithm.prompt.input_col_labels", "dict", {}, "Input column display labels; stored in exported prompts."),
+            ("algorithm.prompt.initial_instructions", "list[dict]", [], "Initial instruction(s) for the algorithm, keyed by task name. NOTE: keep a single map for OPRO/TG/GPO; multiple maps are valid for EmoPrompt (one seed per map). Fill in the placeholder values."),
+        ]:
+            choices = {"dataset.mode": ["file", "huggingface"], "dataset.format": ["parquet", "csv"]}.get(key)
+            result.append(ConfigParam(key, typ, default, comment, choices=choices))
+        for role in cls.llm_roles:
+            prefix = f"algorithm.{role}_llm"
+            result.append(ConfigParam(prefix, "dict", {}, f"LLM invocation settings for the {role} role."))
+            for field, info in LLMConfig.model_fields.items():
+                default = None if info.is_required() else info.default
+                typ = "any"
+                choices = None
+                if field in ("name", "api_key_name", "api_base"):
+                    typ = "str"
+                elif field == "reasoning":
+                    typ, choices, default = "enum", [v.value for v in ReasoningLevel], "none"
+                elif field in ("max_tokens", "max_concurrent", "num_retries", "max_calls_5h", "max_calls_1w"):
+                    typ = "int"
+                else:
+                    typ = "float"
+                if field == "temperature":
+                    default = cls.temperature_defaults[role]
+                comments = {"name": "REQUIRED: LiteLLM provider-prefixed model name; no stale model default.",
+                            "api_key_name": "REQUIRED: single environment-variable name holding the API key; never store secrets here.",
+                            "api_base": "Optional API base; null uses LiteLLM provider routing.",
+                            "reasoning": "Reasoning effort: none, low, medium, high, xhigh or max."}
+                result.append(ConfigParam(f"{prefix}.{field}", typ, default,
+                                         comments.get(field, f"Per-role {field.replace('_', ' ')}; null disables optional limits/pricing."),
+                                         choices=choices, required=field in ("name", "api_key_name")))
+        return list({p.key: p for p in result}.values())
+
+    @classmethod
+    def runtime_config(cls, *, run_name=None, dataset_name=None):
+        """Generate version 2; default_config remains a legacy constructor adapter."""
+        from .runtime_config import dataset_preset
+        legacy = cls.default_config(run_name=run_name, dataset_name=dataset_name)
+        config = {}
+        for param in cls.runtime_params():
+            _deep_set(config, param.key, copy.deepcopy(param.default))
+        config["config_version"] = 2
+        config["algorithm"]["name"] = cls.algo_name
+        config["run"].update({k: v for k, v in legacy["run"].items() if k in config["run"]})
+        config["run"]["output_dir"] = legacy["output"]["dir"]
+        for key, value in legacy["run"].items():
+            if key != "name" and key in config["algorithm"]:
+                config["algorithm"][key] = value
+        for key, value in legacy["algorithm"].items():
+            if key in config["algorithm"]:
+                config["algorithm"][key] = value
+        name = dataset_name or cls.dataset_info.name
+        preset = dataset_preset(name)
+        from .prompt_presets import prompt_preset
+        settings = prompt_preset(name)
+        config["algorithm"]["prompt"].update(
+            {k: v for k, v in settings.items() if k != "instruction"}
+        )
+        config["algorithm"]["prompt"]["initial_instructions"] = [
+            {t: f"<Enter your instruction here for {t}>" for t in preset["instructions"]}
+        ]
+        config["dataset"].update(name=name, hf_id=preset["hf_id"], hf_config=preset["hf_config"])
+        config["dataset"]["tasks"] = {
+            t: {"task_name": t, "task_description": preset["instructions"][t], "gt_col": t}
+            for t in preset["instructions"]
+        }
+        config["dataset"]["train_size"] = None
+        config["dataset"]["test_size"] = None
+        config["dataset"]["path"] = {s: os.path.join("expt", name, f"wildguard_{s}.parquet" if name.lower() == "wildguard" else f"{name}-{s}.parquet") for s in ("train", "test")}
+        config["task_losses"] = {t: "accuracy" for t in preset["instructions"]}
+        return config
+
+    @classmethod
+    def apply_runtime_overrides(cls, config, overrides=None):
+        schema = {p.key: p for p in cls.runtime_params()}
+        for key, value in (overrides or {}).items():
+            if key.startswith("run.") and key not in schema:
+                key = "algorithm." + key[4:]
+            if key not in schema:
+                raise ValueError(f"Unknown parameter {key!r}")
+            _deep_set(config, key, cls.coerce_value(schema[key], value))
+        return config
+
+    @classmethod
+    def validate_runtime(cls, config):
+        from .runtime_config import DatasetConfig, LLMConfig
+        schema = {p.key: p for p in cls.runtime_params()}
+        existing = _flatten(config)
+        defaults = cls.runtime_config(dataset_name=config.get("dataset", {}).get("name"))
+        for key, param in schema.items():
+            current, node = config, defaults
+            for part in key.split("."):
+                current = current.get(part, _MISSING) if isinstance(current, dict) else _MISSING
+                node = node.get(part, _MISSING) if isinstance(node, dict) else _MISSING
+            if current is _MISSING and node is not _MISSING and not param.required:
+                _deep_set(config, key, copy.deepcopy(node))
+        for key, value in existing.items():
+            if key == "algorithm.initial_prompt":
+                continue  # legacy key: tolerated for older hand-written configs, no longer emitted
+            if key not in schema and not any(key.startswith(p + ".") and schema[p].type in ("dict", "any") for p in schema):
+                raise ValueError(f"Unknown config key: {key!r}")
+            if key in schema:
+                _deep_set(config, key, cls.coerce_value(schema[key], value))
+        for key, param in schema.items():
+            if param.required and key not in existing:
+                raise ValueError(f"Missing required parameter {key!r}")
+        algorithm = config.get("algorithm", {})
+        if algorithm.get("name") not in (cls.algo_name, *cls.aliases):
+            raise ValueError("algorithm.name does not match generator")
+        dataset_cfg = DatasetConfig(**config.get("dataset", {}))
+        instructions = algorithm.get("prompt", {}).get("initial_instructions")
+        if instructions is not None:
+            _validate_instruction_maps(
+                instructions,
+                [e["task_name"] for e in dataset_cfg.task_entries()],
+                "algorithm.prompt.initial_instructions",
+                allow_multiple=cls.algo_name == "emoprompt",
+            )
+        for role in cls.llm_roles:
+            LLMConfig(**algorithm.get(f"{role}_llm", {}))
+        for key in ("steps", "batch_size", "eval_every", "num_candidates"):
+            if algorithm.get(key, 1) <= 0:
+                raise ValueError(f"algorithm.{key} must be positive")
+
+    @classmethod
+    def load_config(cls, path):
+        """Load section/file data with native YAML/JSON decoding, not CLI parsing."""
+        import yaml
+        with open(path, encoding="utf-8") as stream:
+            config = yaml.safe_load(stream)
+        cls.validate(config)
+        return config
+
+    def instantiate_file(self, path, *, llms=None):
+        return self.instantiate(self.load_config(path), llms=llms, base_dir=os.path.dirname(os.path.abspath(path)))
+
+    def instantiate(self, config, *, llms=None, base_dir=None):
+        """Materialize an algorithm and context, without registry setup or API calls when pools are supplied."""
+        from .runtime_config import DatasetConfig, LLMConfig
+        from .algo_builder import AlgorithmBuilder
+        from .prompt_template import PromptTemplate
+        config = copy.deepcopy(config)
+        if config.get("config_version") != 2:
+            raise ValueError("instantiate requires a version-2 runtime config")
+        self.validate_runtime(config)
+        algorithm = config["algorithm"]
+        if algorithm["name"] not in (self.algo_name, *self.aliases):
+            raise ValueError("algorithm.name does not match generator")
+        ds_config = DatasetConfig(**config["dataset"])
+        root = base_dir or os.getcwd()
+        source = ds_config.model_dump()
+        source["data_dir"] = os.path.join(root, source["data_dir"])
+        source["path"] = {s: os.path.join(root, p) for s, p in source["path"].items()}
+        dataset = DatasetConfig(**source).build()
+        tasks = dataset.tasks
+        builder = AlgorithmBuilder(dataset=dataset)
+        prompt_settings = algorithm.get("prompt", {})
+        instruction_maps = prompt_settings.get("initial_instructions")
+        task_names = [t.task_name for t in tasks]
+        if instruction_maps is not None:
+            _validate_instruction_maps(
+                instruction_maps,
+                task_names,
+                "algorithm.prompt.initial_instructions",
+                allow_multiple=self.algo_name == "emoprompt",
+            )
+        prompt_overrides = {k: v for k, v in prompt_settings.items() if k != "initial_instructions" and v is not None}
+        def resolve(value):
+            if isinstance(value, str):
+                return PromptTemplate.load_artifact(os.path.join(root, value))
+            if isinstance(value, dict) and "skeleton" in value:
+                return PromptTemplate.from_artifact(value)
+            prompt = builder.get_initial_prompt(tasks=tasks)
+            prompt = PromptTemplate(**{**prompt.model_dump(), **prompt_overrides})
+            if value is not None:
+                _validate_instruction_maps([value], task_names, "algorithm.initial_prompt")
+                prompt = prompt.model_copy(update={"instruction": value})
+            return prompt
+        initial = algorithm.get("initial_prompt")
+        if isinstance(initial, list):
+            seeds = [resolve(v) for v in initial]
+        elif self.algo_name == "emoprompt" and isinstance(instruction_maps, list):
+            if len(instruction_maps) == 1:
+                # A single map seeds the whole population.
+                instruction_maps = instruction_maps * algorithm["seed_population_size"]
+            seeds = [resolve(v) for v in instruction_maps]
+        else:
+            seeds = None
+        if seeds and self.algo_name != "emoprompt":
+            raise ValueError("Only population algorithms accept a list of initial prompts")
+        if self.algo_name == "emoprompt" and not seeds:
+            seeds = [resolve(initial) for _ in range(algorithm["seed_population_size"])]
+        prompt = seeds[0] if seeds else resolve(initial)
+        single_map = instruction_maps
+        if isinstance(instruction_maps, list) and len(instruction_maps) == 1:
+            single_map = instruction_maps[0]
+        if isinstance(single_map, dict) and initial is None:
+            instruction = dict(single_map)
+            prompt = prompt.model_copy(update={"instruction": instruction})
+            seeds = [s.model_copy(update={"instruction": instruction}) for s in seeds] if seeds else seeds
+        for candidate in seeds or [prompt]:
+            if {t.task_name for t in candidate.tasks} != {t.task_name for t in tasks} or set(candidate.input_col_labels) != set(dataset.input_cols):
+                raise ValueError("Prompt artifact task/input contract differs from dataset")
+        role_configs = {f"{role}_model": LLMConfig(**algorithm[f"{role}_llm"]) for role in self.llm_roles}
+        owned = llms is None
+        pools = {} if owned else llms
+        try:
+            if owned:
+                for role, role_config in role_configs.items():
+                    pools[role] = role_config.build()
+            ctx = RunConfigContext(builder=builder, llms=pools, tasks=tasks, dataset=dataset,
+                                   initial_prompt=prompt, initial_prompts=seeds)
+            legacy = self.default_config(run_name=config["run"]["name"], dataset_name=ds_config.name)
+            legacy["run"].update({k: v for k, v in algorithm.items() if k != "name" and k in legacy["run"]})
+            legacy["run"].update({k: v for k, v in config["run"].items() if k in legacy["run"]})
+            legacy["algorithm"].update({k: v for k, v in algorithm.items() if k in legacy["algorithm"]})
+            if self.algo_name == "emoprompt":
+                legacy["algorithm"]["num_steps"] = algorithm["steps"]
+                legacy["algorithm"]["dataset_name"] = ds_config.name
+            legacy["task_losses"] = config["task_losses"]
+            for role in self.llm_roles:
+                legacy["llm"]["temperatures"][role] = role_configs[f"{role}_model"].temperature
+            return self.build_algorithm(legacy, ctx), ctx
+        except Exception:
+            if owned:
+                for pool in pools.values():
+                    pool.stop()
+            raise
 
     # ------------------------------------------------------------------
     # Run-side construction (CLI_DESIGN.md sec. 3.3 responsibility 5)
@@ -1362,7 +1722,7 @@ _SECTION_HEADERS: Dict[str, str] = {
     "meta": "meta",
     "run": "run: loop and evaluation control",
     "prompt": "prompt: starting prompt(s)",
-    "dataset": "dataset: registered data source and split sizes",
+    "dataset": "dataset: data source and split sizes",
     "llm": "llm: family, per-role models, limits",
     "task_losses": "task_losses: per-task numeric metric",
     "output": "output: artifacts",
@@ -1372,7 +1732,7 @@ _SECTION_HEADERS: Dict[str, str] = {
 _SECTION_DESCRIPTIONS: Dict[str, str] = {
     "run": "Loop and evaluation control block.",
     "prompt": "Starting prompt(s) block.",
-    "dataset": "Registered data source and split sizes.",
+    "dataset": "Runtime data source and split sizes.",
     "llm": "LLM family, per-role models, and limits.",
     "output": "Output artifacts block.",
 }
@@ -1423,6 +1783,21 @@ def _quote_string(value: str) -> str:
     return value
 
 
+#: Inline comments for the canonical ``dataset.tasks`` entry fields.
+_TASK_FIELD_COMMENTS: Dict[str, str] = {
+    "task_name": "Display name of the task.",
+    "task_description": "Short description used to prompt the model.",
+    "gt_col": "Ground-truth column; may equal task_name.",
+}
+
+
+def _yaml_key(value: str) -> str:
+    """YAML mapping key: bare when plain-safe, double-quoted otherwise."""
+    if value and all(char.isalnum() or char in "_-" for char in value):
+        return value
+    return _quote_string(value)
+
+
 class _CommentingYamlEmitter:
     """Single-use renderer: schema params (declaration order) + config tree
     -> commented YAML text.
@@ -1438,8 +1813,9 @@ class _CommentingYamlEmitter:
     ):
         self.generator = generator
         self.config = config
+        self.params = generator.runtime_params() if config.get("config_version") == 2 else generator.params
         self._decl_idx = {
-            param.key: idx for idx, param in enumerate(generator.params)
+            param.key: idx for idx, param in enumerate(self.params)
         }
 
     # ------------------------------------------------------------------
@@ -1462,7 +1838,7 @@ class _CommentingYamlEmitter:
         # first-declaration order.
         sections: List[str] = []
         groups: Dict[Tuple[str, str], Dict[str, ConfigParam]] = {}
-        for param in gen.params:
+        for param in self.params:
             path = param.key.split(".")
             section = path[0] if path[0] in _SECTION_HEADERS else "meta"
             parent_path = ".".join(path[:-1])
@@ -1537,8 +1913,11 @@ class _CommentingYamlEmitter:
         if children is not None:
             container = value if isinstance(value, dict) else {}
             lines.append(f"{pad}{key}:")
+            dynamic_children = dict(children)
+            if param.key == "task_losses" and self.config.get("config_version") == 2:
+                dynamic_children = {k: ConfigParam(f"task_losses.{k}", "str", v, f"Numeric metric for the {k} task.") for k, v in container.items()}
             for child_key, child_param in sorted(
-                children.items(),
+                dynamic_children.items(),
                 key=lambda kv: self._order(kv[0], param.key),
             ):
                 self._emit(
@@ -1550,6 +1929,45 @@ class _CommentingYamlEmitter:
                     groups,
                     indent + 1,
                 )
+            return
+
+        if param.key == "dataset.tasks" and isinstance(value, dict) and value:
+            lines.append(f"{pad}{key}:")
+            for task_key, task_entry in value.items():
+                self._comment_block(lines, f"{task_key} task", indent + 1)
+                lines.append(f"{pad}  {_yaml_key(str(task_key))}:")
+                if isinstance(task_entry, dict):
+                    for field, field_value in task_entry.items():
+                        comment = _TASK_FIELD_COMMENTS.get(field)
+                        suffix = f"  # {comment}" if comment else ""
+                        lines.append(
+                            f"{pad}    {_yaml_key(str(field))}: "
+                            f"{self._line_value(field_value)}{suffix}"
+                        )
+                else:
+                    lines.append(
+                        f"{pad}    {_yaml_key(str(task_key))}: {self._line_value(task_entry)}"
+                    )
+            return
+
+        if (
+            param.key == "algorithm.prompt.initial_instructions"
+            and isinstance(value, list)
+            and value
+        ):
+            lines.append(f"{pad}{key}:")
+            for index, instruction_map in enumerate(value):
+                if len(value) > 1:
+                    self._comment_block(
+                        lines,
+                        f"Seed {index + 1}: one entry per selected task.",
+                        indent + 1,
+                    )
+                for item_index, (task_key, instruction) in enumerate(instruction_map.items()):
+                    prefix = f"{pad}- " if item_index == 0 else f"{pad}  "
+                    lines.append(
+                        f"{prefix}{_yaml_key(str(task_key))}: {self._line_value(instruction)}"
+                    )
             return
 
         if value is _MISSING:

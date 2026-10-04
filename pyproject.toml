@@ -2,6 +2,15 @@
 requires = ["setuptools"]
 build-backend = "setuptools.build_meta"
 
+[project]
+name = "prompt-moo"
+version = "0.1.0"
+description = "PromptMOO: Multi-Objective Prompt Optimization Framework"
+requires-python = ">=3.10"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
 [tool.pytest.ini_options]
 pythonpath = ["src", "expt"]
 testpaths = ["tests"]

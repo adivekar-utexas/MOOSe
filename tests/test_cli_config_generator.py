@@ -248,6 +248,104 @@ def test_apply_overrides_coerces_cli_strings():
 
 
 @pytest.mark.unit
+def test_apply_overrides_dotted_algorithm_k_coerces_via_schema_type():
+    """Morphic CLI contract: ``--algorithm.k 7``-style dotted overrides
+    arrive as strings and must coerce through the schema type (int)."""
+    g = generator("opro")
+    cfg = g.default_config(run_name="t")
+    g.apply_overrides(cfg, {"algorithm.k": "7"})
+    assert cfg["algorithm"]["k"] == 7
+    assert isinstance(cfg["algorithm"]["k"], int)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "enum_cls,raw",
+    [
+        ("TrajectoryOrder", "worst_to_best"),
+        ("TrajectoryStrategy", "relevance"),
+        ("AggregationMode", "auto"),
+        ("TaskStrategy", "separate_tasks"),
+        ("EvoStrategy", "ga"),
+        ("EmoSamplerStrategy", "nsga2"),
+        ("EmoChildDecision", "mutate"),
+        ("GepaTaskStrategy", "separate_tasks"),
+    ],
+)
+def test_shared_enums_round_trip_json(enum_cls, raw):
+    """Enum round-trip (``json -> object -> json``) for every serialized enum."""
+    import json
+
+    from prompt_moo import types as moo_types
+
+    from morphic import AutoEnum, Typed
+
+    cls = getattr(moo_types, enum_cls)
+    assert issubclass(cls, AutoEnum)
+
+    class Genome(Typed):
+        choice: cls
+
+    for member in cls:
+        payload = json.dumps({"choice": member.value})
+        genome = Genome.model_validate_json(payload)
+        assert genome.choice is member
+        assert json.loads(genome.model_dump_json()) == json.loads(payload)
+        assert json.loads(json.dumps(member)) == member.value
+        assert member == member.value
+        assert member != "not_a_member"
+        assert str(member) == member.value
+        assert {member: "found"}[member.value] == "found"
+    assert cls(raw).value == raw
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("strategy", ["ga", "de"])
+def test_evo_sampler_preserves_strategy_dispatch(strategy):
+    from types import SimpleNamespace
+
+    from prompt_moo.algorithm.evo_prompt import EvoPromptSampler
+    from prompt_moo.types import EvoStrategy
+
+    population = [SimpleNamespace(fitness_score=float(i)) for i in range(3)]
+    sampler = EvoPromptSampler.model_validate_json(
+        '{"strategy": "' + strategy + '"}'
+    )
+    assert sampler.strategy is EvoStrategy(strategy)
+    assert len(sampler.sample_parents(population, 2)) == 2
+    assert sampler.model_dump(mode="json")["strategy"] == strategy
+
+
+@pytest.mark.unit
+def test_prompt_trajectory_order_round_trips_through_typed():
+    """Typed model coerces ``order`` from string and serializes back to it."""
+    from prompt_moo.prompt_trajectory import PromptTrajectory
+    from prompt_moo.types import TrajectoryOrder
+
+    traj = PromptTrajectory(
+        k=5, order="worst_to_best", metric_priority="accuracy"
+    )
+    assert traj.order is TrajectoryOrder.WORST_TO_BEST
+    assert traj.model_dump(mode="json")["order"] == "worst_to_best"
+    revived = PromptTrajectory.model_validate_json(traj.model_dump_json())
+    assert revived.order is TrajectoryOrder.WORST_TO_BEST
+
+
+@pytest.mark.unit
+def test_morphic_cli_contract_documents_nested_overrides():
+    """The schema source owns the ``--<section> <file>`` + dotted-override
+    contract consumed by ``cli/common.py`` (Step 7)."""
+    from prompt_moo.config_generator import MORPHIC_CLI_CONTRACT
+
+    assert "--dataset <file>" in MORPHIC_CLI_CONTRACT
+    assert "--dataset.tasks anger,fear" in MORPHIC_CLI_CONTRACT
+    assert "--algorithm <file>" in MORPHIC_CLI_CONTRACT
+    assert "--algorithm.k 20" in MORPHIC_CLI_CONTRACT
+    assert "--prompt <file>" in MORPHIC_CLI_CONTRACT
+    assert "--run.output_dir outputs/x" in MORPHIC_CLI_CONTRACT
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize("algo", ALGOS)
 def test_apply_overrides_merge_replaces_nested_values(algo):
     g = generator(algo)
@@ -394,7 +492,8 @@ def test_generate_default_path_and_echo(tmp_path, monkeypatch, capsys):
     assert f"Config written to: {target}" in cap
 
     content = emitted.read_text(encoding="utf-8")
-    assert "algo_name: textgrad" in content
+    assert "name: textgrad" in content
+    assert "algo_name:" not in content
     assert "name: tg_probe" in content
 
 

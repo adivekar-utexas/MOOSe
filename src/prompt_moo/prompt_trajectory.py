@@ -14,13 +14,14 @@ and retrieves the ``k`` most semantically similar entries at query time via
 
 import heapq
 from abc import ABC, abstractmethod
-from typing import Any, Dict, List, Literal, Optional, Set, Tuple, Union
+from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
 import numpy as np
 from morphic import Registry, Typed, validate
 from pydantic import PrivateAttr, conint
 
 from .data_structures import NumericFeedback
+from .types import TrajectoryOrder
 
 
 def _instructions_to_text(instructions: Union[str, Dict[str, str]]) -> str:
@@ -172,7 +173,7 @@ class PromptTrajectory(Typed):
     """
 
     k: Optional[conint(ge=1)]
-    order: Literal["worst_to_best", "best_to_worst"]
+    order: TrajectoryOrder
     metric_priority: Union[str, List[str]]
     task_weights: Optional[Dict[str, float]] = None
     element_separator: str = "\n---\n"
@@ -266,7 +267,7 @@ class PromptTrajectory(Typed):
                 (highest ranking keys) are selected first, then sorted according
                 to ``self.order``.
         """
-        ascending = self.order == "worst_to_best"
+        ascending = self.order.value == "worst_to_best"
 
         if limit is not None and len(self._heap) > limit:
             top_items = heapq.nlargest(limit, self._heap, key=lambda x: x[0])

@@ -9,6 +9,7 @@ openai>=2.20.0
 pandas==2.3.3
 pyarrow<21
 pydantic==2.12.3
+PyYAML>=6.0,<7
 pytest==8.4.2
 pytest-timeout
 pymoo

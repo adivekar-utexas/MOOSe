@@ -2,16 +2,98 @@
 
 import json
 import re
-from typing import Any, List, Literal, Optional, Protocol, runtime_checkable
+from typing import Any, List, Optional, Protocol, runtime_checkable
 
-from morphic import validate
+from morphic import AutoEnum, validate
 from morphic.typed import format_exception_msg
 
 from prompt_moo.exceptions import PromptParsingError
 
-TaskStrategy = Literal["separate_tasks", "combine_all_tasks"]
-SEPARATE_TASKS: TaskStrategy = "separate_tasks"
-COMBINE_ALL_TASKS: TaskStrategy = "combine_all_tasks"
+
+class _SerializedEnum(AutoEnum):
+    """AutoEnum with the legacy string semantics of serialized config values.
+
+    Morphic uses identity equality and member names for display by default.
+    These fields previously were strings, so comparisons, dictionary keys,
+    and formatting must continue to use their stable wire values.
+    """
+
+    __eq__ = str.__eq__
+    __ne__ = str.__ne__
+    __hash__ = str.__hash__
+
+    def __str__(self) -> str:
+        return self.value
+
+
+class TaskStrategy(_SerializedEnum):
+    """How a multi-task stage processes tasks.
+
+    ``SEPARATE_TASKS`` handles each task independently; ``COMBINE_ALL_TASKS``
+    processes all tasks in one combined call.
+
+    Genome-serialization contract: explicit lowercase snake_case values
+    (not ``auto()``) so ``json``/parquet payloads stay stable
+    (``"separate_tasks"``, not ``"SEPARATE_TASKS"``) while ``_missing_``
+    still accepts any case/separator variant on the way in.
+    """
+
+    SEPARATE_TASKS = "separate_tasks"
+    COMBINE_ALL_TASKS = "combine_all_tasks"
+
+
+SEPARATE_TASKS: str = TaskStrategy.SEPARATE_TASKS.value
+COMBINE_ALL_TASKS: str = TaskStrategy.COMBINE_ALL_TASKS.value
+
+
+class TrajectoryOrder(_SerializedEnum):
+    """Presentation order for trajectory elements in optimizer meta-prompts."""
+
+    WORST_TO_BEST = "worst_to_best"
+    BEST_TO_WORST = "best_to_worst"
+
+
+class TrajectoryStrategy(_SerializedEnum):
+    """Which past trajectory entries GPO retrieves for the meta-prompt."""
+
+    RELEVANCE = "relevance"
+    IMPORTANCE = "importance"
+
+
+class AggregationMode(_SerializedEnum):
+    """How the EmoPrompt Pareto-front ensemble aggregates predictions."""
+
+    MAJORITY_VOTE = "majority_vote"
+    MEAN = "mean"
+    AUTO = "auto"
+
+
+class EvoStrategy(_SerializedEnum):
+    """Evolutionary selection strategy for EvoPrompt."""
+
+    GA = "ga"
+    DE = "de"
+
+
+class EmoSamplerStrategy(_SerializedEnum):
+    """Parent-sampling strategy for EmoPrompt (only NSGA-II implemented)."""
+
+    NSGA2 = "nsga2"
+    MOEAD = "moead"
+
+
+class EmoChildDecision(_SerializedEnum):
+    """Per-child operator decision for EmoPrompt child specs."""
+
+    MUTATE = "mutate"
+    COMBINE = "combine"
+
+
+class GepaTaskStrategy(_SerializedEnum):
+    """Task strategy knobs shared by GEPA mutator components."""
+
+    SEPARATE_TASKS = "separate_tasks"
+    COMBINE_ALL_TASKS = "combine_all_tasks"
 
 
 @runtime_checkable
@@ -91,7 +173,7 @@ def extract_instructions_json(
     2. **Preamble / postamble**: text before or after the JSON object
     3. **Code fences**: JSON wrapped in markdown ``` blocks
     4. **Nested dict values**: ``{"instructions": {"task": {"goal": ".."}}}``
-       — flattened by joining the leaf string values
+       â€” flattened by joining the leaf string values
     5. **Escaped braces**: ``{{`` / ``}}`` from f-string template echo
 
     Args:

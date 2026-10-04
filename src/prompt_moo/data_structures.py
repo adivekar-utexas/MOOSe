@@ -41,7 +41,7 @@ class Task(Typed):  # Subclassing Typed makes Task immutable
 
     task_name: str
     task_description: str
-    task_instruction: str
+    task_instruction: str = ""
     gt_col: str  # Dataset column name for ground truth
 
     def __hash__(self) -> int:

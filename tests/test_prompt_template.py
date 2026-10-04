@@ -13,6 +13,7 @@ import pytest
 
 from prompt_moo.data_structures import Task
 from prompt_moo.prompt_template import PromptTemplate
+from prompt_moo.prompt_presets import prompt_preset
 
 
 COHERENCE_TASK = Task(
@@ -166,7 +167,7 @@ class TestBuildPromptSkeletonIntegration:
         from dataset import SummEval, WildGuard, BRIGHTER
 
         for ds_cls in [SummEval, WildGuard, BRIGHTER]:
-            prefix = ds_cls.prompt_prefix
+            prefix = prompt_preset(ds_cls.dataset_name).get("prefix", getattr(ds_cls, "prompt_prefix", ""))
             name = ds_cls.dataset_name
             assert "4/5" not in prefix, f"{name} skeleton primes with '4/5'"
             assert "4|5" not in prefix, f"{name} skeleton primes with '4|5'"
@@ -182,7 +183,7 @@ class TestBuildPromptSkeletonIntegration:
         from dataset import SummEval, WildGuard, BRIGHTER
 
         for ds_cls in [SummEval, WildGuard, BRIGHTER]:
-            prefix = ds_cls.prompt_prefix
+            prefix = prompt_preset(ds_cls.dataset_name).get("prefix", getattr(ds_cls, "prompt_prefix", ""))
             name = ds_cls.dataset_name
             assert "metric" not in prefix.lower(), (
                 f"{name} skeleton still uses 'metric': {prefix!r}"
@@ -201,12 +202,12 @@ class TestBuildPromptSkeletonIntegration:
                 f"SummEval {task_name} format should reference the 1-5 scale: {fmt!r}"
             )
 
-        for task_name, fmt in WildGuard.task_output_formats.items():
+        for task_name, fmt in prompt_preset("WildGuard")["task_output_formats"].items():
             assert "|" in fmt, (
                 f"WildGuard {task_name} format should use '|' separators: {fmt!r}"
             )
 
-        for task_name, fmt in BRIGHTER.task_output_formats.items():
+        for task_name, fmt in prompt_preset("BRIGHTER")["task_output_formats"].items():
             assert "|" in fmt, (
                 f"BRIGHTER {task_name} format should use '|' separators: {fmt!r}"
             )
@@ -304,9 +305,9 @@ class TestDatasetInputColLabels:
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "expt"))
         from dataset import WildGuard
 
-        assert len(WildGuard.input_col_labels) > 0
+        assert len(prompt_preset("WildGuard")["input_col_labels"]) > 0
         for col in WildGuard.input_cols:
-            assert col in WildGuard.input_col_labels
+            assert col in prompt_preset("WildGuard")["input_col_labels"]
 
     def test_brighter_has_labels(self):
         import sys
@@ -315,9 +316,9 @@ class TestDatasetInputColLabels:
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "expt"))
         from dataset import BRIGHTER
 
-        assert len(BRIGHTER.input_col_labels) > 0
+        assert len(prompt_preset("BRIGHTER")["input_col_labels"]) > 0
         for col in BRIGHTER.input_cols:
-            assert col in BRIGHTER.input_col_labels
+            assert col in prompt_preset("BRIGHTER")["input_col_labels"]
 
     def test_labels_are_human_readable(self):
         """Labels should not be raw column names (snake_case)."""
