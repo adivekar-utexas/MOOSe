@@ -2,7 +2,7 @@ import os
 
 
 def __getattr__(name):
-    if name in ("DatasetConfig", "FileDataset", "HuggingFaceDataset"):
+    if name == "DatasetConfig":
         from . import runtime_config
         return getattr(runtime_config, name)
     raise AttributeError(name)
@@ -67,8 +67,10 @@ class Dataset(Typed, Registry, ABC):
             return df
 
         normalized_df = df.copy()
+        task_columns = {task.task_name: task.gt_col for task in getattr(self, "tasks", [])}
         for task_name, mapping in self.task_output_mappings.items():
-            if task_name not in normalized_df.columns:
+            column = task_columns.get(task_name, task_name)
+            if column not in normalized_df.columns:
                 continue
             if not isinstance(mapping, dict) or len(mapping) == 0:
                 continue
@@ -95,7 +97,7 @@ class Dataset(Typed, Registry, ABC):
                     pass
                 return normalizer.get(text.lower(), pd.NA)
 
-            normalized_df[task_name] = normalized_df[task_name].apply(_normalize_value)
+            normalized_df[column] = normalized_df[column].apply(_normalize_value)
 
         # If the dataset was saved with string labels and mapping exists, drop rows
         # that could not be normalized into valid numeric codes.
@@ -133,3 +135,125 @@ class Dataset(Typed, Registry, ABC):
             .reset_index(drop=True)
             .head(self.test_size)
         )
+
+
+class FileDataset(Dataset):
+    source: Typed
+    _dont_register: ClassVar[bool] = True
+
+    def setup(self, base_dir=None, force_download=False):
+        for split in ("train", "test"):
+            if not os.path.isfile(self._path(split)):
+                raise FileNotFoundError(self._path(split))
+
+    def _path(self, split):
+        return self.source.path.get(split) or os.path.join(self.data_dir, self.dataset_name, f"{self.dataset_name}-{split}.{self.source.format}")
+
+    def _read(self, split):
+        import pandas as pd
+        path = self._path(split)
+        df = pd.read_csv(path) if self.source.format == "csv" else pd.read_parquet(path)
+        return self._prepare(df, split)
+
+    def _prepare(self, df, split):
+        missing = set(self.input_cols + self.gt_cols) - set(df.columns)
+        if missing:
+            raise ValueError(f"Missing dataset columns: {sorted(missing)}")
+        df = self._normalize_task_output_columns(df).dropna(subset=self.input_cols + self.gt_cols)
+        df = df.sample(frac=1, random_state=self.source.seed).reset_index(drop=True)
+        if split in ("train", "val") and "val" not in self.source.path and "val" not in self.source.split_map:
+            n = self.source.val_size if self.source.val_size is not None else int(len(df) * self.source.val_fraction)
+            df = df.iloc[:n] if split == "val" else df.iloc[n:]
+        return df.head(getattr(self.source, f"{split}_size")).reset_index(drop=True)
+
+    def train(self):
+        return self._read("train")
+
+    def test(self):
+        return self._read("test")
+
+    def val(self):
+        return self._read("val") if "val" in self.source.path else self._validation()
+
+    def _validation(self):
+        import pandas as pd
+        path = self._path("train")
+        df = pd.read_csv(path) if self.source.format == "csv" else pd.read_parquet(path)
+        return self._prepare(df, "val")
+
+
+class HuggingFaceDataset(FileDataset):
+    """Download configured HF splits into reusable, normalized Parquet files."""
+
+    def setup(
+        self,
+        base_dir: Optional[str] = None,
+        force_download: bool = False,
+        require_login: Optional[bool] = None,
+    ):
+        """Prepare splits using source.hf_id/config/split_configs/token_env.
+
+        Authentication is passed to load_dataset without persisting a login or
+        modifying environment variables. Sizes and validation holdout are applied
+        at read time, not baked into the prepared training data.
+        """
+        from datasets import load_dataset
+
+        if base_dir is not None and base_dir != self.data_dir:
+            self.model_copy(update={"data_dir": base_dir}).setup(
+                force_download=force_download, require_login=require_login
+            )
+            return
+        force_download = force_download or self.source.force_download
+        splits = list(self.source.split_map)
+        if not {"train", "test"}.issubset(splits):
+            raise ValueError("HF split_map must include train and test")
+        pending = [split for split in splits
+                   if force_download or not os.path.isfile(self._path(split))]
+        if not pending:
+            return
+        if self.source.hf_token_env:
+            token = os.getenv(self.source.hf_token_env)
+            if not token:
+                raise ValueError(f"Missing env var: {self.source.hf_token_env}")
+        else:
+            token = (os.getenv("HF_TOKEN") or os.getenv("HUGGINGFACE_HUB_TOKEN")
+                     or os.getenv("HUGGING_FACE_HUB_TOKEN"))
+        login_required = self.source.require_login if require_login is None else require_login
+        if login_required and not token:
+            raise ValueError("A Hugging Face token is required when require_login=True")
+
+        for split in pending:
+            config = self.source.hf_split_configs.get(split, self.source.hf_config)
+            kwargs = {"split": self.source.split_map[split], "token": token}
+            if force_download:
+                kwargs["download_mode"] = "force_redownload"
+            df = load_dataset(self.source.hf_id, config, **kwargs).to_pandas()
+            cols = list(dict.fromkeys(self.input_cols + self.gt_cols))
+            missing = set(cols) - set(df.columns)
+            if missing:
+                raise ValueError(f"Missing dataset columns: {sorted(missing)}")
+            df = self._normalize_task_output_columns(df[cols]).dropna(subset=cols)
+            df = df.sample(frac=1, random_state=self.source.seed).reset_index(drop=True)
+            path = self._path(split)
+            os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+            df.to_parquet(path, index=False)
+
+    def _path(self, split):
+        return os.path.join(self.data_dir, self.dataset_name,
+                            f"{self.dataset_name}-{split}.parquet")
+
+    def _read(self, split):
+        if split == "val" and "val" not in self.source.split_map:
+            return self._validation()
+        if not os.path.isfile(self._path(split)):
+            self.setup()
+        return self._prepare(pd.read_parquet(self._path(split)), split)
+
+    def _validation(self):
+        if not os.path.isfile(self._path("train")):
+            self.setup()
+        return self._prepare(pd.read_parquet(self._path("train")), "val")
+
+    def val(self):
+        return self._read("val")

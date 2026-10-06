@@ -20,7 +20,67 @@ pip install uv
 uv pip install -r requirements.txt
 ```
 
-## Stateless YAML configuration (version 2)
+## Generate three reusable YAML files
+
+Generation is implemented; running from the separated files and automatically
+opening the algorithm YAML are deferred. Dataset names do not select presets:
+fill in explicit columns, tasks, output specifications, mappings, and losses.
+
+```powershell
+promptmoo gen-dataset-config --hf --path=configs/dataset.yaml
+# Use --file instead for a local CSV/Parquet dataset.
+promptmoo gen-prompt-config --textgrad --path=configs/prompt.yaml
+promptmoo gen-algo-config --textgrad --path=configs/algorithm.yaml --dataset-path=dataset.yaml --initial-prompt-path=prompt.yaml
+```
+
+The console command is installed by installing the project (`pip install -e .`).
+Without reinstalling, use `python -m prompt_moo` instead of `promptmoo` in an
+environment where the source package is importable. Existing output files are
+protected; pass `--overwrite` only when replacing them intentionally.
+
+- **Dataset YAML:** `dataset` plus `task_losses`. All preparation parameters are
+  nested under `dataset.setup`. HF-only keys, including `require_login`, are
+  absent in file mode. Edit the generic `target` task to match the real dataset.
+- **Prompt YAML:** only `prompt`, with all prompt parameters for the selected
+  algorithm. Match instruction keys and input labels to the dataset.
+- **Algorithm YAML:** `algorithm` and `run`; `algorithm.dataset`,
+  `algorithm.task_losses`, and `algorithm.initial_prompt` hold paths only.
+  Dataset and task losses reference the same dataset YAML.
+
+### Generate from a Jupyter notebook (.ipynb)
+
+Run this cell in a kernel with PromptMOO installed. No downloads or LLM calls
+are performed. Paths are relative to the kernel working directory.
+
+```python
+from pathlib import Path
+import prompt_moo.algorithm
+from prompt_moo.config_generator import get_config_generator
+
+folder = Path("configs")
+generator = get_config_generator("textgrad")()
+dataset_path = generator.generate_section(
+    "dataset", mode="hf", filepath=folder / "dataset.yaml"
+)
+prompt_path = generator.generate_section(
+    "prompt", filepath=folder / "prompt.yaml"
+)
+algorithm_path = generator.generate_section(
+    "algo", filepath=folder / "algorithm.yaml",
+    dataset_path="dataset.yaml", initial_prompt_path="prompt.yaml"
+)
+print(dataset_path, prompt_path, algorithm_path, sep="\n")
+```
+
+Use `mode="file"` for local datasets; use another registered algorithm selector
+for its prompt/algorithm schema. Edit generated placeholders before execution.
+The future command is documented in [CLI_DESIGN.md](CLI_DESIGN.md):
+
+```powershell
+promptmoo run --hf "configs/dataset.yaml" --textgrad "configs/algorithm.yaml" --algo.initial_prompt "configs/prompt.yaml"
+```
+
+## Combined YAML compatibility API (version 2)
 
 The registered generators remain the schema/comment source. `generate()` now emits
 version 2 for OPRO, TextGrad and EmoPrompt (also GPO). `default_config()` remains a
@@ -31,9 +91,10 @@ import prompt_moo.algorithm  # imports the colocated generators
 from prompt_moo.config_generator import get_config_generator
 
 generator = get_config_generator("textgrad")()
-path = generator.generate(dataset_name="WildGuard", filepath="configs/tg.yaml")
-# Fill in algorithm.<role>_llm.name before instantiation.
-algorithm, context = generator.instantiate_file(path)
+path = generator.generate(filepath="configs/tg.yaml")
+# Edit dataset columns/tasks/source, prompt instructions/input labels,
+# and algorithm.<role>_llm.name before instantiation.
+# algorithm, context = generator.instantiate_file(path)
 # Caller owns context.llms: stop each pool in a finally block after use.
 ```
 
@@ -49,18 +110,31 @@ algorithm, context = generator.instantiate_file(path)
   `api_base: null` enables provider routing. Reasoning uses Morphic AutoEnum:
   `none`, `low`, `medium`, `high`, `xhigh`, `max`. Pricing and budgets are optional.
 - `dataset.mode` is `file` or `huggingface`. Local `path` maps train/test/optional
-  val to CSV/parquet files. BRIGHTER and WildGuard metadata is available without
-  importing experiment modules or registering datasets. HF uses `hf_id`,
-  `hf_config`, optional `hf_token_env`, and `split_map` expressions. WildGuard's
-  built-in train configuration uses `wildguardtest` for its test source.
+  val to CSV/parquet files. Dataset metadata is explicitly supplied in config;
+  there is no named dataset preset lookup. HF uses `hf_id`,
+  `hf_config`, optional `hf_token_env`, and `split_map` expressions. Both
+  `FileDataset` and `HuggingFaceDataset` live in `prompt_moo.data_input`;
+  imports from `runtime_config` remain supported. HF `setup()` downloads,
+  selects required columns, normalizes labels, drops invalid rows, shuffles,
+  and saves full splits as `<data_dir>/<name>/<name>-<split>.parquet`.
+  Later reads reuse those files; sizes and validation holdout apply at read time.
+  `setup(force_download=True)` refreshes both HF downloads and prepared files.
+  `setup(base_dir=...)` prepares an alternate directory without mutating the
+  frozen instance; set `dataset.data_dir` to that directory for subsequent reads.
+  `hf_split_configs` overrides configurations per logical split (e.g.
+  `{test: wildguardtest}`); specify this explicitly for WildGuard.
+  `require_login: true` requires a token, passed directly to HF without a persisted
+  login. If `hf_token_env` is omitted, the standard HF token environment variables
+  are checked. File setup remains an existence check.
 - Missing validation sources deterministically hold out `val_fraction` (default
   0.2) or `val_size` from training **before** applying train_size. Explicit val
   sources are read separately. This is a data contract, not new train/eval command
   semantics. Local paths and initial-prompt JSON paths resolve from the YAML's
   directory when using `instantiate_file()`; direct dictionaries use cwd.
 - `dataset.tasks` is an explicit 1-to-1 mapping keyed by task name: each entry
-  carries `task_name`, `task_description` and `gt_col` (an empty map selects
-  every preset task; `task_name` is auto-filled from the key when omitted).
+  carries `task_name`, `task_description`, `gt_col`, and `output_spec`, with
+  optional `mappings` and `loss`. Empty tasks are invalid; `task_name` is
+  auto-filled from the key when omitted.
   `algorithm.prompt.initial_instructions` is a list of `{task_name: instruction}`
   maps, generated with placeholder values the user fills in — keep a single map
   for OPRO/TG/GPO and use one map per seed for EmoPrompt (a single EmoPrompt map

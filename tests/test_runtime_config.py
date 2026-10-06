@@ -9,18 +9,19 @@ import prompt_moo.algorithm
 from prompt_moo.config_generator import get_config_generator, _CommentingYamlEmitter
 from prompt_moo.prompt_template import PromptTemplate
 from prompt_moo.runtime_config import DatasetConfig, LLMConfig, ReasoningLevel
+from tests.dataset_examples import dataset_example, runtime_example
 
 
 @pytest.mark.parametrize('algo', ['opro', 'textgrad', 'emoprompt'])
 @pytest.mark.parametrize('dataset', ['BRIGHTER', 'WildGuard'])
 def test_yaml_runtime(tmp_path, algo, dataset):
     g = get_config_generator(algo)()
-    config = g.runtime_config(dataset_name=dataset)
+    config = runtime_example(g, dataset_name=dataset)
     assert 'llm' not in config and 'output' not in config and 'algo_name' not in config
     assert 'steps' not in config['run']
     for role in g.llm_roles:
         config['algorithm'][role + '_llm']['name'] = 'openai/mock'
-    source = DatasetConfig(name=dataset).build()
+    source = dataset_example(name=dataset).build()
     rows = {c: ['text', 'text', 'text', 'text', 'text'] for c in source.input_cols}
     rows.update({c: [0, 1, 0, 1, 0] for c in source.gt_cols})
     for split in ['train', 'test']:
@@ -72,11 +73,13 @@ def test_required_models_and_single_key(monkeypatch):
     assert 'secret-value' not in cfg.model_dump_json()
 
 
-def test_hf_local_mock(monkeypatch):
+def test_hf_local_mock(monkeypatch, tmp_path):
+    for key in ('HF_TOKEN', 'HUGGINGFACE_HUB_TOKEN', 'HUGGING_FACE_HUB_TOKEN'):
+        monkeypatch.delenv(key, raising=False)
     frame = pd.DataFrame({'text': ['a'] * 10, **{t: [0] * 10 for t in ['anger', 'fear', 'joy', 'sadness', 'surprise']}})
     loader = Mock(return_value=Mock(to_pandas=Mock(return_value=frame)))
     monkeypatch.setattr('datasets.load_dataset', loader)
-    ds = DatasetConfig(mode='huggingface', hf_id='local/mock').build()
+    ds = dataset_example(mode='huggingface', hf_id='local/mock', data_dir=str(tmp_path)).build()
     assert len(ds.train()) == 8 and len(ds.val()) == 2
     assert loader.call_args.kwargs['token'] is None
 
@@ -84,7 +87,7 @@ def test_hf_local_mock(monkeypatch):
 def test_artifact_ledger(tmp_path):
     from prompt_moo.observability import ObservabilityManager
     from prompt_moo.algo_builder import AlgorithmBuilder
-    prompt = AlgorithmBuilder(dataset=DatasetConfig().build()).get_initial_prompt()
+    prompt = AlgorithmBuilder(dataset=dataset_example().build()).get_initial_prompt()
     ledger = ObservabilityManager(output_dir=str(tmp_path))
     ledger.log_step_start(1)
     ledger.record(key='prompt', value=prompt)
@@ -101,7 +104,7 @@ def test_generated_file_native_contract(tmp_path, algo, dataset):
     path = g.generate(filepath=str(tmp_path / 'nested' / 'config.yaml'), dataset_name=dataset, echo=False)
     config = yaml.safe_load(open(path, encoding='utf-8'))
     assert config['algorithm']['name'] == algo
-    expected = set(DatasetConfig(name=dataset).build().gt_cols)
+    expected = {entry['task_name'] for entry in config['dataset']['tasks'].values()}
     assert set(config['task_losses']) == expected
     for param in g.runtime_params():
         assert '# ' + param.comment in open(path, encoding='utf-8').read() or param.key.startswith('task_losses.')
@@ -123,7 +126,7 @@ def test_explicit_validation_and_hf_wildguard(tmp_path, monkeypatch):
                           'response_refusal_label': ['refusal'] * 5})
     loader = Mock(return_value=Mock(to_pandas=Mock(return_value=frame)))
     monkeypatch.setattr('datasets.load_dataset', loader)
-    ds = DatasetConfig(name='WildGuard', mode='huggingface', hf_id='allenai/wildguardmix', hf_config='wildguardtrain').build()
+    ds = dataset_example(name='WildGuard', mode='huggingface', hf_id='allenai/wildguardmix', hf_config='wildguardtrain', data_dir=str(tmp_path)).build()
     assert ds.test()['response_refusal_label'].tolist() == [1] * 5
     assert loader.call_args.args[1] == 'wildguardtest'
     paths = {}
@@ -131,29 +134,29 @@ def test_explicit_validation_and_hf_wildguard(tmp_path, monkeypatch):
         path = tmp_path / (split + '.csv')
         frame.to_csv(path, index=False)
         paths[split] = str(path)
-    local = DatasetConfig(name='WildGuard', path=paths, format='csv').build()
+    local = dataset_example(name='WildGuard', path=paths, format='csv').build()
     assert len(local.train()) == len(local.val()) == 5
 
 
 def test_invalid_config_and_overrides():
     g = get_config_generator('opro')()
-    c = g.runtime_config()
+    c = runtime_example(g, )
     g.apply_runtime_overrides(c, {'algorithm.k': '7'})
     assert c['algorithm']['k'] == 7
     with pytest.raises(ValueError):
         g.instantiate(c, llms={})
     with pytest.raises(ValueError):
-        DatasetConfig(mode='huggingface')
+        dataset_example(mode='huggingface')
 
 
 @pytest.mark.parametrize('algo', ['opro', 'textgrad', 'emoprompt'])
 @pytest.mark.parametrize('dataset', ['BRIGHTER', 'WildGuard'])
 def test_prompt_overrides_and_prefix_roundtrip(tmp_path, algo, dataset):
     g = get_config_generator(algo)()
-    config = g.runtime_config(dataset_name=dataset)
+    config = runtime_example(g, dataset_name=dataset)
     for role in g.llm_roles:
         config['algorithm'][role + '_llm']['name'] = 'openai/mock'
-    ds = DatasetConfig(name=dataset).build()
+    ds = dataset_example(name=dataset).build()
     fields = {'prefix': 'CUSTOM PREFIX', 'skeleton': 'CUSTOM SKELETON',
               'evaluation_directive': 'CUSTOM DIRECTIVE',
               'input_col_labels': {c: 'Custom ' + c for c in ds.input_cols},
@@ -188,7 +191,7 @@ def test_minimal_dataset_has_no_prompt_requirements():
 def test_optimizer_preserves_prompt_structure_offline():
     from prompt_moo.algo_builder import AlgorithmBuilder
     from prompt_moo.prompt_optimizer import LLMBasedOptimizer
-    prompt = AlgorithmBuilder(dataset=DatasetConfig(name='WildGuard').build()).get_initial_prompt()
+    prompt = AlgorithmBuilder(dataset=dataset_example(name='WildGuard').build()).get_initial_prompt()
     pool = Mock()
     pool._prompt_suffix = ''
     pool.call_llm_batch.return_value.result.return_value = [{t.task_name: 'Updated instruction' for t in prompt.tasks}]
@@ -203,7 +206,7 @@ def test_optimizer_preserves_prompt_structure_offline():
 def test_prompt_population_defaults_without_experiment_imports():
     from prompt_moo.algo_builder import AlgorithmBuilder
     for name in ('BRIGHTER', 'WildGuard'):
-        builder = AlgorithmBuilder(dataset=DatasetConfig(name=name).build())
+        builder = AlgorithmBuilder(dataset=dataset_example(name=name).build())
         population = builder.initialize_prompt_population(n=6)
         assert len(population) == 6
         assert population[0].instruction != population[1].instruction
@@ -215,12 +218,12 @@ def test_prompt_population_defaults_without_experiment_imports():
 @pytest.mark.parametrize('dataset', ['BRIGHTER', 'WildGuard'])
 def test_yaml_tasks_are_1_to_1_dicts(algo, dataset):
     g = get_config_generator(algo)()
-    config = g.runtime_config(dataset_name=dataset)
+    config = runtime_example(g, dataset_name=dataset)
     tasks = config['dataset']['tasks']
     assert isinstance(tasks, dict)
     task_names = list(tasks)
     for name, entry in tasks.items():
-        assert set(entry) == {'task_name', 'task_description', 'gt_col'}
+        assert {'task_name', 'task_description', 'gt_col', 'output_spec'}.issubset(entry)
         assert entry['task_name'] == name
         assert entry['gt_col'] == name
         assert entry['task_description']
@@ -229,7 +232,7 @@ def test_yaml_tasks_are_1_to_1_dicts(algo, dataset):
     assert set(instructions[0]) == set(task_names)
     for name in task_names:
         assert instructions[0][name] == f'<Enter your instruction here for {name}>'
-    ds = DatasetConfig(name=dataset, tasks=tasks).build()
+    ds = dataset_example(name=dataset, tasks=tasks).build()
     assert [t.task_name for t in ds.tasks] == task_names
     assert ds.gt_cols == task_names
     for task in ds.tasks:
@@ -248,7 +251,7 @@ def test_dataset_task_entry_requires_all_fields():
 
 def test_instruction_validation_points_at_missing_tasks():
     g = get_config_generator('textgrad')()
-    config = g.runtime_config(dataset_name='BRIGHTER')
+    config = runtime_example(g, dataset_name='BRIGHTER')
     for role in g.llm_roles:
         config['algorithm'][role + '_llm']['name'] = 'openai/mock'
     config['algorithm']['prompt']['initial_instructions'] = {'anger': 'Rate anger.'}
@@ -262,7 +265,7 @@ def test_instruction_validation_points_at_missing_tasks():
 
 def test_instruction_list_seed_index_and_emoprompt_contract():
     g = get_config_generator('emoprompt')()
-    config = g.runtime_config(dataset_name='BRIGHTER')
+    config = runtime_example(g, dataset_name='BRIGHTER')
     for role in g.llm_roles:
         config['algorithm'][role + '_llm']['name'] = 'openai/mock'
     config['algorithm']['prompt']['initial_instructions'] = [
@@ -273,7 +276,7 @@ def test_instruction_list_seed_index_and_emoprompt_contract():
         g.validate_runtime(config)
     # A list of instruction maps is only meaningful for EmoPrompt.
     other = get_config_generator('textgrad')()
-    other_config = other.runtime_config(dataset_name='BRIGHTER')
+    other_config = runtime_example(other, dataset_name='BRIGHTER')
     for role in other.llm_roles:
         other_config['algorithm'][role + '_llm']['name'] = 'openai/mock'
     other_config['algorithm']['prompt']['initial_instructions'] = [
@@ -291,7 +294,7 @@ def test_instruction_list_seed_index_and_emoprompt_contract():
 
 def test_emoprompt_instruction_maps_seed_population():
     g = get_config_generator('emoprompt')()
-    config = g.runtime_config(dataset_name='BRIGHTER')
+    config = runtime_example(g, dataset_name='BRIGHTER')
     for role in g.llm_roles:
         config['algorithm'][role + '_llm']['name'] = 'openai/mock'
     maps = [
@@ -307,7 +310,7 @@ def test_emoprompt_instruction_maps_seed_population():
 
 def test_single_instruction_map_applied_when_deriving_prompt():
     g = get_config_generator('textgrad')()
-    config = g.runtime_config(dataset_name='WildGuard')
+    config = runtime_example(g, dataset_name='WildGuard')
     for role in g.llm_roles:
         config['algorithm'][role + '_llm']['name'] = 'openai/mock'
     override = {'prompt_harm_label': 'Custom prompt harm instruction.'}
@@ -326,7 +329,7 @@ def test_single_instruction_map_applied_when_deriving_prompt():
 
 def test_emoprompt_single_map_seeds_population():
     g = get_config_generator('emoprompt')()
-    config = g.runtime_config(dataset_name='BRIGHTER')
+    config = runtime_example(g, dataset_name='BRIGHTER')
     for role in g.llm_roles:
         config['algorithm'][role + '_llm']['name'] = 'openai/mock'
     single = {t: f'only {t}' for t in ('anger', 'fear', 'joy', 'sadness', 'surprise')}

@@ -162,11 +162,11 @@ class DefaultDataset:
     per-task metrics).  ``run`` resolves the actual registered dataset later.
     """
 
-    name: str = "BRIGHTER"
-    tasks: Tuple[str, ...] = ("anger", "fear", "joy", "sadness", "surprise")
+    name: str = "my_dataset"
+    tasks: Tuple[str, ...] = ("target",)
     default_metric: str = "accuracy"
-    train_size: Optional[int] = 2768
-    test_size: Optional[int] = 2767
+    train_size: Optional[int] = None
+    test_size: Optional[int] = None
 
 
 # ---------------------------------------------------------------------------
@@ -416,8 +416,8 @@ def _build_common_params() -> List[ConfigParam]:
             ConfigParam(
                 key="dataset.name",
                 type="str",
-                default="BRIGHTER",
-                comment="Name registered via `promptmoo --register-dataset=...`.",
+                default="my_dataset",
+                comment="Editable dataset identifier; no dataset registration or preset lookup.",
             ),
             ConfigParam(
                 key="dataset.data_dir",
@@ -1333,6 +1333,105 @@ class AlgorithmConfigGenerator(Typed, Registry):
         return target
 
     @classmethod
+    def dataset_config(cls, mode="file"):
+        """Generic editable data contract; no dataset-name lookup or data access."""
+        mode = "huggingface" if mode == "hf" else mode
+        if mode not in ("file", "huggingface"):
+            raise ValueError("Dataset mode must be file or huggingface")
+        setup = (
+            {"path": {"train": "train.csv", "test": "test.csv"}, "format": "csv", "data_dir": "data", "seed": 42}
+            if mode == "file" else
+            {"hf_id": "organization/dataset", "hf_config": None,
+             "hf_split_configs": {}, "split_map": {"train": "train", "test": "test"},
+             "hf_token_env": None, "require_login": False, "force_download": False,
+             "data_dir": "data", "seed": 42}
+        )
+        return {"dataset": {"mode": mode, "name": "my_dataset",
+                "input_cols": ["input"], "tasks": {"target": {
+                    "task_name": "target", "task_description": "Describe the prediction task.",
+                    "gt_col": "target", "output_spec": {"type": "ordinal_int", "min_val": 0, "max_val": 1},
+                                        "mappings": {}, "loss": "accuracy"}},
+                "setup": setup, "train_size": None, "test_size": None,
+                "val_size": None, "val_fraction": 0.2},
+                "task_losses": {"target": "accuracy"}}
+
+    @classmethod
+    def prompt_config(cls):
+        """Prompt-only fields from the registered generator schema."""
+        prompt = {}
+        prefix = "algorithm.prompt."
+        for param in cls.runtime_params():
+            if param.key.startswith(prefix):
+                _deep_set(prompt, param.key[len(prefix):], copy.deepcopy(param.default))
+        prompt["input_col_labels"] = {"input": "Input"}
+        prompt["initial_instructions"] = [{"target": "<Enter your instruction here for target>"}]
+        return {"prompt": prompt}
+
+    @classmethod
+    def algo_config(cls, *, dataset_path="my_dataset.yaml", initial_prompt_path="my_initial_prompts.yaml"):
+        """Algorithm/run fields with file references instead of embedded sections."""
+        config = {}
+        for param in cls.runtime_params():
+            if param.key.startswith(("algorithm.", "run.")) and not param.key.startswith("algorithm.prompt"):
+                _deep_set(config, param.key, copy.deepcopy(param.default))
+        legacy = cls.default_config()
+        config["algorithm"]["name"] = cls.algo_name
+        for key, value in legacy["run"].items():
+            if key == "name":
+                config["run"]["name"] = value
+            elif key in config["algorithm"]:
+                config["algorithm"][key] = value
+            elif key in config["run"]:
+                config["run"][key] = value
+        config["run"]["output_dir"] = legacy["output"]["dir"]
+        config["algorithm"].update(dataset=os.fspath(dataset_path),
+                                   task_losses=os.fspath(dataset_path),
+                                   initial_prompt=os.fspath(initial_prompt_path))
+        return config
+
+    def generate_section(self, section, *, filepath, mode="file", overwrite=False,
+                         dataset_path="my_dataset.yaml", initial_prompt_path="my_initial_prompts.yaml", echo=True):
+        """Write a decoupled template atomically refusing existing files by default."""
+        factories = {
+            "dataset": lambda: self.dataset_config(mode),
+            "prompt": self.prompt_config,
+            "algo": lambda: self.algo_config(dataset_path=dataset_path, initial_prompt_path=initial_prompt_path),
+        }
+        if section not in factories:
+            raise ValueError(f"Unknown generation section: {section}")
+        config = factories[section]()
+        schema = {p.key: p for p in self.runtime_params()}
+        comments = {
+            "dataset.setup": "Mode-specific data preparation settings; generation does not download or read data.",
+            "dataset.input_cols": "Input columns supplied to the predictor; edit to match your data.",
+            "algorithm.dataset": "Dataset section file; relative to this algorithm YAML.",
+            "algorithm.task_losses": "Task losses section in the SAME dataset YAML; keep these references identical.",
+            "algorithm.initial_prompt": "Initial prompt YAML file; relative to this algorithm YAML.",
+            "dataset.setup.require_login": "HF only: require a token without persisting a login.",
+            "dataset.tasks.target.output_spec": "Declarative TaskOutputSpec mapping; no inline Python or callable code.",
+        }
+        params = []
+        def describe(mapping, prefix=""):
+            for key, value in mapping.items():
+                dotted = f"{prefix}.{key}" if prefix else key
+                lookup = "algorithm." + dotted if dotted.startswith("prompt.") else dotted
+                lookup = lookup.replace("dataset.setup.", "dataset.")
+                original = schema.get(lookup)
+                comment = comments.get(dotted) or (original.comment if original else f"Editable {key.replace('_', ' ')}.")
+                params.append(ConfigParam(dotted, "any", value, comment))
+                if isinstance(value, dict) and value:
+                    describe(value, dotted)
+        describe(config)
+        target = os.path.abspath(os.path.expanduser(os.fspath(filepath)))
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        rendered = _CommentingYamlEmitter(self, config, params=params).render()
+        with open(target, "w" if overwrite else "x", encoding="utf-8") as stream:
+            stream.write(rendered)
+        if echo:
+            print(f"Config written to: {target}")
+        return target
+
+    @classmethod
     def runtime_params(cls):
         """Version-2 schema derived from the existing commented descriptors."""
         from dataclasses import replace
@@ -1350,7 +1449,7 @@ class AlgorithmConfigGenerator(Typed, Registry):
                 key = "run." + ("output_dir" if key == "output.dir" else key[7:])
             comment = param.comment
             if key == "dataset.name":
-                comment = "Dataset metadata preset: BRIGHTER or WildGuard; no registration required."
+                comment = "Editable dataset identifier; no dataset preset lookup."
             result.append(replace(param, key=key, comment=comment))
         result.append(ConfigParam("algorithm.prompt", "dict", {}, "Prompt rendering metadata; independent of the dataset."))
         for key, typ, default, comment in [
@@ -1359,15 +1458,18 @@ class AlgorithmConfigGenerator(Typed, Registry):
             ("dataset.format", "enum", "parquet", "Local file format: parquet or csv."),
             ("dataset.hf_id", "str", None, "Hugging Face dataset ID; required in huggingface mode."),
             ("dataset.hf_config", "str", None, "Optional Hugging Face configuration name."),
+            ("dataset.hf_split_configs", "dict", {}, "Per-split HF configuration overrides, e.g. test: wildguardtest."),
+            ("dataset.require_login", "bool", False, "Require a token for HF downloads without persisting a login."),
             ("dataset.hf_token_env", "str", None, "Optional environment-variable name for a Hugging Face token; never a token value."),
             ("dataset.split_map", "dict", {"train": "train", "test": "test"}, "Logical split to HF split expression; missing val uses a deterministic held-out training subset."),
-            ("dataset.tasks", "dict", {}, "1-to-1 task metadata keyed by task name: each task needs task_name, task_description and gt_col; empty selects every preset task."),
+            ("dataset.input_cols", "list[str]", ["input"], "Input column names; set explicitly for your dataset."),
+            ("dataset.tasks", "dict", {}, "Explicit task metadata keyed by task name, with ground truth, output specification, mappings and loss."),
             ("dataset.val_size", "int", None, "Validation size; null uses val_fraction of the source training split."),
             ("dataset.val_fraction", "float", 0.2, "Fraction held out from training when no explicit validation source exists."),
             ("algorithm.prompt.prefix", "str", "", "Prompt prefix, rendered once and preserved in artifacts."),
             ("algorithm.prompt.skeleton", "str", "", "Frozen prompt skeleton; independent of data-source metadata."),
             ("algorithm.prompt.task_output_mappings", "dict", {}, "Prompt output label mappings."),
-            ("algorithm.prompt.evaluation_directive", "str", None, "Prompt evaluation directive; null uses the prompt preset."),
+            ("algorithm.prompt.evaluation_directive", "str", "Return the requested task outputs as JSON.", "Prompt evaluation directive."),
             ("algorithm.prompt.task_output_formats", "dict", {}, "Per-task output format overrides; stored with the prompt, not the data source."),
             ("algorithm.prompt.input_col_labels", "dict", {}, "Input column display labels; stored in exported prompts."),
             ("algorithm.prompt.initial_instructions", "list[dict]", [], "Initial instruction(s) for the algorithm, keyed by task name. NOTE: keep a single map for OPRO/TG/GPO; multiple maps are valid for EmoPrompt (one seed per map). Fill in the placeholder values."),
@@ -1403,7 +1505,6 @@ class AlgorithmConfigGenerator(Typed, Registry):
     @classmethod
     def runtime_config(cls, *, run_name=None, dataset_name=None):
         """Generate version 2; default_config remains a legacy constructor adapter."""
-        from .runtime_config import dataset_preset
         legacy = cls.default_config(run_name=run_name, dataset_name=dataset_name)
         config = {}
         for param in cls.runtime_params():
@@ -1419,24 +1520,12 @@ class AlgorithmConfigGenerator(Typed, Registry):
             if key in config["algorithm"]:
                 config["algorithm"][key] = value
         name = dataset_name or cls.dataset_info.name
-        preset = dataset_preset(name)
-        from .prompt_presets import prompt_preset
-        settings = prompt_preset(name)
-        config["algorithm"]["prompt"].update(
-            {k: v for k, v in settings.items() if k != "instruction"}
-        )
-        config["algorithm"]["prompt"]["initial_instructions"] = [
-            {t: f"<Enter your instruction here for {t}>" for t in preset["instructions"]}
-        ]
-        config["dataset"].update(name=name, hf_id=preset["hf_id"], hf_config=preset["hf_config"])
-        config["dataset"]["tasks"] = {
-            t: {"task_name": t, "task_description": preset["instructions"][t], "gt_col": t}
-            for t in preset["instructions"]
-        }
-        config["dataset"]["train_size"] = None
-        config["dataset"]["test_size"] = None
-        config["dataset"]["path"] = {s: os.path.join("expt", name, f"wildguard_{s}.parquet" if name.lower() == "wildguard" else f"{name}-{s}.parquet") for s in ("train", "test")}
-        config["task_losses"] = {t: "accuracy" for t in preset["instructions"]}
+        generic = cls.dataset_config("file")
+        setup = generic["dataset"].pop("setup")
+        config["dataset"].update(generic["dataset"], **setup)
+        config["dataset"]["name"] = name
+        config["algorithm"]["prompt"] = cls.prompt_config()["prompt"]
+        config["task_losses"] = generic["task_losses"]
         return config
 
     @classmethod
@@ -1809,11 +1898,12 @@ class _CommentingYamlEmitter:
     """
 
     def __init__(
-        self, generator: AlgorithmConfigGenerator, config: Dict[str, Any]
+        self, generator: AlgorithmConfigGenerator, config: Dict[str, Any],
+        params: Optional[List[ConfigParam]] = None,
     ):
         self.generator = generator
         self.config = config
-        self.params = generator.runtime_params() if config.get("config_version") == 2 else generator.params
+        self.params = params if params is not None else (generator.runtime_params() if config.get("config_version") == 2 else generator.params)
         self._decl_idx = {
             param.key: idx for idx, param in enumerate(self.params)
         }
@@ -1826,9 +1916,9 @@ class _CommentingYamlEmitter:
             f"# {_BANNER}",
             f"# PromptMOO single-run configuration — {gen.algo_name}",
             "# Generated by: promptmoo",
-            f"#   generate-configs -{gen.algo_name} --default",
+                        "# Editable YAML template; generation does not execute a run.",
             "# Every parameter below carries a comment describing its purpose.",
-            "# Edit values freely; unknown keys are rejected by `promptmoo run`.",
+                        "# Complete task metadata, instructions and model names before use.",
             f"# {_BANNER}",
             "",
         ]
