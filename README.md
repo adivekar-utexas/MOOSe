@@ -11,6 +11,41 @@ A flexible, modular framework for optimizing prompts using textual gradients and
 - **Comprehensive Observability**: Complete logging of all steps for research analysis
 - **Multiple Algorithms**: OPRO implementation with easy extension to other algorithms
 
+## Training and explicit evaluation
+
+All `.train()` implementations optimize and score candidates internally only;
+legacy `eval_every`/boundary flags do not trigger held-out evaluation. GEPA's
+fixed dominance-selection batch now comes from training data, not test data.
+
+```python
+from prompt_moo import evaluate_saved_prompt
+
+result = evaluate_saved_prompt("path/to/run", 0, metrics=["accuracy", "mae"])
+```
+
+Evaluation defaults to `split="test"`, prints metric values with
+maximize/minimize directions, and writes `evals/eval_prompt_id_0.parquet`.
+Optional `dataset`, `task_llm`, or `model_config` overrides support custom
+runtime objects. Caller-owned pools are not stopped. Fresh-process evaluation
+reconstructs standard datasets and models from sanitized `evaluation_settings`
+in `run_summary.json`; credentials are resolved from environment-variable names.
+Custom pools without configuration require a model override, and custom datasets
+without output specs require a dataset override. No automatic downloads occur.
+Invalid/missing predictions remain in parquet but are excluded from metric pairs;
+`valid_pairs` is returned per metric. Metric computation errors are surfaced.
+
+`prompts/prompt_id_<id>.json` stores each distinct complete prompt with ID 0 for
+the initial prompt, generation step, prefix/input labels/output mappings and
+`compiled_prompt` without sample inputs. Identical prompts reuse IDs. Final
+selections are indexed by `final_prompt_ids` and marked `is_final`; EmoPrompt
+exports each final Pareto member, not an ensemble. `run_logs/` stays step-based;
+`steps_summary.jsonl` is the crash-safe index, merged into the `steps_summary`
+array in `run_summary.json` (no `steps_summary.json` file).
+
+Legacy step-based analysis remains available for old `eval_step_N.parquet`
+files. Use `SingleRunContext.load_eval_prompt_data(id)` for new evaluation files.
+Train/eval CLI commands are deferred; planned syntax is in [TO-DO.md](TO-DO.md).
+
 ## Installation
 
 ```bash
@@ -154,9 +189,9 @@ path = generator.generate(filepath="configs/tg.yaml")
   JSON object/path or seed list is still accepted programmatically via
   `instantiate()` for advanced use.) Prompt task/input contracts must match the
   selected dataset.
-- `PromptTemplate.save_artifact(directory)` writes one content-addressed JSON per
-  unique complete prompt; `load_artifact(path)` round-trips without a training
-  job. Artifacts include tasks, prefix, evaluation directive, skeleton, instructions, required input keys,
+- `PromptTemplate.save_artifact(directory)` remains a portable content-addressed
+  export API outside training. Training uses numeric run-local IDs instead;
+  `load_artifact(path)` supports both formats without a training job. Artifacts include tasks, prefix, evaluation directive, skeleton, instructions, required input keys,
   output formats and mappings. Logs keep their existing evidence fields and add
   artifact pointers; EmoPrompt Pareto snapshots include `prompt_artifact`.
 

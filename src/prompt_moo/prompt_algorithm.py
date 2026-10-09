@@ -94,9 +94,9 @@ class PromptAlgorithm(Typed, Registry, ABC):
     4. Optimize: Update prompt based on gradients
 
     Step numbering convention:
-        Step 0: Baseline evaluation of the initial prompt (no optimization).
+        Step 0: Initial prompt registration (no held-out evaluation).
         Steps 1..steps: Optimization steps.  Each step runs predict, loss,
-        gradient, optimize, and (optionally) evaluation.
+        gradient and optimize, with internal candidate scoring as needed.
     """
 
     _allow_subclass_override = True
@@ -130,7 +130,8 @@ class PromptAlgorithm(Typed, Registry, ABC):
     batch_size: int
     loss_batch_size: Optional[int] = None
     gradient_batch_size: Optional[int] = None
-    eval_every: int
+    # Legacy compatibility fields; train() never schedules held-out evaluation.
+    eval_every: int = 1
     eval_initial_prompt: bool = True
     eval_first_step: bool = True
     eval_last_step: bool = True
@@ -193,7 +194,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
         """Main training loop. Subclasses customize via hooks, never by overriding.
 
         Step numbering:
-            Step 0: Baseline evaluation of ``initial_prompt`` (no optimization).
+            Step 0: Register ``initial_prompt`` (no held-out evaluation).
             Steps 1..steps: Optimization steps.
 
         Args:
@@ -245,8 +246,9 @@ class PromptAlgorithm(Typed, Registry, ABC):
         observer: ObservabilityManager = ObservabilityManager(
             output_dir=output_dir, verbosity=self.verbosity
         )
-        run_config["initial_prompt_artifact"] = os.path.relpath(initial_prompt.save_artifact(os.path.join(output_dir, "prompts")), output_dir)
+        run_config["evaluation_settings"] = self._evaluation_settings(dataset)
         observer.log_config(run_config)
+        observer.save_prompt(initial_prompt, step=0)
 
         predictor: TaskPredictor = TaskPredictor.of(self.task_predictor["name"])
         loss_comp: LossComputer = LossComputer.of(self.loss_computer["name"])
@@ -266,32 +268,9 @@ class PromptAlgorithm(Typed, Registry, ABC):
 
         self._before_train(dataset=dataset, initial_prompt=initial_prompt)
 
-        # Initialize task demonstrations to empty for the baseline eval.
+        # The initial prompt has no task demonstrations.
         # The per-step loop re-samples demonstrations at each step.
         self._task_demonstrations = []
-
-        # --- Step 0: Baseline evaluation (initial prompt, no optimization) ---
-        if should_evaluate_at_step(
-            step=0,
-            total_steps=self.steps,
-            eval_every=self.eval_every,
-            eval_initial_prompt=self.eval_initial_prompt,
-            eval_first_step=self.eval_first_step,
-            eval_last_step=self.eval_last_step,
-        ):
-            if self.verbosity >= 2:
-                print("\n===== Step 0 (Baseline Evaluation) =====")
-            eval_results_0: Dict[str, Any] = self.evaluate(
-                dataset=dataset,
-                prompt=current_prompt,
-                step=0,
-            )
-            self._record_evaluation(observer=observer, step=0, results=eval_results_0)
-            if self.verbosity >= 2:
-                print(
-                    f"  Baseline evaluation complete on "
-                    f"{len(eval_results_0['prompt_predictions'])} predictions"
-                )
 
         # --- Optimization loop: Steps 1..steps ---
         current_step: int = start_step
@@ -410,9 +389,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
                     batch=batch,
                     step=step,
                 )
-                for candidate in candidate_prompts or [new_prompt]:
-                    candidate.save_artifact(os.path.join(output_dir, "prompts"))
-                observer.record(key="candidate_prompt_artifacts", value=[os.path.relpath(p.save_artifact(os.path.join(output_dir, "prompts")), output_dir) for p in candidate_prompts or [new_prompt]])
+                observer.record(key="candidate_prompt_artifacts", value=[observer.save_prompt(p, step=step) for p in candidate_prompts or [new_prompt]])
                 self._record_prompt_update(
                     observer=observer,
                     old_prompt=current_prompt,
@@ -456,31 +433,10 @@ class PromptAlgorithm(Typed, Registry, ABC):
                     print(current_prompt.render_instructions())
                     print("=" * 80)
 
-                if should_evaluate_at_step(
-                    step=step,
-                    total_steps=self.steps,
-                    eval_every=self.eval_every,
-                    eval_initial_prompt=self.eval_initial_prompt,
-                    eval_first_step=self.eval_first_step,
-                    eval_last_step=self.eval_last_step,
-                ):
-                    if self.verbosity >= 2:
-                        print(f"\n{step_prefix} Evaluating...")
-                    eval_results: Dict[str, Any] = self.evaluate(
-                        dataset=dataset,
-                        prompt=current_prompt,
-                        step=step,
-                    )
-                    self._record_evaluation(
-                        observer=observer, step=step, results=eval_results
-                    )
-                    if self.verbosity >= 2:
-                        print(
-                            f"  Evaluation complete on {len(eval_results['prompt_predictions'])} predictions"
-                        )
-
                 observer.log_step_end(step)
 
+            final_prompt = self._get_final_prompt(current_prompt)
+            final_path = observer.save_prompt(final_prompt, step=self.steps, final=True)
             observer.finalize()
             if self.verbosity >= 1:
                 print(f"\nTraining complete! Results saved to: {output_dir}")
@@ -497,12 +453,16 @@ class PromptAlgorithm(Typed, Registry, ABC):
                 "run_config": run_config,
                 "output_dir": output_dir,
                 "final_prompt": final_prompt,
-                "final_prompt_artifact": final_prompt.save_artifact(os.path.join(output_dir, "prompts")),
+                "final_prompt_artifact": os.path.join(output_dir, final_path),
                 "run_logs": run_logs,
             }
         except Exception as e:
             observer.log_error(current_step, format_exception_msg(e))
             raise
+
+    def _evaluation_settings(self, dataset: Dataset) -> Dict[str, Any]:
+        from .evaluation import reconstruction_settings
+        return reconstruction_settings(dataset, self.tasks, self.task_llm, self.task_predictor)
 
     # ------------------------------------------------------------------
     # Abstract methods: subclasses MUST implement
@@ -836,8 +796,8 @@ class PromptAlgorithm(Typed, Registry, ABC):
             key="old_prompt_template",
             value=old_prompt.render_instructions(),
         )
-        observer.record(key="old_prompt_artifact", value=os.path.relpath(old_prompt.save_artifact(os.path.join(observer.output_dir, "prompts")), observer.output_dir))
-        observer.record(key="new_prompt_artifact", value=os.path.relpath(new_prompt.save_artifact(os.path.join(observer.output_dir, "prompts")), observer.output_dir))
+        observer.record(key="old_prompt_artifact", value=observer.save_prompt(old_prompt, step=observer.current_step_data.get("step", 0)))
+        observer.record(key="new_prompt_artifact", value=observer.save_prompt(new_prompt, step=observer.current_step_data.get("step", 0)))
         observer.record(key="meta_prompt", value=meta_prompt)
         observer.record(key="meta_prompt_response", value=optimizer_response)
         observer.record(

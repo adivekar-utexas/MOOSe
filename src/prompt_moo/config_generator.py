@@ -712,7 +712,7 @@ def _build_common_params() -> List[ConfigParam]:
                 type="path",
                 default="",
                 comment="Run directory (run_summary.json, run_logs/, "
-                "eval_step_*.parquet, AGENTS.md).  Defaults to "
+                "prompts/, AGENTS.md).  Defaults to "
                 "outputs/<run.name> at generation time.",
             ),
             ConfigParam(

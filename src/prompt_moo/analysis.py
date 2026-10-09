@@ -16,6 +16,8 @@ from .data_structures import StepMultiMetricResult, TaskMetricResult
 from .metrics import F1, Accuracy, Metric, Precision, Recall  # noqa: F401 (re-exported)
 
 
+# Step-based plots below are legacy readers; saved-ID evaluations are loaded
+# through SingleRunContext.load_eval_prompt_data, not treated as training steps.
 class Analysis(Typed, Registry):
     _allow_subclass_override: ClassVar[bool] = True
 

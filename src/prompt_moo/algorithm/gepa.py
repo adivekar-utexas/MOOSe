@@ -887,9 +887,9 @@ class GEPA(PromptAlgorithm):
 				f"1:1 and in-order with self.tasks (len={len(self.tasks)})."
 			)
 
-		# Sample the universal eval batch ONCE and reuse it for all dominance scoring.
+		# Fixed training selection batch; never use held-out data for dominance.
 		self._eval_batch = self._sample_batch(
-			data=dataset.test(), dataset=dataset, step=0, full=True
+			data=dataset.train(), dataset=dataset, step=0, full=True
 		)
 		self._ground_truth = self._build_ground_truth_matrix(self._eval_batch)
 
@@ -972,6 +972,7 @@ class GEPA(PromptAlgorithm):
 		)
 
 		if self._observer is not None:
+			self._observer.save_prompt(child_prompt, step=step_idx)
 			self._observer.record(
 				key="gepa_step",
 				value={
@@ -1032,7 +1033,9 @@ class GEPA(PromptAlgorithm):
 		observer: ObservabilityManager = ObservabilityManager(
 			output_dir=output_dir, verbosity=self.verbosity
 		)
+		run_config["evaluation_settings"] = self._evaluation_settings(dataset)
 		observer.log_config(run_config)
+		observer.save_prompt(initial_prompt, step=0)
 		self._observer = observer
 
 		self._input_col_labels = initial_prompt.input_col_labels
@@ -1079,6 +1082,8 @@ class GEPA(PromptAlgorithm):
 				self._record_algorithm_state(observer=observer)
 				observer.log_step_end(step)
 
+			best = self._select_best_node()
+			final_path = observer.save_prompt(best.prompt_template if best else initial_prompt, step=int(self.max_budget), final=True)
 			observer.finalize()
 		except Exception as e:
 			observer.log_error(current_step, format_exception_msg(e))
@@ -1102,6 +1107,7 @@ class GEPA(PromptAlgorithm):
 			"run_config": run_config,
 			"output_dir": output_dir,
 			"final_prompt": final_prompt,
+			"final_prompt_artifact": os.path.join(output_dir, final_path),
 			"admitted_nodes": admitted,
 			"frontier_nodes": self.frontier.nodes,
 			"run_logs": run_logs,

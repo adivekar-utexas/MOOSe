@@ -69,6 +69,8 @@ class PromptTemplate(Typed):
             raise ValueError("Unsupported prompt artifact version")
         inputs = payload.pop("required_inputs", None)
         payload.pop("output_types", None)
+        for key in ("prompt_id", "generation_step", "compiled_prompt", "is_final"):
+            payload.pop(key, None)
         prompt = cls(**payload)
         if inputs is not None and inputs != list(prompt.input_col_labels):
             raise ValueError("Prompt input metadata does not match its column labels")

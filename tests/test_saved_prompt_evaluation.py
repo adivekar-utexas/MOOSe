@@ -1,0 +1,198 @@
+"""Offline regression coverage for decoupled evaluation and portable run artifacts."""
+import ast
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+from prompt_moo import OPRO, evaluate_saved_prompt, temp_config
+from prompt_moo.data_structures import Task
+from prompt_moo.evaluation import reconstruction_settings, safe_model_config
+from prompt_moo.observability import ObservabilityManager
+from prompt_moo.prompt_template import PromptTemplate
+from prompt_moo.runtime_config import DatasetConfig
+
+
+class Pool:
+    _prompt_suffix = ""
+
+    def __init__(self, optimizer=False):
+        self.optimizer = optimizer
+        self.calls = 0
+        self.stopped = False
+
+    def call_llm_batch(self, *, prompts, **kwargs):
+        self.calls += 1
+        answer = '{"instructions": {"rating": "Improved"}}' if self.optimizer else '{"rating": 1}'
+        kwargs_outer = kwargs
+        class Future:
+            def result(self, **kwargs):
+                validator = kwargs_outer.get("validator")
+                return [validator(answer) if validator else answer] * len(prompts)
+        return Future()
+
+    def stop(self):
+        self.stopped = True
+
+
+def fixture_data(root):
+    train, test = root / "train.csv", root / "test.csv"
+    pd.DataFrame({"text": ["training", "training2"], "label": [1, 0]}).to_csv(train, index=False)
+    pd.DataFrame({"text": ["heldout", "heldout2"], "label": [1, 1]}).to_csv(test, index=False)
+    config = DatasetConfig(name="saved", path={"train": str(train), "test": str(test)},
+                           format="csv", val_fraction=0, tasks={"rating": {
+                               "task_name": "rating", "task_description": "Rate", "gt_col": "label",
+                               "output_spec": {"type": "ordinal_int", "min_val": 0, "max_val": 1}}})
+    task = Task(task_name="rating", task_description="Rate", task_instruction="Initial", gt_col="label")
+    prompt = PromptTemplate(tasks=[task], prefix="Static", skeleton="Return JSON",
+                            instruction={"rating": "Initial"}, input_col_labels={"text": "Text"},
+                            task_output_formats={"rating": "0|1"}, task_output_mappings={"rating": {"no": 0, "yes": 1}})
+    return config.build(), task, prompt
+
+
+def test_training_never_reads_test_and_preserves_selection(tmp_path, monkeypatch):
+    dataset, task, prompt = fixture_data(tmp_path)
+    def forbidden(*args, **kwargs):
+        raise AssertionError("held-out evaluation called during training")
+    monkeypatch.setattr(type(dataset), "test", forbidden)
+    monkeypatch.setattr(OPRO, "evaluate", forbidden)
+    pool = Pool()
+    algo = OPRO(task_llm=pool, optimizer_llm=Pool(True), tasks=[task], steps=1,
+                batch_size=2, eval_every=1, name="decoupled", task_losses={"rating": "accuracy"},
+                num_candidates=2, num_task_demonstrations=0, verbosity=0)
+    run = tmp_path / "run"
+    with temp_config(substep_delay=0, batch_invocation_timeout=10):
+        result = algo.train(dataset, prompt, str(run))
+    assert pool.calls == 3  # current prompt + two selection candidates
+    assert len(algo.trajectory.get_topk()) >= 1
+    assert result["final_prompt"].prefix == "Static"
+    assert not list(run.glob("eval*"))
+    summary = json.loads((run / "run_summary.json").read_text())
+    assert summary["final_prompt_ids"]
+    assert summary["steps_summary"][0]["has_evaluation"] is False
+    initial = json.loads((run / "prompts" / "prompt_id_0.json").read_text())
+    assert initial["generation_step"] == 0
+    assert initial["task_output_mappings"] == prompt.task_output_mappings
+    assert "heldout" not in initial["compiled_prompt"]
+    assert len(list((run / "prompts").glob("*.json"))) == len(summary["prompts"])
+
+
+def test_standalone_reconstructs_and_prints_directions(tmp_path, capsys):
+    dataset, task, prompt = fixture_data(tmp_path)
+    run = tmp_path / "run"
+    observer = ObservabilityManager(output_dir=str(run), verbosity=0)
+    observer.log_config({"evaluation_settings": reconstruction_settings(dataset, [task], None, {"name": "standard"})})
+    assert Path(observer.save_prompt(prompt, step=0)).name == "prompt_id_0.json"
+    observer.save_prompt(prompt, step=3, final=True)
+    assert len(list((run / "prompts").glob("*.json"))) == 1
+    pool = Pool()
+    result = evaluate_saved_prompt(str(run), 0, ["accuracy", "mae"], task_llm=pool)
+    assert result["split"] == "test"
+    assert set(result["predictions"]["inputs"].apply(lambda d: d["text"])) == {"heldout", "heldout2"}
+    assert result["metrics"]["rating"]["accuracy"]["value"] == 1
+    assert result["metrics"]["rating"]["mae"]["direction"] == "minimize"
+    assert "maximize" in capsys.readouterr().out
+    assert Path(result["path"]).name == "eval_prompt_id_0.parquet"
+    assert not pool.stopped
+    assert "compiled_prompt" not in PromptTemplate.load_artifact(str(run / "prompts" / "prompt_id_0.json")).model_dump()
+
+
+def test_owned_model_reconstructed_and_stopped(tmp_path, monkeypatch):
+    from prompt_moo.runtime_config import LLMConfig
+    dataset, task, prompt = fixture_data(tmp_path)
+    pool = Pool()
+    pool._promptmoo_model_config = {"name": "fake", "api_key_name": "TEST_MODEL_KEY"}
+    observer = ObservabilityManager(output_dir=str(tmp_path / "run"), verbosity=0)
+    observer.log_config({"evaluation_settings": reconstruction_settings(dataset, [task], pool, {"name": "standard"})})
+    observer.save_prompt(prompt, step=0)
+    built = []
+    def build(self):
+        built.append(self.api_key_name)
+        return pool
+    monkeypatch.setattr(LLMConfig, "build", build)
+    evaluate_saved_prompt(observer.output_dir, 0, verbosity=0)
+    assert built == ["TEST_MODEL_KEY"]
+    assert pool.stopped
+
+
+def test_fresh_process_evaluation(tmp_path):
+    dataset, task, prompt = fixture_data(tmp_path)
+    pool = Pool()
+    pool._promptmoo_model_config = {"name": "fake", "api_key_name": "FRESH_KEY"}
+    observer = ObservabilityManager(output_dir=str(tmp_path / "run"), verbosity=0)
+    observer.log_config({"evaluation_settings": reconstruction_settings(dataset, [task], pool, {"name": "standard"})})
+    observer.save_prompt(prompt, step=0)
+    code = '''
+import sys
+from prompt_moo import evaluate_saved_prompt
+from prompt_moo.runtime_config import LLMConfig
+from tests.test_saved_prompt_evaluation import Pool
+LLMConfig.build = lambda self: Pool()
+result = evaluate_saved_prompt(sys.argv[1], 0, ["accuracy", "mae"])
+assert result["metrics"]["rating"]["accuracy"]["value"] == 1
+'''
+    process = subprocess.run([sys.executable, "-c", code, observer.output_dir],
+                             cwd=Path(__file__).parents[1], capture_output=True, text=True,
+                             timeout=90)
+    assert process.returncode == 0, process.stderr
+    assert "minimize" in process.stdout
+    assert Path(observer.output_dir, "evals", "eval_prompt_id_0.parquet").exists()
+
+
+def test_model_sanitization():
+    saved = safe_model_config({"name": "fake", "api_key_name": "SAFE_KEY", "api_key": "secret", "token": "secret"})
+    assert "secret" not in json.dumps(saved)
+    with pytest.raises(ValueError):
+        safe_model_config({"name": "fake", "api_base": "https://user:secret@example.com"})
+
+
+def test_gepa_training_uses_training_selection_batch(tmp_path, monkeypatch):
+    import numpy as np
+    from prompt_moo.algorithm.gepa import GEPA, GEPAMutator, GEPAParetoFrontier, GEPASearchTree
+    from prompt_moo.metrics import Accuracy
+    dataset, task, prompt = fixture_data(tmp_path)
+    def forbidden(*args, **kwargs):
+        raise AssertionError("test split used for GEPA selection")
+    monkeypatch.setattr(type(dataset), "test", forbidden)
+    seen = []
+    def evaluate(self, prompt, eval_batch):
+        seen.extend(s.inputs["text"] for s in eval_batch.samples)
+        return np.array([[1] for s in eval_batch.samples], dtype=float)
+    monkeypatch.setattr(GEPA, "evaluate_fn", evaluate)
+    # Isolate the existing GEPANode private-attribute constructor incompatibility;
+    # this regression checks split access and train persistence, not tree internals.
+    monkeypatch.setattr(GEPASearchTree, "add_root", lambda self, **kwargs: None)
+    monkeypatch.setattr(GEPA, "step", lambda self, **kwargs: None)
+    def mutate(self, *, parent_prompt, train_batch):
+        return parent_prompt.model_copy(update={"instruction": {"rating": "Mutated"}}), {}
+    monkeypatch.setattr(GEPAMutator, "mutate", mutate)
+    mutator = GEPAMutator(task_llm=None, optimizer_llm=None, tasks=[task],
+                          loss_computer={"name": "unused"}, gradient_computer={"name": "unused"},
+                          prompt_optimizer={"name": "unused"})
+    algo = GEPA(tree=GEPASearchTree(metric_classes=[Accuracy]), frontier=GEPAParetoFrontier(correct_fn=lambda pred, gt: np.all(pred == gt, axis=1)),
+                mutator=mutator, max_budget=1, task_llm=None, optimizer_llm=None,
+                tasks=[task], name="gepa", verbosity=0,
+                loss_computer={"name": "unused"}, gradient_computer={"name": "unused"},
+                prompt_optimizer={"name": "unused"})
+    result = algo.train(dataset, prompt, str(tmp_path / "gepa"))
+    assert seen and set(seen) <= {"training", "training2"}
+    assert result["final_prompt_artifact"]
+    assert not list((tmp_path / "gepa").glob("eval*"))
+    assert len(list((tmp_path / "gepa" / "prompts").glob("*.json"))) == 1
+
+
+def test_all_train_overrides_have_no_heldout_calls():
+    root = Path(__file__).parents[1] / "src" / "prompt_moo"
+    for path in [root / "prompt_algorithm.py", * (root / "algorithm").glob("*.py")]:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.FunctionDef) and node.name == "train":
+                names = [n.func.attr if isinstance(n.func, ast.Attribute) else n.func.id if isinstance(n.func, ast.Name) else ""
+                         for n in ast.walk(node) if isinstance(n, ast.Call)]
+                assert not {"test", "evaluate", "_evaluate_pareto_front", "should_evaluate_at_step"} & set(names), path
+                assert "_evaluation_settings" in names, path
+    gepa = (root / "algorithm" / "gepa.py").read_text(encoding="utf-8")
+    assert "data=dataset.train(), dataset=dataset, step=0, full=True" in gepa

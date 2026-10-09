@@ -146,10 +146,17 @@ class SingleRunContext(Typed, Registry):
     def eval_step_path(self, step: int) -> str:
         """Absolute path of the run-level ``eval_step_<step>.parquet``.
 
-        Every algorithm writes one of these at evaluation steps (plus a
-        baseline ``eval_step_0.parquet``) directly under ``run_dir``.
+        Legacy step-based evaluation only. Training no longer writes these;
+        new explicit evaluations use :meth:`eval_prompt_path`.
         """
         return os.path.join(self.run_dir, f"eval_step_{step}.parquet")
+
+    def eval_prompt_path(self, prompt_id: int) -> str:
+        """Path of explicit saved-prompt evaluation evidence."""
+        return os.path.join(self.run_dir, "evals", f"eval_prompt_id_{prompt_id}.parquet")
+
+    def load_eval_prompt_data(self, prompt_id: int) -> Optional[pd.DataFrame]:
+        return self._load_parquet_or_report(self.eval_prompt_path(prompt_id))
 
     def step_log_path(self, step: int) -> str:
         """Absolute path of ``run_logs/step_NNNN.parquet`` (NNNN = step

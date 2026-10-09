@@ -47,6 +47,8 @@ class LLMConfig(Typed):
         from .algo_builder import _require_env, _register_model_cost
         from slowburn import create_llm, CostLimit
         from concurry import RateLimit, RateLimitAlgorithm
+        from .evaluation import safe_model_config
+        saved_config = safe_model_config(self.model_dump(mode="json"))
         key = _require_env(self.api_key_name)
         _register_model_cost({"task_model": self.model_dump()}, "task_model")
         limits = {"concurrency": self.max_concurrent}
@@ -59,12 +61,16 @@ class LLMConfig(Typed):
         if self.budget_5h_usd is not None:
             limits["budget"] = [CostLimit(budget_usd=self.budget_5h_usd, window=18000,
                                           algorithm=RateLimitAlgorithm.GCRA)]
-        return create_llm(model=self.name, api_key=key, api_base=self.api_base,
+        pool = create_llm(model=self.name, api_key=key, api_base=self.api_base,
                           backend="Asyncio", limits=limits, temperature=self.temperature,
                           timeout=self.timeout, max_tokens=self.max_tokens,
                           num_retries=self.num_retries,
                           litellm_params={"reasoning_effort": self.reasoning.value},
                           on_pricing_unavailable="warn")
+        from .algo_builder import _stamp_prompt_suffix
+        _stamp_prompt_suffix(pool, model_name=self.name, reasoning=self.reasoning != ReasoningLevel.NONE)
+        object.__setattr__(pool, "_promptmoo_model_config", saved_config)
+        return pool
 
 
 def default_dataset_tasks():

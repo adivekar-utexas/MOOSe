@@ -1157,7 +1157,7 @@ class GPOSingleRunContext(SingleRunContext):
     """Run context for a GPO run.
 
     GPO writes only the generic run artifacts (``run_logs/``,
-    ``eval_step_*.parquet``, ``run_summary.json``, ``steps_summary.jsonl``,
+    ``prompts/``, ``run_summary.json``, ``steps_summary.jsonl``,
     ``AGENTS.md``), so this subclass carries the inherited paths without
     additional algorithm-specific directories.
 

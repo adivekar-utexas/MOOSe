@@ -63,7 +63,7 @@ from ..data_structures import (
 from ..gradient_computer import GradientComputer
 from ..loss_computer import LossComputer
 from ..observability import ObservabilityManager, suppress_litellm_logging_noise
-from ..prompt_algorithm import PromptAlgorithm, should_evaluate_at_step
+from ..prompt_algorithm import PromptAlgorithm
 from ..prompt_optimizer import PromptOptimizer
 from ..prompt_template import PromptTemplate
 from ..task_predictor import TaskPredictor
@@ -1363,7 +1363,9 @@ class COPLE(PromptAlgorithm):
             output_dir=output_dir,
             verbosity=self.verbosity,
         )
+        run_config["evaluation_settings"] = self._evaluation_settings(dataset)
         observer.log_config(run_config)
+        observer.save_prompt(initial_prompt, step=0)
 
         self._input_col_labels = initial_prompt.input_col_labels
         self._task_output_specs = {
@@ -1406,27 +1408,6 @@ class COPLE(PromptAlgorithm):
             accepted=False,
             positions={task.task_name: None for task in self.tasks},
         )
-
-        if should_evaluate_at_step(
-            step=0,
-            total_steps=int(self.num_steps),
-            eval_every=self.eval_every,
-            eval_initial_prompt=self.eval_initial_prompt,
-            eval_first_step=self.eval_first_step,
-            eval_last_step=self.eval_last_step,
-        ):
-            if self.verbosity >= 2:
-                print("\\n===== Step 0 (Baseline Evaluation) =====")
-            eval_results_0 = self.evaluate(
-                dataset=dataset,
-                prompt=current_prompt,
-                step=0,
-            )
-            self._record_evaluation(
-                observer=observer,
-                step=0,
-                results=eval_results_0,
-            )
 
         current_step = start_step
         try:
@@ -1506,6 +1487,10 @@ class COPLE(PromptAlgorithm):
                 current_prompt = new_prompt
                 self._record_algorithm_state(observer=observer)
 
+                observer.record(key="candidate_prompt_artifacts", value=[
+                    observer.save_prompt(candidate, step=step)
+                    for candidate in candidate_prompts or [new_prompt]
+                ])
                 self._record_candidate_data(
                     step=step,
                     output_dir=output_dir,
@@ -1524,33 +1509,16 @@ class COPLE(PromptAlgorithm):
                     print(f"  COPLE candidate {status}; loss={self._current_proxy_loss}")
                     print(current_prompt.render_instructions())
 
-                if should_evaluate_at_step(
-                    step=step,
-                    total_steps=int(self.num_steps),
-                    eval_every=self.eval_every,
-                    eval_initial_prompt=self.eval_initial_prompt,
-                    eval_first_step=self.eval_first_step,
-                    eval_last_step=self.eval_last_step,
-                ):
-                    eval_results = self.evaluate(
-                        dataset=dataset,
-                        prompt=current_prompt,
-                        step=step,
-                    )
-                    self._record_evaluation(
-                        observer=observer,
-                        step=step,
-                        results=eval_results,
-                    )
-
                 observer.log_step_end(step)
 
+            final_path = observer.save_prompt(self._get_final_prompt(current_prompt), step=int(self.num_steps), final=True)
             observer.finalize()
             run_logs = ObservabilityManager.read_run_logs(output_dir)
             return {
                 "run_id": run_id,
                 "run_config": run_config,
                 "output_dir": output_dir,
+                "final_prompt_artifact": os.path.join(output_dir, final_path),
                 "final_prompt": self._get_final_prompt(current_prompt),
                 "run_logs": run_logs,
             }

@@ -78,7 +78,7 @@ from ..llm_utils import apply_prompt_suffix
 from ..loss_computer import LossComputer
 from ..metrics import Metric
 from ..observability import ObservabilityManager
-from ..prompt_algorithm import PromptAlgorithm, should_evaluate_at_step
+from ..prompt_algorithm import PromptAlgorithm
 from ..prompt_optimizer import PromptOptimizer
 from ..prompt_template import PromptTemplate
 from ..task_predictor import TaskPredictor
@@ -968,7 +968,9 @@ class EvoPrompt(PromptAlgorithm):
         observer: ObservabilityManager = ObservabilityManager(
             output_dir=output_dir, verbosity=self.verbosity,
         )
+        run_config["evaluation_settings"] = self._evaluation_settings(dataset)
         observer.log_config(run_config)
+        observer.save_prompt(initial_prompt, step=0)
 
         predictor: TaskPredictor = TaskPredictor.of(self.task_predictor["name"])
         loss_comp: LossComputer = LossComputer.of(self.loss_computer["name"])
@@ -987,30 +989,9 @@ class EvoPrompt(PromptAlgorithm):
 
         # --- Seed & evaluate the entire population once ---
         self._before_train(dataset=dataset, initial_prompt=initial_prompt)
+        for member in self.population:
+            observer.save_prompt(member.prompt_template, step=0)
         self._task_demonstrations = []
-
-        # --- Step 0: Baseline evaluation (initial prompt, no optimisation) ---
-        if should_evaluate_at_step(
-            step=0,
-            total_steps=self.steps,
-            eval_every=self.eval_every,
-            eval_initial_prompt=self.eval_initial_prompt,
-            eval_first_step=self.eval_first_step,
-            eval_last_step=self.eval_last_step,
-        ):
-            if self.verbosity >= 2:
-                print("\n===== Step 0 (Baseline Evaluation) =====")
-            eval_results_0: Dict[str, Any] = self.evaluate(
-                dataset=dataset, prompt=current_prompt, step=0,
-            )
-            self._record_evaluation(
-                observer=observer, step=0, results=eval_results_0,
-            )
-            if self.verbosity >= 2:
-                print(
-                    f"  Baseline evaluation complete on "
-                    f"{len(eval_results_0['prompt_predictions'])} predictions"
-                )
 
         # --- Optimisation loop: Steps 1..steps ---
         current_step: int = start_step
@@ -1107,9 +1088,7 @@ class EvoPrompt(PromptAlgorithm):
                 )
                 self._record_feedbacks(observer=observer, feedbacks=feedbacks)
 
-                # Population fitness is based only on the training batch used
-                # for optimization; the test split is reserved for step-end
-                # eval_step_{step}.parquet logging.
+                # Population fitness is based only on the training batch.
                 performance: List[Metric] = []
                 for task in self.tasks:
                     task_fbs: List[NumericFeedback] = [
@@ -1192,37 +1171,9 @@ class EvoPrompt(PromptAlgorithm):
                     print(best.render_instructions())
                     print("=" * 80)
 
-                # Only the training split informs acceptance/rejection. The
-                # test split is used after the step completes, strictly for
-                # logging/checkpointing in eval_step_{step}.parquet.
-                if should_evaluate_at_step(
-                    step=step,
-                    total_steps=self.steps,
-                    eval_every=self.eval_every,
-                    eval_initial_prompt=self.eval_initial_prompt,
-                    eval_first_step=self.eval_first_step,
-                    eval_last_step=self.eval_last_step,
-                ):
-                    eval_prompt: PromptTemplate = self._get_final_prompt(
-                        current_prompt,
-                    )
-                    if self.verbosity >= 2:
-                        print(f"\n{step_prefix} Evaluating best prompt on test set...")
-                    eval_results: Dict[str, Any] = self.evaluate(
-                        dataset=dataset, prompt=eval_prompt, step=step,
-                    )
-                    self._record_evaluation(
-                        observer=observer, step=step, results=eval_results,
-                    )
-                    if self.verbosity >= 2:
-                        print(
-                            f"  Evaluation complete on "
-                            f"{len(eval_results['prompt_predictions'])}"
-                            f" predictions"
-                        )
-
                 observer.log_step_end(step)
 
+            final_path = observer.save_prompt(self._get_final_prompt(current_prompt), step=self.steps, final=True)
             observer.finalize()
             if self.verbosity >= 1:
                 print(f"\nTraining complete! Results saved to: {output_dir}")
@@ -1240,6 +1191,7 @@ class EvoPrompt(PromptAlgorithm):
                 "run_id": run_id,
                 "run_config": run_config,
                 "output_dir": output_dir,
+                "final_prompt_artifact": os.path.join(output_dir, final_path),
                 "final_prompt": final_prompt,
                 "run_logs": run_logs,
             }

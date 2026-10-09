@@ -359,6 +359,11 @@ def create_role_llm(
         max_concurrent=resolved["max_concurrent"],
     )
     _stamp_prompt_suffix(pool, model_name=model_name, reasoning=reasoning)
+    object.__setattr__(pool, "_promptmoo_model_config", {
+        "name": model_name, "api_key_name": config["endpoint_env_vars"][0],
+        "api_base": config.get("api_base"), "temperature": resolved_temperature,
+        "reasoning": "high" if reasoning else "none", **resolved,
+    })
     return pool
 
 

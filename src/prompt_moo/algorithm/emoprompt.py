@@ -75,7 +75,7 @@ from ..data_structures import (
 from ..loss_computer import LossComputer
 from ..metrics import Metric
 from ..observability import ObservabilityManager
-from ..prompt_algorithm import PromptAlgorithm, should_evaluate_at_step
+from ..prompt_algorithm import PromptAlgorithm
 from ..prompt_optimizer import PromptOptimizer
 from ..types import AggregationMode, EmoChildDecision, EmoSamplerStrategy
 from ..prompt_template import PromptTemplate
@@ -2100,8 +2100,9 @@ class EmoPrompt(PromptAlgorithm):
         observer: ObservabilityManager = ObservabilityManager(
             output_dir=output_dir, verbosity=self.verbosity,
         )
-        run_config["initial_prompt_artifact"] = os.path.relpath(initial_prompt.save_artifact(os.path.join(output_dir, "prompts")), output_dir)
+        run_config["evaluation_settings"] = self._evaluation_settings(dataset)
         observer.log_config(run_config)
+        observer.save_prompt(initial_prompt, step=0)
 
         predictor: TaskPredictor = TaskPredictor.of(self.task_predictor["name"])
         loss_comp: LossComputer = LossComputer.of(self.loss_computer["name"])
@@ -2130,31 +2131,7 @@ class EmoPrompt(PromptAlgorithm):
             dataset=dataset,
         )
 
-        # should_evaluate_at_step requires total_steps >= 1.
-        total_steps: int = max(1, self.num_steps)
-
-        # --- Step 0: Baseline evaluation (pareto front of the seeds) ---
-        if should_evaluate_at_step(
-            step=0,
-            total_steps=total_steps,
-            eval_every=self.eval_every,
-            eval_initial_prompt=self.eval_initial_prompt,
-            eval_first_step=self.eval_first_step,
-            eval_last_step=self.eval_last_step,
-        ):
-            if self.verbosity >= 2:
-                print("\n===== Step 0 (Baseline Evaluation) =====")
-            eval_results_0: Dict[str, Any] = self._evaluate_pareto_front(
-                dataset=dataset, step=0,
-            )
-            self._record_evaluation(
-                observer=observer, step=0, results=eval_results_0,
-            )
-            if self.verbosity >= 2:
-                print(
-                    f"  Baseline evaluation complete on "
-                    f"{len(eval_results_0['prompt_predictions'])} predictions"
-                )
+        # Held-out scoring is performed only through the standalone API.
 
         # --- Optimization loop: Steps 1..num_steps ---
         current_step: int = start_step
@@ -2267,37 +2244,13 @@ class EmoPrompt(PromptAlgorithm):
                     generated=generated,
                 )
 
-                # --- eval_every: pareto-front ensemble evaluation ---
-                if should_evaluate_at_step(
-                    step=step,
-                    total_steps=total_steps,
-                    eval_every=self.eval_every,
-                    eval_initial_prompt=self.eval_initial_prompt,
-                    eval_first_step=self.eval_first_step,
-                    eval_last_step=self.eval_last_step,
-                ):
-                    if self.verbosity >= 2:
-                        print(
-                            f"\n{step_prefix} Evaluating pareto front on test set..."
-                        )
-                    eval_results: Dict[str, Any] = self._evaluate_pareto_front(
-                        dataset=dataset, step=step,
-                    )
-                    self._record_evaluation(
-                        observer=observer, step=step, results=eval_results,
-                    )
-                    if self.verbosity >= 2:
-                        print(
-                            f"  Evaluation complete on "
-                            f"{len(eval_results['prompt_predictions'])} predictions"
-                        )
-
                 # The step_NNNN.parquet (one row per child) has already
                 # been written by _record_child_ledgers.  This call only
                 # appends the steps_summary.jsonl entry and clears the
                 # page.
                 observer.log_step_end(step, write_step_parquet=False)
 
+            final_paths = [observer.save_prompt(member.prompt_template, step=self.num_steps, final=True) for member in self.pareto_front]
             observer.finalize()
             if self.verbosity >= 1:
                 print(f"\nTraining complete! Results saved to: {output_dir}")
@@ -2317,6 +2270,7 @@ class EmoPrompt(PromptAlgorithm):
                 "run_config": run_config,
                 "output_dir": output_dir,
                 "pareto_front": self.pareto_front,
+                "final_prompt_artifacts": final_paths,
                 "run_logs": run_logs,
             }
         except Exception as e:
@@ -2815,7 +2769,7 @@ class EmoPrompt(PromptAlgorithm):
                     "system": json.dumps(
                         self._prompt_input_system(member.prompt_template),
                     ),
-                    "prompt_artifact": os.path.relpath(member.prompt_template.save_artifact(os.path.join(observer.output_dir, "prompts")), observer.output_dir),
+                    "prompt_artifact": observer.save_prompt(member.prompt_template, step=self._member_birth_step(member)),
                     "prompt": member.prompt_template.render_instructions(),
                     "instructions": member.instructions,
                     "train_records": self._train_records_for_member(
@@ -2939,7 +2893,7 @@ class EmoPrompt(PromptAlgorithm):
 
         Called once per step, after environmental selection (so the
         step page already holds batch, algorithm_context,
-        algorithm_state, and — on eval steps — evaluation).  Each
+        algorithm_state and internal selection scores). Each
         generated child becomes one row of the step's parquet file:
         the shared step page plus that child's lineage — decision
         (mutate/combine), parent ids and rendered parent prompts, the
@@ -2987,6 +2941,7 @@ class EmoPrompt(PromptAlgorithm):
                         for parent in spec["prompts"]
                     ],
                     "child_prompt": child_prompt.render_instructions(),
+                    "child_prompt_artifact": observer.save_prompt(child_prompt, step=step),
                     "member_id": (
                         member.member_id if member is not None else None
                     ),
