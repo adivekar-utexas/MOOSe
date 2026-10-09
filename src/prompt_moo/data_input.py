@@ -191,11 +191,10 @@ class HuggingFaceDataset(FileDataset):
         force_download: bool = False,
         require_login: Optional[bool] = None,
     ):
-        """Prepare splits using source.hf_id/config/split_configs/token_env.
+        """Prepare splits using configured HF sources and hf_api_key.
 
-        Authentication is passed to load_dataset without persisting a login or
-        modifying environment variables. Sizes and validation holdout are applied
-        at read time, not baked into the prepared training data.
+        Required login saves the configured token in the HF credential cache,
+        not Git credentials. Sizes and validation holdout apply at read time.
         """
         from datasets import load_dataset
 
@@ -212,16 +211,15 @@ class HuggingFaceDataset(FileDataset):
                    if force_download or not os.path.isfile(self._path(split))]
         if not pending:
             return
-        if self.source.hf_token_env:
-            token = os.getenv(self.source.hf_token_env)
-            if not token:
-                raise ValueError(f"Missing env var: {self.source.hf_token_env}")
-        else:
-            token = (os.getenv("HF_TOKEN") or os.getenv("HUGGINGFACE_HUB_TOKEN")
-                     or os.getenv("HUGGING_FACE_HUB_TOKEN"))
+        token = os.getenv(self.source.hf_api_key) if self.source.hf_api_key else None
+        if self.source.hf_api_key and not token:
+            raise ValueError(f"Missing env var: {self.source.hf_api_key}")
         login_required = self.source.require_login if require_login is None else require_login
         if login_required and not token:
-            raise ValueError("A Hugging Face token is required when require_login=True")
+            raise ValueError("A Hugging Face token is required when require_login=True; set hf_api_key to its environment-variable name")
+        if login_required:
+            from huggingface_hub import login
+            login(token=token, add_to_git_credential=False)
 
         for split in pending:
             config = self.source.hf_split_configs.get(split, self.source.hf_config)

@@ -37,6 +37,12 @@ The console command is installed by installing the project (`pip install -e .`).
 Without reinstalling, use `python -m prompt_moo` instead of `promptmoo` in an
 environment where the source package is importable. Existing output files are
 protected; pass `--overwrite` only when replacing them intentionally.
+The dataset command is implemented in `src/prompt_moo/cli/gen_data_config.py`
+using Morphic `Typed.parse_cli_args` (Morphic 0.2.4 or newer). It validates that
+exactly one of `--hf` or `--file` is selected, creates parent directories, and
+writes a template without downloading data or logging in. Dataset generation
+uses the standalone `generate_dataset_config` helper, without selecting or
+instantiating an algorithm.
 
 - **Dataset YAML:** `dataset` plus `task_losses`. All preparation parameters are
   nested under `dataset.setup`. HF-only keys, including `require_login`, are
@@ -112,7 +118,7 @@ path = generator.generate(filepath="configs/tg.yaml")
 - `dataset.mode` is `file` or `huggingface`. Local `path` maps train/test/optional
   val to CSV/parquet files. Dataset metadata is explicitly supplied in config;
   there is no named dataset preset lookup. HF uses `hf_id`,
-  `hf_config`, optional `hf_token_env`, and `split_map` expressions. Both
+  `hf_config`, optional `hf_api_key`, and `split_map` expressions. Both
   `FileDataset` and `HuggingFaceDataset` live in `prompt_moo.data_input`;
   imports from `runtime_config` remain supported. HF `setup()` downloads,
   selects required columns, normalizes labels, drops invalid rows, shuffles,
@@ -123,9 +129,12 @@ path = generator.generate(filepath="configs/tg.yaml")
   frozen instance; set `dataset.data_dir` to that directory for subsequent reads.
   `hf_split_configs` overrides configurations per logical split (e.g.
   `{test: wildguardtest}`); specify this explicitly for WildGuard.
-  `require_login: true` requires a token, passed directly to HF without a persisted
-  login. If `hf_token_env` is omitted, the standard HF token environment variables
-  are checked. File setup remains an existence check.
+  `hf_api_key` names the environment variable containing your token (e.g.
+  `hf_api_key: MY_HF_TOKEN`), never the token itself. No environment-variable
+  fallback names are tried. `require_login: true` requires this token and calls
+  `huggingface_hub.login`, saving HF credentials without adding Git credentials.
+  Missing configured tokens fail clearly rather than prompting interactively.
+  File setup remains an existence check.
 - Missing validation sources deterministically hold out `val_fraction` (default
   0.2) or `val_size` from training **before** applying train_size. Explicit val
   sources are read separately. This is a data contract, not new train/eval command

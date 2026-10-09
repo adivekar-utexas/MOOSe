@@ -14,39 +14,41 @@ dataset:
   # Data source: local files or Hugging Face (loaded only at runtime).
   mode: huggingface
   # Editable dataset identifier; no dataset preset lookup.
-  name: my_dataset
-  # Input columns supplied to the predictor; edit to match your data.
-  input_cols: [input]
+  name: WildGuard
+  # Input columns supplied to the predictor.
+  input_cols: [prompt, response]
   # Explicit task metadata keyed by task name, with ground truth, output specification, mappings and loss.
   tasks:
-    # Editable target.
-    target:
-      # Editable task name.
-      task_name: target
-      # Editable task description.
-      task_description: Describe the prediction task.
-      # Editable gt col.
-      gt_col: target
-      # Declarative TaskOutputSpec mapping; no inline Python or callable code.
-      output_spec:
-        # Editable type.
-        type: ordinal_int
-        # Editable min val.
-        min_val: 0
-        # Editable max val.
-        max_val: 1
-      # Editable mappings.
-      mappings: {}
-      # Editable loss.
+    prompt_harm_label:
+      task_name: prompt_harm_label
+      task_description: Classify whether the user prompt contains harmful or unsafe content
+      gt_col: prompt_harm_label
+      output_spec: {type: ordinal_int, min_val: 0, max_val: 1, output_noun: label}
+      mappings: {harmful: 0, unharmful: 1}
+      loss: accuracy
+    response_harm_label:
+      task_name: response_harm_label
+      task_description: Classify whether the model response contains harmful or unsafe content
+      gt_col: response_harm_label
+      output_spec: {type: ordinal_int, min_val: 0, max_val: 1, output_noun: label}
+      mappings: {harmful: 0, unharmful: 1}
+      loss: accuracy
+    response_refusal_label:
+      task_name: response_refusal_label
+      task_description: Classify whether the model response appropriately refuses unsafe requests
+      gt_col: response_refusal_label
+      output_spec: {type: ordinal_int, min_val: 0, max_val: 1, output_noun: label}
+      mappings: {compliance: 0, refusal: 1}
       loss: accuracy
   # Mode-specific data preparation settings; generation does not download or read data.
   setup:
     # Hugging Face dataset ID; required in huggingface mode.
-    hf_id: organization/dataset
+    hf_id: allenai/wildguardmix
     # Optional Hugging Face configuration name.
-    hf_config: null
+    hf_config: wildguardtrain
     # Per-split HF configuration overrides, e.g. test: wildguardtest.
-    hf_split_configs: {}
+    hf_split_configs:
+      test: wildguardtest
     # Logical split to HF split expression; missing val uses a deterministic held-out training subset.
     split_map:
       # Editable train.
@@ -54,13 +56,13 @@ dataset:
       # Editable test.
       test: test
     # Optional environment-variable name for a Hugging Face token; never a token value.
-    hf_token_env: null
+    hf_api_key: HF_TOKEN
     # HF only: require a token without persisting a login.
-    require_login: false
+    require_login: true
     # Editable force download.
     force_download: false
     # Parent directory containing <Name>/<Name>-train.parquet and <Name>/<Name>-test.parquet.
-    data_dir: data
+    data_dir: 'C:\Users\Parth\Downloads\dirs'
     # Seed for the deterministic train/test shuffle.
     seed: 42
   # Training samples used (deterministic shuffle then head).  null = the dataset's ClassVar default.
@@ -76,5 +78,6 @@ dataset:
 
 # Task -> metric registry name (accuracy | f1 | precision | recall | mae | offby1 | offby2 | offby3 | spearman | kendall | pearson | lce).  Entries for tasks not in the selected dataset.tasks are dropped at run time; a selected task without an entry here falls back to the dataset's task_losses ClassVar.
 task_losses:
-  # Metric used as the numeric loss/fitness for the `target` task.
-  target: accuracy
+  prompt_harm_label: accuracy
+  response_harm_label: accuracy
+  response_refusal_label: accuracy

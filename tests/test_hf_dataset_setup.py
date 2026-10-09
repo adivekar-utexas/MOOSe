@@ -56,9 +56,11 @@ def test_wildguard_per_split_configs_and_mapping(tmp_path, monkeypatch):
     loader = Mock(return_value=Mock(to_pandas=Mock(return_value=frame)))
     monkeypatch.setattr("datasets.load_dataset", loader)
     monkeypatch.setenv("TEST_HF_KEY", "test-only-token")
+    login = Mock()
+    monkeypatch.setattr("huggingface_hub.login", login)
     cfg = dataset_example(name="WildGuard", mode="huggingface", hf_id="allenai/wildguardmix",
                         hf_config="wildguardtrain", hf_split_configs={"test": "wildguardtest"},
-                        hf_token_env="TEST_HF_KEY", require_login=True, data_dir=str(tmp_path))
+                        hf_api_key="TEST_HF_KEY", require_login=True, data_dir=str(tmp_path))
     ds = cfg.build()
     ds.setup()
     assert [call.args[1] for call in loader.call_args_list] == ["wildguardtrain", "wildguardtest"]
@@ -66,6 +68,9 @@ def test_wildguard_per_split_configs_and_mapping(tmp_path, monkeypatch):
     assert sorted(ds.test()["prompt_harm_label"].tolist()) == [0, 1]
     assert ds.test()["response_refusal_label"].tolist() == [1, 1]
     assert cfg.hf_split_configs == {"test": "wildguardtest"}
+    login.assert_called_once_with(token="test-only-token", add_to_git_credential=False)
+    ds.setup()
+    assert login.call_count == 1
 
 
 def test_explicit_validation_and_custom_config(tmp_path, monkeypatch):
@@ -90,7 +95,7 @@ def test_authentication_errors_before_download(tmp_path, monkeypatch):
     ds = dataset_example(mode="huggingface", hf_id="local/mock", data_dir=str(tmp_path)).build()
     with pytest.raises(ValueError, match="token is required"):
         ds.setup(require_login=True)
-    ds = dataset_example(mode="huggingface", hf_id="local/mock", hf_token_env="MISSING_KEY",
+    ds = dataset_example(mode="huggingface", hf_id="local/mock", hf_api_key="MISSING_KEY",
                        data_dir=str(tmp_path)).build()
     with pytest.raises(ValueError, match="MISSING_KEY"):
         ds.setup()
@@ -104,3 +109,29 @@ def test_missing_columns_do_not_write_parquet(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="Missing dataset columns"):
         ds.setup()
     assert not (tmp_path / "BRIGHTER" / "BRIGHTER-train.parquet").exists()
+
+@pytest.mark.parametrize('required', [False, True])
+def test_explicit_token_no_fallback(tmp_path, monkeypatch, required):
+    loader = Mock(return_value=Mock(to_pandas=Mock(return_value=brighter_frame())))
+    login = Mock()
+    monkeypatch.setattr('datasets.load_dataset', loader)
+    monkeypatch.setattr('huggingface_hub.login', login)
+    monkeypatch.setenv('HF_TOKEN', 'ignored-default-token')
+    monkeypatch.setenv('CUSTOM_TOKEN', 'configured-token')
+    ds = dataset_example(mode='huggingface', hf_id='local/mock', hf_api_key='CUSTOM_TOKEN',
+                         require_login=required, data_dir=str(tmp_path)).build()
+    ds.setup()
+    assert all(call.kwargs['token'] == 'configured-token' for call in loader.call_args_list)
+    if required:
+        login.assert_called_once_with(token='configured-token', add_to_git_credential=False)
+    else:
+        login.assert_not_called()
+
+
+def test_unconfigured_token_does_not_use_default_environment(tmp_path, monkeypatch):
+    loader = Mock(return_value=Mock(to_pandas=Mock(return_value=brighter_frame())))
+    monkeypatch.setattr('datasets.load_dataset', loader)
+    monkeypatch.setenv('HF_TOKEN', 'ignored-default-token')
+    ds = dataset_example(mode='huggingface', hf_id='local/mock', data_dir=str(tmp_path)).build()
+    ds.setup()
+    assert all(call.kwargs['token'] is None for call in loader.call_args_list)

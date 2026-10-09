@@ -234,7 +234,7 @@ dataset:
   # Optional Hugging Face configuration name.
   hf_config: wildguardtrain
   # Optional environment-variable name for a Hugging Face token; never a token value.
-  hf_token_env: null
+  hf_api_key: null
   # Logical split to HF split expression; missing val uses a deterministic held-out training subset.
   split_map: {"train":"train","test":"test"}
   # 1-to-1 task metadata keyed by task name: each task needs task_name, task_description and gt_col; empty selects every preset task.

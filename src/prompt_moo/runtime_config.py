@@ -95,7 +95,7 @@ class DatasetConfig(Typed):
     format: str = "parquet"
     hf_id: Optional[str] = None
     hf_config: Optional[str] = None
-    hf_token_env: Optional[str] = None
+    hf_api_key: Optional[str] = None
     hf_split_configs: Dict[str, str] = Field(default_factory=dict)
     require_login: bool = False
     force_download: bool = False
@@ -119,7 +119,7 @@ class DatasetConfig(Typed):
         if not isinstance(setup, dict):
             raise ValueError("dataset.setup must be a mapping")
         allowed = {"data_dir", "force_download", "seed"}
-        allowed |= ({"hf_id", "hf_config", "hf_token_env", "hf_split_configs", "require_login", "split_map"}
+        allowed |= ({"hf_id", "hf_config", "hf_api_key", "hf_split_configs", "require_login", "split_map"}
                     if values.get("mode", "file") == "huggingface" else {"path", "format"})
         unknown = set(setup) - allowed
         if unknown:
@@ -136,6 +136,8 @@ class DatasetConfig(Typed):
             raise ValueError("Dataset mode must be file/hf/huggingface and format csv/parquet")
         if self.mode == "huggingface" and not self.hf_id:
             raise ValueError("huggingface mode requires hf_id")
+        if self.hf_api_key is not None and not self.hf_api_key.isidentifier():
+            raise ValueError("hf_api_key must be an environment-variable name, not a token")
         if not self.name.strip() or not self.input_cols:
             raise ValueError("Dataset name and input_cols must be nonempty")
         if not 0 <= self.val_fraction < 1 or any(v is not None and v < 0 for v in (self.train_size, self.test_size, self.val_size)):

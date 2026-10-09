@@ -25,6 +25,36 @@ def test_dataset_cli(tmp_path, mode):
         main(['gen-dataset-config', '--' + mode, '--path', str(path)])
 
 
+@pytest.mark.parametrize('arguments', [[], ['--hf', '--file'], ['--hf']])
+def test_dataset_cli_rejects_invalid_arguments(tmp_path, arguments):
+    with pytest.raises(SystemExit) as exc:
+        main(['gen-dataset-config', *arguments])
+    assert exc.value.code == 2
+    assert not list(tmp_path.iterdir())
+
+
+def test_dataset_generation_does_not_select_algorithm(tmp_path, monkeypatch):
+    from prompt_moo.config_generator import generate_dataset_config
+
+    def reject_algorithm(*args, **kwargs):
+        raise AssertionError('Dataset generation must not select an algorithm')
+
+    monkeypatch.setattr('prompt_moo.config_generator.get_config_generator', reject_algorithm)
+    path = tmp_path / 'dataset.yaml'
+    generate_dataset_config(filepath=path, mode='hf')
+    assert main(['gen-dataset-config', '--hf', '--path', str(path), '--overwrite']) == 0
+    assert 'opro' not in path.read_text()
+
+
+def test_dataset_command_module_and_overwrite(tmp_path):
+    from prompt_moo.cli.gen_data_config import main as dataset_main
+
+    path = tmp_path / 'nested' / 'dataset.yaml'
+    assert dataset_main(['gen-dataset-config', '--hf', f'--path={path}']) == 0
+    assert dataset_main(['gen-dataset-config', '--file', f'--path={path}', '--overwrite']) == 0
+    assert yaml.safe_load(path.read_text())['dataset']['mode'] == 'file'
+
+
 @pytest.mark.parametrize('alias', sorted(ALGORITHM_GENERATORS))
 def test_all_algorithms_generate_separate_sections(tmp_path, alias):
     prompt = tmp_path / 'prompt.yaml'
