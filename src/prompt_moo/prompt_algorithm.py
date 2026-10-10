@@ -461,8 +461,8 @@ class PromptAlgorithm(Typed, Registry, ABC):
             raise
 
     def _evaluation_settings(self, dataset: Dataset) -> Dict[str, Any]:
-        from .evaluation import reconstruction_settings
-        return reconstruction_settings(dataset, self.tasks, self.task_llm, self.task_predictor)
+        from .context_manager import SingleRunContext
+        return SingleRunContext.reconstruction_settings(dataset, self.tasks, self.task_llm, self.task_predictor)
 
     # ------------------------------------------------------------------
     # Abstract methods: subclasses MUST implement

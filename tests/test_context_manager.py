@@ -15,6 +15,15 @@ def _write_summary(run_dir, algo_name):
     return summary_path
 
 
+def test_direct_context_infers_metadata_from_run_dir(tmp_path):
+    config = {"algo_name": "OPRO", "evaluation_settings": {"dataset": {"name": "saved"}}}
+    (tmp_path / "run_summary.json").write_text(json.dumps({"config": config}))
+    ctx = SingleRunContext(run_dir=str(tmp_path))
+    assert ctx.algo_name == "OPRO"
+    assert ctx.dataset_config == {"name": "saved"}
+    assert ctx.eval_prompt_path(0) == str(tmp_path / "evals" / "eval_prompt_id_0.parquet")
+
+
 def test_of_derives_all_paths_from_run_dir(tmp_path):
     run_dir = tmp_path / "GPO_run"
     run_dir.mkdir()

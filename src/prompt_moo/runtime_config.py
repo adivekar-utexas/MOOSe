@@ -47,8 +47,8 @@ class LLMConfig(Typed):
         from .algo_builder import _require_env, _register_model_cost
         from slowburn import create_llm, CostLimit
         from concurry import RateLimit, RateLimitAlgorithm
-        from .evaluation import safe_model_config
-        saved_config = safe_model_config(self.model_dump(mode="json"))
+        from .context_manager import SingleRunContext
+        saved_config = SingleRunContext.safe_model_config(self.model_dump(mode="json"))
         key = _require_env(self.api_key_name)
         _register_model_cost({"task_model": self.model_dump()}, "task_model")
         limits = {"concurrency": self.max_concurrent}

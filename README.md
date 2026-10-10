@@ -18,9 +18,10 @@ legacy `eval_every`/boundary flags do not trigger held-out evaluation. GEPA's
 fixed dominance-selection batch now comes from training data, not test data.
 
 ```python
-from prompt_moo import evaluate_saved_prompt
+from prompt_moo import SingleRunContext
 
-result = evaluate_saved_prompt("path/to/run", 0, metrics=["accuracy", "mae"])
+context = SingleRunContext.of("TextGrad", run_dir="path/to/run")
+result = context.evaluate_prompt(prompt_id=0, metrics=["accuracy", "mae"])
 ```
 
 Evaluation defaults to `split="test"`, prints metric values with
@@ -44,7 +45,12 @@ array in `run_summary.json` (no `steps_summary.json` file).
 
 Legacy step-based analysis remains available for old `eval_step_N.parquet`
 files. Use `SingleRunContext.load_eval_prompt_data(id)` for new evaluation files.
-Train/eval CLI commands are deferred; planned syntax is in [TO-DO.md](TO-DO.md).
+The `promptmoo train` and `promptmoo eval` commands run these operations separately;
+see the end-to-end examples below. Use `SingleRunContext.of("<algo_name>", run_dir=...)`
+to select the algorithm-specific context; dataset metadata comes from the saved
+summary. For example, `"EmoPrompt"` selects `EmoPromptSingleRunContext`, allowing
+Pareto-front-specific evaluation behavior rather than assuming a single final
+prompt. CLI evaluation selects the context using the saved algorithm name.
 
 ## Installation
 
@@ -57,8 +63,8 @@ uv pip install -r requirements.txt
 
 ## Generate three reusable YAML files
 
-Generation is implemented; running from the separated files and automatically
-opening the algorithm YAML are deferred. Dataset names do not select presets:
+Generation and training from separated files are implemented; automatically
+opening the algorithm YAML is deferred. Dataset names do not select presets:
 fill in explicit columns, tasks, output specifications, mappings, and losses.
 
 ```powershell
@@ -115,11 +121,73 @@ print(dataset_path, prompt_path, algorithm_path, sep="\n")
 
 Use `mode="file"` for local datasets; use another registered algorithm selector
 for its prompt/algorithm schema. Edit generated placeholders before execution.
-The future command is documented in [CLI_DESIGN.md](CLI_DESIGN.md):
+Train with the edited files, then evaluate saved prompt ID 0 (the initial prompt):
 
 ```powershell
-promptmoo run --hf "configs/dataset.yaml" --textgrad "configs/algorithm.yaml" --algo.initial_prompt "configs/prompt.yaml"
+python -m pip install -e .
+$env:PROMPTMOO_API_KEY = "your-api-key"
+promptmoo train --dataset "configs\dataset.yaml" --algo "configs\algorithm.yaml" --algo.initial_prompt "configs\prompt.yaml" --output-dir "outputs\my_run"
+promptmoo eval --dir "outputs\my_run" --id 0 --metrics "[accuracy,mae]"
 ```
+
+Before running, edit the generated YAML: set dataset file paths or HF source,
+input columns, numeric task/output specs, matching prompt instruction keys, and
+provider-prefixed model names for every required LLM role. If a model uses a
+custom `api_key_name`, set that environment variable instead. Keep credentials
+out of YAML; running these examples makes API calls and can incur costs. Use a
+fresh output directory when repeating training. The initial prompt may also be
+a saved prompt JSON artifact. Replace `promptmoo` with `python -m prompt_moo`
+if the console command is not on PATH.
+
+### Equivalent Python: train, then evaluate prompt 0
+
+Use the same edited YAML files as the CLI example. Set the credential environment
+variable in the shell before invoking `python your_script.py` (or in the notebook
+kernel's environment). No CLI parsing is needed:
+
+```python
+from prompt_moo import SingleRunContext
+from prompt_moo.cli.train_eval import load_training_config
+
+# Select a different output directory from the CLI example.
+generator, config, root = load_training_config(
+    dataset_path=r"configs\dataset.yaml",
+    algorithm_path=r"configs\algorithm.yaml",
+    initial_prompt_path=r"configs\prompt.yaml",
+    output_dir=r"outputs\my_python_run",
+)
+algorithm, training = generator.instantiate(config, base_dir=str(root))
+try:
+    run = algorithm.train(
+        dataset=training.dataset,
+        initial_prompt=training.initial_prompt,
+        output_dir=config["run"]["output_dir"],
+        start_step=config["run"].get("start_step", 1),
+    )
+finally:
+    # These pools belong to this script, not to the evaluation context.
+    pools = {id(pool): pool for pool in training.llms.values()}
+    for pool in pools.values():
+        pool.stop()
+
+context = SingleRunContext.of(config["algorithm"]["name"], run_dir=run["output_dir"])
+result = context.evaluate_prompt(prompt_id=0, metrics=["accuracy", "mae"])
+print(result["metrics"])
+print(result["path"])
+```
+
+Evaluation reconstructs its own task-model pool and stops it after prediction.
+For an existing run, only the final three lines starting with context creation
+are needed. To reuse a caller-owned pool, pass `task_llm=pool`; evaluation will
+not stop it. Both entry points print accuracy/MAE values and directions and
+persist the same evaluation evidence format.
+
+Training does not evaluate held-out data. Evaluation defaults to the full test
+split and saves `evals/eval_prompt_id_0.parquet` within that run. Accuracy
+maximizes exact-label matches; MAE minimizes numeric absolute error. Use both
+only for numeric labels (for example, ordinal integer ratings), not arbitrary
+string categories. Evaluating ID 0 measures the initial prompt; use an ID from
+`final_prompt_ids` in the run summary to evaluate an optimized prompt.
 
 ## Combined YAML compatibility API (version 2)
 

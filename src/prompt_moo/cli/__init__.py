@@ -1,4 +1,4 @@
-"""Generation-only command line interface."""
+"""Generate configuration, train prompts, or evaluate a saved prompt."""
 import argparse
 import sys
 
@@ -12,8 +12,11 @@ def main(argv=None):
     import prompt_moo.algorithm
     from prompt_moo.config_generator import ALGORITHM_GENERATORS, get_config_generator
 
-    parser = argparse.ArgumentParser(prog="promptmoo", description="Generate decoupled YAML templates.")
+    from .train_eval import add_commands
+
+    parser = argparse.ArgumentParser(prog="promptmoo", description="Generate configs, train prompts, or evaluate saved prompts.")
     commands = parser.add_subparsers(dest="command", required=True)
+    add_commands(commands)
     commands.add_parser("gen-dataset-config", help="Generate dataset parameters and task losses using Morphic.")
     for name, section in (("gen-prompt-config", "prompt"), ("gen-algo-config", "algo")):
         command = commands.add_parser(name)
@@ -28,6 +31,8 @@ def main(argv=None):
             command.add_argument("--initial-prompt-path", default="my_initial_prompts.yaml")
     args = parser.parse_args(argv)
     try:
+        if hasattr(args, "handler"):
+            return args.handler(args)
         get_config_generator(args.algorithm)().generate_section(
             args.section, filepath=args.path, overwrite=args.overwrite,
             dataset_path=getattr(args, "dataset_path", "my_dataset.yaml"),

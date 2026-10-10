@@ -606,7 +606,7 @@ Training never performs baseline or periodic held-out evaluation, irrespective
 of legacy eval cadence fields. Internal scoring for optimization is preserved.
 GEPA uses a fixed training selection batch. EmoPrompt final IDs identify the
 Pareto front individually; standalone evaluation does not ensemble the front.
-Use `prompt_moo.evaluate_saved_prompt(run_dir, prompt_id, metrics=[...])`;
+Use `prompt_moo.SingleRunContext.of("<algo_name>", run_dir=run_dir).evaluate_prompt(prompt_id, metrics=[...])`;
 its default split is test and metric directions are maximize/minimize.
 Legacy `eval_step_N.parquet` files belong to older runs and are not produced
 by training. Step-based analysis APIs remain legacy readers.

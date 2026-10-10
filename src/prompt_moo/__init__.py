@@ -70,7 +70,6 @@ from .loss_computer import (
 )
 from .metrics import F1, LCE, Accuracy, Metric, Precision, Recall
 from .observability import ObservabilityManager
-from .evaluation import evaluate_saved_prompt
 from .prompt_algorithm import PromptAlgorithm, should_evaluate_at_step
 from .prompt_optimizer import (
     LLMBasedOptimizer,
@@ -86,7 +85,6 @@ from .task_predictor import StandardTaskPredictor, TaskPredictor
 __all__ = [
     # Algorithms
     "PromptAlgorithm",
-    "evaluate_saved_prompt",
     "should_evaluate_at_step",
     "OPRO",
     "GPO",

@@ -8,9 +8,10 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from prompt_moo import OPRO, evaluate_saved_prompt, temp_config
+from prompt_moo import OPRO, SingleRunContext, temp_config
 from prompt_moo.data_structures import Task
-from prompt_moo.evaluation import reconstruction_settings, safe_model_config
+reconstruction_settings = SingleRunContext.reconstruction_settings
+safe_model_config = SingleRunContext.safe_model_config
 from prompt_moo.observability import ObservabilityManager
 from prompt_moo.prompt_template import PromptTemplate
 from prompt_moo.runtime_config import DatasetConfig
@@ -89,7 +90,7 @@ def test_standalone_reconstructs_and_prints_directions(tmp_path, capsys):
     observer.save_prompt(prompt, step=3, final=True)
     assert len(list((run / "prompts").glob("*.json"))) == 1
     pool = Pool()
-    result = evaluate_saved_prompt(str(run), 0, ["accuracy", "mae"], task_llm=pool)
+    result = SingleRunContext(run_dir=str(run)).evaluate_prompt(0, ["accuracy", "mae"], task_llm=pool)
     assert result["split"] == "test"
     assert set(result["predictions"]["inputs"].apply(lambda d: d["text"])) == {"heldout", "heldout2"}
     assert result["metrics"]["rating"]["accuracy"]["value"] == 1
@@ -113,7 +114,7 @@ def test_owned_model_reconstructed_and_stopped(tmp_path, monkeypatch):
         built.append(self.api_key_name)
         return pool
     monkeypatch.setattr(LLMConfig, "build", build)
-    evaluate_saved_prompt(observer.output_dir, 0, verbosity=0)
+    SingleRunContext(run_dir=observer.output_dir).evaluate_prompt(0, verbosity=0)
     assert built == ["TEST_MODEL_KEY"]
     assert pool.stopped
 
@@ -127,11 +128,11 @@ def test_fresh_process_evaluation(tmp_path):
     observer.save_prompt(prompt, step=0)
     code = '''
 import sys
-from prompt_moo import evaluate_saved_prompt
+from prompt_moo import SingleRunContext
 from prompt_moo.runtime_config import LLMConfig
 from tests.test_saved_prompt_evaluation import Pool
 LLMConfig.build = lambda self: Pool()
-result = evaluate_saved_prompt(sys.argv[1], 0, ["accuracy", "mae"])
+result = SingleRunContext(run_dir=sys.argv[1]).evaluate_prompt(0, ["accuracy", "mae"])
 assert result["metrics"]["rating"]["accuracy"]["value"] == 1
 '''
     process = subprocess.run([sys.executable, "-c", code, observer.output_dir],
