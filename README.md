@@ -121,13 +121,13 @@ print(dataset_path, prompt_path, algorithm_path, sep="\n")
 
 Use `mode="file"` for local datasets; use another registered algorithm selector
 for its prompt/algorithm schema. Edit generated placeholders before execution.
-Train with the edited files, then evaluate saved prompt ID 0 (the initial prompt):
+Train with the edited files, then evaluate saved prompt IDs (0 is the initial prompt; choose optimized IDs from the run summary):
 
 ```powershell
 python -m pip install -e .
 $env:PROMPTMOO_API_KEY = "your-api-key"
 promptmoo train --dataset "configs\dataset.yaml" --algo "configs\algorithm.yaml" --algo.initial_prompt "configs\prompt.yaml" --output-dir "outputs\my_run"
-promptmoo eval --dir "outputs\my_run" --id 0 --metrics "[accuracy,mae]"
+promptmoo eval --dir "outputs\my_run" --ids 0 1 --eval-size 0.25 --seed 42 --metrics "[accuracy,mae]"
 ```
 
 Before running, edit the generated YAML: set dataset file paths or HF source,
@@ -182,8 +182,16 @@ are needed. To reuse a caller-owned pool, pass `task_llm=pool`; evaluation will
 not stop it. Both entry points print accuracy/MAE values and directions and
 persist the same evaluation evidence format.
 
-Training does not evaluate held-out data. Evaluation defaults to the full test
-split and saves `evals/eval_prompt_id_0.parquet` within that run. Accuracy
+Training does not evaluate held-out data. CLI evaluation is test-only (`--split`
+is not supported). `--ids` accepts one or more prompt IDs; `--id` is an alias.
+IDs are evaluated sequentially on the same deterministic test sample.
+`--eval-size` accepts a positive fraction <= 1 (floor of fraction × test size,
+minimum one sample) or an integral sample count > 1, capped at the test size.
+Omit it to use the full test split. Sampling defaults to `--seed 42`; logging
+defaults to `--verbosity 1`. Each ID saves `evals/eval_prompt_id_<id>.parquet`
+within that run. Generated separated algorithm YAML omits obsolete
+`eval_every`, `eval_batch_size`, `eval_initial_prompt`, `eval_first_step`, and
+`eval_last_step` controls; legacy Python/runtime configurations remain compatible. Accuracy
 maximizes exact-label matches; MAE minimizes numeric absolute error. Use both
 only for numeric labels (for example, ordinal integer ratings), not arbitrary
 string categories. Evaluating ID 0 measures the initial prompt; use an ID from

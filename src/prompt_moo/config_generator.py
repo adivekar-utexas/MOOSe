@@ -1365,6 +1365,9 @@ class AlgorithmConfigGenerator(Typed, Registry):
                 config["algorithm"][key] = value
             elif key in config["run"]:
                 config["run"][key] = value
+        for key in ("eval_every", "eval_batch_size", "eval_initial_prompt", "eval_first_step", "eval_last_step"):
+            config["algorithm"].pop(key, None)
+            config["run"].pop(key, None)
         config["run"]["output_dir"] = legacy["output"]["dir"]
         config["algorithm"].update(dataset=os.fspath(dataset_path),
                                    task_losses=os.fspath(dataset_path),

@@ -8,7 +8,7 @@ import yaml
 
 import prompt_moo.algorithm
 from prompt_moo.cli import main
-from prompt_moo.config_generator import get_config_generator
+from prompt_moo.config_generator import ALGORITHM_GENERATORS, get_config_generator
 from prompt_moo.prompt_template import PromptTemplate
 from prompt_moo.runtime_config import DatasetConfig
 
@@ -147,23 +147,67 @@ def test_eval_list_forms_and_default_split(tmp_path, monkeypatch, capsys, metric
     context.eval_prompt_path.return_value = "run/evals/eval_prompt_id_0.parquet"
     factory = Mock(return_value=context)
     monkeypatch.setattr(module, "SingleRunContext", Mock(of=factory))
-    (tmp_path / "run_summary.json").write_text('{"config": {"algo_name": "EmoPrompt"}}')
+    import pandas as pd
+    dataset = Mock()
+    dataset.test.return_value = pd.DataFrame({"text": list("abcde")})
+    monkeypatch.setattr(DatasetConfig, "build", Mock(return_value=dataset))
+    (tmp_path / "run_summary.json").write_text(json.dumps({"config": {
+        "algo_name": "EmoPrompt", "evaluation_settings": {"dataset": {"name": "offline"}},
+    }}))
     assert main(["eval", "--dir", str(tmp_path), "--id=0", "--metrics", *metrics]) == 0
     factory.assert_called_once_with("EmoPrompt", run_dir=str(tmp_path))
-    context.evaluate_prompt.assert_called_once_with(0, ["accuracy", "mae"], split="test", batch_size=None, verbosity=1)
+    call = context.evaluate_prompt.call_args
+    assert call.args == (0, ["accuracy", "mae"])
+    assert call.kwargs["split"] == "test"
+    assert call.kwargs["verbosity"] == 1
+    assert call.kwargs["dataset"] is dataset
+    pd.testing.assert_frame_equal(call.kwargs["evaluation_data"], dataset.test.return_value.sample(n=5, random_state=42))
+    context.evaluate_prompt.assert_called_once()
+    dataset.test.assert_called_once()
     assert "eval_prompt_id_0.parquet" in capsys.readouterr().out
 
 
-def test_eval_explicit_options(tmp_path, monkeypatch):
+@pytest.mark.parametrize("size,count", [("0.01", 1), ("0.5", 2), ("1", 5), ("3", 3), ("3.0", 3), ("100", 5)])
+def test_eval_explicit_options(tmp_path, monkeypatch, size, count):
     import prompt_moo.context_manager as module
 
     context = Mock()
     factory = Mock(return_value=context)
     monkeypatch.setattr(module, "SingleRunContext", Mock(of=factory))
-    (tmp_path / "run_summary.json").write_text('{"config": {"algo_name": "OPRO"}}')
-    main(["eval", "--dir", str(tmp_path), "--id", "7", "--split", "val", "--batch-size", "4", "--verbosity", "0"])
+    import pandas as pd
+    dataset = Mock()
+    dataset.test.return_value = pd.DataFrame({"text": list("abcde")})
+    monkeypatch.setattr(DatasetConfig, "build", Mock(return_value=dataset))
+    (tmp_path / "run_summary.json").write_text(json.dumps({"config": {
+        "algo_name": "OPRO", "evaluation_settings": {"dataset": {"name": "offline"}},
+    }}))
+    main(["eval", "--dir", str(tmp_path), "--ids", "7", "2", "--eval-size", size, "--seed", "13", "--verbosity", "0"])
     factory.assert_called_once_with("OPRO", run_dir=str(tmp_path))
-    context.evaluate_prompt.assert_called_once_with(7, ["accuracy"], split="val", batch_size=4, verbosity=0)
+    calls = context.evaluate_prompt.call_args_list
+    assert [call.args for call in calls] == [(7, ["accuracy"]), (2, ["accuracy"])]
+    data = calls[0].kwargs["evaluation_data"]
+    assert calls[1].kwargs["evaluation_data"] is data
+    pd.testing.assert_frame_equal(data, dataset.test.return_value.sample(n=count, random_state=13))
+    assert all(call.kwargs["split"] == "test" and call.kwargs["verbosity"] == 0 for call in calls)
+    dataset.test.assert_called_once()
+
+
+def test_eval_empty_test_split_never_builds_context(tmp_path, monkeypatch):
+    import pandas as pd
+    import prompt_moo.context_manager as module
+
+    dataset = Mock()
+    dataset.test.return_value = pd.DataFrame({"text": []})
+    monkeypatch.setattr(DatasetConfig, "build", Mock(return_value=dataset))
+    factory = Mock(side_effect=AssertionError("empty test split must fail before model calls"))
+    monkeypatch.setattr(module, "SingleRunContext", Mock(of=factory))
+    (tmp_path / "run_summary.json").write_text(json.dumps({"config": {
+        "algo_name": "OPRO", "evaluation_settings": {"dataset": {"name": "offline"}},
+    }}))
+    with pytest.raises(SystemExit) as exc:
+        main(["eval", "--dir", str(tmp_path), "--ids", "0", "--eval-size", "0.5"])
+    assert exc.value.code == 2
+    factory.assert_not_called()
 
 
 @pytest.mark.parametrize("arguments", [
@@ -171,7 +215,11 @@ def test_eval_explicit_options(tmp_path, monkeypatch):
     ["eval", "--dir", "run", "--id", "1", "--metrics", "[]"],
     ["eval", "--dir", "run", "--id", "1", "--batch-size", "0"],
     ["eval", "--dir", "run", "--id", "1", "--metrics", "[1]"],
-    ["eval", "--dir", "run", "--id", "1", "--split", "unknown"],
+    ["eval", "--dir", "run", "--id", "1", "--split", "test"],
+    *[["eval", "--dir", "run", "--ids", "0", "--eval-size", size]
+      for size in ("0", "-1", "1.5", "nan", "inf", "oops")],
+    ["eval", "--dir", "run", "--ids"],
+    ["eval", "--dir", "run", "--ids", "0", "--seed", "-1"],
 ])
 def test_invalid_arguments(arguments):
     with pytest.raises(SystemExit) as exc:
@@ -215,12 +263,31 @@ def test_actual_cli_train_then_eval_with_fake_pools(tmp_path, monkeypatch):
                      "--algo.initial_prompt", str(prompt_path), "--output-dir", str(run)]) == 0
     assert all(pool.stopped for pool in pools)
     assert not list(run.glob("eval*"))
-    assert main(["eval", "--dir", str(run), "--id", "0", "--metrics", "[accuracy,mae]", "--verbosity", "0"]) == 0
+    summary = json.loads((run / "run_summary.json").read_text())
+    final_id = summary["final_prompt_ids"][0]
+    assert main(["eval", "--dir", str(run), "--ids", "0", str(final_id), "--eval-size", "0.5",
+                 "--metrics", "[accuracy,mae]", "--verbosity", "0"]) == 0
     assert all(pool.stopped for pool in pools)
-    frame = SingleRunContext(run_dir=str(run)).load_eval_prompt_data(0)
-    assert len(frame) == 2
-    assert set(frame["inputs"].apply(lambda value: value["text"])) == {"heldout", "heldout2"}
-    assert frame["rating_accuracy"].tolist() == [1, 1]
+    context = SingleRunContext(run_dir=str(run))
+    frame = context.load_eval_prompt_data(0)
+    final_frame = context.load_eval_prompt_data(final_id)
+    assert len(frame) == len(final_frame) == 1
+    assert frame["inputs"].tolist() == final_frame["inputs"].tolist()
+    assert set(frame["inputs"].apply(lambda value: value["text"])) <= {"heldout", "heldout2"}
+    assert frame["rating_accuracy"].tolist() == [1]
+
+
+@pytest.mark.parametrize("algo", sorted({g.algo_name for g in ALGORITHM_GENERATORS.values()}))
+def test_separated_algo_generation_omits_legacy_evaluation(tmp_path, algo):
+    obsolete = {"eval_every", "eval_batch_size", "eval_initial_prompt", "eval_first_step", "eval_last_step"}
+    generator = get_config_generator(algo)()
+    config = generator.algo_config()
+    assert not obsolete.intersection(config["algorithm"])
+    assert not obsolete.intersection(config["run"])
+    path = tmp_path / "algo.yaml"
+    assert main(["gen-algo-config", "--" + algo, "--path", str(path)]) == 0
+    text = path.read_text(encoding="utf-8")
+    assert all(key not in text for key in obsolete)
 
 
 def test_generation_remains_independent(tmp_path, monkeypatch):

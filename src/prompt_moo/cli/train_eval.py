@@ -145,11 +145,37 @@ def evaluate(args):
     algo_name = config.get("algo_name") or config.get("algorithm")
     if not isinstance(algo_name, str) or not algo_name:
         raise ValueError("Run summary must specify an algorithm name for evaluation")
+    from prompt_moo.runtime_config import DatasetConfig
+
+    settings = config.get("evaluation_settings") or {}
+    if settings.get("dataset") is None:
+        raise ValueError("Run has no reconstructable dataset for evaluation")
+    dataset = DatasetConfig(**settings["dataset"]).build()
+    data = dataset.test()
+    if data.empty:
+        raise ValueError("Evaluation test split is empty")
+    size = args.eval_size
+    count = len(data) if size is None else (max(1, int(len(data) * size)) if size <= 1 else int(size))
+    data = data.sample(n=min(count, len(data)), random_state=args.seed)
     context = SingleRunContext.of(algo_name, run_dir=args.run_dir)
-    context.evaluate_prompt(args.prompt_id, metrics, split=args.split,
-                            batch_size=args.batch_size, verbosity=args.verbosity)
-    print(context.eval_prompt_path(args.prompt_id))
+    for prompt_id in args.prompt_ids:
+        context.evaluate_prompt(prompt_id, metrics, split="test", dataset=dataset,
+                                evaluation_data=data, verbosity=args.verbosity)
+        print(context.eval_prompt_path(prompt_id))
     return 0
+
+
+def _eval_size(value):
+    import argparse
+    import math
+
+    try:
+        number = float(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("must be a positive fraction or integral count") from exc
+    if not math.isfinite(number) or number <= 0 or (number > 1 and not number.is_integer()):
+        raise argparse.ArgumentTypeError("must be a positive fraction <= 1 or an integral count")
+    return number
 
 
 def _positive(value):
@@ -185,11 +211,11 @@ def add_commands(commands):
     command.add_argument("--start-step", type=_positive)
     command.add_argument("--verbosity", type=_nonnegative)
     command.set_defaults(handler=train)
-    command = commands.add_parser("eval", help="Evaluate a saved prompt independently of training.")
+    command = commands.add_parser("eval", help="Evaluate saved prompts sequentially on the same sampled test data.")
     command.add_argument("--dir", dest="run_dir", required=True)
-    command.add_argument("--id", dest="prompt_id", type=_nonnegative, required=True)
+    command.add_argument("--ids", "--id", dest="prompt_ids", nargs="+", type=_nonnegative, required=True)
     command.add_argument("--metrics", nargs="+", default=["accuracy"], help="Names separated by spaces/commas, or '[accuracy,mae]'.")
-    command.add_argument("--split", choices=("train", "val", "test"), default="test")
-    command.add_argument("--batch-size", type=_positive)
+    command.add_argument("--eval-size", type=_eval_size, help="Positive fraction <= 1 (floor, minimum 1), or integral sample count; default: full test split.")
+    command.add_argument("--seed", type=_nonnegative, default=42, help="Deterministic test sampling seed (default: 42).")
     command.add_argument("--verbosity", type=_nonnegative, default=1)
     command.set_defaults(handler=evaluate)

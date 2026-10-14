@@ -237,8 +237,10 @@ class SingleRunContext(Typed, Registry):
 
     def evaluate_prompt(self, prompt_id, metrics=("accuracy",), *, split="test",
                         dataset=None, task_llm=None, model_config=None, batch_size=None,
-                        verbosity=1):
+                        verbosity=1, evaluation_data=None):
         """Evaluate one saved ID; reconstruct dataset/model or accept explicit overrides.
+
+        evaluation_data optionally supplies an already sampled frame shared across IDs.
 
         Returns predictions, metric values/directions and the parquet path. Pools built
         here are stopped here; caller-owned pools are never stopped. Missing/invalid
@@ -269,7 +271,7 @@ class SingleRunContext(Typed, Registry):
             dataset = DatasetConfig(**settings["dataset"]).build()
         if set(dataset.input_cols) != set(prompt.input_col_labels):
             raise ValueError("Saved prompt inputs differ from evaluation dataset")
-        data = getattr(dataset, split)()
+        data = getattr(dataset, split)() if evaluation_data is None else evaluation_data
         if batch_size is not None:
             data = data.head(batch_size)
         if data.empty:
