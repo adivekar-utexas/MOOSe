@@ -108,7 +108,7 @@ dataset:
   # Editable train size.
   train_size: 100
   # Editable test size.
-  test_size: 300
+  test_size: 100
   # Editable val size.
   val_size: null
   # Editable val fraction.
