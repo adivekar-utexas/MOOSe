@@ -73,6 +73,25 @@ def test_required_models_and_single_key(monkeypatch):
     assert 'secret-value' not in cfg.model_dump_json()
 
 
+def test_deepseek_reasoning_via_extra_body(monkeypatch):
+    """DeepSeek names must route reasoning_effort through extra_body.
+
+    LiteLLM drops a top-level ``reasoning_effort`` for DeepSeek model names
+    (``supports_reasoning`` is False for them and slowburn sets
+    ``litellm.drop_params = True``), so the param must bypass the filter via
+    ``extra_body`` to reach the endpoint.
+    """
+    monkeypatch.setenv('MOCK_KEY', 'secret-value')
+    pool = Mock()
+    factory = Mock(return_value=pool)
+    monkeypatch.setattr('slowburn.create_llm', factory)
+    cfg = LLMConfig(name='openai/openrouter/deepseek/deepseek-v4-flash',
+                    api_key_name='MOCK_KEY', reasoning='none')
+    assert cfg.build() is pool
+    assert factory.call_args.kwargs['litellm_params'] == {
+        'extra_body': {'reasoning_effort': 'none'}}
+
+
 def test_hf_local_mock(monkeypatch, tmp_path):
     for key in ('HF_TOKEN', 'HUGGINGFACE_HUB_TOKEN', 'HUGGING_FACE_HUB_TOKEN'):
         monkeypatch.delenv(key, raising=False)

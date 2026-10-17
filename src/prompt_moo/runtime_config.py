@@ -61,11 +61,20 @@ class LLMConfig(Typed):
         if self.budget_5h_usd is not None:
             limits["budget"] = [CostLimit(budget_usd=self.budget_5h_usd, window=18000,
                                           algorithm=RateLimitAlgorithm.GCRA)]
+        if "deepseek" in self.name.lower():
+            # LiteLLM drops a top-level ``reasoning_effort`` for DeepSeek model
+            # names because ``supports_reasoning`` is False for them and
+            # slowburn sets ``litellm.drop_params = True``, so the param never
+            # reaches the endpoint. ``extra_body`` bypasses that filter and is
+            # merged into the request body verbatim, which the relay honors.
+            litellm_params = {"extra_body": {"reasoning_effort": self.reasoning.value}}
+        else:
+            litellm_params = {"reasoning_effort": self.reasoning.value}
         pool = create_llm(model=self.name, api_key=key, api_base=self.api_base,
                           backend="Asyncio", limits=limits, temperature=self.temperature,
                           timeout=self.timeout, max_tokens=self.max_tokens,
                           num_retries=self.num_retries,
-                          litellm_params={"reasoning_effort": self.reasoning.value},
+                          litellm_params=litellm_params,
                           on_pricing_unavailable="warn")
         from .algo_builder import _stamp_prompt_suffix
         _stamp_prompt_suffix(pool, model_name=self.name, reasoning=self.reasoning != ReasoningLevel.NONE)

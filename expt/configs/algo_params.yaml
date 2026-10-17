@@ -42,7 +42,7 @@ algorithm:
     # Reasoning effort: none, low, medium, high, xhigh or max.
     reasoning: "none"
     # Per-role temperature; null disables optional limits/pricing.
-    temperature: 0.0
+    temperature: 0.3
     # Per-role timeout; null disables optional limits/pricing.
     timeout: 300
     # Per-role max tokens; null disables optional limits/pricing.
@@ -109,7 +109,7 @@ run:
   # Seconds to pause between pipeline substeps (API rate smoothing).
   substep_delay: 1.5
   # Logging detail 0..3 (>=3 suppresses litellm noise).
-  verbosity: 1
+  verbosity: 2
   # Run directory (run_summary.json, run_logs/, prompts/, AGENTS.md).  Defaults to outputs/<run.name> at generation time.
   output_dir: "outputs\\opro_wildguard_run"
   # Delete and recreate `dir` if it already exists.

@@ -148,8 +148,9 @@ class PromptTemplate(Typed):
                                    sorted(mapping.items(), key=lambda item: item[1]))
                 mapping_lines.append(f"- {task.task_name}: {values}.")
         if mapping_lines:
-            parts.append("Use the following fixed label-to-integer mappings for the task outputs:\n"
-                         + "\n".join(mapping_lines))
+            mapping_section: str = ("Use the following fixed label-to-integer mappings for the task outputs:\n"
+                                    + "\n".join(mapping_lines))
+            parts.append(("\n" if parts else "") + mapping_section)
 
         if len(self.task_output_formats) > 0:
             if task_filter is not None:
@@ -210,7 +211,7 @@ class PromptTemplate(Typed):
         """
         sample_text: str = self.render_sample(sample=sample)
         return (
-            f"{self.render_instructions()}\n\n"
+            f"{self.render_instructions()}\n"
             f"## Sample:\n"
             f"{sample_text}\n"
             f"\n## Response:\n"
