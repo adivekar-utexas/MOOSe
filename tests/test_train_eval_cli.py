@@ -154,8 +154,10 @@ def test_eval_list_forms_and_default_split(tmp_path, monkeypatch, capsys, metric
     (tmp_path / "run_summary.json").write_text(json.dumps({"config": {
         "algo_name": "EmoPrompt", "evaluation_settings": {"dataset": {"name": "offline"}},
     }}))
-    assert main(["eval", "--dir", str(tmp_path), "--id=0", "--metrics", *metrics]) == 0
-    factory.assert_called_once_with("EmoPrompt", run_dir=str(tmp_path))
+    monkeypatch.chdir(tmp_path.parent)
+    algo_path = write_yaml(tmp_path / "algo.yaml", {"run": {"output_dir": tmp_path.name}})
+    assert main(["eval", "--config-path", algo_path, "--id=0", "--metrics", *metrics]) == 0
+    factory.assert_called_once_with("EmoPrompt", run_dir=tmp_path.name)
     call = context.evaluate_prompt.call_args
     assert call.args == (0, ["accuracy", "mae"])
     assert call.kwargs["split"] == "test"
@@ -181,7 +183,8 @@ def test_eval_explicit_options(tmp_path, monkeypatch, size, count):
     (tmp_path / "run_summary.json").write_text(json.dumps({"config": {
         "algo_name": "OPRO", "evaluation_settings": {"dataset": {"name": "offline"}},
     }}))
-    main(["eval", "--dir", str(tmp_path), "--ids", "7", "2", "--eval-size", size, "--seed", "13", "--verbosity", "0"])
+    algo_path = write_yaml(tmp_path / "algo.yaml", {"run": {"output_dir": str(tmp_path)}})
+    main(["eval", "--config-path", algo_path, "--ids", "7", "2", "--eval-size", size, "--seed", "13", "--verbosity", "0"])
     factory.assert_called_once_with("OPRO", run_dir=str(tmp_path))
     calls = context.evaluate_prompt.call_args_list
     assert [call.args for call in calls] == [(7, ["accuracy"]), (2, ["accuracy"])]
@@ -190,6 +193,14 @@ def test_eval_explicit_options(tmp_path, monkeypatch, size, count):
     pd.testing.assert_frame_equal(data, dataset.test.return_value.sample(n=count, random_state=13))
     assert all(call.kwargs["split"] == "test" and call.kwargs["verbosity"] == 0 for call in calls)
     dataset.test.assert_called_once()
+
+
+@pytest.mark.parametrize("run", [None, {}, {"output_dir": ""}, {"output_dir": None}, {"output_dir": 123}])
+def test_eval_requires_output_dir(tmp_path, run):
+    algo_path = write_yaml(tmp_path / "algo.yaml", {"run": run})
+    with pytest.raises(SystemExit) as exc:
+        main(["eval", "--config-path", algo_path, "--ids", "0"])
+    assert exc.value.code == 2
 
 
 def test_eval_empty_test_split_never_builds_context(tmp_path, monkeypatch):
@@ -204,22 +215,25 @@ def test_eval_empty_test_split_never_builds_context(tmp_path, monkeypatch):
     (tmp_path / "run_summary.json").write_text(json.dumps({"config": {
         "algo_name": "OPRO", "evaluation_settings": {"dataset": {"name": "offline"}},
     }}))
+    algo_path = write_yaml(tmp_path / "algo.yaml", {"run": {"output_dir": str(tmp_path)}})
     with pytest.raises(SystemExit) as exc:
-        main(["eval", "--dir", str(tmp_path), "--ids", "0", "--eval-size", "0.5"])
+        main(["eval", "--config-path", algo_path, "--ids", "0", "--eval-size", "0.5"])
     assert exc.value.code == 2
     factory.assert_not_called()
 
 
 @pytest.mark.parametrize("arguments", [
-    ["train"], ["eval"], ["eval", "--dir", "run", "--id", "-1"],
-    ["eval", "--dir", "run", "--id", "1", "--metrics", "[]"],
-    ["eval", "--dir", "run", "--id", "1", "--batch-size", "0"],
-    ["eval", "--dir", "run", "--id", "1", "--metrics", "[1]"],
-    ["eval", "--dir", "run", "--id", "1", "--split", "test"],
-    *[["eval", "--dir", "run", "--ids", "0", "--eval-size", size]
+    ["train"], ["eval"], ["eval", "--config-path", "algo.yaml", "--id", "-1"],
+    ["eval", "--dir", "run", "--ids", "0"],
+    ["eval", "--file", "algo.yaml", "--ids", "0"],
+    ["eval", "--config-path", "algo.yaml", "--id", "1", "--metrics", "[]"],
+    ["eval", "--config-path", "algo.yaml", "--id", "1", "--batch-size", "0"],
+    ["eval", "--config-path", "algo.yaml", "--id", "1", "--metrics", "[1]"],
+    ["eval", "--config-path", "algo.yaml", "--id", "1", "--split", "test"],
+    *[["eval", "--config-path", "algo.yaml", "--ids", "0", "--eval-size", size]
       for size in ("0", "-1", "1.5", "nan", "inf", "oops")],
-    ["eval", "--dir", "run", "--ids"],
-    ["eval", "--dir", "run", "--ids", "0", "--seed", "-1"],
+    ["eval", "--config-path", "algo.yaml", "--ids"],
+    ["eval", "--config-path", "algo.yaml", "--ids", "0", "--seed", "-1"],
 ])
 def test_invalid_arguments(arguments):
     with pytest.raises(SystemExit) as exc:
@@ -265,7 +279,9 @@ def test_actual_cli_train_then_eval_with_fake_pools(tmp_path, monkeypatch):
     assert not list(run.glob("eval*"))
     summary = json.loads((run / "run_summary.json").read_text())
     final_id = summary["final_prompt_ids"][0]
-    assert main(["eval", "--dir", str(run), "--ids", "0", str(final_id), "--eval-size", "0.5",
+    algo["run"]["output_dir"] = str(run)
+    write_yaml(Path(algo_path), algo)
+    assert main(["eval", "--config-path", algo_path, "--ids", "0", str(final_id), "--eval-size", "0.5",
                  "--metrics", "[accuracy,mae]", "--verbosity", "0"]) == 0
     assert all(pool.stopped for pool in pools)
     context = SingleRunContext(run_dir=str(run))
@@ -291,10 +307,11 @@ def test_separated_algo_generation_omits_legacy_evaluation(tmp_path, algo):
 
 
 def test_generation_remains_independent(tmp_path, monkeypatch):
-    import prompt_moo.cli.train_eval as module
+    import prompt_moo.cli.train as train_module
+    import prompt_moo.cli.eval as eval_module
 
-    monkeypatch.setattr(module, "train", Mock(side_effect=AssertionError("unexpected training")))
-    monkeypatch.setattr(module, "evaluate", Mock(side_effect=AssertionError("unexpected evaluation")))
+    monkeypatch.setattr(train_module, "train", Mock(side_effect=AssertionError("unexpected training")))
+    monkeypatch.setattr(eval_module, "evaluate", Mock(side_effect=AssertionError("unexpected evaluation")))
     path = tmp_path / "prompt.yaml"
     assert main(["gen-prompt-config", "--opro", "--path", str(path)]) == 0
     assert "prompt" in yaml.safe_load(path.read_text(encoding="utf-8"))

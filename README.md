@@ -127,7 +127,8 @@ Train with the edited files, then evaluate saved prompt IDs (0 is the initial pr
 python -m pip install -e .
 $env:PROMPTMOO_API_KEY = "your-api-key"
 promptmoo train --dataset "configs\dataset.yaml" --algo "configs\algorithm.yaml" --algo.initial_prompt "configs\prompt.yaml" --output-dir "outputs\my_run"
-promptmoo eval --dir "outputs\my_run" --ids 0 1 --eval-size 0.25 --seed 42 --metrics "[accuracy,mae]"
+# Ensure run.output_dir in the algorithm YAML matches the training output directory.
+promptmoo eval --config-path "configs\algorithm.yaml" --ids 0 1 --eval-size 0.25 --seed 42 --metrics "[accuracy,mae]"
 ```
 
 Before running, edit the generated YAML: set dataset file paths or HF source,
