@@ -81,7 +81,8 @@ def test_training_never_reads_test_and_preserves_selection(tmp_path, monkeypatch
     assert len(list((run / "prompts").glob("*.json"))) == len(summary["prompts"])
 
 
-def test_standalone_reconstructs_and_prints_directions(tmp_path, capsys):
+@pytest.mark.parametrize("print_metrics", [True, False])
+def test_standalone_reconstructs_and_prints_directions(tmp_path, capsys, print_metrics):
     dataset, task, prompt = fixture_data(tmp_path)
     run = tmp_path / "run"
     observer = ObservabilityManager(output_dir=str(run), verbosity=0)
@@ -90,12 +91,14 @@ def test_standalone_reconstructs_and_prints_directions(tmp_path, capsys):
     observer.save_prompt(prompt, step=3, final=True)
     assert len(list((run / "prompts").glob("*.json"))) == 1
     pool = Pool()
-    result = SingleRunContext(run_dir=str(run)).evaluate_prompt(0, ["accuracy", "mae"], task_llm=pool)
+    result = SingleRunContext(run_dir=str(run)).evaluate_prompt(
+        0, ["accuracy", "mae"], task_llm=pool, print_metrics=print_metrics,
+    )
     assert result["split"] == "test"
     assert set(result["predictions"]["inputs"].apply(lambda d: d["text"])) == {"heldout", "heldout2"}
     assert result["metrics"]["rating"]["accuracy"]["value"] == 1
     assert result["metrics"]["rating"]["mae"]["direction"] == "minimize"
-    assert "maximize" in capsys.readouterr().out
+    assert ("maximize" in capsys.readouterr().out) is print_metrics
     assert Path(result["path"]).name == "eval_prompt_id_0.parquet"
     assert not pool.stopped
     assert "compiled_prompt" not in PromptTemplate.load_artifact(str(run / "prompts" / "prompt_id_0.json")).model_dump()

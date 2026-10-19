@@ -144,7 +144,13 @@ def test_eval_list_forms_and_default_split(tmp_path, monkeypatch, capsys, metric
     import prompt_moo.context_manager as module
 
     context = Mock()
-    context.eval_prompt_path.return_value = "run/evals/eval_prompt_id_0.parquet"
+    context.evaluate_prompt.return_value = {
+        "prompt_id": 0, "path": "run/evals/eval_prompt_id_0.parquet",
+        "metrics": {"rating": {
+            "accuracy": {"value": 1.0, "direction": "maximize"},
+            "mae": {"value": 0.0, "direction": "minimize"},
+        }},
+    }
     factory = Mock(return_value=context)
     monkeypatch.setattr(module, "SingleRunContext", Mock(of=factory))
     import pandas as pd
@@ -166,11 +172,18 @@ def test_eval_list_forms_and_default_split(tmp_path, monkeypatch, capsys, metric
     pd.testing.assert_frame_equal(call.kwargs["evaluation_data"], dataset.test.return_value.sample(n=5, random_state=42))
     context.evaluate_prompt.assert_called_once()
     dataset.test.assert_called_once()
-    assert "eval_prompt_id_0.parquet" in capsys.readouterr().out
+    assert call.kwargs["print_metrics"] is False
+    output = capsys.readouterr().out.splitlines()
+    assert [cell.strip() for cell in output[0].split("|")] == [
+        "ID", "Task", "accuracy", "Direction", "mae", "Direction", "FilePath",
+    ]
+    assert [cell.strip() for cell in output[2].split("|")] == [
+        "0", "rating", "100.0", "maximize", "0.0", "minimize", "run/evals/eval_prompt_id_0.parquet",
+    ]
 
 
 @pytest.mark.parametrize("size,count", [("0.01", 1), ("0.5", 2), ("1", 5), ("3", 3), ("3.0", 3), ("100", 5)])
-def test_eval_explicit_options(tmp_path, monkeypatch, size, count):
+def test_eval_explicit_options(tmp_path, monkeypatch, capsys, size, count):
     import prompt_moo.context_manager as module
 
     context = Mock()
@@ -184,6 +197,12 @@ def test_eval_explicit_options(tmp_path, monkeypatch, size, count):
         "algo_name": "OPRO", "evaluation_settings": {"dataset": {"name": "offline"}},
     }}))
     algo_path = write_yaml(tmp_path / "algo.yaml", {"run": {"output_dir": str(tmp_path)}})
+    context.evaluate_prompt.side_effect = [
+        {"prompt_id": prompt_id, "path": f"eval_prompt_id_{prompt_id}.parquet",
+         "metrics": {task: {"accuracy": {"value": value, "direction": "maximize"}}
+                     for task, value in (("first", 0.5), ("second", None))}}
+        for prompt_id in (7, 2)
+    ]
     main(["eval", "--config-path", algo_path, "--ids", "7", "2", "--eval-size", size, "--seed", "13", "--verbosity", "0"])
     factory.assert_called_once_with("OPRO", run_dir=str(tmp_path))
     calls = context.evaluate_prompt.call_args_list
@@ -191,8 +210,15 @@ def test_eval_explicit_options(tmp_path, monkeypatch, size, count):
     data = calls[0].kwargs["evaluation_data"]
     assert calls[1].kwargs["evaluation_data"] is data
     pd.testing.assert_frame_equal(data, dataset.test.return_value.sample(n=count, random_state=13))
-    assert all(call.kwargs["split"] == "test" and call.kwargs["verbosity"] == 0 for call in calls)
+    assert all(call.kwargs["split"] == "test" and call.kwargs["verbosity"] == 0
+               and call.kwargs["print_metrics"] is False for call in calls)
     dataset.test.assert_called_once()
+    rows = [[cell.strip() for cell in line.split("|")] for line in capsys.readouterr().out.splitlines()]
+    assert rows[0] == ["ID", "Task", "accuracy", "Direction", "FilePath"]
+    assert rows[2:] == [
+        [str(prompt_id), task, value, "maximize", f"eval_prompt_id_{prompt_id}.parquet"]
+        for prompt_id in (7, 2) for task, value in (("first", "50.0"), ("second", "N/A"))
+    ]
 
 
 @pytest.mark.parametrize("run", [None, {}, {"output_dir": ""}, {"output_dir": None}, {"output_dir": 123}])

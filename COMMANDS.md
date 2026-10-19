@@ -254,7 +254,13 @@ directory, including any `train --output-dir` override.
 
 All prompt IDs are evaluated sequentially on the **same** sampled test data.
 The run summary must contain a reconstructable dataset (`evaluation_settings.dataset`).
-For each ID the command prints the path of the saved evaluation artifact.
+The command prints one aligned table with a row per prompt ID and task:
+`ID | Task | <metric> | Direction | ... | FilePath`. Each requested metric adds
+its value and maximize/minimize direction columns, in the requested order.
+Values retain metric-specific formatting (for example, accuracy as a percentage);
+metrics without valid predictions display `N/A`. `FilePath` identifies the saved
+Parquet evaluation artifact for that prompt ID. The table is also printed with
+`--verbosity 0`; verbosity still controls prediction logging.
 
 ### Examples
 

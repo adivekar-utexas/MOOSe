@@ -237,10 +237,11 @@ class SingleRunContext(Typed, Registry):
 
     def evaluate_prompt(self, prompt_id, metrics=("accuracy",), *, split="test",
                         dataset=None, task_llm=None, model_config=None, batch_size=None,
-                        verbosity=1, evaluation_data=None):
+                        verbosity=1, evaluation_data=None, print_metrics=True):
         """Evaluate one saved ID; reconstruct dataset/model or accept explicit overrides.
 
         evaluation_data optionally supplies an already sampled frame shared across IDs.
+        print_metrics=False suppresses score lines without changing prediction verbosity.
 
         Returns predictions, metric values/directions and the parquet path. Pools built
         here are stopped here; caller-owned pools are never stopped. Missing/invalid
@@ -316,7 +317,7 @@ class SingleRunContext(Typed, Registry):
                 scores[task.task_name][name] = {"value": value, "direction": cls.optimization_direction,
                                                "valid_pairs": len(pairs)}
                 frame[f"{task.task_name}_{name}"] = value
-                if verbosity:
+                if verbosity and print_metrics:
                     display = cls(value=value).display_score if value is not None else "N/A"
                     print(f"{task.task_name}: {name}={display} ({cls.optimization_direction})")
         path = os.path.join(run_dir, "evals", f"eval_prompt_id_{prompt_id}.parquet")

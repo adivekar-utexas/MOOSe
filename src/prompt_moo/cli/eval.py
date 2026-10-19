@@ -82,6 +82,31 @@ def _metrics(values):
     return list(dict.fromkeys(name.strip() for name in names))
 
 
+def _print_evaluation_table(results, metrics):
+    from prompt_moo.metrics import Metric
+
+    headers = ["ID", "Task"]
+    for name in metrics:
+        headers.extend([name, "Direction"])
+    headers.append("FilePath")
+    rows = []
+    for result in results:
+        for task, scores in result["metrics"].items():
+            row = [str(result["prompt_id"]), task]
+            for name in metrics:
+                score = scores[name]
+                value = score["value"]
+                display = Metric.get_subclass(name)(value=value).display_score if value is not None else "N/A"
+                row.extend([display, score["direction"]])
+            row.append(str(result["path"]))
+            rows.append(row)
+    widths = [max(len(row[i]) for row in [headers, *rows]) for i in range(len(headers))]
+    print(" | ".join(text.ljust(width) for text, width in zip(headers, widths)))
+    print("-+-".join("-" * width for width in widths))
+    for row in rows:
+        print(" | ".join(text.ljust(width) for text, width in zip(row, widths)))
+
+
 def evaluate(args):
     from prompt_moo.context_manager import SingleRunContext
 
@@ -111,10 +136,14 @@ def evaluate(args):
     count = len(data) if size is None else (max(1, int(len(data) * size)) if size <= 1 else int(size))
     data = data.sample(n=min(count, len(data)), random_state=args.seed)
     context = SingleRunContext.of(algo_name, run_dir=run_dir)
+    results = []
     for prompt_id in args.prompt_ids:
-        context.evaluate_prompt(prompt_id, metrics, split="test", dataset=dataset,
-                                evaluation_data=data, verbosity=args.verbosity)
-        print(context.eval_prompt_path(prompt_id))
+        result = context.evaluate_prompt(
+            prompt_id, metrics, split="test", dataset=dataset,
+            evaluation_data=data, verbosity=args.verbosity, print_metrics=False,
+        )
+        results.append({key: result[key] for key in ("prompt_id", "metrics", "path")})
+    _print_evaluation_table(results, metrics)
     return 0
 
 
