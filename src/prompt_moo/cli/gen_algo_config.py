@@ -6,9 +6,9 @@ from ._generation import AlgorithmConfigArgs
 
 
 class AlgoConfigArgs(AlgorithmConfigArgs):
-    command = "gen-algo-config"
+    command = "gen-algo-cfg"
     model_config = SettingsConfigDict(
-        cli_prog_name="promptmoo gen-algo-config", env_prefix="PROMPTMOO_GEN_ALGO_",
+        cli_prog_name="promptmoo gen-algo-cfg", env_prefix="PROMPTMOO_GEN_ALGO_",
         cli_shortcuts={"text_g": "text-g", "dataset_path": "dataset-path",
                        "initial_prompt_path": "initial-prompt-path"},
     )

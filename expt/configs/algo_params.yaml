@@ -14,7 +14,7 @@ algorithm:
   # Algorithm to run (registry name: opro | gpo | textgrad | pe2 | evo_prompt | emoprompt | cople | gepa).
   name: opro
   # Number of optimization steps after the step-0 baseline evaluation.
-  steps: 8
+  steps: 3
   # Training samples drawn per step for loss/fitness computation.
   batch_size: 32
   # Samples per loss computation; null = batch_size. TextGrad forces 1 (per-instance SGD).
@@ -26,7 +26,7 @@ algorithm:
   # Exemplar samples shown in the optimizer meta-prompt.
   num_task_demonstrations: 3
   # Candidate instructions generated per step.
-  num_candidates: 8
+  num_candidates: 3
   # Top-k (prompt, score) entries kept in the optimizer's trajectory.
   k: 20
   # Trajectory presentation order: worst_to_best puts the best entry closest to the query.
@@ -96,7 +96,7 @@ algorithm:
   # Task losses section in the SAME dataset YAML; keep these references identical.
   task_losses: "dataset.yaml"
   # Initial prompt YAML file; relative to this algorithm YAML.
-  initial_prompt: "initial_prompts.yaml"
+  initial_prompt: "prompts.yaml"
 
 # ---- run: loop and evaluation control ----
 

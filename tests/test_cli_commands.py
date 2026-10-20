@@ -62,7 +62,7 @@ def test_eval_typed_space_lists(option, metrics):
     assert args.eval_size == 3 and args.seed == 0
 
 
-@pytest.mark.parametrize("command,schema", [("gen-algo-config", AlgoConfigArgs), ("gen-prompt-config", PromptConfigArgs)])
+@pytest.mark.parametrize("command,schema", [("gen-algo-cfg", AlgoConfigArgs)])
 @pytest.mark.parametrize("flags", [[], ["--opro", "--gpo"], ["--textgrad", "--text-g"]])
 def test_generation_requires_exactly_one_selector(command, schema, flags):
     with pytest.raises(ValueError):
@@ -94,8 +94,25 @@ def test_command_env_prefixes_match_dataset_policy(monkeypatch):
     assert args.seed == 42
     args = EvalConfigArgs.parse_cli_args(["--config-path", "a", "--id", "0", "--seed", "7"])
     assert args.seed == 7
-    # Required flags remain required even when an environment value exists.
-    monkeypatch.setenv("PROMPTMOO_TRAIN_DATASET", "data.yaml")
+    args = TrainConfigArgs.parse_cli_args(["--algo", "algo.yaml"])
+    assert args.dataset is None
+
+
+@pytest.mark.parametrize("command", ["gen-dataset-config", "gen-prompt-config", "gen-algo-config"])
+def test_old_generation_commands_are_removed(command):
     with pytest.raises(SystemExit) as exc:
-        main(["train", "--algo", "algo.yaml"])
+        main([command, "--help"])
     assert exc.value.code == 2
+
+
+def test_prompt_generation_requires_no_algorithm():
+    args = PromptConfigArgs.parse_cli_args(["--path", "prompts.yaml"])
+    assert args.path == "prompts.yaml"
+    with pytest.raises(SystemExit):
+        PromptConfigArgs.parse_cli_args(["--opro", "--path", "prompts.yaml"])
+
+
+@pytest.mark.parametrize("values", [["0", "2"], ["0,2"], ["[0, 2]"]])
+def test_train_prompt_id_override(values):
+    args = TrainConfigArgs.parse_cli_args(["--algo", "a.yaml", "--cfg-prompt-ids", *values])
+    assert args.cfg_prompt_ids == [0, 2]

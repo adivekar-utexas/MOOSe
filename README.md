@@ -68,10 +68,10 @@ opening the algorithm YAML is deferred. Dataset names do not select presets:
 fill in explicit columns, tasks, output specifications, mappings, and losses.
 
 ```powershell
-promptmoo gen-dataset-config --hf --path=configs/dataset.yaml
+promptmoo gen-dataset-cfg --hf --path=configs/dataset.yaml
 # Use --file instead for a local CSV/Parquet dataset.
-promptmoo gen-prompt-config --textgrad --path=configs/prompt.yaml
-promptmoo gen-algo-config --textgrad --path=configs/algorithm.yaml --dataset-path=dataset.yaml --initial-prompt-path=prompt.yaml
+promptmoo gen-prompt-cfg --path=configs/prompt.yaml
+promptmoo gen-algo-cfg --textgrad --path=configs/algorithm.yaml --dataset-path=dataset.yaml --initial-prompt-path=prompt.yaml
 ```
 
 The console command is installed by installing the project (`pip install -e .`).
@@ -126,7 +126,9 @@ Train with the edited files, then evaluate saved prompt IDs (0 is the initial pr
 ```powershell
 python -m pip install -e .
 $env:PROMPTMOO_API_KEY = "your-api-key"
-promptmoo train --dataset "configs\dataset.yaml" --algo "configs\algorithm.yaml" --algo.initial_prompt "configs\prompt.yaml" --output-dir "outputs\my_run"
+promptmoo train --algo "configs\algorithm.yaml" --output-dir "outputs\my_run"
+# Optional: select a different instruction ID from the same prompt file.
+# promptmoo train --algo "configs\algorithm.yaml" --cfg-prompt-ids 1 --output-dir "outputs\alternate"
 # Ensure run.output_dir in the algorithm YAML matches the training output directory.
 promptmoo eval --config-path "configs\algorithm.yaml" --ids 0 1 --eval-size 0.25 --seed 42 --metrics "[accuracy,mae]"
 ```
@@ -256,16 +258,22 @@ path = generator.generate(filepath="configs/tg.yaml")
   carries `task_name`, `task_description`, `gt_col`, and `output_spec`, with
   optional `mappings` and `loss`. Empty tasks are invalid; `task_name` is
   auto-filled from the key when omitted.
-  `algorithm.prompt.initial_instructions` is a list of `{task_name: instruction}`
-  maps, generated with placeholder values the user fills in — keep a single map
-  for OPRO/TG/GPO and use one map per seed for EmoPrompt (a single EmoPrompt map
-  seeds the whole `seed_population_size`). Validation fails with the
-  exact missing/unexpected tasks (and seed index for lists).
-- The generated YAML no longer carries `algorithm.initial_prompt`: the starting
-  prompt derives from the task metadata plus `initial_instructions`. (A prompt
-  JSON object/path or seed list is still accepted programmatically via
-  `instantiate()` for advanced use.) Prompt task/input contracts must match the
-  selected dataset.
+  The reusable prompt file's `prompt.initial_instruction` maps numeric IDs to
+  `{task_name: instruction}` maps. All IDs share prefix, skeleton, mappings,
+  formats, and other rendering fields. Use a separate file for different shared
+  fields. `algorithm.cfg_prompt_ids` selects instructions from the referenced file;
+  `--cfg-prompt-ids` overrides that selection. OPRO/GPO/TextGrad require one ID
+  (default: first entry). EmoPrompt defaults to the first available entries up to
+  `seed_population_size`, and requires exactly that many selected prompts; no
+  automatic repetition occurs. Unknown/duplicate IDs and task mismatches fail
+  before model pools are created.
+- The algorithm YAML's `algorithm.initial_prompt` and `algorithm.dataset` are
+  file references relative to that algorithm YAML. `promptmoo train --algo
+  configs/algorithm.yaml --output-dir outputs/run` is sufficient. Prompt JSON
+  artifacts remain supported. Prompt task/input contracts must match the dataset.
+  Generation commands are now `gen-dataset-cfg`, `gen-prompt-cfg`, and
+  `gen-algo-cfg`; old command names are removed. Prompt generation takes no
+  algorithm flag. See [COMMANDS.md](COMMANDS.md) for the schema and selection rules.
 - `PromptTemplate.save_artifact(directory)` remains a portable content-addressed
   export API outside training. Training uses numeric run-local IDs instead;
   `load_artifact(path)` supports both formats without a training job. Artifacts include tasks, prefix, evaluation directive, skeleton, instructions, required input keys,

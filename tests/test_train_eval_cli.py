@@ -55,7 +55,7 @@ def test_public_load_training_config(training_files, monkeypatch, tmp_path, expl
     assert config["task_losses"] == dataset["task_losses"]
     assert config["dataset"]["path"]["train"] == str(tmp_path / "data" / "train.csv")
     assert "initial_prompt" not in config["algorithm"]
-    assert config["algorithm"]["prompt"] == yaml.safe_load(Path(prompt_path).read_text())["prompt"]
+    assert config["algorithm"]["prompt"]["initial_instruction"] == yaml.safe_load(Path(prompt_path).read_text())["prompt"]["initial_instruction"]
     assert config["run"]["output_dir"] == str(tmp_path / "run")
     assert config["run"]["start_step"] == 2
     assert config["run"]["verbosity"] == 0
@@ -327,7 +327,7 @@ def test_separated_algo_generation_omits_legacy_evaluation(tmp_path, algo):
     assert not obsolete.intersection(config["algorithm"])
     assert not obsolete.intersection(config["run"])
     path = tmp_path / "algo.yaml"
-    assert main(["gen-algo-config", "--" + algo, "--path", str(path)]) == 0
+    assert main(["gen-algo-cfg", "--" + algo, "--path", str(path)]) == 0
     text = path.read_text(encoding="utf-8")
     assert all(key not in text for key in obsolete)
 
@@ -339,5 +339,63 @@ def test_generation_remains_independent(tmp_path, monkeypatch):
     monkeypatch.setattr(train_module, "train", Mock(side_effect=AssertionError("unexpected training")))
     monkeypatch.setattr(eval_module, "evaluate", Mock(side_effect=AssertionError("unexpected evaluation")))
     path = tmp_path / "prompt.yaml"
-    assert main(["gen-prompt-config", "--opro", "--path", str(path)]) == 0
+    assert main(["gen-prompt-cfg", "--path", str(path)]) == 0
     assert "prompt" in yaml.safe_load(path.read_text(encoding="utf-8"))
+
+@pytest.mark.parametrize("selected", [None, [7]])
+def test_minimal_train_resolves_references_and_ids(training_files, monkeypatch, tmp_path, selected):
+    generator, _, _, prompt_path, algo, algo_path = training_files
+    algo["algorithm"]["dataset"] = "../data/dataset.yaml"
+    algo["algorithm"]["task_losses"] = "../data/dataset.yaml"
+    algo["algorithm"]["initial_prompt"] = "../prompt.yaml"
+    algo["algorithm"]["cfg_prompt_ids"] = [0]
+    write_yaml(Path(algo_path), algo)
+    prompt = yaml.safe_load(Path(prompt_path).read_text())
+    prompt["prompt"]["initial_instruction"] = {
+        0: {"target": "First instruction"}, 7: {"target": "Selected instruction"},
+    }
+    write_yaml(Path(prompt_path), prompt)
+    algorithm, build, _, _ = install_training_mocks(monkeypatch, generator)
+    args = ["train", "--algo", algo_path, "--output-dir", str(tmp_path / "run")]
+    if selected is not None:
+        args.extend(["--cfg-prompt-ids", "7"])
+    assert main(args) == 0
+    _, context = build.call_args.args
+    assert context.initial_prompt.instruction == {"target": "Selected instruction" if selected else "First instruction"}
+    algorithm.train.assert_called_once()
+
+
+def test_minimal_train_defaults_to_first_instruction(training_files, monkeypatch):
+    generator, _, _, prompt_path, algo, algo_path = training_files
+    algo["algorithm"].update(dataset="../data/dataset.yaml", task_losses="../data/dataset.yaml",
+                             initial_prompt="../prompt.yaml")
+    algo["algorithm"].pop("cfg_prompt_ids", None)
+    write_yaml(Path(algo_path), algo)
+    prompt = yaml.safe_load(Path(prompt_path).read_text())
+    prompt["prompt"]["initial_instruction"] = {8: {"target": "First"}, 0: {"target": "Second"}}
+    Path(prompt_path).write_text(yaml.safe_dump(prompt, sort_keys=False))
+    _, build, _, _ = install_training_mocks(monkeypatch, generator)
+    assert main(["train", "--algo", algo_path]) == 0
+    assert build.call_args.args[1].initial_prompt.instruction == {"target": "First"}
+
+@pytest.mark.parametrize("ids", [["true"], ["1.5"], ["[]"], ["0", "0"]])
+def test_invalid_cli_prompt_ids_fail_before_pools(training_files, monkeypatch, ids):
+    generator, _, dataset_path, prompt_path, _, algo_path = training_files
+    _, _, _, factory = install_training_mocks(monkeypatch, generator)
+    with pytest.raises(SystemExit) as exc:
+        main(["train", "--dataset", dataset_path, "--algo", algo_path,
+              "--initial-prompt", prompt_path, "--cfg-prompt-ids", *ids])
+    assert exc.value.code == 2
+    factory.assert_not_called()
+
+
+def test_stored_task_losses_reference(training_files):
+    from prompt_moo.cli.train import load_training_config
+
+    _, _, dataset_path, _, algo, algo_path = training_files
+    algo["algorithm"].update(dataset="../data/dataset.yaml", task_losses="losses.yaml",
+                             initial_prompt="../prompt.yaml")
+    write_yaml(Path(algo_path).parent / "losses.yaml", {"task_losses": {"target": "f1"}})
+    write_yaml(Path(algo_path), algo)
+    _, config, _ = load_training_config(algorithm_path=algo_path)
+    assert config["task_losses"] == {"target": "f1"}

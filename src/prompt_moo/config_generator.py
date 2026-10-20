@@ -49,6 +49,8 @@ __all__ = [
     "RunContext",
     "get_config_generator",
     "register_config_generator",
+    "prompt_config",
+    "generate_prompt_config",
 ]
 
 
@@ -92,6 +94,7 @@ VALID_TYPES = (
     "bool",
     "str",
     "list[str]",
+    "list[int]",
     "list[dict]",
     "dict",
     "path",
@@ -761,11 +764,50 @@ def _flatten(config: dict, prefix: str = "") -> Dict[str, Any]:
     flat: Dict[str, Any] = {}
     for key, value in config.items():
         path = f"{prefix}.{key}" if prefix else key
-        if isinstance(value, dict):
+        if isinstance(value, dict) and str(key) != "initial_instruction":
             flat.update(_flatten(value, path))
         else:
             flat[path] = value
     return flat
+
+
+def _select_instruction_maps(algorithm, task_names, algo_name):
+    """Validate the library and persist selection without replacing its source."""
+    prompt = algorithm.get("prompt", {})
+    if "initial_instruction" in prompt and "initial_instructions" in prompt:
+        raise ValueError("Specify only one of initial_instruction and legacy initial_instructions")
+    if "initial_instruction" not in prompt:
+        if algorithm.get("cfg_prompt_ids") is not None:
+            raise ValueError("algorithm.cfg_prompt_ids requires prompt.initial_instruction")
+        return prompt.get("initial_instructions")
+    library = prompt["initial_instruction"]
+    label = "algorithm.prompt.initial_instruction"
+    if not isinstance(library, dict) or not library:
+        raise ValueError(f"{label}: expected a nonempty mapping of nonnegative integer IDs to task instruction dictionaries")
+    for instruction_id, instructions in library.items():
+        if isinstance(instruction_id, bool) or not isinstance(instruction_id, int) or instruction_id < 0:
+            raise ValueError(f"{label}: IDs must be nonnegative integers; got {instruction_id!r}")
+        if not isinstance(instructions, dict):
+            raise ValueError(f"{label}[{instruction_id}]: expected a task instruction dictionary")
+        _validate_instruction_maps(instructions, task_names, f"{label}[{instruction_id}]")
+    count = algorithm.get("seed_population_size", 1) if algo_name == "emoprompt" else 1
+    if isinstance(count, bool) or not isinstance(count, int) or count <= 0:
+        raise ValueError("algorithm.seed_population_size must be a positive integer")
+    selected = algorithm.get("cfg_prompt_ids")
+    if selected is None:
+        selected = list(library)[:min(len(library), count)]
+    if not isinstance(selected, list) or any(isinstance(i, bool) or not isinstance(i, int) or i < 0 for i in selected):
+        raise ValueError("algorithm.cfg_prompt_ids must be a list of nonnegative integers")
+    if len(set(selected)) != len(selected):
+        raise ValueError("algorithm.cfg_prompt_ids must contain distinct IDs; seeds are not repeated")
+    unknown = [i for i in selected if i not in library]
+    if unknown:
+        raise ValueError(f"algorithm.cfg_prompt_ids: unknown instruction ID(s): {unknown}; available IDs: {list(library)}")
+    if len(selected) != count:
+        requirement = f"seed_population_size={count}" if algo_name == "emoprompt" else f"{algo_name} requires exactly one selected ID"
+        raise ValueError(f"algorithm.cfg_prompt_ids: selected {len(selected)} ID(s), expected exactly {count} ({requirement}); available IDs: {list(library)}; seeds are not repeated")
+    algorithm["cfg_prompt_ids"] = list(selected)
+    return [copy.deepcopy(library[i]) for i in selected]
 
 
 def _validate_instruction_maps(
@@ -1072,7 +1114,7 @@ class AlgorithmConfigGenerator(Typed, Registry):
                 return text
             if param.type == "list[str]":
                 return [piece.strip() for piece in text.split(",") if piece.strip()]
-            if param.type in ("dict", "list[dict]"):
+            if param.type in ("dict", "list[dict]", "list[int]"):
                 try:
                     parsed = json.loads(raw)
                 except json.JSONDecodeError:
@@ -1081,7 +1123,7 @@ class AlgorithmConfigGenerator(Typed, Registry):
                     ) from None
                 if param.type == "list[dict]" and isinstance(parsed, dict):
                     return [parsed]
-                return parsed
+                return cls._validate_native(param, parsed)
             if param.type == "str":
                 return raw
         # Native (non-string) values from YAML / programmatic overrides.
@@ -1141,6 +1183,10 @@ class AlgorithmConfigGenerator(Typed, Registry):
                     f"Invalid value for {param.key!r}: {value!r}; "
                     f"expected {param.type}."
                 )
+            return value
+        if param.type == "list[int]":
+            if not isinstance(value, list) or any(isinstance(v, bool) or not isinstance(v, int) for v in value):
+                raise ValueError(f"Invalid value for {param.key!r}: {value!r}; expected list[int].")
             return value
         if param.type == "list[dict]":
             if isinstance(value, dict):
@@ -1339,15 +1385,8 @@ class AlgorithmConfigGenerator(Typed, Registry):
 
     @classmethod
     def prompt_config(cls):
-        """Prompt-only fields from the registered generator schema."""
-        prompt = {}
-        prefix = "algorithm.prompt."
-        for param in cls.runtime_params():
-            if param.key.startswith(prefix):
-                _deep_set(prompt, param.key[len(prefix):], copy.deepcopy(param.default))
-        prompt["input_col_labels"] = {"input": "Input"}
-        prompt["initial_instructions"] = [{"target": "<Enter your instruction here for target>"}]
-        return {"prompt": prompt}
+        """Compatibility adapter for the algorithm-independent prompt template."""
+        return prompt_config()
 
     @classmethod
     def algo_config(cls, *, dataset_path="my_dataset.yaml", initial_prompt_path="my_initial_prompts.yaml"):
@@ -1386,6 +1425,8 @@ class AlgorithmConfigGenerator(Typed, Registry):
             raise ValueError(f"Unknown generation section: {section}")
         if section == "dataset":
             return generate_dataset_config(filepath=filepath, mode=mode, overwrite=overwrite, echo=echo)
+        if section == "prompt":
+            return generate_prompt_config(filepath, overwrite=overwrite, echo=echo)
         config = factories[section]()
         schema = {p.key: p for p in self.runtime_params()}
         comments = {
@@ -1459,7 +1500,9 @@ class AlgorithmConfigGenerator(Typed, Registry):
             ("algorithm.prompt.evaluation_directive", "str", "Return the requested task outputs as JSON.", "Prompt evaluation directive."),
             ("algorithm.prompt.task_output_formats", "dict", {}, "Per-task output format overrides; stored with the prompt, not the data source."),
             ("algorithm.prompt.input_col_labels", "dict", {}, "Input column display labels; stored in exported prompts."),
-            ("algorithm.prompt.initial_instructions", "list[dict]", [], "Initial instruction(s) for the algorithm, keyed by task name. NOTE: keep a single map for OPRO/TG/GPO; multiple maps are valid for EmoPrompt (one seed per map). Fill in the placeholder values."),
+            ("algorithm.prompt.initial_instruction", "dict", None, "Instruction library: nonnegative numeric IDs mapped to task instruction dictionaries."),
+            ("algorithm.prompt.initial_instructions", "list[dict]", None, "Legacy internal instruction maps; do not combine with initial_instruction."),
+            ("algorithm.cfg_prompt_ids", "list[int]", None, "Instruction IDs selected from the prompt library; null selects the first ID(s) in file order."),
         ]:
             choices = {"dataset.mode": ["file", "huggingface"], "dataset.format": ["parquet", "csv"]}.get(key)
             result.append(ConfigParam(key, typ, default, comment, choices=choices))
@@ -1512,6 +1555,8 @@ class AlgorithmConfigGenerator(Typed, Registry):
         config["dataset"].update(generic["dataset"], **setup)
         config["dataset"]["name"] = name
         config["algorithm"]["prompt"] = cls.prompt_config()["prompt"]
+        library = config["algorithm"]["prompt"].pop("initial_instruction")
+        config["algorithm"]["prompt"]["initial_instructions"] = list(library.values())
         config["task_losses"] = generic["task_losses"]
         return config
 
@@ -1533,6 +1578,8 @@ class AlgorithmConfigGenerator(Typed, Registry):
         existing = _flatten(config)
         defaults = cls.runtime_config(dataset_name=config.get("dataset", {}).get("name"))
         for key, param in schema.items():
+            if key in ("algorithm.prompt.initial_instruction", "algorithm.prompt.initial_instructions"):
+                continue
             current, node = config, defaults
             for part in key.split("."):
                 current = current.get(part, _MISSING) if isinstance(current, dict) else _MISSING
@@ -1553,7 +1600,9 @@ class AlgorithmConfigGenerator(Typed, Registry):
         if algorithm.get("name") not in (cls.algo_name, *cls.aliases):
             raise ValueError("algorithm.name does not match generator")
         dataset_cfg = DatasetConfig(**config.get("dataset", {}))
-        instructions = algorithm.get("prompt", {}).get("initial_instructions")
+        instructions = _select_instruction_maps(
+            algorithm, [e["task_name"] for e in dataset_cfg.task_entries()], cls.algo_name
+        )
         if instructions is not None:
             _validate_instruction_maps(
                 instructions,
@@ -1600,8 +1649,8 @@ class AlgorithmConfigGenerator(Typed, Registry):
         tasks = dataset.tasks
         builder = AlgorithmBuilder(dataset=dataset)
         prompt_settings = algorithm.get("prompt", {})
-        instruction_maps = prompt_settings.get("initial_instructions")
         task_names = [t.task_name for t in tasks]
+        instruction_maps = _select_instruction_maps(algorithm, task_names, self.algo_name)
         if instruction_maps is not None:
             _validate_instruction_maps(
                 instruction_maps,
@@ -1609,7 +1658,7 @@ class AlgorithmConfigGenerator(Typed, Registry):
                 "algorithm.prompt.initial_instructions",
                 allow_multiple=self.algo_name == "emoprompt",
             )
-        prompt_overrides = {k: v for k, v in prompt_settings.items() if k != "initial_instructions" and v is not None}
+        prompt_overrides = {k: v for k, v in prompt_settings.items() if k not in ("initial_instruction", "initial_instructions") and v is not None}
         def resolve(value):
             if isinstance(value, str):
                 return PromptTemplate.load_artifact(os.path.join(root, value))
@@ -1625,8 +1674,8 @@ class AlgorithmConfigGenerator(Typed, Registry):
         if isinstance(initial, list):
             seeds = [resolve(v) for v in initial]
         elif self.algo_name == "emoprompt" and isinstance(instruction_maps, list):
-            if len(instruction_maps) == 1:
-                # A single map seeds the whole population.
+            if len(instruction_maps) == 1 and "initial_instruction" not in prompt_settings:
+                # Legacy direct callers may seed the whole population with one map.
                 instruction_maps = instruction_maps * algorithm["seed_population_size"]
             seeds = [resolve(v) for v in instruction_maps]
         else:
@@ -1900,7 +1949,7 @@ class _CommentingYamlEmitter:
     def render(self) -> str:
         gen = self.generator
         title = (f"PromptMOO single-run configuration — {gen.algo_name}"
-                 if gen is not None else "PromptMOO dataset configuration")
+                 if gen is not None else f"PromptMOO {'prompt' if 'prompt' in self.config else 'dataset'} configuration")
         lines: List[str] = [
             f"# {_BANNER}",
             f"# {title}",
@@ -1986,8 +2035,18 @@ class _CommentingYamlEmitter:
         pad = "  " * indent
         children = groups.get((section, param.key))
         value = parent.get(key, _MISSING)
+        if key in ("initial_instruction", "initial_instructions") and value is _MISSING:
+            self._comment_block(lines, param.comment, indent)
+            return
 
         self._comment_block(lines, param.comment, indent)
+
+        if param.key.endswith(".initial_instruction") and isinstance(value, dict):
+            lines.append(f"{pad}{key}:")
+            for instruction_id, instruction_map in value.items():
+                self._comment_block(lines, f"Instruction ID {instruction_id}: one entry per task.", indent + 1)
+                lines.append(f"{pad}  {instruction_id}: {self._line_value(instruction_map)}")
+            return
 
         if children is not None:
             container = value if isinstance(value, dict) else {}
@@ -2099,6 +2158,41 @@ class _CommentingYamlEmitter:
             items = [self._line_value(item) for item in value]
             return "[" + ", ".join(items) + "]"
         return _quote_string(str(value))
+
+
+def prompt_config():
+    """Build common prompt metadata and a numeric-ID instruction library."""
+    return {"prompt": {
+        "prefix": "", "skeleton": "", "task_output_mappings": {},
+        "evaluation_directive": "Return the requested task outputs as JSON.",
+        "task_output_formats": {}, "input_col_labels": {"input": "Input"},
+        "initial_instruction": {0: {"target": "<Enter your instruction here for target>"}},
+    }}
+
+
+def generate_prompt_config(filepath, overwrite=False, echo=True):
+    """Write an algorithm-independent prompt template, refusing overwrite by default."""
+    config = prompt_config()
+    comments = {
+        "prefix": "Prompt prefix, rendered once and preserved in artifacts.",
+        "skeleton": "Frozen prompt skeleton; independent of data-source metadata.",
+        "task_output_mappings": "Prompt output label mappings.",
+        "evaluation_directive": "Prompt evaluation directive.",
+        "task_output_formats": "Per-task output format overrides; stored with the prompt, not the data source.",
+        "input_col_labels": "Input column display labels; stored in exported prompts.",
+        "initial_instruction": "Instruction library: nonnegative numeric IDs mapped to task instruction dictionaries.",
+    }
+    params = [ConfigParam("prompt", "dict", {}, "Shared prompt configuration.")]
+    for key, value in config["prompt"].items():
+        params.append(ConfigParam(f"prompt.{key}", "any", value, comments[key]))
+    target = os.path.abspath(os.path.expanduser(os.fspath(filepath)))
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    rendered = _CommentingYamlEmitter(None, config, params=params).render()
+    with open(target, "w" if overwrite else "x", encoding="utf-8") as stream:
+        stream.write(rendered)
+    if echo:
+        print(f"Config written to: {target}")
+    return target
 
 
 def dataset_config(mode="file"):

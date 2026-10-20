@@ -30,9 +30,9 @@ package is installed. Windows PowerShell is assumed (no `&&` chaining).
 
 | Command | Purpose |
 |---|---|
-| `gen-dataset-config` | Generate a dataset + task-losses YAML template (`--hf` or `--file`) |
-| `gen-prompt-config` | Generate an initial-prompt YAML template for a given algorithm |
-| `gen-algo-config` | Generate an algorithm + run YAML template for a given algorithm |
+| `gen-dataset-cfg` | Generate a dataset + task-losses YAML template (`--hf` or `--file`) |
+| `gen-prompt-cfg` | Generate an algorithm-independent prompt library |
+| `gen-algo-cfg` | Generate an algorithm + run YAML template for a given algorithm |
 | `train` | Optimize prompts using a dataset YAML and an algorithm YAML |
 | `eval` | Evaluate saved prompts from a previous run |
 
@@ -53,18 +53,18 @@ replace command flags. Runtime model/API-key environment handling is unchanged.
 
 ```
 usage: promptmoo [-h]
-                 {train,eval,gen-dataset-config,gen-prompt-config,gen-algo-config}
+                 {train,eval,gen-dataset-cfg,gen-prompt-cfg,gen-algo-cfg}
                  ...
 
 Generate configs, train prompts, or evaluate saved prompts.
 
 positional arguments:
-  {train,eval,gen-dataset-config,gen-prompt-config,gen-algo-config}
+  {train,eval,gen-dataset-cfg,gen-prompt-cfg,gen-algo-cfg}
     train               Optimize prompts using dataset and algorithm YAML files.
     eval                Evaluate saved prompts sequentially on the same sampled test data.
-    gen-dataset-config  Generate dataset parameters and task losses using Morphic.
-    gen-prompt-config   Generate an initial-prompt YAML template.
-    gen-algo-config     Generate an algorithm and run YAML template.
+    gen-dataset-cfg  Generate dataset parameters and task losses using Morphic.
+    gen-prompt-cfg   Generate an initial-prompt YAML template.
+    gen-algo-cfg     Generate an algorithm and run YAML template.
 
 options:
   -h, --help            show this help message and exit
@@ -72,10 +72,10 @@ options:
 
 ---
 
-## `gen-dataset-config`
+## `gen-dataset-cfg`
 
 ```
-usage: promptmoo gen-dataset-config [-h] [--hf | --no-hf] [--file | --no-file]
+usage: promptmoo gen-dataset-cfg [-h] [--hf | --no-hf] [--file | --no-file]
                                     --path str [--overwrite | --no-overwrite]
 ```
 
@@ -92,13 +92,13 @@ Exactly one of `--hf` / `--file` must be given.
 
 ```powershell
 # Hugging Face dataset template
-python -m prompt_moo gen-dataset-config --hf --path=expt/configs/my_dataset.yaml
+python -m prompt_moo gen-dataset-cfg --hf --path=expt/configs/my_dataset.yaml
 
 # Local CSV/Parquet dataset template
-python -m prompt_moo gen-dataset-config --file --path=expt/configs/my_local_dataset.yaml
+python -m prompt_moo gen-dataset-cfg --file --path=expt/configs/my_local_dataset.yaml
 
 # Regenerate an existing template
-python -m prompt_moo gen-dataset-config --hf --path=expt/configs/my_dataset.yaml --overwrite
+python -m prompt_moo gen-dataset-cfg --hf --path=expt/configs/my_dataset.yaml --overwrite
 ```
 
 The output YAML contains a `dataset:` section (mode, input columns, setup,
@@ -107,46 +107,59 @@ task metadata, split sizes) and a `task_losses:` section. Edit `hf_id`,
 
 ---
 
-## `gen-prompt-config`
+## `gen-prompt-cfg`
 
 ```
-usage: promptmoo gen-prompt-config [-h]
-                                   (--emo_prompt | --emoprompt | --gpo | --opro | --text-g | --textgrad)
-                                   --path PATH [--overwrite]
+usage: promptmoo gen-prompt-cfg [-h] --path PATH [--overwrite]
 ```
 
 | Option | Meaning |
 |---|---|
-| `--opro` | OPRO prompt template |
-| `--gpo` | GPO prompt template |
-| `--textgrad`, `--text-g` | TextGrad prompt template (aliases) |
-| `--emoprompt`, `--emo_prompt` | EMO prompt template (aliases) |
 | `--path PATH` | **Required.** Destination YAML file |
 | `--overwrite` | Replace an existing file |
 
-Exactly one algorithm selector must be true (validated by the typed schema).
-Morphic help displays independent boolean flags, including `--no-*` forms,
-rather than an argparse mutually exclusive group. Both generation commands
-also accept `--no-overwrite`; TextGrad's `--text_g` is an additional spelling.
+Prompt generation is algorithm-independent and accepts no algorithm selector.
+The old `gen-*-config` command names have been removed; use `gen-*-cfg`.
 
 ### Examples
 
 ```powershell
-python -m prompt_moo gen-prompt-config --textgrad --path=expt/configs/my_initial_prompts.yaml
-python -m prompt_moo gen-prompt-config --opro --path=expt/configs/my_initial_prompts.yaml
+python -m prompt_moo gen-prompt-cfg --path=expt/configs/my_initial_prompts.yaml
 ```
 
 The output YAML contains the `prompt:` section (prefix, skeleton,
 evaluation directive, mappings, output formats, input column labels, and
-initial instructions). Edit the instruction keys and input labels to match
-the chosen dataset.
+initial instructions). Edit task keys and input labels to match the dataset.
+Only instructions vary within a file; all IDs share the other rendering fields:
+
+```yaml
+prompt:
+  prefix: ""
+  skeleton: ""
+  initial_instruction:
+    0:
+      target: "Classify the input."
+    1:
+      target: "Classify the input using its full context."
+```
+
+Keep the other generated prompt fields. A different prefix or skeleton requires
+a different prompt config file. IDs are nonnegative integers, not list indexes;
+default selection uses file insertion order, not numeric sorting.
+
+In the algorithm YAML, `algorithm.cfg_prompt_ids: [1]` selects ID 1.
+OPRO/GPO/TextGrad require exactly one ID and default to the first entry.
+EmoPrompt defaults to the first `min(available, seed_population_size)` entries,
+and the selected count must equal `seed_population_size` exactly. Missing or
+excess seeds raise an error; prompts are not repeated automatically. Explicit
+IDs retain their supplied order and must exist and be unique.
 
 ---
 
-## `gen-algo-config`
+## `gen-algo-cfg`
 
 ```
-usage: promptmoo gen-algo-config [-h]
+usage: promptmoo gen-algo-cfg [-h]
                                  (--emo_prompt | --emoprompt | --gpo | --opro | --text-g | --textgrad)
                                  --path PATH [--overwrite]
                                  [--dataset-path DATASET_PATH]
@@ -164,13 +177,13 @@ usage: promptmoo gen-algo-config [-h]
 ### Examples
 
 ```powershell
-python -m prompt_moo gen-algo-config --textgrad --path=expt/configs/my_algo_params.yaml --dataset-path=my_dataset.yaml --initial-prompt-path=my_initial_prompts.yaml
+python -m prompt_moo gen-algo-cfg --textgrad --path=expt/configs/my_algo_params.yaml --dataset-path=my_dataset.yaml --initial-prompt-path=my_initial_prompts.yaml
 
 # With explicit config folder layout
-python -m prompt_moo gen-algo-config --opro `
+python -m prompt_moo gen-algo-cfg --opro `
     --path=expt/configs/my_algo_params.yaml `
-    --dataset-path=expt/configs/my_dataset.yaml `
-    --initial-prompt-path=expt/configs/my_initial_prompts.yaml
+    --dataset-path=my_dataset.yaml `
+    --initial-prompt-path=my_initial_prompts.yaml
 ```
 
 The output YAML contains `algorithm:` (algorithm name, steps, batch sizes,
@@ -185,24 +198,32 @@ variable** holding the key — never inline the secret.
 ## `train`
 
 ```
-usage: promptmoo train [-h] --dataset DATASET --algo ALGO
-                       [--algo.initial_prompt INITIAL_PROMPT]
+usage: promptmoo train [-h] --algo ALGO [--dataset DATASET]
+                       [--algo.initial_prompt INITIAL_PROMPT] [--cfg-prompt-ids IDS ...]
                        [--output-dir OUTPUT_DIR] [--start-step START_STEP]
                        [--verbosity VERBOSITY]
 ```
 
 | Option | Meaning |
 |---|---|
-| `--dataset DATASET` | **Required.** Dataset YAML (must have `dataset:` and `task_losses:` sections) |
+| `--dataset DATASET` | Optional override for `algorithm.dataset`; must have `dataset:` and `task_losses:` sections |
 | `--algo ALGO` | **Required.** Algorithm YAML (must have `algorithm.name`) |
 | `--algo.initial_prompt INITIAL_PROMPT` | Prompt section YAML **or** saved prompt JSON artifact. Resolved relative to the current directory; if omitted, the algorithm YAML's `initial_prompt` reference is used (resolved relative to the algorithm file) |
+| `--cfg-prompt-ids IDS ...` | Override `algorithm.cfg_prompt_ids`; accepts `0 2`, `0,2`, or `[0,2]` |
 | `--output-dir OUTPUT_DIR` | Overrides `run.output_dir` (default: `outputs/<run.name>`) |
 | `--start-step START_STEP` | Positive integer; resume/crash recovery (`1` = fresh run) |
 | `--verbosity VERBOSITY` | Nonnegative integer logging detail (config comments: 0..3, `>=3` suppresses litellm noise) |
 
-The dataset's file paths resolve relative to the dataset YAML; an explicit
-prompt path resolves relative to the working directory. On success the
-command prints the run's output directory.
+Stored dataset, task-losses, and prompt config references resolve relative to
+the algorithm YAML. Dataset data paths resolve relative to the dataset YAML.
+CLI dataset/prompt path overrides resolve relative to the working directory.
+CLI instruction IDs override the algorithm file's selection. For example:
+
+```powershell
+promptmoo train --algo "configs\algorithm.yaml" --cfg-prompt-ids 1 --output-dir "outputs\run"
+```
+
+On success the command prints the run's output directory.
 
 ### Examples
 
@@ -210,8 +231,8 @@ command prints the run's output directory.
 # Set the API key env var named by api_key_name in the algo YAML (e.g. AG0)
 $env:AG0 = "your-api-key"
 
-# Full run using the three separated config files
-python -m prompt_moo train --dataset expt/configs/dataset.yaml --algo expt/configs/algo_params.yaml
+# Minimal run: dataset and prompt references come from the algorithm file
+python -m prompt_moo train --algo expt/configs/algo_params.yaml --output-dir outputs/my_run
 
 # Override the initial prompt and output location from the command line
 python -m prompt_moo train `
@@ -281,19 +302,19 @@ python -m prompt_moo eval --config-path expt\configs\algo_params.yaml --ids 0 --
 
 ```powershell
 # 1. Generate the three config templates (never overwrites existing files)
-python -m prompt_moo gen-dataset-config --hf --path=expt/configs/my_dataset.yaml
-python -m prompt_moo gen-prompt-config --opro --path=expt/configs/my_initial_prompts.yaml
-python -m prompt_moo gen-algo-config --opro `
+python -m prompt_moo gen-dataset-cfg --hf --path=expt/configs/my_dataset.yaml
+python -m prompt_moo gen-prompt-cfg --path=expt/configs/my_initial_prompts.yaml
+python -m prompt_moo gen-algo-cfg --opro `
     --path=expt/configs/my_algo_params.yaml `
-    --dataset-path=expt/configs/my_dataset.yaml `
-    --initial-prompt-path=expt/configs/my_initial_prompts.yaml
+    --dataset-path=my_dataset.yaml `
+    --initial-prompt-path=my_initial_prompts.yaml
 
 # 2. Edit the YAMLs: dataset id/columns/task, prompt instructions,
 #    and per-role LLM settings (name, api_key_name, api_base, reasoning, ...)
 
 # 3. Export the key(s) referenced by api_key_name, then train
 $env:AG0 = "your-api-key"
-python -m prompt_moo train --dataset expt/configs/my_dataset.yaml --algo expt/configs/my_algo_params.yaml
+python -m prompt_moo train --algo expt/configs/my_algo_params.yaml
 
 # 4. Evaluate the saved prompts
 python -m prompt_moo eval --config-path expt\configs\my_algo_params.yaml --ids 0 1 --metrics accuracy --eval-size 0.25 --seed 42

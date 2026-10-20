@@ -1,19 +1,23 @@
-"""Generate an algorithm's initial-prompt YAML template."""
-from pydantic_settings import SettingsConfigDict
+"""Generate an algorithm-independent initial-prompt YAML template."""
+from pydantic import Field
+from pydantic_settings import CliImplicitFlag, SettingsConfigDict
 
-from ._args import run_command
-from ._generation import AlgorithmConfigArgs
+from ._args import CommandArgs, run_command
 
 
-class PromptConfigArgs(AlgorithmConfigArgs):
-    command = "gen-prompt-config"
+class PromptConfigArgs(CommandArgs):
+    command = "gen-prompt-cfg"
     model_config = SettingsConfigDict(
-        cli_prog_name="promptmoo gen-prompt-config", env_prefix="PROMPTMOO_GEN_PROMPT_",
+        cli_prog_name="promptmoo gen-prompt-cfg", env_prefix="PROMPTMOO_GEN_PROMPT_",
     )
+    path: str = Field(description="Destination YAML file.", min_length=1)
+    overwrite: CliImplicitFlag[bool] = Field(False, description="Replace an existing file.")
 
 
 def generate(args: PromptConfigArgs):
-    return args.generator().generate_section("prompt", filepath=args.path, overwrite=args.overwrite)
+    from prompt_moo.config_generator import generate_prompt_config
+
+    return generate_prompt_config(filepath=args.path, overwrite=args.overwrite)
 
 
 def main(argv=None):

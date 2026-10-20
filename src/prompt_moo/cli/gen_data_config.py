@@ -8,7 +8,7 @@ from pydantic_settings import CliImplicitFlag, SettingsConfigDict
 
 class DatasetConfigArgs(Typed):
     model_config = SettingsConfigDict(
-        cli_prog_name="promptmoo gen-dataset-config", cli_enforce_required=True,
+        cli_prog_name="promptmoo gen-dataset-cfg", cli_enforce_required=True,
         cli_exit_on_error=True, env_prefix="PROMPTMOO_GEN_DATASET_",
     )
 
@@ -35,12 +35,12 @@ def generate(args: DatasetConfigArgs):
 
 def main(argv=None):
     arguments = list(sys.argv[1:] if argv is None else argv)
-    if arguments and arguments[0] == "gen-dataset-config":
+    if arguments and arguments[0] == "gen-dataset-cfg":
         arguments = arguments[1:]
     try:
         args = DatasetConfigArgs.parse_cli_args(arguments)
         generate(args)
     except (OSError, ValueError) as exc:
-        print(f"promptmoo gen-dataset-config: error: {exc}", file=sys.stderr)
+        print(f"promptmoo gen-dataset-cfg: error: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc
     return 0
