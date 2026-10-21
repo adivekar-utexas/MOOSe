@@ -19,7 +19,7 @@ class EvalConfigArgs(CommandArgs):
     )
 
     config_path: str = Field(description="Algorithm YAML containing run.output_dir (relative to the working directory).")
-    prompt_ids: list[int] = Field(min_length=1)
+    prompt_ids: list[int | str] = Field(min_length=1, description="Saved numeric IDs or best for the final training selection.")
     metrics: list[str] = Field(default_factory=lambda: ["accuracy"])
     eval_size: float | None = Field(None, gt=0, allow_inf_nan=False)
     seed: int = Field(42, ge=0)
@@ -39,17 +39,18 @@ class EvalConfigArgs(CommandArgs):
     @field_validator("prompt_ids", mode="before")
     @classmethod
     def check_integer_ids(cls, values):
+        result = []
         for value in values:
-            if isinstance(value, str):
-                int(value)
-        return values
-
-    @field_validator("prompt_ids")
-    @classmethod
-    def check_ids(cls, values):
-        if any(value < 0 for value in values):
-            raise ValueError("prompt IDs must be nonnegative")
-        return values
+            if value == "best":
+                result.append(value)
+            else:
+                if isinstance(value, bool) or not isinstance(value, (str, int)):
+                    raise ValueError("prompt IDs must be nonnegative integers or best")
+                ident = int(value)
+                if ident < 0:
+                    raise ValueError("prompt IDs must be nonnegative")
+                result.append(ident)
+        return result
 
     @field_validator("metrics")
     @classmethod
@@ -123,6 +124,26 @@ def evaluate(args):
     algo_name = config.get("algo_name") or config.get("algorithm")
     if not isinstance(algo_name, str) or not algo_name:
         raise ValueError("Run summary must specify an algorithm name for evaluation")
+    prompt_ids = []
+    for selected in args.prompt_ids:
+        if selected == "best":
+            best_path = Path(run_dir) / "best_prompt.json"
+            if not best_path.is_file():
+                raise ValueError("Run has no best_prompt.json; best requires a completed training run with a saved final selection")
+            with best_path.open(encoding="utf-8") as stream:
+                library = json.load(stream).get("prompt", {}).get("initial_instruction")
+            if not isinstance(library, dict) or not library:
+                raise ValueError("best_prompt.json must contain a nonempty prompt.initial_instruction mapping")
+            for key in library:
+                if not isinstance(key, str) or not key.isdecimal():
+                    raise ValueError("best_prompt.json instruction IDs must be nonnegative integers")
+                prompt_ids.append(int(key))
+        else:
+            prompt_ids.append(selected)
+    prompt_ids = list(dict.fromkeys(prompt_ids))
+    for prompt_id in prompt_ids:
+        if not (Path(run_dir) / "prompts" / f"prompt_id_{prompt_id}.json").is_file() and "best" in args.prompt_ids:
+            raise ValueError(f"Saved prompt ID {prompt_id} required for evaluation is missing")
     from prompt_moo.runtime_config import DatasetConfig
 
     settings = config.get("evaluation_settings") or {}
@@ -137,7 +158,7 @@ def evaluate(args):
     data = data.sample(n=min(count, len(data)), random_state=args.seed)
     context = SingleRunContext.of(algo_name, run_dir=run_dir)
     results = []
-    for prompt_id in args.prompt_ids:
+    for prompt_id in prompt_ids:
         result = context.evaluate_prompt(
             prompt_id, metrics, split="test", dataset=dataset,
             evaluation_data=data, verbosity=args.verbosity, print_metrics=False,

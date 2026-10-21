@@ -394,3 +394,22 @@ class TestChildLedgers:
         assert list(df["step"]) == [1, 2, 2]
         assert pd.isna(df.iloc[0]["child_index"])
         assert list(df.iloc[1:]["child_index"]) == [1, 2]
+
+@pytest.mark.parametrize("count", [1, 3])
+def test_best_artifact_uses_shared_prompt_config(tmp_path, count):
+    from tests.test_saved_prompt_evaluation import fixture_data
+    _, _, prompt = fixture_data(tmp_path)
+    manager = ObservabilityManager(output_dir=str(tmp_path / "run"))
+    manager.log_config({"algo_name": "EmoPrompt" if count > 1 else "OPRO"})
+    for index in range(count):
+        candidate = prompt.model_copy(update={"instruction": {t.task_name: f"Instruction {index}" for t in prompt.tasks}})
+        manager.save_prompt(candidate, step=index, final=True)
+    manager.finalize()
+    artifact = json.loads((tmp_path / "run" / "best_prompt.json").read_text())
+    shared = artifact["prompt"]
+    assert list(shared["initial_instruction"]) == [str(i) for i in range(count)]
+    assert shared["prefix"] == prompt.prefix
+    assert shared["skeleton"] == prompt.skeleton
+    assert shared["task_output_formats"] == prompt.task_output_formats
+    assert shared["initial_instruction"]["0"] == {t.task_name: "Instruction 0" for t in prompt.tasks}
+    assert json.loads((tmp_path / "run" / "run_summary.json").read_text())["best_prompt_artifact"] == "best_prompt.json"

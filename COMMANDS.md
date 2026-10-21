@@ -4,7 +4,10 @@ All commands and their usage (v0.1.0). Usage examples below retain the
 original CLI spellings; Morphic help uses typed metavariables (`str`, `int`,
 `list[int]`, `list[str]`, and nullable types) instead of uppercase placeholders.
 `train` additionally accepts `--initial-prompt` for `--algo.initial_prompt`;
-`eval` additionally accepts `--prompt-ids` for `--ids` / `--id`. Space-separated
+`eval` additionally accepts `--prompt-ids` for `--ids` / `--id`. The value `best`
+expands to the final training selection saved in `best_prompt.json` (the entire
+final Pareto front for EmoPrompt). Overlapping IDs are evaluated only once.
+Space-separated
 ID lists and space/comma/YAML/JSON metric lists remain supported.
 Algorithm-generation path options also accept underscore spellings
 (`--dataset_path`, `--initial_prompt_path`).
@@ -332,3 +335,24 @@ python -m prompt_moo eval --config-path expt\configs\my_algo_params.yaml --ids 0
   split, at least 1 row) or an integer row count (`100`).
 - Secrets belong in environment variables only; YAML files store the
   **variable name** (`api_key_name`, `hf_api_key`).
+
+### Evaluate the final training selection
+
+```powershell
+promptmoo eval --config-path "expt\configs\algo_params.yaml" --ids best 0 1 --metrics accuracy mae --eval-size 0.25 --seed 42
+```
+
+`best` means the final result selected by training, not a new ranking by test
+metrics. For EmoPrompt it expands to every member of the final Pareto front;
+each member is evaluated individually, not as an ensemble. Numeric IDs and
+`best` can be mixed; each unique ID is evaluated once on the same sampled data.
+
+Completed training writes `best_prompt.json` at the run root using the reusable
+prompt configuration shape: one `prompt` block with shared rendering fields and
+`initial_instruction` keyed by saved run-local prompt IDs. A single-result
+algorithm writes one instruction entry; EmoPrompt writes all final-front entries.
+These IDs are run-local IDs, not the source configuration's instruction IDs.
+Older runs without this file require explicit numeric IDs. Evaluation continues
+to use saved numeric prompt artifacts and the existing parquet filenames; no
+prediction cache or idempotency feature has been added. Export to YAML is not
+part of this command.

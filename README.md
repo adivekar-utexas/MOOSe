@@ -38,7 +38,14 @@ Invalid/missing predictions remain in parquet but are excluded from metric pairs
 `prompts/prompt_id_<id>.json` stores each distinct complete prompt with ID 0 for
 the initial prompt, generation step, prefix/input labels/output mappings and
 `compiled_prompt` without sample inputs. Identical prompts reuse IDs. Final
-selections are indexed by `final_prompt_ids` and marked `is_final`; EmoPrompt
+selections are indexed by `final_prompt_ids` and marked `is_final`. Completed
+runs also save `best_prompt.json` as a reusable prompt-config-shaped library:
+shared rendering fields plus `initial_instruction` keyed by final run-local IDs.
+`promptmoo eval --config-path configs/algorithm.yaml --ids best 0 1` evaluates
+that final selection alongside numeric IDs, deduplicating overlaps. EmoPrompt's
+`best` includes its whole final Pareto front, evaluated individually. Older runs
+without `best_prompt.json` must use numeric IDs. No prediction caching is added.
+EmoPrompt
 exports each final Pareto member, not an ensemble. `run_logs/` stays step-based;
 `steps_summary.jsonl` is the crash-safe index, merged into the `steps_summary`
 array in `run_summary.json` (no `steps_summary.json` file).

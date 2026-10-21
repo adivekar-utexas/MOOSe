@@ -568,6 +568,26 @@ class ObservabilityManager(Typed):
                         if "type" not in entry or entry["type"] != "error":
                             steps_summary.append(entry)
 
+        final_ids = summary.get("final_prompt_ids", [])
+        if final_ids:
+            shared = None
+            instructions = {}
+            for prompt_id in final_ids:
+                with open(os.path.join(self.output_dir, "prompts", f"prompt_id_{prompt_id}.json"), encoding="utf-8") as stream:
+                    artifact = json.load(stream)
+                fields = {key: artifact[key] for key in (
+                    "prefix", "skeleton", "evaluation_directive", "task_output_formats",
+                    "task_output_mappings", "input_col_labels",
+                )}
+                if shared is not None and fields != shared:
+                    raise ValueError("Final prompts must share all rendering fields for best_prompt.json")
+                shared = fields
+                instructions[str(prompt_id)] = artifact["instruction"]
+            with open(os.path.join(self.output_dir, "best_prompt.json"), "w", encoding="utf-8") as stream:
+                json.dump({"prompt": {**shared, "initial_instruction": instructions}}, stream,
+                          indent=2, ensure_ascii=False)
+            summary["best_prompt_artifact"] = "best_prompt.json"
+
         summary["completed_at"] = datetime.now().isoformat()
         summary["total_steps"] = self._total_steps_logged
         summary["steps_summary"] = steps_summary

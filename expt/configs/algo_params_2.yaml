@@ -111,6 +111,6 @@ run:
   # Logging detail 0..3 (>=3 suppresses litellm noise).
   verbosity: 2
   # Run directory (run_summary.json, run_logs/, prompts/, AGENTS.md).  Defaults to outputs/<run.name> at generation time.
-  output_dir: "outputs\\opro_wildguard_run_2"
+  output_dir: "outputs\\opro_test_run"
   # Delete and recreate `dir` if it already exists.
   overwrite: true

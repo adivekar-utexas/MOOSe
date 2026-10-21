@@ -305,9 +305,13 @@ def test_actual_cli_train_then_eval_with_fake_pools(tmp_path, monkeypatch):
     assert not list(run.glob("eval*"))
     summary = json.loads((run / "run_summary.json").read_text())
     final_id = summary["final_prompt_ids"][0]
+    best = json.loads((run / "best_prompt.json").read_text())["prompt"]
+    assert list(best["initial_instruction"]) == [str(final_id)]
+    saved_final = json.loads((run / "prompts" / f"prompt_id_{final_id}.json").read_text())
+    assert best["initial_instruction"][str(final_id)] == saved_final["instruction"]
     algo["run"]["output_dir"] = str(run)
     write_yaml(Path(algo_path), algo)
-    assert main(["eval", "--config-path", algo_path, "--ids", "0", str(final_id), "--eval-size", "0.5",
+    assert main(["eval", "--config-path", algo_path, "--ids", "best", "0", str(final_id), "--eval-size", "0.5",
                  "--metrics", "[accuracy,mae]", "--verbosity", "0"]) == 0
     assert all(pool.stopped for pool in pools)
     context = SingleRunContext(run_dir=str(run))
@@ -399,3 +403,45 @@ def test_stored_task_losses_reference(training_files):
     write_yaml(Path(algo_path), algo)
     _, config, _ = load_training_config(algorithm_path=algo_path)
     assert config["task_losses"] == {"target": "f1"}
+
+@pytest.mark.parametrize("best_ids", [[2], [2, 3]])
+def test_eval_best_expands_final_selection_and_deduplicates(tmp_path, monkeypatch, best_ids):
+    from prompt_moo.cli.eval import EvalConfigArgs, evaluate
+    import pandas as pd
+    import prompt_moo.context_manager as module
+    run = tmp_path / "run"
+    (run / "prompts").mkdir(parents=True)
+    for ident in [0, 1, *best_ids]:
+        (run / "prompts" / f"prompt_id_{ident}.json").write_text("{}")
+    (run / "run_summary.json").write_text(json.dumps({"config": {
+        "algo_name": "EmoPrompt" if len(best_ids) > 1 else "OPRO",
+        "evaluation_settings": {"dataset": {"name": "offline"}},
+    }}))
+    (run / "best_prompt.json").write_text(json.dumps({"prompt": {
+        "initial_instruction": {str(i): {"rating": "instruction"} for i in best_ids},
+    }}))
+    config = write_yaml(tmp_path / "algo.yaml", {"run": {"output_dir": str(run)}})
+    dataset = Mock()
+    dataset.test.return_value = pd.DataFrame({"text": ["a", "b"]})
+    monkeypatch.setattr(DatasetConfig, "build", Mock(return_value=dataset))
+    context = Mock()
+    context.evaluate_prompt.side_effect = lambda ident, *a, **kw: {
+        "prompt_id": ident, "metrics": {}, "path": str(ident),
+    }
+    monkeypatch.setattr(module, "SingleRunContext", Mock(of=Mock(return_value=context)))
+    args = EvalConfigArgs.parse_cli_args(["--config-path", config, "--ids", "best", "0", "1", "2"])
+    assert evaluate(args) == 0
+    assert [c.args[0] for c in context.evaluate_prompt.call_args_list] == list(dict.fromkeys([*best_ids, 0, 1, 2]))
+    frames = [c.kwargs["evaluation_data"] for c in context.evaluate_prompt.call_args_list]
+    assert all(frame is frames[0] for frame in frames)
+
+
+def test_eval_best_missing_artifact_fails_before_dataset(tmp_path, monkeypatch):
+    from prompt_moo.cli.eval import EvalConfigArgs, evaluate
+    (tmp_path / "run_summary.json").write_text(json.dumps({"config": {"algo_name": "OPRO"}}))
+    config = write_yaml(tmp_path / "algo.yaml", {"run": {"output_dir": str(tmp_path)}})
+    build = Mock(side_effect=AssertionError("Must fail before dataset reconstruction"))
+    monkeypatch.setattr(DatasetConfig, "build", build)
+    with pytest.raises(ValueError, match="best_prompt.json"):
+        evaluate(EvalConfigArgs.parse_cli_args(["--config-path", config, "--ids", "best"]))
+    build.assert_not_called()
