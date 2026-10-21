@@ -660,3 +660,14 @@ If you use this framework in your research, please cite:
   url={https://github.com/yourusername/PromptMOO}
 }
 ```
+
+### Export trained prompts for reuse
+
+```powershell
+promptmoo export-prompt --cfg-path "configs\algorithm.yaml" --ids best 0 1 --location "configs\exported_prompts.yaml"
+```
+
+Exports one algorithm-independent prompt configuration, preserving shared rendering
+fields and renumbering selected instruction sets from 0. `best` includes the final
+Pareto front for EmoPrompt. Overlapping IDs are deduplicated; existing destinations
+require `--overwrite`. See [COMMANDS.md](COMMANDS.md#export-prompt).

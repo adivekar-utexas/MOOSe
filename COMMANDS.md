@@ -356,3 +356,28 @@ Older runs without this file require explicit numeric IDs. Evaluation continues
 to use saved numeric prompt artifacts and the existing parquet filenames; no
 prediction cache or idempotency feature has been added. Export to YAML is not
 part of this command.
+
+## `export-prompt`
+
+Export selected saved prompts from a training run into one reusable prompt YAML:
+
+```powershell
+promptmoo export-prompt --cfg-path "expt\configs\algo_params_2.yaml" --ids best 0 1 --location "expt\configs\exported_prompts.yaml"
+```
+
+- `--cfg-path` is the algorithm-parameters YAML. Its `run.output_dir` locates the
+  run relative to the working directory, matching `eval`.
+- `--ids` accepts saved numeric run-local IDs and `best`. `best` expands to the
+  final training selection, including all final Pareto-front members for EmoPrompt.
+  Overlapping IDs are deduplicated in first-occurrence order.
+- `--location` names one destination YAML file. Missing parent directories are
+  created. An existing file is protected unless `--overwrite` is supplied.
+- The YAML has one `prompt` block with shared prefix, skeleton, mappings, formats,
+  evaluation directive, and input labels. `initial_instruction` contains all
+  selected instruction maps, **renumbered from 0** in selection order. These new
+  config IDs need not match the original run-local IDs.
+- Selections with different shared rendering fields or task names are rejected;
+  export those prompts into separate files. No datasets or LLMs are invoked.
+
+Use the exported file as `algorithm.initial_prompt` in a training config, then
+select its new instruction IDs with `algorithm.cfg_prompt_ids` or the CLI override.
