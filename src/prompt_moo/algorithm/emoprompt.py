@@ -3213,12 +3213,11 @@ class EmoPromptSingleRunContext(SingleRunContext):
 # CLI config generator (CLI_DESIGN.md sec. 4.2.4)
 # ---------------------------------------------------------------------------
 
-from ..config_generator import (  # noqa: E402  (colocated, self-registering)
+from ..config_generator import (  # noqa: E402  (colocated config generator)
     COMMON_CONFIG_PARAMS,
     AlgorithmConfigGenerator,
     ConfigParam,
     RunContext,
-    register_config_generator,
 )
 
 
@@ -3351,6 +3350,3 @@ class EmoPromptConfigGenerator(AlgorithmConfigGenerator):
             kwargs["initial_prompts"] = list(ctx.initial_prompts)
         kwargs.update(self._temperature_kwargs(config, ("task", "optimizer")))
         return EmoPrompt(**kwargs)
-
-
-register_config_generator("emoprompt", EmoPromptConfigGenerator, aliases=("emo_prompt",))

@@ -1,4 +1,4 @@
-"""Optimization ledger and numeric saved-prompt index.
+"""Optimization ledger and content-addressed saved-prompt index.
 
 Training writes prompts/, run_logs/, run_summary.json, steps_summary.jsonl and
 AGENTS.md. Step 0 identifies initial prompts/internal population scoring, not
@@ -6,6 +6,7 @@ held-out evaluation. Explicit evaluation writes evals/eval_prompt_id_<id>.parque
 """
 
 import glob
+import hashlib
 import json
 import os
 import sys
@@ -127,28 +128,42 @@ class ObservabilityManager(Typed):
         os.makedirs(self.run_logs_dir, exist_ok=True)
 
     def save_prompt(self, prompt, *, step: int, final: bool = False) -> str:
-        """Assign a run-local numeric ID to each distinct complete prompt."""
+        """Save complete content once, with a local first-save timestamp and hash ID."""
         from .prompt_template import PromptTemplate
+        from .prompt_artifacts import canonical_prompt_content, prompt_artifact_path
         if not isinstance(prompt, PromptTemplate):
             prompt = PromptTemplate.from_artifact(prompt)
         directory = os.path.join(self.output_dir, "prompts")
+        if glob.glob(os.path.join(directory, "prompt_id_*.json")):
+            raise ValueError("Legacy integer-ID prompt files are unsupported; create a new run")
         payload = prompt.artifact()
-        existing = []
-        for path in glob.glob(os.path.join(directory, "prompt_id_*.json")):
+        signature = canonical_prompt_content(prompt)
+        existing = {}
+        match = None
+        for path in glob.glob(os.path.join(directory, "prompt_*_id_*.json")):
             with open(path, encoding="utf-8") as stream:
                 saved = json.load(stream)
-            existing.append((saved["prompt_id"], path, saved))
-        signature = json.dumps(payload, sort_keys=True, ensure_ascii=False)
-        match = next(((ident, path, saved) for ident, path, saved in existing
-                      if json.dumps(PromptTemplate.from_artifact(saved).artifact(), sort_keys=True,
-                                    ensure_ascii=False) == signature), None)
-        if match:
+            ident = saved.get("prompt_id")
+            prompt_artifact_path(self.output_dir, ident)
+            content = canonical_prompt_content(PromptTemplate.from_artifact(saved))
+            existing[ident] = content
+            if content == signature:
+                match = (ident, path, saved)
+        if match is not None:
             ident, path, saved = match
         else:
-            ident = max((entry[0] for entry in existing), default=-1) + 1
-            path = os.path.join(directory, f"prompt_id_{ident}.json")
-            saved = {**payload, "prompt_id": ident, "generation_step": step,
-                     "compiled_prompt": prompt.render_instructions(), "is_final": False}
+            salt = 0
+            while True:
+                content = signature if salt == 0 else signature + f"\n{salt}"
+                ident = hashlib.sha256(content.encode("utf-8")).hexdigest()[:6]
+                if ident not in existing:
+                    break
+                salt += 1
+            created_at = datetime.now()
+            path = os.path.join(directory, f"prompt_{created_at:%Y%m%d%H%M%S}_id_{ident}.json")
+            saved = {**payload, "prompt_id": ident, "created_at": created_at.isoformat(),
+                     "generation_step": step, "compiled_prompt": prompt.render_instructions(),
+                     "is_final": False}
         if final:
             saved["is_final"] = True
         with open(path, "w", encoding="utf-8") as stream:
@@ -158,9 +173,10 @@ class ObservabilityManager(Typed):
                 summary = json.load(stream)
             summary.setdefault("prompts", {})[str(ident)] = {
                 "path": os.path.relpath(path, self.output_dir),
-                "generation_step": saved["generation_step"], "is_final": saved["is_final"]}
-            if ident == 0:
-                summary["config"]["initial_prompt_artifact"] = os.path.relpath(path, self.output_dir)
+                "generation_step": saved["generation_step"], "is_final": saved["is_final"],
+                "created_at": saved["created_at"]}
+            if step == 0:
+                summary["config"].setdefault("initial_prompt_artifact", os.path.relpath(path, self.output_dir))
             if final:
                 ids = summary.setdefault("final_prompt_ids", [])
                 if ident not in ids:
@@ -573,7 +589,8 @@ class ObservabilityManager(Typed):
             shared = None
             instructions = {}
             for prompt_id in final_ids:
-                with open(os.path.join(self.output_dir, "prompts", f"prompt_id_{prompt_id}.json"), encoding="utf-8") as stream:
+                from .prompt_artifacts import prompt_artifact_path
+                with prompt_artifact_path(self.output_dir, prompt_id).open(encoding="utf-8") as stream:
                     artifact = json.load(stream)
                 fields = {key: artifact[key] for key in (
                     "prefix", "skeleton", "evaluation_directive", "task_output_formats",
@@ -608,10 +625,11 @@ class ObservabilityManager(Typed):
         content = """# Optimization Run Debugging Guide
 
 ## Artifact map
-- `prompts/prompt_id_<id>.json`: complete portable prompt schema, numeric ID,
+- `prompts/prompt_<YYYYMMDDHHMMSS>_id_<id>.json`: complete portable prompt schema,
+  six-character lowercase SHA256 ID, local first-save timestamp,
   generation step, static prefix, input labels, output mappings and compiled
-  instructions without sample input. ID 0 is the initial prompt; identical
-  complete prompts reuse IDs. Final selections have `is_final: true`.
+  instructions without sample input. The summary identifies the initial prompt;
+  identical complete prompts reuse IDs/files; collisions use incrementing salts. Final selections have `is_final: true`.
 - `run_logs/step_NNNN.parquet`: optimization evidence; EmoPrompt uses one row
   per generated child. Candidate scores and population snapshots are internal
   selection scores, NOT held-out evaluation results.

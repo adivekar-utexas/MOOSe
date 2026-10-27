@@ -8,7 +8,7 @@ See [COMMANDS.md](COMMANDS.md) for the complete current CLI and migration layout
 
 ```powershell
 promptmoo train expt\configs\algo_params_2.yaml --train.steps 5
-promptmoo eval expt\configs\algo_params_2.yaml --eval.prompts-to-eval '["0","best"]' --eval.eval-metrics '["accuracy","mae"]'
+promptmoo eval expt\configs\algo_params_2.yaml --eval.prompts-to-eval '["a5defc","best"]' --eval.eval-metrics '["accuracy","mae"]'
 ```
 
 The following older walkthroughs describe historical APIs; use the CLI reference above for executable commands.
@@ -36,11 +36,11 @@ fixed dominance-selection batch now comes from training data, not test data.
 from prompt_moo import SingleRunContext
 
 context = SingleRunContext.of("TextGrad", run_dir="path/to/run")
-result = context.evaluate_prompt(prompt_id=0, metrics=["accuracy", "mae"])
+result = context.evaluate_prompt(prompt_id="a5defc", metrics=["accuracy", "mae"])
 ```
 
 Evaluation defaults to `split="test"`, prints metric values with
-maximize/minimize directions, and writes `evals/eval_prompt_id_0.parquet`.
+maximize/minimize directions, and writes `evals/eval_prompt_id_a5defc.parquet`.
 Optional `dataset`, `task_llm`, or `model_config` overrides support custom
 runtime objects. Caller-owned pools are not stopped. Fresh-process evaluation
 reconstructs standard datasets and models from sanitized `evaluation_settings`
@@ -50,16 +50,17 @@ without output specs require a dataset override. No automatic downloads occur.
 Invalid/missing predictions remain in parquet but are excluded from metric pairs;
 `valid_pairs` is returned per metric. Metric computation errors are surfaced.
 
-`prompts/prompt_id_<id>.json` stores each distinct complete prompt with ID 0 for
+`prompts/prompt_<YYYYMMDDHHMMSS>_id_<id>.json` stores each distinct complete prompt;
+`config.initial_prompt_artifact` in the run summary identifies
 the initial prompt, generation step, prefix/input labels/output mappings and
 `compiled_prompt` without sample inputs. Identical prompts reuse IDs. Final
 selections are indexed by `final_prompt_ids` and marked `is_final`. Completed
 runs also save `best_prompt.json` as a reusable prompt-config-shaped library:
 shared rendering fields plus `initial_instruction` keyed by final run-local IDs.
-`promptmoo eval --config-path configs/algorithm.yaml --ids best 0 1` evaluates
-that final selection alongside numeric IDs, deduplicating overlaps. EmoPrompt's
+`promptmoo eval configs/algorithm.yaml --eval.prompts-to-eval best a5defc bd5ace` evaluates
+that final selection alongside hash IDs, deduplicating overlaps. EmoPrompt's
 `best` includes its whole final Pareto front, evaluated individually. Older runs
-without `best_prompt.json` must use numeric IDs. No prediction caching is added.
+without `best_prompt.json` must use hash IDs. No prediction caching is added.
 EmoPrompt
 exports each final Pareto member, not an ensemble. `run_logs/` stays step-based;
 `steps_summary.jsonl` is the crash-safe index, merged into the `steps_summary`
@@ -152,7 +153,7 @@ promptmoo train "configs\algorithm.yaml" --run.output-dir "outputs\my_run"
 # Optional: select a different instruction ID from the same prompt file.
 # promptmoo train "configs\algorithm.yaml" --train.cfg-prompt-ids 1 --run.output-dir "outputs\alternate"
 # Ensure run.output_dir in the algorithm YAML matches the training output directory.
-promptmoo eval --config-path "configs\algorithm.yaml" --ids 0 1 --eval-size 0.25 --seed 42 --metrics "[accuracy,mae]"
+promptmoo eval "configs\algorithm.yaml" --eval.prompts-to-eval a5defc bd5ace --eval.eval-size 0.25 --eval.seed 42 --eval.eval-metrics "[accuracy,mae]"
 ```
 
 Before running, edit the generated YAML: set dataset file paths or HF source,
@@ -196,7 +197,7 @@ finally:
         pool.stop()
 
 context = SingleRunContext.of(config.config.name, run_dir=run["output_dir"])
-result = context.evaluate_prompt(prompt_id=0, metrics=["accuracy", "mae"])
+result = context.evaluate_prompt(prompt_id="a5defc", metrics=["accuracy", "mae"])
 print(result["metrics"])
 print(result["path"])
 ```
@@ -208,7 +209,7 @@ not stop it. Both entry points print accuracy/MAE values and directions and
 persist the same evaluation evidence format.
 
 Training does not evaluate held-out data. CLI evaluation is test-only (`--split`
-is not supported). `--eval.prompts-to-eval` accepts numeric prompt IDs or `best`.
+is not supported). `--eval.prompts-to-eval` accepts six-character lowercase hash prompt IDs or `best`.
 IDs are evaluated sequentially on the same deterministic test sample.
 `--eval.eval-size` accepts a positive fraction <= 1 (floor of fraction × test size,
 minimum one sample) or an integral sample count > 1, capped at the test size.
@@ -219,12 +220,12 @@ within that run. Generated separated algorithm YAML omits obsolete
 `eval_last_step` controls; legacy Python/runtime configurations remain compatible. Accuracy
 maximizes exact-label matches; MAE minimizes numeric absolute error. Use both
 only for numeric labels (for example, ordinal integer ratings), not arbitrary
-string categories. Evaluating ID 0 measures the initial prompt; use an ID from
+string categories. The summary config.initial_prompt_artifact identifies the initial prompt; use an ID from
 `final_prompt_ids` in the run summary to evaluate an optimized prompt.
 
 ## Combined YAML compatibility API (version 2)
 
-The registered generators remain the schema/comment source. `generate()` now emits
+The fixed generators remain the schema/comment source. `generate()` now emits
 version 2 for OPRO, TextGrad and EmoPrompt (also GPO). `default_config()` remains a
 version-1 compatibility adapter for existing Python callers.
 
@@ -280,7 +281,7 @@ path = generator.generate(filepath="configs/tg.yaml")
   carries `task_name`, `task_description`, `gt_col`, and `output_spec`, with
   optional `mappings` and `loss`. Empty tasks are invalid; `task_name` is
   auto-filled from the key when omitted.
-  The reusable prompt file's `prompt.initial_instruction` maps numeric IDs to
+  The reusable prompt file's `prompt.initial_instruction` maps seed integer keys or saved hash IDs to
   `{task_name: instruction}` maps. All IDs share prefix, skeleton, mappings,
   formats, and other rendering fields. Use a separate file for different shared
   fields. `algorithm.cfg_prompt_ids` selects instructions from the referenced file;
@@ -297,8 +298,9 @@ path = generator.generate(filepath="configs/tg.yaml")
   `gen-algo-cfg`; old command names are removed. Prompt generation takes no
   algorithm flag. See [COMMANDS.md](COMMANDS.md) for the schema and selection rules.
 - `PromptTemplate.save_artifact(directory)` remains a portable content-addressed
-  export API outside training. Training uses numeric run-local IDs instead;
-  `load_artifact(path)` supports both formats without a training job. Artifacts include tasks, prefix, evaluation directive, skeleton, instructions, required input keys,
+  export API outside training. Training uses six-character content-hash IDs;
+  `load_artifact(path)` reads portable prompt content without a training job;
+  evaluation/export reject legacy integer-ID runs. Artifacts include tasks, prefix, evaluation directive, skeleton, instructions, required input keys,
   output formats and mappings. Logs keep their existing evidence fields and add
   artifact pointers; EmoPrompt Pareto snapshots include `prompt_artifact`.
 
@@ -677,10 +679,31 @@ If you use this framework in your research, please cite:
 ### Export trained prompts for reuse
 
 ```powershell
-promptmoo export-prompt --cfg-path "configs\algorithm.yaml" --ids best 0 1 --location "configs\exported_prompts.yaml"
+promptmoo export-prompt --cfg-path "configs\algorithm.yaml" --ids best a5defc bd5ace --location "configs\exported_prompts.yaml"
 ```
 
 Exports one algorithm-independent prompt configuration, preserving shared rendering
 fields and renumbering selected instruction sets from 0. `best` includes the final
 Pareto front for EmoPrompt. Overlapping IDs are deduplicated; existing destinations
 require `--overwrite`. See [COMMANDS.md](COMMANDS.md#export-prompt).
+
+
+### Fixed selectors and saved prompt identity
+
+Config generation supports only `opro`, `textgrad` (`tg`, `text-g`), `gpo`,
+and `emoprompt` (`emo_prompt`), using a read-only lazy fixed mapping, not module
+self-registration. Other implementations remain importable but are not selectors.
+
+Saved prompt IDs are the first six **lowercase hexadecimal** SHA256 characters
+of canonical JSON of the **complete** portable prompt content (sorted keys,
+compact separators, UTF-8, including all task/rendering fields), excluding
+artifact IDs and lifecycle timestamps. Identical content within a run reuses its
+ID and file. If different content collides, append a newline and incrementing
+integer salt (`1`, `2`, ...) to the canonical JSON before hashing until unused.
+Files use `prompts/prompt_<YYYYMMDDHHMMSS>_id_<id>.json`, with **local time at
+first save**, retained on reuse. The artifact stores `prompt_id` and `created_at`;
+summaries, best/final selection, evaluation and exports preserve that ID.
+Integer-ID run artifacts and integer evaluation/export selections are rejected;
+there is no legacy compatibility. Numeric seed-library keys in newly authored
+prompt configs are not saved artifact IDs. Exported libraries retain hash keys
+and can be used directly as training input.

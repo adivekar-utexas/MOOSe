@@ -14,13 +14,12 @@ This module owns the *common* half of the config hierarchy
 * ``_CommentingYamlEmitter`` — hand-rolled YAML writer that attaches a
   ``#`` comment to **every** key.  ``yaml.dump`` cannot emit comments and
   generation is one-way, so round-tripping is not needed.
-* ``register_config_generator`` / ``get_config_generator`` — the lookup
-  keyed by CLI algorithm name (the registry the CLI and runner use).
+* ``get_config_generator`` uses fixed lazy dispatch for OPRO, TextGrad/TG,
+  GPO and EmoPrompt only.
 
-Per-algorithm subclasses are **colocated in their algorithm's module**
-(``algorithm/opro.py`` defines ``OproConfigGenerator`` next to ``OPRO``)
-and self-register at import time, so this module never imports
-``prompt_moo.algorithm`` — no circular imports.
+Per-algorithm subclasses are colocated in their algorithm modules. A read-only
+module-path mapping resolves them lazily, avoiding circular imports without
+self-registration.
 """
 
 import copy
@@ -48,7 +47,6 @@ __all__ = [
     # Back-compat alias: pre-Step-1 algorithm modules import ``RunContext``.
     "RunContext",
     "get_config_generator",
-    "register_config_generator",
     "prompt_config",
     "generate_prompt_config",
 ]
@@ -762,8 +760,12 @@ def _select_instruction_maps(algorithm, task_names, algo_name):
     if not isinstance(library, dict) or not library:
         raise ValueError(f"{label}: expected a nonempty mapping of nonnegative integer IDs to task instruction dictionaries")
     for instruction_id, instructions in library.items():
-        if isinstance(instruction_id, bool) or not isinstance(instruction_id, int) or instruction_id < 0:
-            raise ValueError(f"{label}: IDs must be nonnegative integers; got {instruction_id!r}")
+        if not (type(instruction_id) is int and instruction_id >= 0):
+            from .prompt_artifacts import validate_prompt_id
+            try:
+                validate_prompt_id(instruction_id)
+            except ValueError as exc:
+                raise ValueError(f"{label}: {exc}") from exc
         if not isinstance(instructions, dict):
             raise ValueError(f"{label}[{instruction_id}]: expected a task instruction dictionary")
         _validate_instruction_maps(instructions, task_names, f"{label}[{instruction_id}]")
@@ -773,8 +775,8 @@ def _select_instruction_maps(algorithm, task_names, algo_name):
     selected = algorithm.get("cfg_prompt_ids")
     if selected is None:
         selected = list(library)[:min(len(library), count)]
-    if not isinstance(selected, list) or any(isinstance(i, bool) or not isinstance(i, int) or i < 0 for i in selected):
-        raise ValueError("algorithm.cfg_prompt_ids must be a list of nonnegative integers")
+    if not isinstance(selected, list) or any(isinstance(i, bool) or not isinstance(i, (int, str)) for i in selected):
+        raise ValueError("algorithm.cfg_prompt_ids must be a list of instruction IDs")
     if len(set(selected)) != len(selected):
         raise ValueError("algorithm.cfg_prompt_ids must contain distinct IDs; seeds are not repeated")
     unknown = [i for i in selected if i not in library]
@@ -876,8 +878,7 @@ class AlgorithmConfigGenerator(Typed, Registry):
     Subclasses declare the ``algorithm:`` parameter block (an ordered
     :class:`ConfigParam` list), per-algorithm paper defaults that override
     the common blocks, and the ``build_algorithm`` constructor wiring.
-    Every subclass self-registers at import time with
-    :func:`register_config_generator`.
+    Supported subclasses are selected through the fixed lazy module mapping.
     """
 
     #: CLI/registry name, e.g. ``"opro"`` — also written as ``algo_name``.
@@ -1490,9 +1491,9 @@ class AlgorithmConfigGenerator(Typed, Registry):
             ("algorithm.prompt.evaluation_directive", "str", "Return the requested task outputs as JSON.", "Prompt evaluation directive."),
             ("algorithm.prompt.task_output_formats", "dict", {}, "Per-task output format overrides; stored with the prompt, not the data source."),
             ("algorithm.prompt.input_col_labels", "dict", {}, "Input column display labels; stored in exported prompts."),
-            ("algorithm.prompt.initial_instruction", "dict", None, "Instruction library: nonnegative numeric IDs mapped to task instruction dictionaries."),
+            ("algorithm.prompt.initial_instruction", "dict", None, "Instruction library: seed integer keys or saved six-character hash IDs mapped to task instruction dictionaries."),
             ("algorithm.prompt.initial_instructions", "list[dict]", None, "Legacy internal instruction maps; do not combine with initial_instruction."),
-            ("algorithm.cfg_prompt_ids", "list[int]", None, "Instruction IDs selected from the prompt library; null selects the first ID(s) in file order."),
+            ("algorithm.cfg_prompt_ids", "any", None, "Instruction IDs selected from the prompt library; null selects the first ID(s) in file order."),
         ]:
             choices = {"dataset.mode": ["file", "huggingface"], "dataset.format": ["parquet", "csv"]}.get(key)
             result.append(ConfigParam(key, typ, default, comment, choices=choices))
@@ -1649,17 +1650,22 @@ class AlgorithmConfigGenerator(Typed, Registry):
         if prompt.initial_instructions is not None:
             raise ValueError("Specify only one instruction library")
         if not isinstance(library, dict) or not library:
-            raise ValueError("prompt.initial_instruction must be a nonempty numeric ID library")
+            raise ValueError("prompt.initial_instruction must be a nonempty instruction ID library")
         for key, instructions in library.items():
-            if type(key) is not int or key < 0:
-                raise ValueError("Prompt IDs must be nonnegative integers")
+            if not (type(key) is int and key >= 0):
+                from .prompt_artifacts import validate_prompt_id
+                validate_prompt_id(key)
             _validate_instruction_maps(instructions, names, f"prompt.initial_instruction[{key}]")
         count = runtime.config.train.seed_population_size if self.algo_name == "emoprompt" else 1
         selected = getattr(runtime.config.train, "cfg_prompt_ids", None)
         selected = list(library)[:count] if selected is None else selected
+        # CLI list tokens are strings; numeric seed-library keys are not run IDs.
+        selected = [int(key) if isinstance(key, str) and key.isdecimal()
+                    and key not in library and int(key) in library else key
+                    for key in selected]
         if len(selected) != count or len(set(selected)) != len(selected):
             raise ValueError(f"train.cfg_prompt_ids requires exactly {count} distinct IDs; seeds are not repeated")
-        if any(type(key) is not int or key not in library for key in selected):
+        if any(key not in library for key in selected):
             raise ValueError("train.cfg_prompt_ids contains unknown or invalid IDs")
         object.__setattr__(runtime.config.train, "cfg_prompt_ids", list(selected))
         return [library[key] for key in selected]
@@ -1919,30 +1925,52 @@ def _closest_key(key: str, candidates: Sequence[str]) -> Optional[str]:
 
 
 # ---------------------------------------------------------------------------
-# Registry: CLI name -> generator class
+# Fixed selector: CLI name -> generator class
 # ---------------------------------------------------------------------------
 
-ALGORITHM_GENERATORS: Dict[str, "AlgorithmConfigGenerator"] = {}
+from types import MappingProxyType
+
+# Module paths keep selection fixed without importing algorithm modules during
+# config-generator initialization (those modules import this base class).
+_GENERATOR_PATHS = MappingProxyType({
+    "opro": ("opro", "OproConfigGenerator"),
+    "textgrad": ("textgrad", "TextGradConfigGenerator"),
+    "text-g": ("textgrad", "TextGradConfigGenerator"),
+    "tg": ("textgrad", "TextGradConfigGenerator"),
+    "gpo": ("gpo", "GpoConfigGenerator"),
+    "emoprompt": ("emoprompt", "EmoPromptConfigGenerator"),
+    "emo_prompt": ("emoprompt", "EmoPromptConfigGenerator"),
+})
 
 
-def register_config_generator(
-    name: str, generator_cls, aliases: Sequence[str] = ()
-) -> None:
-    """Register a generator class under its CLI name (+ aliases)."""
-    ALGORITHM_GENERATORS[name] = generator_cls
-    for alias in aliases:
-        ALGORITHM_GENERATORS.setdefault(alias, generator_cls)
+def get_config_generator(name: str) -> type[AlgorithmConfigGenerator]:
+    """Resolve one of the fixed supported selectors lazily."""
+    from importlib import import_module
 
-
-def get_config_generator(name: str) -> "AlgorithmConfigGenerator":
-    """Look a generator up by CLI name; ``KeyError`` for unknown names."""
     try:
-        return ALGORITHM_GENERATORS[name]
+        module, class_name = _GENERATOR_PATHS[name]
     except KeyError:
-        known = ", ".join(sorted(set(ALGORITHM_GENERATORS)))
-        raise KeyError(
-            f"Unknown algorithm {name!r}. Known: {known}."
-        ) from None
+        known = ", ".join(sorted(_GENERATOR_PATHS))
+        raise KeyError(f"Unknown algorithm {name!r}. Known: {known}.") from None
+    return getattr(import_module(f".algorithm.{module}", __package__), class_name)
+
+
+from collections.abc import Mapping
+
+
+class _FixedGenerators(Mapping[str, type[AlgorithmConfigGenerator]]):
+    """Read-only class mapping; imports happen only when a value is requested."""
+    def __getitem__(self, name):
+        return get_config_generator(name)
+
+    def __iter__(self):
+        return iter(_GENERATOR_PATHS)
+
+    def __len__(self):
+        return len(_GENERATOR_PATHS)
+
+
+ALGORITHM_GENERATORS = _FixedGenerators()
 
 
 # ---------------------------------------------------------------------------
@@ -2288,7 +2316,7 @@ def generate_prompt_config(filepath, overwrite=False, echo=True):
         "evaluation_directive": "Prompt evaluation directive.",
         "task_output_formats": "Per-task output format overrides; stored with the prompt, not the data source.",
         "input_col_labels": "Input column display labels; stored in exported prompts.",
-        "initial_instruction": "Instruction library: nonnegative numeric IDs mapped to task instruction dictionaries.",
+        "initial_instruction": "Instruction library: seed integer keys or saved six-character hash IDs mapped to task instruction dictionaries.",
     }
     params = [ConfigParam("prompt", "dict", {}, "Shared prompt configuration.")]
     for key, value in config["prompt"].items():

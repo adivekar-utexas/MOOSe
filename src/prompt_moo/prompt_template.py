@@ -65,11 +65,14 @@ class PromptTemplate(Typed):
     @classmethod
     def from_artifact(cls, payload: dict):
         payload = dict(payload)
+        if "prompt_id" in payload:
+            from .prompt_artifacts import validate_prompt_id
+            validate_prompt_id(payload["prompt_id"])
         if payload.pop("artifact_version", 1) != 1:
             raise ValueError("Unsupported prompt artifact version")
         inputs = payload.pop("required_inputs", None)
         payload.pop("output_types", None)
-        for key in ("prompt_id", "generation_step", "compiled_prompt", "is_final"):
+        for key in ("prompt_id", "generation_step", "compiled_prompt", "is_final", "created_at"):
             payload.pop(key, None)
         prompt = cls(**payload)
         if inputs is not None and inputs != list(prompt.input_col_labels):

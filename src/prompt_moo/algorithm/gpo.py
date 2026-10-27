@@ -1176,12 +1176,11 @@ class GPOSingleRunContext(SingleRunContext):
 # CLI config generator (CLI_DESIGN.md sec. 4.2.2)
 # ---------------------------------------------------------------------------
 
-from ..config_generator import (  # noqa: E402  (colocated, self-registering)
+from ..config_generator import (  # noqa: E402  (colocated config generator)
     COMMON_CONFIG_PARAMS,
     AlgorithmConfigGenerator,
     ConfigParam,
     RunContext,
-    register_config_generator,
 )
 
 
@@ -1316,6 +1315,3 @@ class GpoConfigGenerator(AlgorithmConfigGenerator):
             }
         )
         return GPO(**kwargs)
-
-
-register_config_generator("gpo", GpoConfigGenerator)

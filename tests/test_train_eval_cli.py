@@ -10,6 +10,15 @@ import prompt_moo.algorithm
 from prompt_moo.cli import main
 from prompt_moo.config_generator import ALGORITHM_GENERATORS, get_config_generator
 from prompt_moo.prompt_template import PromptTemplate
+from prompt_moo.prompt_artifacts import prompt_artifact_path
+
+
+def stub_artifacts(run, ids):
+    directory = Path(run) / "prompts"
+    directory.mkdir(parents=True, exist_ok=True)
+    for ident in ids:
+        (directory / f"prompt_20261027230407_id_{ident}.json").write_text(json.dumps({"prompt_id": ident}))
+
 from prompt_moo.runtime_config import DatasetConfig
 
 
@@ -152,7 +161,7 @@ def test_eval_list_forms_and_default_split(tmp_path, monkeypatch, capsys, metric
 
     context = Mock()
     context.evaluate_prompt.return_value = {
-        "prompt_id": 0, "path": "run/evals/eval_prompt_id_0.parquet",
+        "prompt_id": "a00000", "path": "run/evals/eval_prompt_id_a00000.parquet",
         "metrics": {"rating": {
             "accuracy": {"value": 1.0, "direction": "maximize"},
             "mae": {"value": 0.0, "direction": "minimize"},
@@ -167,12 +176,13 @@ def test_eval_list_forms_and_default_split(tmp_path, monkeypatch, capsys, metric
     (tmp_path / "run_summary.json").write_text(json.dumps({"config": {
         "algo_name": "EmoPrompt", "evaluation_settings": {"dataset": {"name": "offline"}},
     }}))
+    stub_artifacts(tmp_path, ["a00000"])
     monkeypatch.chdir(tmp_path.parent)
     algo_path = write_yaml(tmp_path / "algo.yaml", {"run": {"output_dir": tmp_path.name}})
-    assert main(["eval", algo_path, "--eval.prompts_to_eval", "0", "--eval.eval_metrics", json.dumps(["accuracy", "mae"])]) == 0
+    assert main(["eval", algo_path, "--eval.prompts_to_eval", "a00000", "--eval.eval_metrics", json.dumps(["accuracy", "mae"])]) == 0
     factory.assert_called_once_with("EmoPrompt", run_dir=tmp_path.name)
     call = context.evaluate_prompt.call_args
-    assert call.args == (0, ["accuracy", "mae"])
+    assert call.args == ("a00000", ["accuracy", "mae"])
     assert call.kwargs["split"] == "test"
     assert call.kwargs["verbosity"] == 1
     assert call.kwargs["dataset"] is dataset
@@ -185,7 +195,7 @@ def test_eval_list_forms_and_default_split(tmp_path, monkeypatch, capsys, metric
         "ID", "Task", "accuracy", "Direction", "mae", "Direction", "FilePath",
     ]
     assert [cell.strip() for cell in output[2].split("|")] == [
-        "0", "rating", "100.0", "maximize", "0.0", "minimize", "run/evals/eval_prompt_id_0.parquet",
+        "a00000", "rating", "100.0", "maximize", "0.0", "minimize", "run/evals/eval_prompt_id_a00000.parquet",
     ]
 
 
@@ -204,16 +214,17 @@ def test_eval_explicit_options(tmp_path, monkeypatch, capsys, size, count):
         "algo_name": "OPRO", "evaluation_settings": {"dataset": {"name": "offline"}},
     }}))
     algo_path = write_yaml(tmp_path / "algo.yaml", {"run": {"output_dir": str(tmp_path)}})
+    stub_artifacts(tmp_path, ["a00007", "a00002"])
     context.evaluate_prompt.side_effect = [
         {"prompt_id": prompt_id, "path": f"eval_prompt_id_{prompt_id}.parquet",
          "metrics": {task: {"accuracy": {"value": value, "direction": "maximize"}}
                      for task, value in (("first", 0.5), ("second", None))}}
-        for prompt_id in (7, 2)
+        for prompt_id in ("a00007", "a00002")
     ]
-    main(["eval", algo_path, "--eval.prompts_to_eval", '["7","2"]', "--eval.eval_size", size, "--eval.seed", "13", "--run.verbosity", "0"])
+    main(["eval", algo_path, "--eval.prompts_to_eval", '["a00007","a00002"]', "--eval.eval_size", size, "--eval.seed", "13", "--run.verbosity", "0"])
     factory.assert_called_once_with("OPRO", run_dir=str(tmp_path))
     calls = context.evaluate_prompt.call_args_list
-    assert [call.args for call in calls] == [(7, ["accuracy"]), (2, ["accuracy"])]
+    assert [call.args for call in calls] == [("a00007", ["accuracy"]), ("a00002", ["accuracy"])]
     data = calls[0].kwargs["evaluation_data"]
     assert calls[1].kwargs["evaluation_data"] is data
     pd.testing.assert_frame_equal(data, dataset.test.return_value.sample(n=count, random_state=13))
@@ -224,7 +235,7 @@ def test_eval_explicit_options(tmp_path, monkeypatch, capsys, size, count):
     assert rows[0] == ["ID", "Task", "accuracy", "Direction", "FilePath"]
     assert rows[2:] == [
         [str(prompt_id), task, value, "maximize", f"eval_prompt_id_{prompt_id}.parquet"]
-        for prompt_id in (7, 2) for task, value in (("first", "50.0"), ("second", "N/A"))
+        for prompt_id in ("a00007", "a00002") for task, value in (("first", "50.0"), ("second", "N/A"))
     ]
 
 
@@ -250,7 +261,7 @@ def test_eval_empty_test_split_never_builds_context(tmp_path, monkeypatch):
     }}))
     algo_path = write_yaml(tmp_path / "algo.yaml", {"run": {"output_dir": str(tmp_path)}})
     with pytest.raises(SystemExit) as exc:
-        main(["eval", algo_path, "--eval.prompts_to_eval", "0", "--eval.eval_size", "0.5"])
+        main(["eval", algo_path, "--eval.prompts_to_eval", "a00000", "--eval.eval_size", "0.5"])
     assert exc.value.code == 2
     factory.assert_not_called()
 
@@ -313,15 +324,16 @@ def test_actual_cli_train_then_eval_with_fake_pools(tmp_path, monkeypatch):
     final_id = summary["final_prompt_ids"][0]
     best = json.loads((run / "best_prompt.json").read_text())["prompt"]
     assert list(best["initial_instruction"]) == [str(final_id)]
-    saved_final = json.loads((run / "prompts" / f"prompt_id_{final_id}.json").read_text())
+    saved_final = json.loads(prompt_artifact_path(run, final_id).read_text())
+    initial_id = json.loads((run / summary["config"]["initial_prompt_artifact"]).read_text())["prompt_id"]
     assert best["initial_instruction"][str(final_id)] == saved_final["instruction"]
     algo["run"]["output_dir"] = str(run)
     write_yaml(Path(algo_path), algo)
-    assert main(["eval", algo_path, "--eval.prompts_to_eval", json.dumps(["best", "0", str(final_id)]),
+    assert main(["eval", algo_path, "--eval.prompts_to_eval", json.dumps(["best", initial_id, final_id]),
                  "--eval.eval_size", "0.5", "--eval.eval_metrics", '["accuracy","mae"]', "--run.verbosity", "0"]) == 0
     assert all(pool.stopped for pool in pools)
     context = SingleRunContext(run_dir=str(run))
-    frame = context.load_eval_prompt_data(0)
+    frame = context.load_eval_prompt_data(initial_id)
     final_frame = context.load_eval_prompt_data(final_id)
     assert len(frame) == len(final_frame) == 1
     assert frame["inputs"].tolist() == final_frame["inputs"].tolist()
@@ -404,7 +416,7 @@ def test_stored_task_losses_reference(training_files):
     _, config, _ = load_training_config(algo_path)
     assert config.dataset.task_losses == {"target": "f1"}
 
-@pytest.mark.parametrize("best_ids", [[2], [2, 3]])
+@pytest.mark.parametrize("best_ids", [["a00002"], ["a00002", "a00003"]])
 def test_eval_best_expands_final_selection_and_deduplicates(tmp_path, monkeypatch, best_ids):
     from prompt_moo.cli.eval import evaluate
     from prompt_moo.cli.common import load_config_args
@@ -412,8 +424,7 @@ def test_eval_best_expands_final_selection_and_deduplicates(tmp_path, monkeypatc
     import prompt_moo.context_manager as module
     run = tmp_path / "run"
     (run / "prompts").mkdir(parents=True)
-    for ident in [0, 1, *best_ids]:
-        (run / "prompts" / f"prompt_id_{ident}.json").write_text("{}")
+    stub_artifacts(run, ["a00000", "a00001", "a00002", *best_ids])
     (run / "run_summary.json").write_text(json.dumps({"config": {
         "algo_name": "EmoPrompt" if len(best_ids) > 1 else "OPRO",
         "evaluation_settings": {"dataset": {"name": "offline"}},
@@ -430,9 +441,9 @@ def test_eval_best_expands_final_selection_and_deduplicates(tmp_path, monkeypatc
         "prompt_id": ident, "metrics": {}, "path": str(ident),
     }
     monkeypatch.setattr(module, "SingleRunContext", Mock(of=Mock(return_value=context)))
-    args = load_config_args(config, ["--eval.prompts_to_eval", '["best","0","1","2"]'])[1].config
+    args = load_config_args(config, ["--eval.prompts_to_eval", '["best","a00000","a00001","a00002"]'])[1].config
     assert evaluate(args) == 0
-    assert [c.args[0] for c in context.evaluate_prompt.call_args_list] == list(dict.fromkeys([*best_ids, 0, 1, 2]))
+    assert [c.args[0] for c in context.evaluate_prompt.call_args_list] == list(dict.fromkeys([*best_ids, "a00000", "a00001", "a00002"]))
     frames = [c.kwargs["evaluation_data"] for c in context.evaluate_prompt.call_args_list]
     assert all(frame is frames[0] for frame in frames)
 

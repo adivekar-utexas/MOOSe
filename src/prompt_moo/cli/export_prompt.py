@@ -16,7 +16,7 @@ class ExportPromptArgs(CommandArgs):
         cli_prog_name="promptmoo export-prompt", env_prefix="PROMPTMOO_EXPORT_PROMPT_",
     )
     cfg_path: str = Field(description="Algorithm YAML containing run.output_dir.")
-    ids: list[int | str] = Field(min_length=1, description="Saved numeric prompt IDs or best.")
+    ids: list[str] = Field(min_length=1, description="Saved six-character lowercase hash IDs or best.")
     location: str = Field(min_length=1, description="Destination prompt configuration YAML file.")
     overwrite: CliImplicitFlag[bool] = Field(False, description="Replace an existing destination file.")
 
@@ -28,6 +28,7 @@ class ExportPromptArgs(CommandArgs):
 
 def export_prompt(args):
     from prompt_moo.prompt_template import PromptTemplate
+    from prompt_moo.prompt_artifacts import prompt_artifact_path
 
     destination = Path(args.location)
     if destination.exists() and not args.overwrite:
@@ -41,8 +42,8 @@ def export_prompt(args):
     ids = resolve_prompt_ids(run_dir, args.ids)
     shared = None
     instructions = {}
-    for index, prompt_id in enumerate(ids):
-        source = run_dir / "prompts" / f"prompt_id_{prompt_id}.json"
+    for prompt_id in ids:
+        source = prompt_artifact_path(run_dir, prompt_id)
         prompt = PromptTemplate.load_artifact(str(source))
         fields = {key: getattr(prompt, key) for key in (
             "prefix", "skeleton", "evaluation_directive", "task_output_formats",
@@ -50,10 +51,10 @@ def export_prompt(args):
         )}
         if shared is not None and fields != shared:
             raise ValueError("Selected prompts must share all rendering fields; export differing prompts to separate files")
-        if instructions and set(prompt.instruction) != set(instructions[0]):
+        if instructions and set(prompt.instruction) != set(next(iter(instructions.values()))):
             raise ValueError("Selected prompts must have the same task names")
         shared = fields
-        instructions[index] = prompt.instruction
+        instructions[prompt_id] = prompt.instruction
     document = {"prompt": {**shared, "initial_instruction": instructions}}
     rendered = yaml.safe_dump(document, sort_keys=False, allow_unicode=True)
     destination.parent.mkdir(parents=True, exist_ok=True)

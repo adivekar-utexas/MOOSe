@@ -1833,12 +1833,11 @@ class TextGradSingleRunContext(SingleRunContext):
 # CLI config generator (CLI_DESIGN.md sec. 4.2.3)
 # ---------------------------------------------------------------------------
 
-from ..config_generator import (  # noqa: E402  (colocated, self-registering)
+from ..config_generator import (  # noqa: E402  (colocated config generator)
     COMMON_CONFIG_PARAMS,
     AlgorithmConfigGenerator,
     ConfigParam,
     RunContext,
-    register_config_generator,
 )
 
 
@@ -1854,7 +1853,7 @@ class TextGradConfigGenerator(AlgorithmConfigGenerator):
     """
 
     algo_name: ClassVar[str] = "textgrad"
-    aliases: ClassVar[Tuple[str, ...]] = ("textgrad", "text-g")
+    aliases: ClassVar[Tuple[str, ...]] = ("textgrad", "text-g", "tg")
     algorithm_title = "TextGrad"
     description = "TextGrad textual backpropagation with per-instance loss and gradient feedback."
     llm_roles: ClassVar[Tuple[str, ...]] = ("task", "optimizer", "gradient", "loss")
@@ -1949,6 +1948,3 @@ class TextGradConfigGenerator(AlgorithmConfigGenerator):
             )
         )
         return TextGrad(**kwargs)
-
-
-register_config_generator("textgrad", TextGradConfigGenerator, aliases=("text-g",))

@@ -1,5 +1,4 @@
-"""Registry-driven algorithm selection shared by template commands."""
-import prompt_moo.algorithm  # Register all built-in algorithm selectors.
+"""Fixed-selector algorithm selection shared by template commands."""
 from pydantic import Field, create_model, model_validator
 from pydantic_settings import CliImplicitFlag, SettingsConfigDict
 
@@ -27,7 +26,7 @@ class GenerationArgs(CommandArgs):
 
 AlgorithmConfigArgs = create_model(
     "AlgorithmConfigArgs", __base__=GenerationArgs,
-    **{alias.replace("-", "_"): (CliImplicitFlag[bool], Field(False, description=f"Select {generator.algo_name}."))
-       for alias, generator in sorted(ALGORITHM_GENERATORS.items())},
+    **{alias.replace("-", "_"): (CliImplicitFlag[bool], Field(False, description=f"Select {get_config_generator(alias).algo_name}."))
+       for alias in sorted(ALGORITHM_GENERATORS)},
 )
 AlgorithmConfigArgs.model_config["cli_shortcuts"] = {"text_g": "text-g"}

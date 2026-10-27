@@ -161,11 +161,13 @@ class SingleRunContext(Typed, Registry):
         """
         return os.path.join(self.run_dir, f"eval_step_{step}.parquet")
 
-    def eval_prompt_path(self, prompt_id: int) -> str:
+    def eval_prompt_path(self, prompt_id: str) -> str:
         """Path of explicit saved-prompt evaluation evidence."""
+        from .prompt_artifacts import validate_prompt_id
+        validate_prompt_id(prompt_id)
         return os.path.join(self.run_dir, "evals", f"eval_prompt_id_{prompt_id}.parquet")
 
-    def load_eval_prompt_data(self, prompt_id: int) -> Optional[pd.DataFrame]:
+    def load_eval_prompt_data(self, prompt_id: str) -> Optional[pd.DataFrame]:
         return self._load_parquet_or_report(self.eval_prompt_path(prompt_id))
 
     def step_log_path(self, step: int) -> str:
@@ -235,7 +237,7 @@ class SingleRunContext(Typed, Registry):
 
         return "not_started"
 
-    def evaluate_prompt(self, prompt_id, metrics=("accuracy",), *, split="test",
+    def evaluate_prompt(self, prompt_id: str, metrics=("accuracy",), *, split="test",
                         dataset=None, task_llm=None, model_config=None, batch_size=None,
                         verbosity=1, evaluation_data=None, print_metrics=True):
         """Evaluate one saved ID; reconstruct dataset/model or accept explicit overrides.
@@ -254,8 +256,8 @@ class SingleRunContext(Typed, Registry):
         from .task_predictor import TaskPredictor
 
         run_dir = self.run_dir
-        if isinstance(prompt_id, bool) or not isinstance(prompt_id, int) or prompt_id < 0:
-            raise ValueError("prompt_id must be a non-negative integer")
+        from .prompt_artifacts import validate_prompt_id, prompt_artifact_path
+        validate_prompt_id(prompt_id)
         if split not in ("train", "val", "test"):
             raise ValueError("split must be train, val or test")
         if batch_size is not None and batch_size < 1:
@@ -265,7 +267,7 @@ class SingleRunContext(Typed, Registry):
         metric_classes = [(name, Metric.get_subclass(name)) for name in metrics]
         with open(os.path.join(run_dir, "run_summary.json"), encoding="utf-8") as stream:
             settings = json.load(stream)["config"]["evaluation_settings"]
-        prompt = PromptTemplate.load_artifact(os.path.join(run_dir, "prompts", f"prompt_id_{prompt_id}.json"))
+        prompt = PromptTemplate.load_artifact(str(prompt_artifact_path(run_dir, prompt_id)))
         if dataset is None:
             if settings.get("dataset") is None:
                 raise ValueError("Run has no reconstructable dataset; supply dataset")

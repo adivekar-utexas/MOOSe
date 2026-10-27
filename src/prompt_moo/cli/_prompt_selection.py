@@ -3,22 +3,15 @@ import json
 from pathlib import Path
 
 
-def parse_prompt_ids(values):
-    result = []
-    for value in values:
-        if value == "best":
-            result.append(value)
-        else:
-            if isinstance(value, bool) or not isinstance(value, (str, int)):
-                raise ValueError("prompt IDs must be nonnegative integers or best")
-            ident = int(value)
-            if ident < 0:
-                raise ValueError("prompt IDs must be nonnegative")
-            result.append(ident)
-    return result
+def parse_prompt_ids(values) -> list[str]:
+    from prompt_moo.prompt_artifacts import validate_prompt_id
+
+    return [value if value == "best" else validate_prompt_id(value) for value in values]
 
 
-def resolve_prompt_ids(run_dir, selections):
+def resolve_prompt_ids(run_dir, selections) -> list[str]:
+    from prompt_moo.prompt_artifacts import prompt_artifact_path, validate_prompt_id
+    selections = parse_prompt_ids(selections)
     ids = []
     for selected in selections:
         if selected == "best":
@@ -30,9 +23,10 @@ def resolve_prompt_ids(run_dir, selections):
             if not isinstance(library, dict) or not library:
                 raise ValueError("best_prompt.json must contain a nonempty prompt.initial_instruction mapping")
             for key in library:
-                if not isinstance(key, str) or not key.isdecimal():
-                    raise ValueError("best_prompt.json instruction IDs must be nonnegative integers")
-                ids.append(int(key))
+                ids.append(validate_prompt_id(key))
         else:
             ids.append(selected)
-    return list(dict.fromkeys(ids))
+    ids = list(dict.fromkeys(ids))
+    for ident in ids:
+        prompt_artifact_path(run_dir, ident)
+    return ids

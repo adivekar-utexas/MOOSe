@@ -150,6 +150,9 @@ def load_config_args(config_path, argv=None):
         if "." in key or key in ("name", "prompt"):
             continue
         typ = LLMConfig if key.endswith("_llm") else types[param.type]
+        if key == "cfg_prompt_ids":
+            from pydantic import StrictInt, StrictStr
+            typ = list[StrictInt | StrictStr]
         default = defaults.get(key, param.default)
         constraints = {}
         if param.choices:

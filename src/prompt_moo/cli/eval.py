@@ -1,4 +1,4 @@
-"""Evaluate saved numeric prompt IDs using typed configuration."""
+"""Evaluate saved content-hash prompt IDs using typed configuration."""
 from pathlib import Path
 import json
 from .common import load_command_args
@@ -42,9 +42,6 @@ def evaluate(args):
         raise ValueError("Run summary must specify an algorithm name for evaluation")
     from ._prompt_selection import parse_prompt_ids, resolve_prompt_ids
     prompt_ids = resolve_prompt_ids(run_dir, parse_prompt_ids(args.eval.prompts_to_eval))
-    for prompt_id in prompt_ids:
-        if not (Path(run_dir) / "prompts" / f"prompt_id_{prompt_id}.json").is_file() and "best" in args.eval.prompts_to_eval:
-            raise ValueError(f"Saved prompt ID {prompt_id} required for evaluation is missing")
     from prompt_moo.runtime_config import DatasetConfig
 
     settings = config.get("evaluation_settings") or {}

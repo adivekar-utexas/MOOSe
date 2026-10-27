@@ -6,6 +6,7 @@ import yaml
 
 from prompt_moo.cli import main
 from prompt_moo.observability import ObservabilityManager
+from prompt_moo.prompt_artifacts import prompt_artifact_path
 
 
 @pytest.fixture
@@ -29,15 +30,18 @@ def test_export_roundtrip(saved_run, tmp_path, ids, expected):
     from prompt_moo.cli.train import load_training_config
     from prompt_moo.config_generator import get_config_generator
     config, run, prompt = saved_run
+    all_ids = list(json.loads((run / "run_summary.json").read_text())["prompts"])
+    ids = [all_ids[int(i)] if i != "best" else i for i in ids]
+    expected = [all_ids[i] for i in expected]
     destination = tmp_path / "nested" / "prompts.yaml"
     assert main(["export-prompt", "--cfg-path", str(config), "--ids", json.dumps(ids),
                  "--location", str(destination)]) == 0
     document = yaml.safe_load(destination.read_text())
     block = document["prompt"]
-    assert list(block["initial_instruction"]) == list(range(len(expected)))
+    assert list(block["initial_instruction"]) == expected
     for index, original in enumerate(expected):
-        artifact = json.loads((run / "prompts" / f"prompt_id_{original}.json").read_text())
-        assert block["initial_instruction"][index] == artifact["instruction"]
+        artifact = json.loads(prompt_artifact_path(run, original).read_text())
+        assert block["initial_instruction"][original] == artifact["instruction"]
     for key in ("prefix", "skeleton", "task_output_formats", "task_output_mappings", "input_col_labels", "evaluation_directive"):
         assert block[key] == getattr(prompt, key)
     generator = get_config_generator("opro")()
@@ -52,14 +56,17 @@ def test_export_roundtrip(saved_run, tmp_path, ids, expected):
     algo_path = tmp_path / "retrain.yaml"
     algo_path.write_text(yaml.safe_dump(algo))
     _, loaded, _ = load_training_config(algo_path)
-    assert loaded.config.train.cfg_prompt_ids == [0]
+    assert loaded.config.train.cfg_prompt_ids == [expected[0]]
+    _, selected, _ = load_training_config(algo_path, ["--train.cfg-prompt-ids", expected[-1]])
+    assert selected.config.train.cfg_prompt_ids == [expected[-1]]
 
 
 def test_export_protects_destination(saved_run, tmp_path):
-    config, _, _ = saved_run
+    config, run, _ = saved_run
+    ident = next(iter(json.loads((run / "run_summary.json").read_text())["prompts"]))
     destination = tmp_path / "prompts.yaml"
     destination.write_text("unchanged")
-    args = ["export-prompt", "--cfg-path", str(config), "--ids", "0", "--location", str(destination)]
+    args = ["export-prompt", "--cfg-path", str(config), "--ids", ident, "--location", str(destination)]
     with pytest.raises(SystemExit):
         main(args)
     assert destination.read_text() == "unchanged"
@@ -67,9 +74,10 @@ def test_export_protects_destination(saved_run, tmp_path):
     assert "prompt" in yaml.safe_load(destination.read_text())
 
 
-@pytest.mark.parametrize("ids", [["99"], ["-1"], ["invalid"]])
+@pytest.mark.parametrize("ids", [["99"], ["-1"], ["invalid"], ["0"], [0]])
 def test_export_invalid_ids_leave_no_file(saved_run, tmp_path, ids):
-    config, _, _ = saved_run
+    config, run, _ = saved_run
+    ident = next(iter(json.loads((run / "run_summary.json").read_text())["prompts"]))
     destination = tmp_path / "out.yaml"
     with pytest.raises(SystemExit):
         main(["export-prompt", "--cfg-path", str(config), "--ids", json.dumps(ids), "--location", str(destination)])
@@ -78,11 +86,12 @@ def test_export_invalid_ids_leave_no_file(saved_run, tmp_path, ids):
 
 def test_export_rejects_different_shared_fields(saved_run, tmp_path):
     config, run, prompt = saved_run
-    path = run / "prompts" / "prompt_id_2.json"
+    ids = list(json.loads((run / "run_summary.json").read_text())["prompts"])
+    path = prompt_artifact_path(run, ids[2])
     artifact = json.loads(path.read_text())
     artifact["prefix"] = "Different prefix"
     path.write_text(json.dumps(artifact))
     destination = tmp_path / "out.yaml"
     with pytest.raises(SystemExit):
-        main(["export-prompt", "--cfg-path", str(config), "--ids", '["0","2"]', "--location", str(destination)])
+        main(["export-prompt", "--cfg-path", str(config), "--ids", json.dumps([ids[0], ids[2]]), "--location", str(destination)])
     assert not destination.exists()

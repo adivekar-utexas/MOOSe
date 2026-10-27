@@ -654,12 +654,11 @@ class OPROSingleRunContext(SingleRunContext):
 # CLI config generator (CLI_DESIGN.md sec. 4.2.1)
 # ---------------------------------------------------------------------------
 
-from ..config_generator import (  # noqa: E402  (colocated, self-registering)
+from ..config_generator import (  # noqa: E402  (colocated config generator)
     COMMON_CONFIG_PARAMS,
     AlgorithmConfigGenerator,
     ConfigParam,
     RunContext,
-    register_config_generator,
 )
 
 
@@ -749,6 +748,3 @@ class OproConfigGenerator(AlgorithmConfigGenerator):
         )
         kwargs.update(self._temperature_kwargs(config, ("task", "optimizer")))
         return OPRO(**kwargs)
-
-
-register_config_generator("opro", OproConfigGenerator)

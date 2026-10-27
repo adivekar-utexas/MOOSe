@@ -13,6 +13,7 @@ from prompt_moo.data_structures import Task
 reconstruction_settings = SingleRunContext.reconstruction_settings
 safe_model_config = SingleRunContext.safe_model_config
 from prompt_moo.observability import ObservabilityManager
+from prompt_moo.prompt_artifacts import prompt_artifact_path
 from prompt_moo.prompt_template import PromptTemplate
 from prompt_moo.runtime_config import DatasetConfig
 
@@ -74,7 +75,7 @@ def test_training_never_reads_test_and_preserves_selection(tmp_path, monkeypatch
     summary = json.loads((run / "run_summary.json").read_text())
     assert summary["final_prompt_ids"]
     assert summary["steps_summary"][0]["has_evaluation"] is False
-    initial = json.loads((run / "prompts" / "prompt_id_0.json").read_text())
+    initial = json.loads((run / summary["config"]["initial_prompt_artifact"]).read_text())
     assert initial["generation_step"] == 0
     assert initial["task_output_mappings"] == prompt.task_output_mappings
     assert "heldout" not in initial["compiled_prompt"]
@@ -87,21 +88,22 @@ def test_standalone_reconstructs_and_prints_directions(tmp_path, capsys, print_m
     run = tmp_path / "run"
     observer = ObservabilityManager(output_dir=str(run), verbosity=0)
     observer.log_config({"evaluation_settings": reconstruction_settings(dataset, [task], None, {"name": "standard"})})
-    assert Path(observer.save_prompt(prompt, step=0)).name == "prompt_id_0.json"
+    saved_path = observer.save_prompt(prompt, step=0)
+    ident = json.loads((run / saved_path).read_text())["prompt_id"]
     observer.save_prompt(prompt, step=3, final=True)
     assert len(list((run / "prompts").glob("*.json"))) == 1
     pool = Pool()
     result = SingleRunContext(run_dir=str(run)).evaluate_prompt(
-        0, ["accuracy", "mae"], task_llm=pool, print_metrics=print_metrics,
+        ident, ["accuracy", "mae"], task_llm=pool, print_metrics=print_metrics,
     )
     assert result["split"] == "test"
     assert set(result["predictions"]["inputs"].apply(lambda d: d["text"])) == {"heldout", "heldout2"}
     assert result["metrics"]["rating"]["accuracy"]["value"] == 1
     assert result["metrics"]["rating"]["mae"]["direction"] == "minimize"
     assert ("maximize" in capsys.readouterr().out) is print_metrics
-    assert Path(result["path"]).name == "eval_prompt_id_0.parquet"
+    assert Path(result["path"]).name == f"eval_prompt_id_{ident}.parquet"
     assert not pool.stopped
-    assert "compiled_prompt" not in PromptTemplate.load_artifact(str(run / "prompts" / "prompt_id_0.json")).model_dump()
+    assert "compiled_prompt" not in PromptTemplate.load_artifact(str(run / saved_path)).model_dump()
 
 
 def test_owned_model_reconstructed_and_stopped(tmp_path, monkeypatch):
@@ -111,13 +113,14 @@ def test_owned_model_reconstructed_and_stopped(tmp_path, monkeypatch):
     pool._promptmoo_model_config = {"name": "fake", "api_key_name": "TEST_MODEL_KEY"}
     observer = ObservabilityManager(output_dir=str(tmp_path / "run"), verbosity=0)
     observer.log_config({"evaluation_settings": reconstruction_settings(dataset, [task], pool, {"name": "standard"})})
-    observer.save_prompt(prompt, step=0)
+    saved_path = observer.save_prompt(prompt, step=0)
+    ident = json.loads((Path(observer.output_dir) / saved_path).read_text())["prompt_id"]
     built = []
     def build(self):
         built.append(self.api_key_name)
         return pool
     monkeypatch.setattr(LLMConfig, "build", build)
-    SingleRunContext(run_dir=observer.output_dir).evaluate_prompt(0, verbosity=0)
+    SingleRunContext(run_dir=observer.output_dir).evaluate_prompt(ident, verbosity=0)
     assert built == ["TEST_MODEL_KEY"]
     assert pool.stopped
 
@@ -128,22 +131,23 @@ def test_fresh_process_evaluation(tmp_path):
     pool._promptmoo_model_config = {"name": "fake", "api_key_name": "FRESH_KEY"}
     observer = ObservabilityManager(output_dir=str(tmp_path / "run"), verbosity=0)
     observer.log_config({"evaluation_settings": reconstruction_settings(dataset, [task], pool, {"name": "standard"})})
-    observer.save_prompt(prompt, step=0)
+    saved_path = observer.save_prompt(prompt, step=0)
+    ident = json.loads((Path(observer.output_dir) / saved_path).read_text())["prompt_id"]
     code = '''
 import sys
 from prompt_moo import SingleRunContext
 from prompt_moo.runtime_config import LLMConfig
 from tests.test_saved_prompt_evaluation import Pool
 LLMConfig.build = lambda self: Pool()
-result = SingleRunContext(run_dir=sys.argv[1]).evaluate_prompt(0, ["accuracy", "mae"])
+result = SingleRunContext(run_dir=sys.argv[1]).evaluate_prompt(sys.argv[2], ["accuracy", "mae"])
 assert result["metrics"]["rating"]["accuracy"]["value"] == 1
 '''
-    process = subprocess.run([sys.executable, "-c", code, observer.output_dir],
+    process = subprocess.run([sys.executable, "-c", code, observer.output_dir, ident],
                              cwd=Path(__file__).parents[1], capture_output=True, text=True,
                              timeout=90)
     assert process.returncode == 0, process.stderr
     assert "minimize" in process.stdout
-    assert Path(observer.output_dir, "evals", "eval_prompt_id_0.parquet").exists()
+    assert Path(observer.output_dir, "evals", f"eval_prompt_id_{ident}.parquet").exists()
 
 
 def test_model_sanitization():

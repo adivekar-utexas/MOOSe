@@ -1,7 +1,7 @@
 """Tests for the CLI config generators (CLI_DESIGN.md sec. 3.3 & 6.1).
 
 Covers:
-- registry contents (self-registration at algorithm-module import time)
+- registry contents (fixed lazy selection without self-registration)
 - schema completeness (every ``ConfigParam`` has a non-empty comment, a
   valid type, and enum choices)
 - ``--default`` emission: every schema key is emitted with its comment
@@ -37,6 +37,7 @@ EXPECTED_NAMES = {
     "gpo",
     "textgrad",
     "text-g",
+    "tg",
     "emoprompt",
     "emo_prompt",
 }
@@ -62,7 +63,8 @@ def render_default(g, run_name: str = "probe") -> str:
 
 @pytest.mark.unit
 def test_registry_contains_all_generators_and_aliases():
-    assert EXPECTED_NAMES <= set(ALGORITHM_GENERATORS)
+    assert EXPECTED_NAMES == set(ALGORITHM_GENERATORS)
+    assert get_config_generator("tg") is get_config_generator("textgrad")
     assert get_config_generator("text-g") is get_config_generator("textgrad")
     assert (
         get_config_generator("emo_prompt")
