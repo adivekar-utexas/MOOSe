@@ -5,14 +5,13 @@ from pydantic import Field, field_validator
 from pydantic_settings import CliImplicitFlag, SettingsConfigDict
 import yaml
 
-from ._args import CommandArgs, run_command
-from ._config import load_mapping
+from .common import CommandArgs, run_command
+from .common import load_mapping
 from ._prompt_selection import parse_prompt_ids, resolve_prompt_ids
 
 
 class ExportPromptArgs(CommandArgs):
     command = "export-prompt"
-    list_options = ("--ids",)
     model_config = SettingsConfigDict(
         cli_prog_name="promptmoo export-prompt", env_prefix="PROMPTMOO_EXPORT_PROMPT_",
     )

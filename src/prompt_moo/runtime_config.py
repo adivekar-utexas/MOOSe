@@ -44,13 +44,18 @@ class LLMConfig(Typed):
         return self
 
     def build(self):
-        from .algo_builder import _require_env, _register_model_cost
+        from .algo_builder import _require_env
         from slowburn import create_llm, CostLimit
         from concurry import RateLimit, RateLimitAlgorithm
         from .context_manager import SingleRunContext
         saved_config = SingleRunContext.safe_model_config(self.model_dump(mode="json"))
         key = _require_env(self.api_key_name)
-        _register_model_cost({"task_model": self.model_dump()}, "task_model")
+        if self.input_cost_per_token is not None and self.output_cost_per_token is not None:
+            import litellm
+            litellm.register_model({self.name: {
+                "input_cost_per_token": self.input_cost_per_token,
+                "output_cost_per_token": self.output_cost_per_token,
+            }})
         limits = {"concurrency": self.max_concurrent}
         requests = [RateLimit(key="requests", capacity=value, window=window,
                               algorithm=RateLimitAlgorithm.GCRA)

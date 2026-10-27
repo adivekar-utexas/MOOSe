@@ -333,16 +333,13 @@ def test_prompt_trajectory_order_round_trips_through_typed():
 
 @pytest.mark.unit
 def test_morphic_cli_contract_documents_nested_overrides():
-    """The schema source owns the ``--<section> <file>`` + dotted-override
-    contract consumed by ``cli/common.py`` (Step 7)."""
+    """The schema source documents the executable positional CLI contract."""
     from prompt_moo.config_generator import MORPHIC_CLI_CONTRACT
 
-    assert "--dataset <file>" in MORPHIC_CLI_CONTRACT
-    assert "--dataset.tasks anger,fear" in MORPHIC_CLI_CONTRACT
-    assert "--algorithm <file>" in MORPHIC_CLI_CONTRACT
-    assert "--algorithm.k 20" in MORPHIC_CLI_CONTRACT
-    assert "--prompt <file>" in MORPHIC_CLI_CONTRACT
-    assert "--run.output_dir outputs/x" in MORPHIC_CLI_CONTRACT
+    assert "main.yaml" in MORPHIC_CLI_CONTRACT
+    assert "--train.steps 5" in MORPHIC_CLI_CONTRACT
+    assert "--eval.eval-metrics" in MORPHIC_CLI_CONTRACT
+    assert "--run.output-dir outputs/run" in MORPHIC_CLI_CONTRACT
 
 
 @pytest.mark.unit

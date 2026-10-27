@@ -65,12 +65,12 @@ def test_all_algorithms_generate_separate_sections(tmp_path, alias):
     p = yaml.safe_load(prompt.read_text())
     a = yaml.safe_load(algo.read_text())
     assert set(p) == {'prompt'}
-    assert set(a) == {'algorithm', 'run'}
-    assert 'prompt' not in a['algorithm']
-    assert a['algorithm']['dataset'] == a['algorithm']['task_losses'] == 'dataset.yaml'
-    assert a['algorithm']['initial_prompt'] == 'prompt.yaml'
-    assert a['algorithm']['name'] == get_config_generator(alias).algo_name
+    assert set(a) == {'name', 'train', 'eval', 'dataset', 'prompt', 'run'}
+    assert 'prompt' not in a['train']
+    assert a['dataset'] == 'dataset.yaml'
+    assert a['prompt'] == 'prompt.yaml'
+    assert a['name'] == get_config_generator(alias).algo_name
     assert p == get_config_generator(alias).prompt_config()
     assert p['prompt']['initial_instruction'] == {0: {'target': '<Enter your instruction here for target>'}}
-    assert a['algorithm']['cfg_prompt_ids'] is None
+    assert a['train']['cfg_prompt_ids'] is None
     assert '# ' in prompt.read_text() and '# ' in algo.read_text()

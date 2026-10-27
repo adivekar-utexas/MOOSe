@@ -1285,10 +1285,10 @@ class GpoConfigGenerator(AlgorithmConfigGenerator):
         Returns:
             A configured :class:`GPO` instance ready for use.
         """
-        algorithm: Dict[str, Any] = config["algorithm"]
-        use_textual_feedback: bool = algorithm["use_textual_feedback"]
+        algorithm = self.training_settings(config)
+        use_textual_feedback: bool = self.training_value(algorithm, "use_textual_feedback")
         kwargs: Dict[str, Any] = {
-            **self._training_kwargs(config),
+            **self._training_kwargs(config, ctx),
             "task_llm": ctx.role("task"),
             "optimizer_llm": ctx.role("optimizer"),
             "task_losses": self._resolve_task_losses(config, ctx),
@@ -1303,16 +1303,16 @@ class GpoConfigGenerator(AlgorithmConfigGenerator):
         kwargs.update(self._temperature_kwargs(config, temperature_roles))
         kwargs.update(
             {
-                "k": algorithm["k"],
-                "warmup_steps": algorithm["warmup_steps"],
-                "initial_step_size": algorithm["initial_step_size"],
-                "final_step_size": algorithm["final_step_size"],
-                "num_task_demonstrations": algorithm["num_task_demonstrations"],
-                "num_candidates": algorithm["num_candidates"],
+                "k": self.training_value(algorithm, "k"),
+                "warmup_steps": self.training_value(algorithm, "warmup_steps"),
+                "initial_step_size": self.training_value(algorithm, "initial_step_size"),
+                "final_step_size": self.training_value(algorithm, "final_step_size"),
+                "num_task_demonstrations": self.training_value(algorithm, "num_task_demonstrations"),
+                "num_candidates": self.training_value(algorithm, "num_candidates"),
                 "use_textual_feedback": use_textual_feedback,
-                "trajectory_strategy": algorithm["trajectory_strategy"],
-                "embedding_model_name": algorithm["embedding_model_name"],
-                "trajectory_order": algorithm["trajectory_order"],
+                "trajectory_strategy": self.training_value(algorithm, "trajectory_strategy"),
+                "embedding_model_name": self.training_value(algorithm, "embedding_model_name"),
+                "trajectory_order": self.training_value(algorithm, "trajectory_order"),
             }
         )
         return GPO(**kwargs)

@@ -54,33 +54,10 @@ __all__ = [
 ]
 
 
-#: Future Morphic-native CLI nesting contract (not executable with installed
-#: Morphic 0.2.1: it lacks TypedPath and CLI BaseSettings). Consumed by ``cli/common.py`` in
-#: Step 7; documented here so the schema source owns it).
-#:
-#: Intended invocation shape (section files compose with dotted overrides;
-#: Morphic handles the merge — no hand parser)::
-#:
-#:     promptmoo run --dataset <file> --dataset.tasks anger,fear \
-#:         --algorithm <file> --algorithm.k 20 \
-#:         --prompt <file> --run.output_dir outputs/x
-#:
-#: Rules:
-#:
-#: - The future CLI root is a Morphic ``Typed`` model. Annotate file-backed
-#:   sections with ``Annotated[Section, TypedPath]`` and use Morphic's native
-#:   CLI loading; the section class itself is the schema. This requires a
-#:   Morphic release providing TypedPath and Typed CLI support.
-#: - ``--<section> <file>`` loads a YAML/JSON file into that section's
-#:   Typed model via ``TypedPath``.
-#: - ``--<section>.<key> <val>`` dotted overrides apply on top of the
-#:   file, coerced through the section model's schema types
-#:   (e.g. ``algorithm.k=7`` coerces ``"7"`` to ``int``).
-#: - The two forms must compose: file first, then dotted overrides.
+#: Executable public CLI contract; file references are hydrated before native parsing.
 MORPHIC_CLI_CONTRACT: str = (
-    "--dataset <file> --dataset.tasks anger,fear "
-    "--algorithm <file> --algorithm.k 20 "
-    "--prompt <file> --run.output_dir outputs/x"
+    "main.yaml --train.steps 5 "
+    "--eval.eval-metrics '[\"accuracy\"]' --run.output-dir outputs/run"
 )
 
 
@@ -1408,10 +1385,12 @@ class AlgorithmConfigGenerator(Typed, Registry):
             config["algorithm"].pop(key, None)
             config["run"].pop(key, None)
         config["run"]["output_dir"] = legacy["output"]["dir"]
-        config["algorithm"].update(dataset=os.fspath(dataset_path),
-                                   task_losses=os.fspath(dataset_path),
-                                   initial_prompt=os.fspath(initial_prompt_path))
-        return config
+        train = config.pop("algorithm")
+        train.pop("name")
+        return {"name": cls.algo_name, "train": train,
+                "eval": {"eval_metrics": ["accuracy"], "eval_size": None, "seed": 42, "prompts_to_eval": ["best"]},
+                "dataset": os.fspath(dataset_path), "prompt": os.fspath(initial_prompt_path),
+                "run": config["run"]}
 
     def generate_section(self, section, *, filepath, mode="file", overwrite=False,
                          dataset_path="my_dataset.yaml", initial_prompt_path="my_initial_prompts.yaml", echo=True):
@@ -1432,7 +1411,14 @@ class AlgorithmConfigGenerator(Typed, Registry):
         comments = {
             "dataset.setup": "Mode-specific data preparation settings; generation does not download or read data.",
             "dataset.input_cols": "Input columns supplied to the predictor; edit to match your data.",
-            "algorithm.dataset": "Dataset section file; relative to this algorithm YAML.",
+            "dataset": "Dataset YAML path, resolved relative to this main YAML.",
+            "prompt": "Prompt YAML or saved prompt JSON path, resolved relative to this main YAML.",
+            "train": "Algorithm-specific training settings; override leaves with --train.<field>.",
+            "eval": "Saved-prompt evaluation settings; training does not run evaluation.",
+            "eval.eval_metrics": "Metrics computed on the shared test sample; defaults to accuracy only.",
+            "eval.eval_size": "Positive fraction <= 1 or integral row count; null evaluates the full test split.",
+            "eval.seed": "Deterministic seed used to sample test rows for all selected prompts.",
+            "eval.prompts_to_eval": "Saved numeric prompt IDs or best (the final saved selection).",
             "algorithm.task_losses": "Task losses section in the SAME dataset YAML; keep these references identical.",
             "algorithm.initial_prompt": "Initial prompt YAML file; relative to this algorithm YAML.",
             "dataset.setup.require_login": "HF only: log in with the configured token; saves HF credentials, not Git credentials.",
@@ -1443,6 +1429,10 @@ class AlgorithmConfigGenerator(Typed, Registry):
             for key, value in mapping.items():
                 dotted = f"{prefix}.{key}" if prefix else key
                 lookup = "algorithm." + dotted if dotted.startswith("prompt.") else dotted
+                if dotted.startswith("train."):
+                    lookup = "algorithm." + dotted.removeprefix("train.")
+                elif dotted == "name":
+                    lookup = "algorithm.name"
                 lookup = lookup.replace("dataset.setup.", "dataset.")
                 original = schema.get(lookup)
                 comment = comments.get(dotted) or (original.comment if original else f"Editable {key.replace('_', ' ')}.")
@@ -1625,11 +1615,105 @@ class AlgorithmConfigGenerator(Typed, Registry):
         cls.validate(config)
         return config
 
+    def validate_typed(self, runtime):
+        """Validate typed inputs without assembling a legacy configuration tree."""
+        config = runtime.config
+        if config.name not in (self.algo_name, *self.aliases):
+            raise ValueError("name does not match generator")
+        for param in self.runtime_params():
+            if not param.key.startswith("algorithm."):
+                continue
+            key = param.key.removeprefix("algorithm.")
+            if "." in key or key in ("name", "prompt"):
+                continue
+            value = getattr(config.train, key, None)
+            if param.required and value is None:
+                raise ValueError(f"Missing required parameter train.{key}")
+            if value is not None and not key.endswith("_llm"):
+                self._validate_native(param, value)
+        self._typed_instructions(runtime)
+
+    def _typed_instructions(self, runtime):
+        if runtime.prompt is None:
+            return None
+        prompt = runtime.prompt.prompt
+        names = [entry["task_name"] for entry in runtime.dataset.dataset.task_entries()]
+        library = prompt.initial_instruction
+        if library is None:
+            if getattr(runtime.config.train, "cfg_prompt_ids", None) is not None:
+                raise ValueError("train.cfg_prompt_ids requires prompt.initial_instruction")
+            if prompt.initial_instructions is not None:
+                _validate_instruction_maps(prompt.initial_instructions, names, "prompt.initial_instructions",
+                                           allow_multiple=self.algo_name == "emoprompt")
+            return prompt.initial_instructions
+        if prompt.initial_instructions is not None:
+            raise ValueError("Specify only one instruction library")
+        if not isinstance(library, dict) or not library:
+            raise ValueError("prompt.initial_instruction must be a nonempty numeric ID library")
+        for key, instructions in library.items():
+            if type(key) is not int or key < 0:
+                raise ValueError("Prompt IDs must be nonnegative integers")
+            _validate_instruction_maps(instructions, names, f"prompt.initial_instruction[{key}]")
+        count = runtime.config.train.seed_population_size if self.algo_name == "emoprompt" else 1
+        selected = getattr(runtime.config.train, "cfg_prompt_ids", None)
+        selected = list(library)[:count] if selected is None else selected
+        if len(selected) != count or len(set(selected)) != len(selected):
+            raise ValueError(f"train.cfg_prompt_ids requires exactly {count} distinct IDs; seeds are not repeated")
+        if any(type(key) is not int or key not in library for key in selected):
+            raise ValueError("train.cfg_prompt_ids contains unknown or invalid IDs")
+        object.__setattr__(runtime.config.train, "cfg_prompt_ids", list(selected))
+        return [library[key] for key in selected]
+
+    def instantiate_typed(self, runtime, *, llms=None):
+        from .algo_builder import AlgorithmBuilder
+        from .prompt_template import PromptTemplate
+        self.validate_typed(runtime)
+        dataset = runtime.dataset.dataset.build()
+        builder = AlgorithmBuilder(dataset=dataset)
+        maps = self._typed_instructions(runtime)
+        if runtime.prompt_artifact:
+            prompt = PromptTemplate.load_artifact(runtime.prompt_artifact)
+            seeds = [prompt] * runtime.config.train.seed_population_size if self.algo_name == "emoprompt" else None
+        else:
+            settings = runtime.prompt.prompt
+            prompt = builder.get_initial_prompt(tasks=dataset.tasks)
+            rendering = {key: getattr(settings, key) for key in (
+                "prefix", "skeleton", "task_output_mappings", "evaluation_directive",
+                "task_output_formats", "input_col_labels")}
+            prompt = PromptTemplate(**{**prompt.model_dump(), **rendering})
+            if maps:
+                maps = maps if isinstance(maps, list) else [maps]
+                seeds = [prompt.model_copy(update={"instruction": instructions}) for instructions in maps]
+                prompt = seeds[0]
+            else:
+                seeds = None
+            if self.algo_name == "emoprompt" and not seeds:
+                seeds = [prompt] * runtime.config.train.seed_population_size
+        for candidate in seeds or [prompt]:
+            if {t.task_name for t in candidate.tasks} != {t.task_name for t in dataset.tasks} or set(candidate.input_col_labels) != set(dataset.input_cols):
+                raise ValueError("Prompt artifact task/input contract differs from dataset")
+        pools = {} if llms is None else llms
+        try:
+            if llms is None:
+                for role in self.llm_roles:
+                    pools[role + "_model"] = getattr(runtime.config.train, role + "_llm").build()
+            context = RunConfigContext(builder=builder, llms=pools, tasks=dataset.tasks,
+                                       dataset=dataset, initial_prompt=prompt, initial_prompts=seeds)
+            return self.build_algorithm(runtime, context), context
+        except Exception:
+            if llms is None:
+                for pool in pools.values():
+                    pool.stop()
+            raise
+
     def instantiate_file(self, path, *, llms=None):
         return self.instantiate(self.load_config(path), llms=llms, base_dir=os.path.dirname(os.path.abspath(path)))
 
     def instantiate(self, config, *, llms=None, base_dir=None):
         """Materialize an algorithm and context, without registry setup or API calls when pools are supplied."""
+        from .cli.common import RuntimeArgs
+        if isinstance(config, RuntimeArgs):
+            return self.instantiate_typed(config, llms=llms)
         from .runtime_config import DatasetConfig, LLMConfig
         from .algo_builder import AlgorithmBuilder
         from .prompt_template import PromptTemplate
@@ -1725,10 +1809,28 @@ class AlgorithmConfigGenerator(Typed, Registry):
     # Run-side construction (CLI_DESIGN.md sec. 3.3 responsibility 5)
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def training_settings(config):
+        from .cli.common import RuntimeArgs
+        return config.config.train if isinstance(config, RuntimeArgs) else config["algorithm"]
+
+    @staticmethod
+    def training_value(settings, name):
+        return getattr(settings, name) if isinstance(settings, Typed) else settings[name]
+
     def _training_kwargs(
         self, config: Dict[str, Any], ctx: RunConfigContext
     ) -> Dict[str, Any]:
         """Base-class fields shared by every algorithm constructor."""
+        from .cli.common import RuntimeArgs
+        if isinstance(config, RuntimeArgs):
+            train, run = config.config.train, config.config.run
+            fields = ("steps", "batch_size", "loss_batch_size", "gradient_batch_size",
+                      "num_task_demonstrations", "num_candidates", "use_fixed_training_batch")
+            return {"tasks": ctx.tasks, **{key: getattr(train, key) for key in fields},
+                    "eval_every": 1, "eval_batch_size": None, "eval_initial_prompt": False,
+                    "eval_first_step": False, "eval_last_step": False,
+                    "name": run.name, "verbosity": run.verbosity, "substep_delay": run.substep_delay}
         run = config["run"]
         return {
             "tasks": ctx.tasks,
@@ -1754,6 +1856,10 @@ class AlgorithmConfigGenerator(Typed, Registry):
     ) -> Dict[str, Any]:
         """Per-role ``*_llm_temperature`` constructor fields from
         ``llm.temperatures``."""
+        from .cli.common import RuntimeArgs
+        if isinstance(config, RuntimeArgs):
+            return {role + "_llm_temperature": getattr(config.config.train, role + "_llm").temperature
+                    for role in roles}
         temps = config["llm"]["temperatures"]
         fields = {
             "task": "task_llm_temperature",
@@ -1772,10 +1878,12 @@ class AlgorithmConfigGenerator(Typed, Registry):
         the YAML fall back to the dataset's ``task_losses`` ClassVar (via
         the builder); entries for unselected tasks are dropped.
         """
+        from .cli.common import RuntimeArgs
+        losses = config.dataset.task_losses if isinstance(config, RuntimeArgs) else config.get("task_losses")
         selected = {task.task_name for task in ctx.tasks}
         yaml_losses = {
             name: str(metric)
-            for name, metric in (config.get("task_losses") or {}).items()
+            for name, metric in (losses or {}).items()
             if name in selected
         }
         if len(yaml_losses) < len(selected):
@@ -2222,11 +2330,42 @@ def generate_dataset_config(*, filepath, mode="file", overwrite=False, echo=True
     """Write a dataset/task-loss template without selecting an algorithm."""
     config = dataset_config(mode)
     params = []
+    descriptions = {
+        "dataset": "Dataset source, split preparation, and explicit task contracts.",
+        "task_losses": "Per-task training loss metrics; keys must match dataset task names.",
+        "mode": "Data source: file for local CSV/parquet or huggingface for Hub datasets.",
+        "name": "Dataset identifier stored in run artifacts; no preset lookup.",
+        "input_cols": "Input column names supplied to the predictor.",
+        "tasks": "Task metadata keyed by task name; each task needs a ground-truth column and output specification.",
+        "setup": "Mode-specific source preparation settings; paths are relative to this dataset YAML.",
+        "path": "Logical split to local file path; provide train and test, optionally val.",
+        "train": "Training source file, resolved relative to this dataset YAML.",
+        "test": "Held-out test source file, resolved relative to this dataset YAML.",
+        "format": "Local source file format: csv or parquet.",
+        "data_dir": "Prepared data/cache directory, relative to this dataset YAML.",
+        "seed": "Deterministic split and sampling seed.",
+        "train_size": "Optional maximum training rows; null retains all available rows.",
+        "test_size": "Optional maximum test rows; null retains all available rows.",
+        "val_size": "Optional held-out validation row count; null uses val_fraction.",
+        "val_fraction": "Fraction of training rows held out when no explicit validation split exists.",
+        "hf_id": "Hugging Face repository ID containing the dataset.",
+        "hf_config": "Optional Hugging Face dataset configuration name.",
+        "hf_split_configs": "Per-split Hugging Face configuration overrides.",
+        "split_map": "Logical train/test/val names mapped to Hugging Face split expressions.",
+        "hf_api_key": "Environment-variable name containing the Hub token; never put a token here.",
+        "require_login": "Whether to log in with the configured Hub token before downloading.",
+        "force_download": "Whether to refresh cached dataset downloads.",
+        **_TASK_FIELD_COMMENTS,
+        "type": "Output specification kind, such as ordinal_int or categorical.",
+        "min_val": "Inclusive minimum valid ordinal output.",
+        "max_val": "Inclusive maximum valid ordinal output.",
+    }
 
     def describe(mapping, prefix=""):
         for key, value in mapping.items():
             dotted = f"{prefix}.{key}" if prefix else key
-            params.append(ConfigParam(dotted, "any", value, f"Editable {key.replace('_', ' ')}."))
+            params.append(ConfigParam(dotted, "any", value, descriptions.get(key,
+                "Per-task metric name." if prefix == "task_losses" else f"Settings for task {key}.")))
             if isinstance(value, dict) and value:
                 describe(value, dotted)
 

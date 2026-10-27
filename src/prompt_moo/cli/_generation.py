@@ -4,7 +4,7 @@ from pydantic import Field, create_model, model_validator
 from pydantic_settings import CliImplicitFlag, SettingsConfigDict
 
 from prompt_moo.config_generator import ALGORITHM_GENERATORS, get_config_generator
-from ._args import CommandArgs
+from .common import CommandArgs
 
 
 class GenerationArgs(CommandArgs):

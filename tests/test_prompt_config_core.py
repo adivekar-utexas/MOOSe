@@ -126,4 +126,4 @@ def test_legacy_runtime_validation_and_id_override():
     assert "initial_instruction" not in config["algorithm"]["prompt"]
     generator.apply_runtime_overrides(config, {"algorithm.cfg_prompt_ids": "[2]"})
     assert config["algorithm"]["cfg_prompt_ids"] == [2]
-    assert generator.algo_config()["algorithm"]["cfg_prompt_ids"] is None
+    assert generator.algo_config()["train"]["cfg_prompt_ids"] is None

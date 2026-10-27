@@ -1,3 +1,18 @@
+## Current CLI configuration
+
+Training and evaluation now take the main YAML as their first positional argument.
+Use `train` for training parameters, `eval.eval_metrics` for evaluation
+metrics (default `[accuracy]`), and main-level `dataset` / `prompt` **file paths**.
+The old `algorithm:` layout and flat train/eval flags are no longer accepted.
+See [COMMANDS.md](COMMANDS.md) for the complete current CLI and migration layout.
+
+```powershell
+promptmoo train expt\configs\algo_params_2.yaml --train.steps 5
+promptmoo eval expt\configs\algo_params_2.yaml --eval.prompts-to-eval '["0","best"]' --eval.eval-metrics '["accuracy","mae"]'
+```
+
+The following older walkthroughs describe historical APIs; use the CLI reference above for executable commands.
+
 # PromptMOO: Multi-Objective Prompt Optimization Framework
 
 A flexible, modular framework for optimizing prompts using textual gradients and multi-objective feedback. Built with proper design patterns (Morphic Registry + Typed), Concurry worker pools for parallel execution, and comprehensive observability.
@@ -133,9 +148,9 @@ Train with the edited files, then evaluate saved prompt IDs (0 is the initial pr
 ```powershell
 python -m pip install -e .
 $env:PROMPTMOO_API_KEY = "your-api-key"
-promptmoo train --algo "configs\algorithm.yaml" --output-dir "outputs\my_run"
+promptmoo train "configs\algorithm.yaml" --run.output-dir "outputs\my_run"
 # Optional: select a different instruction ID from the same prompt file.
-# promptmoo train --algo "configs\algorithm.yaml" --cfg-prompt-ids 1 --output-dir "outputs\alternate"
+# promptmoo train "configs\algorithm.yaml" --train.cfg-prompt-ids 1 --run.output-dir "outputs\alternate"
 # Ensure run.output_dir in the algorithm YAML matches the training output directory.
 promptmoo eval --config-path "configs\algorithm.yaml" --ids 0 1 --eval-size 0.25 --seed 42 --metrics "[accuracy,mae]"
 ```
@@ -171,8 +186,8 @@ try:
     run = algorithm.train(
         dataset=training.dataset,
         initial_prompt=training.initial_prompt,
-        output_dir=config["run"]["output_dir"],
-        start_step=config["run"].get("start_step", 1),
+        output_dir=config.config.run.output_dir,
+        start_step=config.config.run.start_step,
     )
 finally:
     # These pools belong to this script, not to the evaluation context.
@@ -180,7 +195,7 @@ finally:
     for pool in pools.values():
         pool.stop()
 
-context = SingleRunContext.of(config["algorithm"]["name"], run_dir=run["output_dir"])
+context = SingleRunContext.of(config.config.name, run_dir=run["output_dir"])
 result = context.evaluate_prompt(prompt_id=0, metrics=["accuracy", "mae"])
 print(result["metrics"])
 print(result["path"])
@@ -193,12 +208,12 @@ not stop it. Both entry points print accuracy/MAE values and directions and
 persist the same evaluation evidence format.
 
 Training does not evaluate held-out data. CLI evaluation is test-only (`--split`
-is not supported). `--ids` accepts one or more prompt IDs; `--id` is an alias.
+is not supported). `--eval.prompts-to-eval` accepts numeric prompt IDs or `best`.
 IDs are evaluated sequentially on the same deterministic test sample.
-`--eval-size` accepts a positive fraction <= 1 (floor of fraction × test size,
+`--eval.eval-size` accepts a positive fraction <= 1 (floor of fraction × test size,
 minimum one sample) or an integral sample count > 1, capped at the test size.
-Omit it to use the full test split. Sampling defaults to `--seed 42`; logging
-defaults to `--verbosity 1`. Each ID saves `evals/eval_prompt_id_<id>.parquet`
+Omit it to use the full test split. Sampling defaults to `--eval.seed 42`; logging
+defaults to `--run.verbosity 1`. Each ID saves `evals/eval_prompt_id_<id>.parquet`
 within that run. Generated separated algorithm YAML omits obsolete
 `eval_every`, `eval_batch_size`, `eval_initial_prompt`, `eval_first_step`, and
 `eval_last_step` controls; legacy Python/runtime configurations remain compatible. Accuracy
@@ -269,14 +284,14 @@ path = generator.generate(filepath="configs/tg.yaml")
   `{task_name: instruction}` maps. All IDs share prefix, skeleton, mappings,
   formats, and other rendering fields. Use a separate file for different shared
   fields. `algorithm.cfg_prompt_ids` selects instructions from the referenced file;
-  `--cfg-prompt-ids` overrides that selection. OPRO/GPO/TextGrad require one ID
+  `--train.cfg-prompt-ids` overrides that selection. OPRO/GPO/TextGrad require one ID
   (default: first entry). EmoPrompt defaults to the first available entries up to
   `seed_population_size`, and requires exactly that many selected prompts; no
   automatic repetition occurs. Unknown/duplicate IDs and task mismatches fail
   before model pools are created.
 - The algorithm YAML's `algorithm.initial_prompt` and `algorithm.dataset` are
-  file references relative to that algorithm YAML. `promptmoo train --algo
-  configs/algorithm.yaml --output-dir outputs/run` is sufficient. Prompt JSON
+  file references relative to that algorithm YAML. `promptmoo train
+  configs/algorithm.yaml --run.output-dir outputs/run` is sufficient. Prompt JSON
   artifacts remain supported. Prompt task/input contracts must match the dataset.
   Generation commands are now `gen-dataset-cfg`, `gen-prompt-cfg`, and
   `gen-algo-cfg`; old command names are removed. Prompt generation takes no
@@ -287,14 +302,12 @@ path = generator.generate(filepath="configs/tg.yaml")
   output formats and mappings. Logs keep their existing evidence fields and add
   artifact pointers; EmoPrompt Pareto snapshots include `prompt_artifact`.
 
-Morphic **0.2.1** installed in this workspace provides `Typed`, Registry and
-Pydantic-native validation/serialization, but **not TypedPath or CLI BaseSettings**.
-`DatasetConfig` and `LLMConfig` use those supported native APIs. Section-file plus
-nested CLI override composition remains a documented future Morphic contract;
-no custom CLI parser or monolithic `cli.py` has been introduced. YAML/JSON files
-are decoded with PyYAML and validated against the existing descriptors and typed
-models. `validate()` supports both schema versions; legacy construction remains
-available through `build_algorithm()` and `RunConfigContext`.
+Installed Morphic supplies inherited `Typed.parse_cli_args`, nested deep CLI
+merging, and `TypedPath` for nested typed file fields. Root files use the native
+pydantic-settings `YamlConfigSettingsSource` (Morphic has no root YAML-file
+keyword and disables additional sources by default). Main, dataset, and prompt
+inputs remain typed through runtime construction; legacy dictionary callers
+remain supported separately. See [CLI_DESIGN.md](CLI_DESIGN.md).
 
 ## Architecture
 

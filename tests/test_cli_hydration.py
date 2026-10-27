@@ -1,0 +1,124 @@
+"""Native Morphic merging across file, inline JSON and leaf overrides."""
+import json
+import pytest
+import yaml
+import prompt_moo.algorithm
+from prompt_moo.cli.common import load_config_args
+
+def parsed(path, argv):
+    return load_config_args(path, argv)[1]
+
+from prompt_moo.config_generator import ALGORITHM_GENERATORS, get_config_generator
+
+
+@pytest.fixture
+def config_path(tmp_path):
+    generator = get_config_generator("opro")()
+    config = generator.algo_config(dataset_path="dataset.yaml", initial_prompt_path="prompt.yaml")
+    for role in generator.llm_roles:
+        config["train"][role + "_llm"]["name"] = "offline"
+    for name, document in (("main", config), ("dataset", generator.dataset_config()), ("prompt", generator.prompt_config())):
+        (tmp_path / (name + ".yaml")).write_text(yaml.safe_dump(document))
+    return str(tmp_path / "main.yaml")
+
+
+@pytest.mark.parametrize("spelling", ["task_llm.max_tokens", "task-llm.max-tokens"])
+def test_native_nested_json_leaf_merge(config_path, spelling):
+    args = parsed(config_path, ["--train", json.dumps({"steps": 9}),
+                                     "--train." + spelling, "500"])
+    assert args.config.train.steps == 9
+    assert args.config.train.batch_size == 32
+    assert args.config.train.task_llm.name == "offline"
+    assert args.config.train.task_llm.max_tokens == 500
+    assert args.config.train.optimizer_llm.name == "offline"
+    assert args.config.train.steps == 9
+
+
+def test_eval_defaults_and_native_lists(config_path):
+    args = parsed(config_path, ["--eval.prompts_to_eval", '["0","best"]'])
+    assert args.config.eval.prompts_to_eval == ["0", "best"]
+    assert args.config.eval.eval_metrics == ["accuracy"]
+    args = parsed(config_path, ["--eval.prompts-to-eval", "0,best",
+                                    "--eval.eval-metrics", '["accuracy","mae"]'])
+    assert args.config.eval.prompts_to_eval == ["0", "best"]
+    assert args.config.eval.eval_metrics == ["accuracy", "mae"]
+
+
+@pytest.mark.parametrize("override", [["--train.steps", "oops"], ["--train.typo", "3"],
+                                      ["--run.start-step", "0"], ["--eval.eval_metrics", "[]"]])
+def test_invalid_overrides(config_path, override):
+    with pytest.raises((ValueError, SystemExit)):
+        parsed(config_path, [*override])
+
+
+def test_repository_example_loads_without_model_pools(monkeypatch):
+    from prompt_moo.runtime_config import LLMConfig
+    def reject(self):
+        raise AssertionError("parsing must not build model pools")
+    monkeypatch.setattr(LLMConfig, "build", reject)
+    path = str(__import__("pathlib").Path(__file__).parents[1] / "expt" / "configs" / "algo_params_2.yaml")
+    args = parsed(path, ["--train.steps", "3"])
+    assert args.config.train.steps == 3
+
+
+@pytest.mark.parametrize("name", sorted({g.algo_name for g in ALGORITHM_GENERATORS.values()}))
+def test_all_selected_algorithm_schemas_hydrate(tmp_path, name):
+    generator = get_config_generator(name)()
+    config = generator.algo_config(dataset_path="dataset.yaml", initial_prompt_path="prompt.yaml")
+    for role in generator.llm_roles:
+        config["train"][role + "_llm"]["name"] = "offline"
+    for stem, document in (("main", config), ("dataset", generator.dataset_config()), ("prompt", generator.prompt_config())):
+        (tmp_path / (stem + ".yaml")).write_text(yaml.safe_dump(document))
+    if name == "emoprompt":
+        prompt = generator.prompt_config()
+        prompt["prompt"]["initial_instruction"] = {i: {"target": f"Instruction {i}"} for i in range(config["train"]["seed_population_size"])}
+        (tmp_path / "prompt.yaml").write_text(yaml.safe_dump(prompt))
+    args = parsed(str(tmp_path / "main.yaml"), ["--train.steps", "2"])
+    assert args.config.train.steps == 2
+
+
+def test_parser_is_inherited_and_canonical_fields():
+    from morphic import Typed
+    from prompt_moo.cli.common import ConfigArgs, DatasetArgs, TrainArgs, EvalArgs
+    assert list(ConfigArgs.model_fields) == ["name", "train", "dataset", "prompt", "run", "eval"]
+    for schema in (ConfigArgs, DatasetArgs, TrainArgs, EvalArgs):
+        assert schema.parse_cli_args.__func__ is Typed.parse_cli_args.__func__
+    assert not issubclass(TrainArgs, ConfigArgs)
+    assert not issubclass(EvalArgs, ConfigArgs)
+
+
+@pytest.mark.parametrize("name", sorted({g.algo_name for g in ALGORITHM_GENERATORS.values()}))
+def test_typed_configuration_reaches_real_algorithm_constructor(tmp_path, name):
+    from unittest.mock import Mock
+    from prompt_moo.cli.common import RuntimeArgs, TrainArgs, DatasetArgs
+    generator = get_config_generator(name)()
+    config = generator.algo_config(dataset_path="dataset.yaml", initial_prompt_path="prompt.yaml")
+    for role in generator.llm_roles:
+        config["train"][role + "_llm"]["name"] = "offline"
+    prompt = generator.prompt_config()
+    if name == "emoprompt":
+        prompt["prompt"]["initial_instruction"] = {
+            i: {"target": f"Instruction {i}"} for i in range(config["train"]["seed_population_size"])
+        }
+    for stem, document in (("main", config), ("dataset", generator.dataset_config()), ("prompt", prompt)):
+        (tmp_path / (stem + ".yaml")).write_text(yaml.safe_dump(document))
+    _, runtime, _ = load_config_args(tmp_path / "main.yaml")
+    assert isinstance(runtime, RuntimeArgs)
+    assert isinstance(runtime.config.train, TrainArgs)
+    assert isinstance(runtime.dataset, DatasetArgs)
+    pools = {role + "_model": Mock() for role in generator.llm_roles}
+    algorithm, context = generator.instantiate(runtime, llms=pools)
+    assert algorithm.steps == runtime.config.train.steps
+    assert context.llms is pools
+    assert context.dataset.source is runtime.dataset.dataset
+
+
+@pytest.mark.parametrize("section", ["algo", "dataset", "prompt"])
+def test_every_generated_parameter_has_a_comment(tmp_path, section):
+    generator = get_config_generator("opro")()
+    path = tmp_path / (section + ".yaml")
+    generator.generate_section(section, filepath=path, echo=False)
+    lines = path.read_text(encoding="utf-8").splitlines()
+    for index, line in enumerate(lines):
+        if line.strip() and not line.lstrip().startswith("#") and ":" in line:
+            assert index > 0 and lines[index - 1].lstrip().startswith("#"), line

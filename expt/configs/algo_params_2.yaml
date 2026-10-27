@@ -7,12 +7,12 @@
 # =====================================================================
 
 
-# ---- algorithm: OPRO-specific ----
+# ---- meta ----
 
-# algorithm configuration block.
-algorithm:
-  # Algorithm to run (registry name: opro | gpo | textgrad | pe2 | evo_prompt | emoprompt | cople | gepa).
-  name: opro
+# Algorithm to run (registry name: opro | gpo | textgrad | pe2 | evo_prompt | emoprompt | cople | gepa).
+name: opro
+# Algorithm training settings.
+train:
   # Number of optimization steps after the step-0 baseline evaluation.
   steps: 2
   # Training samples drawn per step for loss/fitness computation.
@@ -91,12 +91,20 @@ algorithm:
     input_cost_per_token: 4.35e-07
     # Per-role output cost per token; null disables optional limits/pricing.
     output_cost_per_token: 8.7e-07
-  # Dataset section file; relative to this algorithm YAML.
-  dataset: "dataset.yaml"
-  # Task losses section in the SAME dataset YAML; keep these references identical.
-  task_losses: "dataset.yaml"
-  # Initial prompt YAML file; relative to this algorithm YAML.
-  initial_prompt: "prompts.yaml"
+# Saved-prompt evaluation settings.
+eval:
+  # Metrics to evaluate; defaults to accuracy only.
+  eval_metrics: [accuracy]
+
+# ---- dataset: data source and split sizes ----
+
+# Runtime data source and split sizes.
+dataset: dataset.yaml
+
+# ---- prompt: starting prompt(s) ----
+
+# Starting prompt(s) block.
+prompt: prompts.yaml
 
 # ---- run: loop and evaluation control ----
 

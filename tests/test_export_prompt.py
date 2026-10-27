@@ -30,7 +30,7 @@ def test_export_roundtrip(saved_run, tmp_path, ids, expected):
     from prompt_moo.config_generator import get_config_generator
     config, run, prompt = saved_run
     destination = tmp_path / "nested" / "prompts.yaml"
-    assert main(["export-prompt", "--cfg-path", str(config), "--ids", *ids,
+    assert main(["export-prompt", "--cfg-path", str(config), "--ids", json.dumps(ids),
                  "--location", str(destination)]) == 0
     document = yaml.safe_load(destination.read_text())
     block = document["prompt"]
@@ -48,11 +48,11 @@ def test_export_roundtrip(saved_run, tmp_path, ids, expected):
     ds_path.write_text(yaml.safe_dump({"dataset": ds.source.model_dump(mode="json"), "task_losses": {task.task_name: "accuracy"}}))
     algo = generator.algo_config(dataset_path="dataset.yaml", initial_prompt_path=str(destination))
     for role in generator.llm_roles:
-        algo["algorithm"][role + "_llm"]["name"] = "fake"
+        algo["train"][role + "_llm"]["name"] = "fake"
     algo_path = tmp_path / "retrain.yaml"
     algo_path.write_text(yaml.safe_dump(algo))
-    _, loaded, _ = load_training_config(algorithm_path=algo_path)
-    assert loaded["algorithm"]["cfg_prompt_ids"] == [0]
+    _, loaded, _ = load_training_config(algo_path)
+    assert loaded.config.train.cfg_prompt_ids == [0]
 
 
 def test_export_protects_destination(saved_run, tmp_path):
@@ -72,7 +72,7 @@ def test_export_invalid_ids_leave_no_file(saved_run, tmp_path, ids):
     config, _, _ = saved_run
     destination = tmp_path / "out.yaml"
     with pytest.raises(SystemExit):
-        main(["export-prompt", "--cfg-path", str(config), "--ids", *ids, "--location", str(destination)])
+        main(["export-prompt", "--cfg-path", str(config), "--ids", json.dumps(ids), "--location", str(destination)])
     assert not destination.exists()
 
 
@@ -84,5 +84,5 @@ def test_export_rejects_different_shared_fields(saved_run, tmp_path):
     path.write_text(json.dumps(artifact))
     destination = tmp_path / "out.yaml"
     with pytest.raises(SystemExit):
-        main(["export-prompt", "--cfg-path", str(config), "--ids", "0", "2", "--location", str(destination)])
+        main(["export-prompt", "--cfg-path", str(config), "--ids", '["0","2"]', "--location", str(destination)])
     assert not destination.exists()

@@ -2,7 +2,7 @@
 from pydantic import Field
 from pydantic_settings import CliImplicitFlag, SettingsConfigDict
 
-from ._args import CommandArgs, run_command
+from .common import CommandArgs, run_command
 
 
 class PromptConfigArgs(CommandArgs):

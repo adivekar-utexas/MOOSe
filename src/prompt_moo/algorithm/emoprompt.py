@@ -3331,19 +3331,19 @@ class EmoPromptConfigGenerator(AlgorithmConfigGenerator):
         Returns:
             A configured :class:`EmoPrompt` instance ready for use.
         """
-        algorithm: Dict[str, Any] = config["algorithm"]
+        algorithm = self.training_settings(config)
         kwargs: Dict[str, Any] = {
             **self._training_kwargs(config, ctx),
             "task_llm": ctx.role("task"),
             "optimizer_llm": ctx.role("optimizer"),
             "task_losses": self._resolve_task_losses(config, ctx),
-            "population_size": algorithm["population_size"],
-            "num_steps": algorithm["num_steps"],
-            "num_candidates": algorithm["num_candidates"],
-            "aggregation_mode": algorithm["aggregation_mode"],
-            "dataset_name": algorithm["dataset_name"],
+            "population_size": self.training_value(algorithm, "population_size"),
+            "num_steps": (algorithm.steps if hasattr(algorithm, "steps") else algorithm["num_steps"]),
+            "num_candidates": self.training_value(algorithm, "num_candidates"),
+            "aggregation_mode": self.training_value(algorithm, "aggregation_mode"),
+            "dataset_name": (config.dataset.dataset.name if hasattr(config, "config") else algorithm["dataset_name"]),
             "fitness_metric_overrides": dict(
-                algorithm["fitness_metric_overrides"]
+                self.training_value(algorithm, "fitness_metric_overrides")
             ),
             "use_fixed_training_batch": True,
         }

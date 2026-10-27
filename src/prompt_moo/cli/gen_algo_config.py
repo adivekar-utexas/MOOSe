@@ -1,7 +1,7 @@
 """Generate an algorithm and run YAML template."""
 from pydantic_settings import SettingsConfigDict
 
-from ._args import run_command
+from .common import run_command
 from ._generation import AlgorithmConfigArgs
 
 

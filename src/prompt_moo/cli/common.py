@@ -1,0 +1,197 @@
+"""Typed CLI schemas with native Morphic parsing and YAML settings sources."""
+from pathlib import Path
+import sys
+from typing import Any, ClassVar
+
+from morphic import Typed
+from pydantic import Field, create_model, model_validator
+from pydantic_settings import (CliPositionalArg, CliUnknownArgs, SettingsConfigDict,
+                               YamlConfigSettingsSource)
+import yaml
+
+from prompt_moo.runtime_config import DatasetConfig
+
+
+def load_mapping(path):
+    with Path(path).open(encoding="utf-8") as stream:
+        value = yaml.safe_load(stream)
+    if not isinstance(value, dict):
+        raise ValueError(f"{path}: config root must be a mapping")
+    return value
+
+
+class CommandArgs(Typed):
+    model_config = SettingsConfigDict(cli_enforce_required=True, cli_exit_on_error=True)
+    command: ClassVar[str] = ""
+
+
+class TrainArgs(Typed):
+    """Base for algorithm-specific training settings, never a whole command."""
+
+
+class EvalArgs(Typed):
+    eval_metrics: list[str] = Field(default_factory=lambda: ["accuracy"], min_length=1)
+    prompts_to_eval: list[str] = Field(default_factory=lambda: ["best"], min_length=1)
+    eval_size: float | None = Field(None, gt=0, allow_inf_nan=False)
+    seed: int = Field(42, ge=0)
+
+    @model_validator(mode="after")
+    def check_evaluation(self):
+        if any(not name.strip() for name in self.eval_metrics):
+            raise ValueError("eval_metrics must be a nonempty list of names")
+        if self.eval_size is not None and self.eval_size > 1 and not self.eval_size.is_integer():
+            raise ValueError("eval_size must be a fraction <= 1 or an integral count")
+        return self
+
+
+class RunArgs(Typed):
+    name: str = "run"
+    output_dir: str = Field("outputs/run", min_length=1)
+    start_step: int = Field(1, gt=0)
+    substep_delay: float = Field(1.5, ge=0)
+    verbosity: int = Field(1, ge=0)
+    overwrite: bool = False
+
+
+class ConfigArgs(Typed):
+    name: str
+    train: TrainArgs
+    dataset: str
+    prompt: str
+    run: RunArgs = Field(default_factory=RunArgs)
+    eval: EvalArgs = Field(default_factory=EvalArgs)
+
+
+class DatasetArgs(Typed):
+    dataset: DatasetConfig
+    task_losses: dict[str, str] = Field(min_length=1)
+
+
+class PromptSettings(Typed):
+    prefix: str = ""
+    skeleton: str = ""
+    task_output_mappings: dict = Field(default_factory=dict)
+    evaluation_directive: str = "Return the requested task outputs as JSON."
+    task_output_formats: dict = Field(default_factory=dict)
+    input_col_labels: dict = Field(default_factory=dict)
+    initial_instruction: Any = None
+    initial_instructions: Any = None
+
+
+class PromptArgs(Typed):
+    prompt: PromptSettings
+
+
+class RuntimeArgs(Typed):
+    config: ConfigArgs
+    dataset: DatasetArgs
+    prompt: PromptArgs | None = None
+    prompt_artifact: str | None = None
+    root: Path
+
+
+def yaml_schema(schema, path):
+    """Add the supported pydantic-settings YAML source, below native CLI values.
+
+    Morphic only enables init settings by default; it has no root YAML-file
+    keyword. TypedPath is for nested Typed fields, not string path references.
+    """
+    class FileSettings(schema):
+        @classmethod
+        def settings_customise_sources(cls, settings_cls, init_settings, env_settings,
+                                      dotenv_settings, file_secret_settings):
+            return init_settings, YamlConfigSettingsSource(settings_cls, yaml_file=path)
+    return FileSettings
+
+
+def cli_aliases(schema):
+    aliases = {}
+    def visit(model, prefix=""):
+        for key, field in model.model_fields.items():
+            dotted = prefix + key
+            if "_" in dotted:
+                aliases[dotted] = dotted.replace("_", "-")
+            annotation = field.annotation
+            if isinstance(annotation, type) and issubclass(annotation, Typed):
+                visit(annotation, dotted + ".")
+    visit(schema)
+    schema.model_config.update(cli_shortcuts=aliases, cli_kebab_case=False,
+                               cli_enforce_required=False, cli_exit_on_error=True)
+    return schema
+
+
+class ConfigFileArgs(Typed):
+    """Let the library separate the positional file from native nested flags."""
+    config_path: CliPositionalArg[str]
+    overrides: CliUnknownArgs
+    model_config = SettingsConfigDict(cli_ignore_unknown_args=True)
+
+
+def load_config_args(config_path, argv=None):
+    import prompt_moo.algorithm
+    from prompt_moo.config_generator import get_config_generator
+    from prompt_moo.runtime_config import LLMConfig
+
+    path = Path(config_path).resolve()
+    class Selector(Typed):
+        name: str
+        model_config = SettingsConfigDict(extra="ignore")
+    selector = yaml_schema(Selector, path).parse_cli_args([])
+    generator = get_config_generator(selector.name)()
+    types = {"int": int, "float": float, "bool": bool, "str": str,
+             "list[str]": list[str], "list[int]": list[int], "list[dict]": list[dict],
+             "dict": dict, "path": str, "enum": str, "any": Any}
+    defaults = generator.algo_config()["train"]
+    fields = {}
+    for param in generator.runtime_params():
+        if not param.key.startswith("algorithm."):
+            continue
+        key = param.key.removeprefix("algorithm.")
+        if "." in key or key in ("name", "prompt"):
+            continue
+        typ = LLMConfig if key.endswith("_llm") else types[param.type]
+        default = defaults.get(key, param.default)
+        constraints = {}
+        if param.choices:
+            from typing import Literal
+            typ = Literal[tuple(param.choices)]
+        if key in ("steps", "batch_size", "num_candidates", "seed_population_size", "population_size"):
+            constraints["gt"] = 0
+        fields[key] = (typ | None if default is None else typ,
+                       Field(default, description=param.comment, **constraints))
+    training = create_model(generator.algo_name + "TrainArgs", __base__=TrainArgs, **fields)
+    schema = create_model(generator.algo_name + "ConfigArgs", __base__=ConfigArgs,
+                          train=(training, ...))
+    config = cli_aliases(yaml_schema(schema, path)).parse_cli_args(argv or [])
+    if config.name not in (generator.algo_name, *generator.aliases):
+        raise ValueError("name does not match the selected algorithm")
+    data_path = (path.parent / config.dataset).resolve()
+    dataset = yaml_schema(DatasetArgs, data_path).parse_cli_args([])
+    source = dataset.dataset
+    source = source.model_copy(update={
+        "data_dir": str((data_path.parent / source.data_dir).resolve()),
+        "path": {s: str((data_path.parent / p).resolve()) for s, p in source.path.items()},
+    })
+    dataset = dataset.model_copy(update={"dataset": source})
+    prompt_path = (path.parent / config.prompt).resolve()
+    if prompt_path.suffix.lower() == ".json":
+        runtime = RuntimeArgs(config=config, dataset=dataset, prompt_artifact=str(prompt_path), root=path.parent)
+    else:
+        prompt = yaml_schema(PromptArgs, prompt_path).parse_cli_args([])
+        runtime = RuntimeArgs(config=config, dataset=dataset, prompt=prompt, root=path.parent)
+    generator.validate_typed(runtime)
+    return generator, runtime, path.parent
+
+
+def load_command_args(argv=None):
+    file = ConfigFileArgs.parse_cli_args(argv)
+    return load_config_args(file.config_path, file.overrides)
+
+
+def run_command(schema, handler, argv=None):
+    try:
+        handler(schema.parse_cli_args(argv))
+    except (OSError, ValueError, KeyError) as exc:
+        print(f"promptmoo {schema.command}: error: {exc}", file=sys.stderr)
+        raise SystemExit(2) from exc
+    return 0

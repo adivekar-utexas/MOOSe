@@ -14,6 +14,15 @@ from prompt_moo.runtime_config import DatasetConfig
 
 
 def write_yaml(path, config):
+    if set(config) == {"run"} and isinstance(config["run"], dict) and config["run"].get("output_dir"):
+        gen = get_config_generator("opro")()
+        write_yaml(path.parent / "eval-data.yaml", gen.dataset_config("file"))
+        write_yaml(path.parent / "eval-prompt.yaml", gen.prompt_config())
+        main_config = gen.algo_config(dataset_path="eval-data.yaml", initial_prompt_path="eval-prompt.yaml")
+        main_config["run"].update(config["run"])
+        for role in gen.llm_roles:
+            main_config["train"][role + "_llm"]["name"] = "offline"
+        config = main_config
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(yaml.safe_dump(config), encoding="utf-8")
     return str(path)
@@ -27,9 +36,9 @@ def training_files(tmp_path):
     dataset_path = write_yaml(tmp_path / "data" / "dataset.yaml", dataset)
     prompt = generator.prompt_config()
     prompt_path = write_yaml(tmp_path / "prompt.yaml", prompt)
-    algo = generator.algo_config(dataset_path="missing.yaml", initial_prompt_path="missing-prompt.yaml")
+    algo = generator.algo_config(dataset_path="../data/dataset.yaml", initial_prompt_path="../prompt.yaml")
     for role in generator.llm_roles:
-        algo["algorithm"][role + "_llm"]["name"] = "openai/offline"
+        algo["train"][role + "_llm"]["name"] = "openai/offline"
     algo_path = write_yaml(tmp_path / "config" / "algo.yaml", algo)
     return generator, dataset, dataset_path, prompt_path, algo, algo_path
 
@@ -40,25 +49,23 @@ def test_public_load_training_config(training_files, monkeypatch, tmp_path, expl
     from prompt_moo.runtime_config import LLMConfig
 
     generator, dataset, dataset_path, prompt_path, algo, algo_path = training_files
-    algo["algorithm"]["initial_prompt"] = "../prompt.yaml"
+    algo["prompt"] = "../prompt.yaml"
     write_yaml(Path(algo_path), algo)
     build = Mock(side_effect=AssertionError("Loading config must not create model pools"))
     monkeypatch.setattr(LLMConfig, "build", build)
     loaded_generator, config, root = load_training_config(
-        Path(dataset_path), Path(algo_path),
-        initial_prompt_path=Path(prompt_path) if explicit_prompt else None,
-        output_dir=tmp_path / "run", start_step=2, verbosity=0,
+        Path(algo_path), ["--run.output-dir", str(tmp_path / "run"), "--run.start-step", "2", "--run.verbosity", "0"],
     )
     assert isinstance(loaded_generator, type(generator))
     assert root == Path(algo_path).parent
-    assert config["config_version"] == 2
-    assert config["task_losses"] == dataset["task_losses"]
-    assert config["dataset"]["path"]["train"] == str(tmp_path / "data" / "train.csv")
-    assert "initial_prompt" not in config["algorithm"]
-    assert config["algorithm"]["prompt"]["initial_instruction"] == yaml.safe_load(Path(prompt_path).read_text())["prompt"]["initial_instruction"]
-    assert config["run"]["output_dir"] == str(tmp_path / "run")
-    assert config["run"]["start_step"] == 2
-    assert config["run"]["verbosity"] == 0
+    assert isinstance(config, __import__("prompt_moo.cli.common", fromlist=["RuntimeArgs"]).RuntimeArgs)
+    assert config.dataset.task_losses == dataset["task_losses"]
+    assert config.dataset.dataset.path["train"] == str(tmp_path / "data" / "train.csv")
+    assert config.prompt_artifact is None
+    assert config.prompt.prompt.initial_instruction == yaml.safe_load(Path(prompt_path).read_text())["prompt"]["initial_instruction"]
+    assert config.config.run.output_dir == str(tmp_path / "run")
+    assert config.config.run.start_step == 2
+    assert config.config.run.verbosity == 0
     build.assert_not_called()
     pools = {role + "_model": Mock() for role in generator.llm_roles}
     _, context = loaded_generator.instantiate(config, llms=pools, base_dir=str(root))
@@ -91,10 +98,10 @@ def test_train_separated_yaml_and_json_prompt(training_files, monkeypatch, tmp_p
         prompt_path = str(tmp_path / "prompt.json")
         with open(prompt_path, "w", encoding="utf-8") as stream:
             json.dump(prompt.artifact(), stream)
-    assert main(["train", "--dataset", dataset_path, "--algo", algo_path,
-                 "--algo.initial_prompt", prompt_path, "--output-dir", "outputs/custom", "--start-step", "2"]) == 0
+    assert main(["train", algo_path, "--prompt", prompt_path,
+                 "--run.output-dir", "outputs/custom", "--run.start-step", "2"]) == 0
     config, context = build.call_args.args
-    assert config["task_losses"] == dataset["task_losses"]
+    assert config.dataset.task_losses == dataset["task_losses"]
     assert context.dataset.source.path["train"] == str(tmp_path / "data" / "train.csv")
     assert isinstance(context.initial_prompt, PromptTemplate)
     algorithm.train.assert_called_once_with(dataset=context.dataset, initial_prompt=context.initial_prompt,
@@ -106,13 +113,13 @@ def test_train_separated_yaml_and_json_prompt(training_files, monkeypatch, tmp_p
 
 def test_train_config_relative_prompt_and_cleanup_on_error(training_files, monkeypatch):
     generator, _, dataset_path, _, algo, algo_path = training_files
-    algo["algorithm"]["initial_prompt"] = "../prompt.yaml"
+    algo["prompt"] = "../prompt.yaml"
     write_yaml(Path(algo_path), algo)
     algorithm, _, pools, _ = install_training_mocks(monkeypatch, generator)
     algorithm.train.side_effect = RuntimeError("optimization failed")
     pools[0].stop.side_effect = RuntimeError("cleanup failed")
     with pytest.raises(RuntimeError, match="optimization failed"):
-        main(["train", "--dataset", dataset_path, "--algo", algo_path])
+        main(["train", algo_path])
     for pool in pools:
         pool.stop.assert_called_once_with()
 
@@ -122,7 +129,7 @@ def test_train_pool_cleanup_on_constructor_failure(training_files, monkeypatch):
     _, build, pools, _ = install_training_mocks(monkeypatch, generator)
     build.side_effect = ValueError("bad constructor")
     with pytest.raises(SystemExit) as exc:
-        main(["train", "--dataset", dataset_path, "--algo", algo_path, "--algo.initial_prompt", prompt_path])
+        main(["train", algo_path])
     assert exc.value.code == 2
     for pool in pools:
         pool.stop.assert_called_once_with()
@@ -131,10 +138,10 @@ def test_train_pool_cleanup_on_constructor_failure(training_files, monkeypatch):
 def test_train_invalid_input_never_builds_pools(training_files, monkeypatch):
     generator, _, dataset_path, prompt_path, algo, algo_path = training_files
     _, _, _, factory = install_training_mocks(monkeypatch, generator)
-    algo["algorithm"]["typo"] = True
+    algo["train"]["typo"] = True
     write_yaml(Path(algo_path), algo)
     with pytest.raises(SystemExit) as exc:
-        main(["train", "--dataset", dataset_path, "--algo", algo_path, "--algo.initial_prompt", prompt_path])
+        main(["train", algo_path])
     assert exc.value.code == 2
     factory.assert_not_called()
 
@@ -162,7 +169,7 @@ def test_eval_list_forms_and_default_split(tmp_path, monkeypatch, capsys, metric
     }}))
     monkeypatch.chdir(tmp_path.parent)
     algo_path = write_yaml(tmp_path / "algo.yaml", {"run": {"output_dir": tmp_path.name}})
-    assert main(["eval", "--config-path", algo_path, "--id=0", "--metrics", *metrics]) == 0
+    assert main(["eval", algo_path, "--eval.prompts_to_eval", "0", "--eval.eval_metrics", json.dumps(["accuracy", "mae"])]) == 0
     factory.assert_called_once_with("EmoPrompt", run_dir=tmp_path.name)
     call = context.evaluate_prompt.call_args
     assert call.args == (0, ["accuracy", "mae"])
@@ -203,7 +210,7 @@ def test_eval_explicit_options(tmp_path, monkeypatch, capsys, size, count):
                      for task, value in (("first", 0.5), ("second", None))}}
         for prompt_id in (7, 2)
     ]
-    main(["eval", "--config-path", algo_path, "--ids", "7", "2", "--eval-size", size, "--seed", "13", "--verbosity", "0"])
+    main(["eval", algo_path, "--eval.prompts_to_eval", '["7","2"]', "--eval.eval_size", size, "--eval.seed", "13", "--run.verbosity", "0"])
     factory.assert_called_once_with("OPRO", run_dir=str(tmp_path))
     calls = context.evaluate_prompt.call_args_list
     assert [call.args for call in calls] == [(7, ["accuracy"]), (2, ["accuracy"])]
@@ -243,7 +250,7 @@ def test_eval_empty_test_split_never_builds_context(tmp_path, monkeypatch):
     }}))
     algo_path = write_yaml(tmp_path / "algo.yaml", {"run": {"output_dir": str(tmp_path)}})
     with pytest.raises(SystemExit) as exc:
-        main(["eval", "--config-path", algo_path, "--ids", "0", "--eval-size", "0.5"])
+        main(["eval", algo_path, "--eval.prompts_to_eval", "0", "--eval.eval_size", "0.5"])
     assert exc.value.code == 2
     factory.assert_not_called()
 
@@ -279,11 +286,11 @@ def test_actual_cli_train_then_eval_with_fake_pools(tmp_path, monkeypatch):
     })
     prompt_path = tmp_path / "initial.json"
     prompt_path.write_text(json.dumps(prompt.artifact()), encoding="utf-8")
-    algo = generator.algo_config()
-    algo["algorithm"].update(steps=1, batch_size=2, num_candidates=2, num_task_demonstrations=0)
+    algo = generator.algo_config(dataset_path="dataset.yaml", initial_prompt_path="initial.json")
+    algo["train"].update(steps=1, batch_size=2, num_candidates=2, num_task_demonstrations=0)
     algo["run"].update(verbosity=0, substep_delay=0)
     for role in generator.llm_roles:
-        algo["algorithm"][role + "_llm"]["name"] = "fake"
+        algo["train"][role + "_llm"]["name"] = "fake"
     algo_path = write_yaml(tmp_path / "algo.yaml", algo)
     pools = []
 
@@ -294,13 +301,12 @@ def test_actual_cli_train_then_eval_with_fake_pools(tmp_path, monkeypatch):
         return pool
 
     for role in generator.llm_roles:
-        algo["algorithm"][role + "_llm"]["api_key_name"] = role.upper() + "_KEY"
+        algo["train"][role + "_llm"]["api_key_name"] = role.upper() + "_KEY"
     write_yaml(Path(algo_path), algo)
     monkeypatch.setattr(LLMConfig, "build", build)
     run = tmp_path / "run"
     with temp_config(substep_delay=0, batch_invocation_timeout=10):
-        assert main(["train", "--dataset", dataset_path, "--algo", algo_path,
-                     "--algo.initial_prompt", str(prompt_path), "--output-dir", str(run)]) == 0
+        assert main(["train", algo_path, "--run.output-dir", str(run)]) == 0
     assert all(pool.stopped for pool in pools)
     assert not list(run.glob("eval*"))
     summary = json.loads((run / "run_summary.json").read_text())
@@ -311,8 +317,8 @@ def test_actual_cli_train_then_eval_with_fake_pools(tmp_path, monkeypatch):
     assert best["initial_instruction"][str(final_id)] == saved_final["instruction"]
     algo["run"]["output_dir"] = str(run)
     write_yaml(Path(algo_path), algo)
-    assert main(["eval", "--config-path", algo_path, "--ids", "best", "0", str(final_id), "--eval-size", "0.5",
-                 "--metrics", "[accuracy,mae]", "--verbosity", "0"]) == 0
+    assert main(["eval", algo_path, "--eval.prompts_to_eval", json.dumps(["best", "0", str(final_id)]),
+                 "--eval.eval_size", "0.5", "--eval.eval_metrics", '["accuracy","mae"]', "--run.verbosity", "0"]) == 0
     assert all(pool.stopped for pool in pools)
     context = SingleRunContext(run_dir=str(run))
     frame = context.load_eval_prompt_data(0)
@@ -328,7 +334,7 @@ def test_separated_algo_generation_omits_legacy_evaluation(tmp_path, algo):
     obsolete = {"eval_every", "eval_batch_size", "eval_initial_prompt", "eval_first_step", "eval_last_step"}
     generator = get_config_generator(algo)()
     config = generator.algo_config()
-    assert not obsolete.intersection(config["algorithm"])
+    assert not obsolete.intersection(config["train"])
     assert not obsolete.intersection(config["run"])
     path = tmp_path / "algo.yaml"
     assert main(["gen-algo-cfg", "--" + algo, "--path", str(path)]) == 0
@@ -349,10 +355,8 @@ def test_generation_remains_independent(tmp_path, monkeypatch):
 @pytest.mark.parametrize("selected", [None, [7]])
 def test_minimal_train_resolves_references_and_ids(training_files, monkeypatch, tmp_path, selected):
     generator, _, _, prompt_path, algo, algo_path = training_files
-    algo["algorithm"]["dataset"] = "../data/dataset.yaml"
-    algo["algorithm"]["task_losses"] = "../data/dataset.yaml"
-    algo["algorithm"]["initial_prompt"] = "../prompt.yaml"
-    algo["algorithm"]["cfg_prompt_ids"] = [0]
+    algo["prompt"] = "../prompt.yaml"
+    algo["train"]["cfg_prompt_ids"] = [0]
     write_yaml(Path(algo_path), algo)
     prompt = yaml.safe_load(Path(prompt_path).read_text())
     prompt["prompt"]["initial_instruction"] = {
@@ -360,9 +364,9 @@ def test_minimal_train_resolves_references_and_ids(training_files, monkeypatch, 
     }
     write_yaml(Path(prompt_path), prompt)
     algorithm, build, _, _ = install_training_mocks(monkeypatch, generator)
-    args = ["train", "--algo", algo_path, "--output-dir", str(tmp_path / "run")]
+    args = ["train", algo_path, "--run.output-dir", str(tmp_path / "run")]
     if selected is not None:
-        args.extend(["--cfg-prompt-ids", "7"])
+        args.extend(["--train.cfg_prompt_ids", "7"])
     assert main(args) == 0
     _, context = build.call_args.args
     assert context.initial_prompt.instruction == {"target": "Selected instruction" if selected else "First instruction"}
@@ -371,15 +375,15 @@ def test_minimal_train_resolves_references_and_ids(training_files, monkeypatch, 
 
 def test_minimal_train_defaults_to_first_instruction(training_files, monkeypatch):
     generator, _, _, prompt_path, algo, algo_path = training_files
-    algo["algorithm"].update(dataset="../data/dataset.yaml", task_losses="../data/dataset.yaml",
-                             initial_prompt="../prompt.yaml")
-    algo["algorithm"].pop("cfg_prompt_ids", None)
+    algo["dataset"] = "../data/dataset.yaml"
+    algo["prompt"] = "../prompt.yaml"
+    algo["train"].pop("cfg_prompt_ids", None)
     write_yaml(Path(algo_path), algo)
     prompt = yaml.safe_load(Path(prompt_path).read_text())
     prompt["prompt"]["initial_instruction"] = {8: {"target": "First"}, 0: {"target": "Second"}}
     Path(prompt_path).write_text(yaml.safe_dump(prompt, sort_keys=False))
     _, build, _, _ = install_training_mocks(monkeypatch, generator)
-    assert main(["train", "--algo", algo_path]) == 0
+    assert main(["train", algo_path]) == 0
     assert build.call_args.args[1].initial_prompt.instruction == {"target": "First"}
 
 @pytest.mark.parametrize("ids", [["true"], ["1.5"], ["[]"], ["0", "0"]])
@@ -387,26 +391,23 @@ def test_invalid_cli_prompt_ids_fail_before_pools(training_files, monkeypatch, i
     generator, _, dataset_path, prompt_path, _, algo_path = training_files
     _, _, _, factory = install_training_mocks(monkeypatch, generator)
     with pytest.raises(SystemExit) as exc:
-        main(["train", "--dataset", dataset_path, "--algo", algo_path,
-              "--initial-prompt", prompt_path, "--cfg-prompt-ids", *ids])
+        main(["train", algo_path, "--train.cfg_prompt_ids", json.dumps(ids)])
     assert exc.value.code == 2
     factory.assert_not_called()
 
 
 def test_stored_task_losses_reference(training_files):
     from prompt_moo.cli.train import load_training_config
-
-    _, _, dataset_path, _, algo, algo_path = training_files
-    algo["algorithm"].update(dataset="../data/dataset.yaml", task_losses="losses.yaml",
-                             initial_prompt="../prompt.yaml")
-    write_yaml(Path(algo_path).parent / "losses.yaml", {"task_losses": {"target": "f1"}})
-    write_yaml(Path(algo_path), algo)
-    _, config, _ = load_training_config(algorithm_path=algo_path)
-    assert config["task_losses"] == {"target": "f1"}
+    _, dataset, dataset_path, _, algo, algo_path = training_files
+    dataset["task_losses"] = {"target": "f1"}
+    write_yaml(Path(dataset_path), dataset)
+    _, config, _ = load_training_config(algo_path)
+    assert config.dataset.task_losses == {"target": "f1"}
 
 @pytest.mark.parametrize("best_ids", [[2], [2, 3]])
 def test_eval_best_expands_final_selection_and_deduplicates(tmp_path, monkeypatch, best_ids):
-    from prompt_moo.cli.eval import EvalConfigArgs, evaluate
+    from prompt_moo.cli.eval import evaluate
+    from prompt_moo.cli.common import load_config_args
     import pandas as pd
     import prompt_moo.context_manager as module
     run = tmp_path / "run"
@@ -429,7 +430,7 @@ def test_eval_best_expands_final_selection_and_deduplicates(tmp_path, monkeypatc
         "prompt_id": ident, "metrics": {}, "path": str(ident),
     }
     monkeypatch.setattr(module, "SingleRunContext", Mock(of=Mock(return_value=context)))
-    args = EvalConfigArgs.parse_cli_args(["--config-path", config, "--ids", "best", "0", "1", "2"])
+    args = load_config_args(config, ["--eval.prompts_to_eval", '["best","0","1","2"]'])[1].config
     assert evaluate(args) == 0
     assert [c.args[0] for c in context.evaluate_prompt.call_args_list] == list(dict.fromkeys([*best_ids, 0, 1, 2]))
     frames = [c.kwargs["evaluation_data"] for c in context.evaluate_prompt.call_args_list]
@@ -437,11 +438,12 @@ def test_eval_best_expands_final_selection_and_deduplicates(tmp_path, monkeypatc
 
 
 def test_eval_best_missing_artifact_fails_before_dataset(tmp_path, monkeypatch):
-    from prompt_moo.cli.eval import EvalConfigArgs, evaluate
+    from prompt_moo.cli.eval import evaluate
+    from prompt_moo.cli.common import load_config_args
     (tmp_path / "run_summary.json").write_text(json.dumps({"config": {"algo_name": "OPRO"}}))
     config = write_yaml(tmp_path / "algo.yaml", {"run": {"output_dir": str(tmp_path)}})
     build = Mock(side_effect=AssertionError("Must fail before dataset reconstruction"))
     monkeypatch.setattr(DatasetConfig, "build", build)
     with pytest.raises(ValueError, match="best_prompt.json"):
-        evaluate(EvalConfigArgs.parse_cli_args(["--config-path", config, "--ids", "best"]))
+        evaluate(load_config_args(config, ["--eval.prompts_to_eval", "best"])[1].config)
     build.assert_not_called()

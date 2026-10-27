@@ -1925,7 +1925,7 @@ class TextGradConfigGenerator(AlgorithmConfigGenerator):
         Returns:
             A configured :class:`TextGrad` instance ready for use.
         """
-        algorithm: Dict[str, Any] = config["algorithm"]
+        algorithm = self.training_settings(config)
         kwargs: Dict[str, Any] = {
             **self._training_kwargs(config, ctx),
             # Paper's minibatch SGD design: per-instance loss and gradient
@@ -1937,11 +1937,11 @@ class TextGradConfigGenerator(AlgorithmConfigGenerator):
             "gradient_llm": ctx.role("gradient"),
             "loss_llm": ctx.role("loss"),
             "task_losses": self._resolve_task_losses(config, ctx),
-            "loss_task_strategy": algorithm["loss_task_strategy"],
-            "gradient_task_strategy": algorithm["gradient_task_strategy"],
-            "optimizer_task_strategy": algorithm["optimizer_task_strategy"],
-            "validation_metric": algorithm["validation_metric"],
-            "validation_gate_samples": algorithm["validation_gate_samples"],
+            "loss_task_strategy": self.training_value(algorithm, "loss_task_strategy"),
+            "gradient_task_strategy": self.training_value(algorithm, "gradient_task_strategy"),
+            "optimizer_task_strategy": self.training_value(algorithm, "optimizer_task_strategy"),
+            "validation_metric": self.training_value(algorithm, "validation_metric"),
+            "validation_gate_samples": self.training_value(algorithm, "validation_gate_samples"),
         }
         kwargs.update(
             self._temperature_kwargs(
