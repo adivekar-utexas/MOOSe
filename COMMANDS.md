@@ -1,12 +1,309 @@
-# PromptMOO CLI
+# PromptMOO — Command Reference
 
-Generate separate dataset, prompt and main configurations (generation is offline):
+All commands and their usage for the current YAML-path CLI. `train` and `eval`
+take a main YAML file as a positional argument. The main file contains `name`,
+`train`, `eval`, `dataset`, `prompt`, and `run`; the old `algorithm:` layout,
+`--algo`, `--config-path`, and flat training/evaluation flags are not supported.
+
+## Entry points
+
+The package registers one console script:
+
+```powershell
+promptmoo <command> [options]
+```
+
+When running from source, the equivalent is:
+
+```powershell
+python -m prompt_moo <command> [options]
+```
+
+Examples below use `promptmoo`; substitute `python -m prompt_moo` if needed.
+Windows PowerShell is assumed.
+
+## Command overview
+
+| Command | Purpose |
+|---------|---------|
+| `gen-dataset-cfg` | Generate a dataset and task-loss YAML template |
+| `gen-prompt-cfg` | Generate an algorithm-independent prompt library |
+| `gen-algo-cfg` | Generate a main algorithm/run YAML template |
+| `train` | Optimize prompts using a main YAML and its dataset/prompt references |
+| `eval` | Evaluate saved prompts from a previous run |
+| `export-prompt` | Export saved prompts into a reusable prompt YAML |
+
+Generation is offline: no dataset downloads or LLM calls. Generated files and
+export destinations are protected unless `--overwrite` is supplied.
+
+## Help
+
+```powershell
+promptmoo --help
+promptmoo gen-algo-cfg --help
+```
+
+Use `promptmoo <command> --help` for command options. The usage summaries below
+show common options, not every algorithm-specific training field.
+
+## Defaults and overrides
+
+Examples below use PowerShell syntax. `train` and `eval` require a positional
+main YAML path; there is no default configuration file. Their basic usage keeps
+the YAML values (or schema defaults for omitted settings), while nested flags
+override individual values without editing the YAML. Generation and export
+commands require explicit destination paths and refuse to replace existing files
+unless `--overwrite` is supplied.
+
+---
+
+## `gen-dataset-cfg`
+
+Generate a dataset and task-loss template.
+
+```text
+usage: promptmoo gen-dataset-cfg [-h] (--hf | --file) --path str [--overwrite]
+```
+
+| Option | Meaning / default |
+|--------|-------------------|
+| `--hf` | Generate a Hugging Face dataset template |
+| `--file` | Generate a local CSV/Parquet dataset template |
+| `--path str` | **Required.** Destination YAML file; no default |
+| `--overwrite` | Replace an existing file; default: false |
+
+Exactly one of `--hf` / `--file` is required; there is no default mode.
+The output contains `dataset:` and nonempty `task_losses:` sections. Complete
+source paths or Hugging Face identifiers, task metadata, output specifications,
+and losses before training.
+
+### Examples
+
+```powershell
+# Usage: local CSV/Parquet template, preserving any existing destination.
+promptmoo gen-dataset-cfg --file --path expt\configs\dataset.yaml
+
+# Variation: Hugging Face template, allowing replacement of the destination.
+promptmoo gen-dataset-cfg --hf --path expt\configs\hf_dataset.yaml --overwrite
+```
+
+---
+
+## `gen-prompt-cfg`
+
+Generate an algorithm-independent initial-prompt template.
+
+```text
+usage: promptmoo gen-prompt-cfg [-h] --path str [--overwrite]
+```
+
+| Option | Meaning / default |
+|--------|-------------------|
+| `--path str` | **Required.** Destination YAML file; no default |
+| `--overwrite` | Replace an existing file; default: false |
+
+No algorithm selector is accepted. The output contains one `prompt:` section
+with shared rendering fields and an `initial_instruction` library. Edit task
+keys and input labels to match the dataset. Keep the other generated fields;
+a different prefix or skeleton requires a separate prompt config.
+
+### Examples
+
+```powershell
+# Usage: create a new prompt template.
+promptmoo gen-prompt-cfg --path expt\configs\prompts.yaml
+
+# Variation: explicitly allow replacing an existing template.
+promptmoo gen-prompt-cfg --path expt\configs\prompts.yaml --overwrite
+```
+
+---
+
+## `gen-algo-cfg`
+
+Generate a main algorithm/run template.
+
+```text
+usage: promptmoo gen-algo-cfg [-h]
+           (--opro | --gpo | --textgrad | --tg | --text-g | --emoprompt | --emo_prompt)
+           --path str [--overwrite]
+           [--dataset-path str] [--initial-prompt-path str]
+```
+
+| Option | Meaning / default |
+|--------|-------------------|
+| `--opro` / `--gpo` / `--textgrad` / `--emoprompt` | **Exactly one required.** Algorithm selector; no default |
+| `--tg` / `--text-g` | Aliases for `--textgrad` |
+| `--emo_prompt` | Alias for `--emoprompt` |
+| `--path str` | **Required.** Destination main YAML; no default |
+| `--dataset-path str` | Dataset reference; default: `my_dataset.yaml` |
+| `--initial-prompt-path str` | Prompt reference; default: `my_initial_prompts.yaml` |
+| `--overwrite` | Replace an existing file; default: false |
+
+Path options also accept `--dataset_path` and `--initial_prompt_path`.
+The output uses `name`, `train`, `eval`, `dataset`, `prompt`, and `run`, not
+`algorithm:`. Complete model names and settings for each LLM role before running.
+`api_key_name` is the **name of an environment variable** holding the key, never
+the secret itself.
+
+### Examples
+
+```powershell
+# Usage: OPRO template with the default dataset and prompt references.
+promptmoo gen-algo-cfg --opro --path expt\configs\main.yaml
+
+# Variation: GPO with custom references relative to the main YAML; allow replacement.
+promptmoo gen-algo-cfg --gpo --path expt\configs\main.yaml --dataset-path dataset.yaml --initial-prompt-path prompts.yaml --overwrite
+```
+
+---
+
+## `train`
+
+Optimize prompts using the main YAML and its referenced dataset/prompt files.
+
+```text
+usage: promptmoo train main.yaml [--train.steps int]
+           [--train.cfg-prompt-ids list] [--train.task-llm.max-tokens int]
+           [--dataset str] [--prompt str] [--run.output-dir str]
+           [--run.start-step int] [--run.verbosity int]
+```
+
+| Argument / option | Meaning / default |
+|-------------------|-------------------|
+| `main.yaml` | **Required.** Main YAML path; no default config file |
+| `--train.steps int` | Override the configured optimization step count; default depends on algorithm |
+| `--train.cfg-prompt-ids list` | Override seed-library selection; omitted selection follows algorithm defaults |
+| `--train.task-llm.max-tokens int` | Override one model setting without replacing its siblings |
+| `--dataset str` | Override the dataset YAML reference |
+| `--prompt str` | Override the prompt YAML or saved prompt JSON reference |
+| `--run.output-dir str` | Override run location; schema default: `outputs/run` |
+| `--run.start-step int` | Positive start step; schema default: `1` (fresh run) |
+| `--run.verbosity int` | Nonnegative logging detail; schema default: `1` |
+
+Without overrides, configured YAML values and defaults for omitted fields are
+retained. Training fields depend on the selected algorithm. Dataset/prompt
+references, including CLI overrides, resolve relative to the main YAML; dataset
+source paths resolve relative to the dataset YAML. Output paths resolve relative
+to the working directory. On success, training prints the run output directory.
+
+### Examples
+
+```powershell
+# Usage: train with the settings in the main YAML.
+promptmoo train expt\configs\main.yaml
+
+# Variation: override the configured step count and output directory for this run.
+promptmoo train expt\configs\main.yaml --train.steps 5 --run.output-dir outputs\custom_run
+
+# Variation: override one nested model setting, retaining its other settings.
+promptmoo train expt\configs\main.yaml --train.task-llm.max-tokens 4096
+
+# Variation: choose different dataset/prompt files relative to the main YAML.
+promptmoo train expt\configs\main.yaml --dataset other_dataset.yaml --prompt other_prompts.yaml
+
+# Variation: start at step 4 in the configured run directory with quieter logging.
+promptmoo train expt\configs\main.yaml --run.start-step 4 --run.verbosity 0
+```
+
+---
+
+## `eval`
+
+Evaluate saved prompts from `run.output_dir` using a shared test sample.
+
+```text
+usage: promptmoo eval main.yaml [--eval.prompts-to-eval list[str]]
+           [--eval.eval-metrics list[str]] [--eval.eval-size float|null]
+           [--eval.seed int] [--run.output-dir str] [--run.verbosity int]
+```
+
+| Argument / option | Meaning / default |
+|-------------------|-------------------|
+| `main.yaml` | **Required.** Main YAML path; no default config file |
+| `--eval.prompts-to-eval list[str]` | Saved lowercase hash IDs and/or `best`; default: `["best"]` |
+| `--eval.eval-metrics list[str]` | Metrics in requested order; default: `["accuracy"]` |
+| `--eval.eval-size float\|null` | Positive fraction <= 1 or integral row count; default: `null` (full test split) |
+| `--eval.seed int` | Nonnegative deterministic sampling seed; default: `42` |
+| `--run.output-dir str` | Saved run location; schema default: `outputs/run` |
+| `--run.verbosity int` | Nonnegative logging detail; schema default: `1` |
+
+Defaults apply only when the YAML does not specify a value. The run directory
+must contain a run summary with a reconstructable dataset and saved prompt
+artifacts. If training used an output override, use that same directory here.
+All selected IDs are evaluated sequentially on the **same** sampled test data.
+The command prints a table with a row per prompt/task and metric value,
+maximize/minimize direction, and saved evaluation artifact path. The table is
+printed even with `--run.verbosity 0`.
+
+### Examples
+
+```powershell
+# Usage: evaluate using the YAML settings and defaults for omitted values.
+promptmoo eval expt\configs\main.yaml
+
+# Variation: select prompts, use 25% of the test split, and change the sampling seed.
+promptmoo eval expt\configs\main.yaml --eval.prompts-to-eval '["a5defc","best"]' --eval.eval-size 0.25 --eval.seed 7
+
+# Variation: evaluate a different saved run with an explicit metric list.
+promptmoo eval expt\configs\main.yaml --run.output-dir outputs\other --eval.eval-metrics '["accuracy","mae"]'
+```
+
+Replace `a5defc` with a saved prompt ID from the selected run. Choose metrics
+appropriate for the task; an `eval_size` greater than 1 is an integral row count.
+
+---
+
+## `export-prompt`
+
+Export saved prompts into a reusable prompt YAML.
+
+```text
+usage: promptmoo export-prompt [-h] --cfg-path str --ids list[str]
+           --location str [--overwrite]
+```
+
+| Option | Meaning / default |
+|--------|-------------------|
+| `--cfg-path str` | **Required.** Main YAML containing the source `run.output_dir` |
+| `--ids list[str]` | **Required.** Saved hash IDs and/or `best`; no default |
+| `--location str` | **Required.** Destination prompt YAML; no default |
+| `--overwrite` | Replace an existing destination; default: false |
+
+The source output directory resolves relative to the working directory.
+Missing destination parent directories are created. No datasets or LLMs are
+invoked. The exported `prompt.initial_instruction` preserves saved hash keys;
+IDs are **not renumbered**. Use the exported file as the main YAML's `prompt`
+reference, with `train.cfg_prompt_ids` selecting entries when needed.
+
+### Examples
+
+```powershell
+# Usage: export the saved best selection to a new file.
+promptmoo export-prompt --cfg-path expt\configs\main.yaml --ids best --location exported.yaml
+
+# Variation: export explicit selections and allow replacing the destination.
+promptmoo export-prompt --cfg-path expt\configs\main.yaml --ids '["a5defc","best"]' --location exported.yaml --overwrite
+```
+
+Replace `a5defc` with a saved prompt ID. Multiple selections must share rendering
+fields and task names to be exported together.
+
+---
+
+## End-to-end workflow
+
+### 1. Generate the three configuration templates
+
+Generation is offline and refuses to overwrite existing files:
 
 ```powershell
 promptmoo gen-dataset-cfg --file --path expt\configs\dataset.yaml
 promptmoo gen-prompt-cfg --path expt\configs\prompts.yaml
 promptmoo gen-algo-cfg --opro --path expt\configs\main.yaml --dataset-path dataset.yaml --initial-prompt-path prompts.yaml
 ```
+
+### 2. Complete the configuration
 
 The main YAML uses **only** the new layout. Dataset and prompt values are paths,
 resolved relative to the main YAML. Dataset source paths resolve relative to the
@@ -39,13 +336,30 @@ Fill model names and task metadata before training. The dataset document contain
 `prompt` mapping with the existing integer-keyed `initial_instruction` library.
 Saved prompt JSON artifacts may also be used as the main `prompt` path.
 
+### 3. Train, evaluate, and export
+
+Set the environment variable named by `api_key_name` before running. Never put
+an API key in the YAML or commit it to source control.
+
 ```powershell
-promptmoo train expt\configs\main.yaml --train.steps 5
-promptmoo train expt\configs\main.yaml --train.task-llm.max-tokens 4096
-promptmoo eval expt\configs\main.yaml --eval.prompts-to-eval '["a5defc","best"]' --eval.eval-metrics '["accuracy","mae"]'
-promptmoo eval expt\configs\main.yaml --run.output-dir outputs\other --eval.prompts-to-eval a5defc,best
-promptmoo export-prompt --cfg-path expt\configs\main.yaml --ids '["a5defc","best"]' --location exported.yaml
+# Use the completed YAML settings.
+promptmoo train expt\configs\main.yaml
+promptmoo eval expt\configs\main.yaml
+promptmoo export-prompt --cfg-path expt\configs\main.yaml --ids best --location exported.yaml
+
+# Alternatively, change training settings without editing the YAML.
+promptmoo train expt\configs\main.yaml --train.steps 5 --run.output-dir outputs\custom_run
+
+# Evaluation must point to the same overridden run directory.
+promptmoo eval expt\configs\main.yaml --run.output-dir outputs\custom_run --eval.eval-size 100
 ```
+
+For export after an output override, update the main YAML's `run.output_dir` to
+the actual run directory before using `--cfg-path`.
+
+## Notes
+
+### Overrides and list syntax
 
 Morphic's inherited `Typed.parse_cli_args()` handles types, nested JSON and leaf patches.
 Both underscore and dashed nested flag spellings are accepted. Precedence is
@@ -83,6 +397,21 @@ prompt artifacts. Integer-ID legacy runs are explicitly unsupported.
 The former `--algo <file>`, `--config-path`, top-level training/evaluation flags,
 and `algorithm:` YAML layout are removed. Use `--help` for each command.
 
+
+### Evaluate the final training selection
+
+`best` resolves the final selection saved in `best_prompt.json`, not a new
+ranking by test metrics. For EmoPrompt, it expands to all final Pareto-front
+members, evaluated individually rather than as an ensemble. Overlapping IDs
+are deduplicated in first-occurrence order. Without a completed run's saved
+final selection, use explicit saved hash IDs.
+
+```powershell
+promptmoo eval expt\configs\main.yaml --eval.prompts-to-eval '["best","a5defc"]' --eval.eval-size 0.25
+```
+
+Replace `a5defc` with an ID from the run. Integer-ID legacy selections are not
+accepted; numeric keys in a newly authored seed library are a separate concept.
 
 ### Fixed selectors and saved prompt identity
 
