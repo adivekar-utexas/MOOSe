@@ -87,7 +87,7 @@ def test_conflicting_and_legacy_instruction_fields():
 @pytest.mark.parametrize("name", ["opro", "gpo", "textgrad", "emoprompt"])
 def test_runtime_resolves_library_without_leaking_to_prompt(tmp_path, monkeypatch, name):
     generator = get_config_generator(name)()
-    config = generator.runtime_config()
+    config = generator.runtime_config().model_dump()
     config["algorithm"]["prompt"].pop("initial_instructions")
     config["algorithm"]["prompt"]["initial_instruction"] = selection()["prompt"]["initial_instruction"]
     if name == "emoprompt":
@@ -118,7 +118,7 @@ def test_runtime_resolves_library_without_leaking_to_prompt(tmp_path, monkeypatc
 
 def test_legacy_runtime_validation_and_id_override():
     generator = get_config_generator("opro")()
-    config = generator.runtime_config()
+    config = generator.runtime_config().model_dump()
     for role in generator.llm_roles:
         config["algorithm"][role + "_llm"].update(name="openai/mock", api_key_name="MOCK_KEY")
     config["algorithm"]["prompt"]["initial_instructions"] = [{"target": "legacy"}]
@@ -126,4 +126,4 @@ def test_legacy_runtime_validation_and_id_override():
     assert "initial_instruction" not in config["algorithm"]["prompt"]
     generator.apply_runtime_overrides(config, {"algorithm.cfg_prompt_ids": "[2]"})
     assert config["algorithm"]["cfg_prompt_ids"] == [2]
-    assert generator.algo_config()["train"]["cfg_prompt_ids"] is None
+    assert generator.algo_config().train.cfg_prompt_ids is None

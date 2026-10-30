@@ -1926,7 +1926,8 @@ class TextGradConfigGenerator(AlgorithmConfigGenerator):
         """
         algorithm = self.training_settings(config)
         kwargs: Dict[str, Any] = {
-            **self._training_kwargs(config, ctx),
+            "tasks": ctx.tasks,
+            **self._training_kwargs(config, ctx).model_dump(exclude={"tasks"}),
             # Paper's minibatch SGD design: per-instance loss and gradient
             # regardless of the run: block.
             "loss_batch_size": 1,
@@ -1935,7 +1936,7 @@ class TextGradConfigGenerator(AlgorithmConfigGenerator):
             "optimizer_llm": ctx.role("optimizer"),
             "gradient_llm": ctx.role("gradient"),
             "loss_llm": ctx.role("loss"),
-            "task_losses": self._resolve_task_losses(config, ctx),
+            "task_losses": self._resolve_task_losses(config, ctx).losses,
             "loss_task_strategy": self.training_value(algorithm, "loss_task_strategy"),
             "gradient_task_strategy": self.training_value(algorithm, "gradient_task_strategy"),
             "optimizer_task_strategy": self.training_value(algorithm, "optimizer_task_strategy"),
@@ -1945,6 +1946,6 @@ class TextGradConfigGenerator(AlgorithmConfigGenerator):
         kwargs.update(
             self._temperature_kwargs(
                 config, ("task", "optimizer", "gradient", "loss")
-            )
+            ).model_dump(exclude_unset=True)
         )
         return TextGrad(**kwargs)

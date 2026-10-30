@@ -20,7 +20,7 @@ def dataset_example(name="BRIGHTER", **overrides):
 
 
 def runtime_example(generator, dataset_name="BRIGHTER", **kwargs):
-    config = generator.runtime_config(dataset_name=dataset_name, **kwargs)
+    config = generator.runtime_config(dataset_name=dataset_name, **kwargs).model_dump()
     data = dataset_example(dataset_name).model_dump()
     config["dataset"].update(input_cols=data["input_cols"], tasks=data["tasks"])
     config["task_losses"] = {t: "accuracy" for t in data["tasks"]}

@@ -14,7 +14,7 @@ from prompt_moo.config_generator import ALGORITHM_GENERATORS, get_config_generat
 @pytest.fixture
 def config_path(tmp_path):
     generator = get_config_generator("opro")()
-    config = generator.algo_config(dataset_path="dataset.yaml", initial_prompt_path="prompt.yaml")
+    config = generator.algo_config(dataset_path="dataset.yaml", initial_prompt_path="prompt.yaml").model_dump(mode="json")
     for role in generator.llm_roles:
         config["train"][role + "_llm"]["name"] = "offline"
     for name, document in (("main", config), ("dataset", generator.dataset_config()), ("prompt", generator.prompt_config())):
@@ -64,7 +64,7 @@ def test_repository_example_loads_without_model_pools(monkeypatch):
 @pytest.mark.parametrize("name", sorted({g.algo_name for g in ALGORITHM_GENERATORS.values()}))
 def test_all_selected_algorithm_schemas_hydrate(tmp_path, name):
     generator = get_config_generator(name)()
-    config = generator.algo_config(dataset_path="dataset.yaml", initial_prompt_path="prompt.yaml")
+    config = generator.algo_config(dataset_path="dataset.yaml", initial_prompt_path="prompt.yaml").model_dump(mode="json")
     for role in generator.llm_roles:
         config["train"][role + "_llm"]["name"] = "offline"
     for stem, document in (("main", config), ("dataset", generator.dataset_config()), ("prompt", generator.prompt_config())):
@@ -87,12 +87,27 @@ def test_parser_is_inherited_and_canonical_fields():
     assert not issubclass(EvalArgs, ConfigArgs)
 
 
+def test_generated_algo_config_is_typed_and_validated():
+    from morphic import Typed
+    from pydantic import ValidationError
+
+    config = get_config_generator("opro")().algo_config()
+    assert isinstance(config, Typed)
+    assert config.train.steps > 0
+    assert config.train.task_llm.name is None
+
+    invalid = config.model_dump(mode="python")
+    invalid["train"]["steps"] = 0
+    with pytest.raises(ValidationError):
+        type(config).model_validate(invalid)
+
+
 @pytest.mark.parametrize("name", sorted({g.algo_name for g in ALGORITHM_GENERATORS.values()}))
 def test_typed_configuration_reaches_real_algorithm_constructor(tmp_path, name):
     from unittest.mock import Mock
     from prompt_moo.cli.common import RuntimeArgs, TrainArgs, DatasetArgs
     generator = get_config_generator(name)()
-    config = generator.algo_config(dataset_path="dataset.yaml", initial_prompt_path="prompt.yaml")
+    config = generator.algo_config(dataset_path="dataset.yaml", initial_prompt_path="prompt.yaml").model_dump(mode="json")
     for role in generator.llm_roles:
         config["train"][role + "_llm"]["name"] = "offline"
     prompt = generator.prompt_config()

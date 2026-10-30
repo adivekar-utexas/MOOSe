@@ -4,13 +4,14 @@ Each module contains the algorithm-specific Optimizer, GradientComputer,
 and LossComputer subclasses co-located with the algorithm class for cohesion.
 """
 
-from .cople import (
-    COPLE,
-    Cople,
-    CopleGradientComputer,
-    CopleInfluentialTokens,
-    CopleOptimizer,
-)
+# Disabled to avoid loading Transformers/PyTorch for unrelated algorithms.
+# from .cople import (
+#     COPLE,
+#     Cople,
+#     CopleGradientComputer,
+#     CopleInfluentialTokens,
+#     CopleOptimizer,
+# )
 from .emoprompt import (
     EmoPrompt,
     EmoPromptOptimizer,
@@ -34,10 +35,10 @@ __all__ = [
     "EmoPromptOptimizer",
     "EmoPromptSampler",
     "EmoPromptState",
-    "COPLE",
-    "CopleInfluentialTokens",
-    "CopleOptimizer",
-    "CopleGradientComputer",
+    # "COPLE",
+    # "CopleInfluentialTokens",
+    # "CopleOptimizer",
+    # "CopleGradientComputer",
     # Single-run contexts
     "GPOSingleRunContext",
     "OPROSingleRunContext",

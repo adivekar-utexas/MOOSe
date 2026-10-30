@@ -3332,15 +3332,16 @@ class EmoPromptConfigGenerator(AlgorithmConfigGenerator):
         """
         algorithm = self.training_settings(config)
         kwargs: Dict[str, Any] = {
-            **self._training_kwargs(config, ctx),
+            "tasks": ctx.tasks,
+            **self._training_kwargs(config, ctx).model_dump(exclude={"tasks"}),
             "task_llm": ctx.role("task"),
             "optimizer_llm": ctx.role("optimizer"),
-            "task_losses": self._resolve_task_losses(config, ctx),
+            "task_losses": self._resolve_task_losses(config, ctx).losses,
             "population_size": self.training_value(algorithm, "population_size"),
-            "num_steps": (algorithm.steps if hasattr(algorithm, "steps") else algorithm["num_steps"]),
+            "num_steps": (algorithm.steps if hasattr(algorithm, "steps") else self.training_value(algorithm, "num_steps")),
             "num_candidates": self.training_value(algorithm, "num_candidates"),
             "aggregation_mode": self.training_value(algorithm, "aggregation_mode"),
-            "dataset_name": (config.dataset.dataset.name if hasattr(config, "config") else algorithm["dataset_name"]),
+            "dataset_name": (config.dataset.dataset.name if hasattr(config, "config") else self.training_value(algorithm, "dataset_name")),
             "fitness_metric_overrides": dict(
                 self.training_value(algorithm, "fitness_metric_overrides")
             ),
@@ -3348,5 +3349,5 @@ class EmoPromptConfigGenerator(AlgorithmConfigGenerator):
         }
         if ctx.initial_prompts:
             kwargs["initial_prompts"] = list(ctx.initial_prompts)
-        kwargs.update(self._temperature_kwargs(config, ("task", "optimizer")))
+        kwargs.update(self._temperature_kwargs(config, ("task", "optimizer")).model_dump(exclude_unset=True))
         return EmoPrompt(**kwargs)

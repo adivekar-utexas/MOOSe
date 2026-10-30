@@ -27,7 +27,9 @@ def write_yaml(path, config):
         gen = get_config_generator("opro")()
         write_yaml(path.parent / "eval-data.yaml", gen.dataset_config("file"))
         write_yaml(path.parent / "eval-prompt.yaml", gen.prompt_config())
-        main_config = gen.algo_config(dataset_path="eval-data.yaml", initial_prompt_path="eval-prompt.yaml")
+        main_config = gen.algo_config(
+            dataset_path="eval-data.yaml", initial_prompt_path="eval-prompt.yaml"
+        ).model_dump(mode="json")
         main_config["run"].update(config["run"])
         for role in gen.llm_roles:
             main_config["train"][role + "_llm"]["name"] = "offline"
@@ -45,7 +47,9 @@ def training_files(tmp_path):
     dataset_path = write_yaml(tmp_path / "data" / "dataset.yaml", dataset)
     prompt = generator.prompt_config()
     prompt_path = write_yaml(tmp_path / "prompt.yaml", prompt)
-    algo = generator.algo_config(dataset_path="../data/dataset.yaml", initial_prompt_path="../prompt.yaml")
+    algo = generator.algo_config(
+        dataset_path="../data/dataset.yaml", initial_prompt_path="../prompt.yaml"
+    ).model_dump(mode="json")
     for role in generator.llm_roles:
         algo["train"][role + "_llm"]["name"] = "openai/offline"
     algo_path = write_yaml(tmp_path / "config" / "algo.yaml", algo)
@@ -297,7 +301,9 @@ def test_actual_cli_train_then_eval_with_fake_pools(tmp_path, monkeypatch):
     })
     prompt_path = tmp_path / "initial.json"
     prompt_path.write_text(json.dumps(prompt.artifact()), encoding="utf-8")
-    algo = generator.algo_config(dataset_path="dataset.yaml", initial_prompt_path="initial.json")
+    algo = generator.algo_config(
+        dataset_path="dataset.yaml", initial_prompt_path="initial.json"
+    ).model_dump(mode="json")
     algo["train"].update(steps=1, batch_size=2, num_candidates=2, num_task_demonstrations=0)
     algo["run"].update(verbosity=0, substep_delay=0)
     for role in generator.llm_roles:
@@ -345,7 +351,7 @@ def test_actual_cli_train_then_eval_with_fake_pools(tmp_path, monkeypatch):
 def test_separated_algo_generation_omits_legacy_evaluation(tmp_path, algo):
     obsolete = {"eval_every", "eval_batch_size", "eval_initial_prompt", "eval_first_step", "eval_last_step"}
     generator = get_config_generator(algo)()
-    config = generator.algo_config()
+    config = generator.algo_config().model_dump(mode="json")
     assert not obsolete.intersection(config["train"])
     assert not obsolete.intersection(config["run"])
     path = tmp_path / "algo.yaml"

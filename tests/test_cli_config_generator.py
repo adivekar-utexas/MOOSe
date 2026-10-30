@@ -7,7 +7,7 @@ Covers:
 - ``--default`` emission: every schema key is emitted with its comment
 - paper-default spot checks per algorithm (OPRO, GPO, TextGrad, EmoPrompt)
 - override merge and CLI-string coercion
-- unknown-parameter errors (with difflib suggestion)
+- unknown-parameter errors (without fuzzy suggestions)
 - strict ``validate`` (unknown keys, algo_name mismatch)
 - path resolution: default ``<cwd>/configs/<run_name>.yaml`` vs
   ``-filepath`` target, parent-directory creation, overwrite, and the
@@ -52,7 +52,7 @@ def render_default(g, run_name: str = "probe") -> str:
     """Emit the default config of *g* as YAML text (no file IO)."""
     from prompt_moo.config_generator import _CommentingYamlEmitter
 
-    cfg = g.default_config(run_name=run_name)
+    cfg = g.default_config(run_name=run_name).model_dump()
     return _CommentingYamlEmitter(g, cfg).render()
 
 
@@ -131,7 +131,7 @@ def test_default_emission_contains_every_key_with_comment(algo):
 def test_default_emission_traces_default_config_tree(algo):
     """Every leaf of default_config() shows up as a rendered key value."""
     g = generator(algo)
-    cfg = g.default_config(run_name="probe")
+    cfg = g.default_config(run_name="probe").model_dump()
     text = render_default(g)
     rendered_lines = [line.strip() for line in text.splitlines()]
 
@@ -229,7 +229,7 @@ def test_emitted_meta_and_output_follow_run_name(algo):
 @pytest.mark.unit
 def test_apply_overrides_coerces_cli_strings():
     g = generator("opro")
-    cfg = g.default_config(run_name="t")
+    cfg = g.default_config(run_name="t").model_dump()
     g.apply_overrides(
         cfg,
         {
@@ -254,7 +254,7 @@ def test_apply_overrides_dotted_algorithm_k_coerces_via_schema_type():
     """Morphic CLI contract: ``--algorithm.k 7``-style dotted overrides
     arrive as strings and must coerce through the schema type (int)."""
     g = generator("opro")
-    cfg = g.default_config(run_name="t")
+    cfg = g.default_config(run_name="t").model_dump()
     g.apply_overrides(cfg, {"algorithm.k": "7"})
     assert cfg["algorithm"]["k"] == 7
     assert isinstance(cfg["algorithm"]["k"], int)
@@ -348,7 +348,7 @@ def test_morphic_cli_contract_documents_nested_overrides():
 @pytest.mark.parametrize("algo", ALGOS)
 def test_apply_overrides_merge_replaces_nested_values(algo):
     g = generator(algo)
-    cfg = g.default_config(run_name="t")
+    cfg = g.default_config(run_name="t").model_dump()
     out = g.apply_overrides(cfg, {"run.steps": 3, "run.name": "renamed"})
     assert out is cfg
     assert cfg["run"]["steps"] == 3
@@ -358,7 +358,7 @@ def test_apply_overrides_merge_replaces_nested_values(algo):
 @pytest.mark.unit
 def test_apply_overrides_rejects_invalid_enum_choice():
     g = generator("gpo")
-    cfg = g.default_config(run_name="t")
+    cfg = g.default_config(run_name="t").model_dump()
     with pytest.raises(ValueError):
         g.apply_overrides(cfg, {"algorithm.trajectory_strategy": "nonsense"})
 
@@ -367,10 +367,10 @@ def test_apply_overrides_rejects_invalid_enum_choice():
 @pytest.mark.parametrize("algo", ALGOS)
 def test_apply_overrides_unknown_key_raises_with_suggestion(algo):
     g = generator(algo)
-    cfg = g.default_config(run_name="t")
+    cfg = g.default_config(run_name="t").model_dump()
     with pytest.raises(ValueError, match="Unknown parameter") as exc_info:
         g.apply_overrides(cfg, {"run.stp": 1})
-    assert "run.steps" in str(exc_info.value)
+    assert "did you mean" not in str(exc_info.value)
 
 
 # ---------------------------------------------------------------------------
@@ -384,7 +384,7 @@ def test_validate_requires_user_supplied_secrets(algo):
     """Option A (CLI_DESIGN.md 4.1.4): the unedited --default file fails
     validation until the user fills in api_base and endpoint_env_vars."""
     g = generator(algo)
-    cfg = g.default_config(run_name="t")
+    cfg = g.default_config(run_name="t").model_dump()
     with pytest.raises(ValueError, match="llm.family_config.api_base"):
         g.validate(cfg)
 
@@ -399,7 +399,7 @@ def test_validate_requires_user_supplied_secrets(algo):
 @pytest.mark.parametrize("algo", ALGOS)
 def test_validate_accepts_config_with_user_fields_filled(algo):
     g = generator(algo)
-    cfg = g.default_config(run_name="t")
+    cfg = g.default_config(run_name="t").model_dump()
     cfg["llm"]["family_config"]["api_base"] = "https://user.example/v1"
     cfg["llm"]["family_config"]["endpoint_env_vars"] = ["MY_API_KEY_VAR"]
     g.validate(cfg)
@@ -411,7 +411,7 @@ def test_validate_deleted_family_config_block_uses_registry_fallback(algo):
     """Deleting the whole family_config block requires nothing: llm.family
     alone selects the LLM_CONFIGS fallback entry."""
     g = generator(algo)
-    cfg = g.default_config(run_name="t")
+    cfg = g.default_config(run_name="t").model_dump()
     del cfg["llm"]["family_config"]
     g.validate(cfg)
 
@@ -457,14 +457,14 @@ def test_deepseek_llm_details_are_emitted_from_llm_configs(algo):
 def test_validate_rejects_unknown_leaf_and_foreign_algo_name(algo):
     g = generator(algo)
 
-    cfg = g.default_config(run_name="t")
+    cfg = g.default_config(run_name="t").model_dump()
     cfg["llm"]["family_config"]["api_base"] = "https://user.example/v1"
     cfg["llm"]["family_config"]["endpoint_env_vars"] = ["MY_KEY"]
     cfg["bogus"] = 1
     with pytest.raises(ValueError, match="Unknown config key"):
         g.validate(cfg)
 
-    cfg = g.default_config(run_name="t")
+    cfg = g.default_config(run_name="t").model_dump()
     cfg["llm"]["family_config"]["api_base"] = "https://user.example/v1"
     cfg["llm"]["family_config"]["endpoint_env_vars"] = ["MY_KEY"]
     cfg["algo_name"] = "definitely_not_this_algo"

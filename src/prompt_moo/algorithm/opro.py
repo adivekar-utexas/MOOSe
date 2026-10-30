@@ -735,16 +735,16 @@ class OproConfigGenerator(AlgorithmConfigGenerator):
     def build_algorithm(self, config: Dict[str, Any], ctx: RunContext) -> OPRO:
         """Wire the validated config onto the OPRO constructor."""
         algo = self.training_settings(config)
-        kwargs = self._training_kwargs(config, ctx)
+        kwargs = {"tasks": ctx.tasks, **self._training_kwargs(config, ctx).model_dump(exclude={"tasks"})}
         kwargs.update(
             task_llm=ctx.role("task"),
             optimizer_llm=ctx.role("optimizer"),
-            task_losses=self._resolve_task_losses(config, ctx),
+            task_losses=self._resolve_task_losses(config, ctx).losses,
             k=self.training_value(algo, "k"),
             num_candidates=self.training_value(algo, "num_candidates"),
             num_task_demonstrations=self.training_value(algo, "num_task_demonstrations"),
             trajectory_order=self.training_value(algo, "trajectory_order"),
             use_fixed_training_batch=self.training_value(algo, "use_fixed_training_batch"),
         )
-        kwargs.update(self._temperature_kwargs(config, ("task", "optimizer")))
+        kwargs.update(self._temperature_kwargs(config, ("task", "optimizer")).model_dump(exclude_unset=True))
         return OPRO(**kwargs)

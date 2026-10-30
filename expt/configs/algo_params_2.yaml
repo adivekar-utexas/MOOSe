@@ -31,6 +31,7 @@ train:
   k: 20
   # Trajectory presentation order: worst_to_best puts the best entry closest to the query.
   trajectory_order: worst_to_best
+  cfg_prompt_ids: [1]
   # LLM invocation settings for the task role.
   task_llm:
     # REQUIRED: LiteLLM provider-prefixed model name; no stale model default.

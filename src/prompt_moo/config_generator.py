@@ -22,6 +22,8 @@ module-path mapping resolves them lazily, avoiding circular imports without
 self-registration.
 """
 
+from __future__ import annotations
+
 import copy
 import json
 import math
@@ -31,16 +33,100 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from datetime import datetime
 from numbers import Integral, Real
-from typing import Any, Callable, ClassVar, Dict, List, Optional, Sequence, Tuple, Union
+from typing import (Any, Callable, ClassVar, Dict, List, Literal, Optional,
+                    Sequence, Set, Tuple, Type, Union)
 from morphic import Registry, Typed, normalize
+from pydantic import Field, StrictInt, StrictStr, create_model
 
 from .config import LLM_CONFIGS
+from .data_structures import Task
+from .cli.common import RuntimeArgs
+
+
+class GeneratedConfig(Typed):
+    """Validated, algorithm-specific configuration tree with attribute access."""
+
+
+class TrainingKwargs(Typed):
+    """Validated shared algorithm constructor settings."""
+
+    tasks: List[Task]
+    steps: int = Field(gt=0)
+    batch_size: int = Field(gt=0)
+    loss_batch_size: Optional[int] = Field(ge=1)
+    gradient_batch_size: Optional[int] = Field(ge=1)
+    eval_every: int = Field(gt=0)
+    eval_batch_size: Optional[int] = Field(ge=1)
+    eval_initial_prompt: bool
+    eval_first_step: bool
+    eval_last_step: bool
+    num_task_demonstrations: int = Field(ge=0)
+    num_candidates: int = Field(gt=0)
+    use_fixed_training_batch: bool
+    name: str
+    verbosity: int = Field(ge=0)
+    substep_delay: Optional[float] = Field(ge=0)
+
+
+class TemperatureKwargs(Typed):
+    """Validated role temperatures; unset roles are omitted at construction."""
+
+    task_llm_temperature: Optional[float] = Field(None, ge=0, le=2)
+    optimizer_llm_temperature: Optional[float] = Field(None, ge=0, le=2)
+    gradient_llm_temperature: Optional[float] = Field(None, ge=0, le=2)
+    loss_llm_temperature: Optional[float] = Field(None, ge=0, le=2)
+
+
+class TaskLosses(Typed):
+    """Resolved metric names keyed by selected task name."""
+
+    losses: Dict[StrictStr, StrictStr]
+
+
+def _config_model(*, params: Sequence[ConfigParam], values: Dict[str, Any], name: str) -> GeneratedConfig:
+    """Construct a nested Typed schema from the declared parameter descriptors."""
+    field_types: Dict[str, Any] = {
+        "int": int, "float": float, "bool": bool, "str": str, "path": str,
+        "list[str]": List[str], "list[int]": List[int],
+        "list[dict]": List[Dict[str, Any]], "dict": Dict[str, Any],
+        "enum": str, "any": Any,
+    }
+
+    def build(*, tree: Dict[str, Any], prefix: str, model_name: str) -> Type[GeneratedConfig]:
+        fields: Dict[str, Any] = {}
+        for key, value in tree.items():
+            dotted: str = f"{prefix}.{key}" if len(prefix) > 0 else key
+            param: Optional[ConfigParam] = next((p for p in params if p.key == dotted), None)
+            has_children: bool = any(p.key.startswith(dotted + ".") for p in params)
+            field_type: Any
+            if dotted == "task_losses":
+                field_type = Dict[StrictStr, StrictStr]
+            elif isinstance(value, dict) and has_children:
+                field_type = build(tree=value, prefix=dotted, model_name=model_name + key.title())
+            elif param is not None:
+                field_type = Literal[tuple(param.choices)] if param.choices is not None else field_types[param.type]
+                if value is None:
+                    field_type = Optional[field_type]
+            else:
+                field_type = type(value)
+            constraints: Dict[str, Any] = {}
+            if key in ("steps", "batch_size", "num_candidates", "eval_every", "population_size", "seed_population_size"):
+                constraints["gt"] = 0
+            fields[key] = (field_type, Field(value, **constraints))
+        return create_model(model_name, __base__=GeneratedConfig, **fields)
+
+    model: Type[GeneratedConfig] = build(tree=values, prefix="", model_name=name)
+    return model(**values)
 
 __all__ = [
     "ALGORITHM_GENERATORS",
     "AlgorithmConfigGenerator",
     "COMMON_CONFIG_PARAMS",
     "ConfigParam",
+    "GeneratedConfig",
+    "TrainingKwargs",
+    "TemperatureKwargs",
+    "TaskLosses",
     "DefaultDataset",
     "MORPHIC_CLI_CONTRACT",
     "RunConfigContext",
@@ -76,6 +162,14 @@ VALID_TYPES = (
     "enum",
     "any",
 )
+
+_SEPARATED_ALGO_OMITTED_FIELDS = frozenset({
+    "eval_every",
+    "eval_batch_size",
+    "eval_initial_prompt",
+    "eval_first_step",
+    "eval_last_step",
+})
 
 _TRUE_STRINGS = {"true", "yes", "1", "on"}
 _FALSE_STRINGS = {"false", "no", "0", "off"}
@@ -937,11 +1031,6 @@ class AlgorithmConfigGenerator(Typed, Registry):
     # ------------------------------------------------------------------
     # Default config
     # ------------------------------------------------------------------
-
-    # ------------------------------------------------------------------
-    # Default config
-    # ------------------------------------------------------------------
-
     @classmethod
     def _default_values(cls) -> Dict[str, Any]:
         """Resolved default for every schema key, common overrides applied.
@@ -990,8 +1079,8 @@ class AlgorithmConfigGenerator(Typed, Registry):
         *,
         run_name: Optional[str] = None,
         dataset_name: Optional[str] = None,
-    ) -> Dict[str, Any]:
-        """Materialize the complete default config tree.
+    ) -> GeneratedConfig:
+        """Materialize a validated, attribute-accessible default config tree.
 
         Args:
             run_name: Value for ``run.name`` (the CLI's ``-run_name``);
@@ -1011,7 +1100,8 @@ class AlgorithmConfigGenerator(Typed, Registry):
         for param in cls.params:
             _deep_set(config, param.key, copy.deepcopy(values[param.key]))
 
-        return cls._finalize_defaults(config)
+        return _config_model(params=cls.params, values=cls._finalize_defaults(config),
+                             name=cls.algo_name.title() + "DefaultConfig")
 
     @classmethod
     def _finalize_defaults(cls, config: Dict[str, Any]) -> Dict[str, Any]:
@@ -1189,27 +1279,31 @@ class AlgorithmConfigGenerator(Typed, Registry):
     @classmethod
     def apply_overrides(
         cls,
-        config: Dict[str, Any],
+        config: Union[GeneratedConfig, Dict[str, Any]],
         overrides: Optional[Dict[str, Any]] = None,
-    ) -> Dict[str, Any]:
+    ) -> Union[GeneratedConfig, Dict[str, Any]]:
         """Validate and merge raw overrides onto a config tree.
 
-        Unknown keys raise ``ValueError`` (suggesting the closest schema
-        match); known keys are coerced by their schema type.  Nonexistent
+        Unknown keys raise ``ValueError`` without fuzzy suggestions; known keys are coerced by their schema type.  Nonexistent
         (but schema-declared) target leaves are tolerated so partial trees
-        built by the runner validate.
+        built by the runner validate. Typed inputs return a new validated model;
+        dictionary inputs are updated in place.
         """
+        if isinstance(config, GeneratedConfig):
+            values: Dict[str, Any] = config.model_dump()
+            cls.apply_overrides(values, overrides)
+            return type(config)(**values)
         if not overrides:
             return config
         schema = cls.schema_keys()
         for key, raw in overrides.items():
             param = schema.get(key)
             if param is None:
-                close = _closest_key(key, list(schema.keys()))
-                hint = f" — did you mean {close!r}?" if close else ""
+                # Fuzzy suggestions can point to a valid but semantically unrelated key.
+                # close = _closest_key(key, list(schema.keys()))
                 raise ValueError(
                     f"Unknown parameter {key!r} for algorithm "
-                    f"{cls.algo_name!r}{hint}."
+                    f"{cls.algo_name!r}."
                 )
             _deep_set(config, param.key, copy.deepcopy(cls.coerce_value(param, raw)))
         return config
@@ -1227,6 +1321,8 @@ class AlgorithmConfigGenerator(Typed, Registry):
         type-checked in place.  The ``algo_name`` key must match the
         generator.  ``validate`` mutates ``config`` with coerced values.
         """
+        if isinstance(config, GeneratedConfig):
+            config = config.model_dump()
         if not isinstance(config, dict):
             raise ValueError("Config root must be a mapping.")
         if config.get("config_version") == 2:
@@ -1320,7 +1416,7 @@ class AlgorithmConfigGenerator(Typed, Registry):
                 f"{datetime.now().strftime('%Y%m%d_%H%M%S')}"
             )
 
-        config = self.runtime_config(run_name=run_name, dataset_name=dataset_name)
+        config = self.runtime_config(run_name=run_name, dataset_name=dataset_name).model_dump()
         self.apply_runtime_overrides(config, overrides)
 
         if filepath:
@@ -1367,13 +1463,18 @@ class AlgorithmConfigGenerator(Typed, Registry):
         return prompt_config()
 
     @classmethod
-    def algo_config(cls, *, dataset_path="my_dataset.yaml", initial_prompt_path="my_initial_prompts.yaml"):
-        """Algorithm/run fields with file references instead of embedded sections."""
+    def algo_config(
+        cls: Type["AlgorithmConfigGenerator"],
+        *,
+        dataset_path: Union[str, os.PathLike] = "my_dataset.yaml",
+        initial_prompt_path: Union[str, os.PathLike] = "my_initial_prompts.yaml",
+    ) -> Typed:
+        """Return a validated typed model for the algorithm configuration."""
         config = {}
         for param in cls.runtime_params():
             if param.key.startswith(("algorithm.", "run.")) and not param.key.startswith("algorithm.prompt"):
                 _deep_set(config, param.key, copy.deepcopy(param.default))
-        legacy = cls.default_config()
+        legacy = cls.default_config().model_dump()
         config["algorithm"]["name"] = cls.algo_name
         for key, value in legacy["run"].items():
             if key == "name":
@@ -1382,16 +1483,126 @@ class AlgorithmConfigGenerator(Typed, Registry):
                 config["algorithm"][key] = value
             elif key in config["run"]:
                 config["run"][key] = value
-        for key in ("eval_every", "eval_batch_size", "eval_initial_prompt", "eval_first_step", "eval_last_step"):
+        for key in _SEPARATED_ALGO_OMITTED_FIELDS:
             config["algorithm"].pop(key, None)
             config["run"].pop(key, None)
         config["run"]["output_dir"] = legacy["output"]["dir"]
         train = config.pop("algorithm")
         train.pop("name")
-        return {"name": cls.algo_name, "train": train,
-                "eval": {"eval_metrics": ["accuracy"], "eval_size": None, "seed": 42, "prompts_to_eval": ["best"]},
-                "dataset": os.fspath(dataset_path), "prompt": os.fspath(initial_prompt_path),
-                "run": config["run"]}
+        from .runtime_config import LLMConfig
+
+        # Generated templates deliberately leave required model names unset.
+        llm_fields = {}
+        for key, model_field in LLMConfig.model_fields.items():
+            field_type = model_field.annotation
+            default = model_field.default
+            if model_field.is_required():
+                field_type = Optional[field_type]
+                default = None
+            llm_fields[key] = (field_type, default)
+        algo_llm_model = create_model(
+            cls.algo_name + "LLMConfig", __base__=Typed, **llm_fields
+        )
+
+        field_types = {
+            "int": int,
+            "float": float,
+            "bool": bool,
+            "str": str,
+            "list[str]": List[str],
+            "list[int]": List[int],
+            "list[dict]": List[Dict[str, Any]],
+            "dict": Dict[str, Any],
+            "path": str,
+            "enum": str,
+        }
+        train_fields = {}
+        for param in cls.runtime_params():
+            if not param.key.startswith("algorithm."):
+                continue
+            key = param.key.removeprefix("algorithm.")
+            if "." in key or key in ("name", "prompt"):
+                continue
+            if key in _SEPARATED_ALGO_OMITTED_FIELDS:
+                continue
+            if key.endswith("_llm"):
+                field_type = algo_llm_model
+            elif key == "cfg_prompt_ids":
+                field_type = List[Union[StrictInt, StrictStr]]
+            elif key in ("loss_batch_size", "gradient_batch_size"):
+                field_type = int
+            elif param.type == "any":
+                raise ValueError(
+                    f"Cannot build typed algo config for unsupported "
+                    f"parameter type 'any': {param.key!r}."
+                )
+            else:
+                field_type = field_types[param.type]
+            if param.choices:
+                field_type = Literal[tuple(param.choices)]
+            default = train[key]
+            if default is None:
+                field_type = Optional[field_type]
+            constraints = {}
+            if key in (
+                "steps", "batch_size", "num_candidates",
+                "seed_population_size", "population_size",
+            ):
+                constraints["gt"] = 0
+            train_fields[key] = (
+                field_type,
+                Field(default, description=param.comment, **constraints),
+            )
+
+        train_model = create_model(
+            cls.algo_name + "TrainConfig", __base__=Typed, **train_fields
+        )
+        eval_model = create_model(
+            cls.algo_name + "EvalConfig",
+            __base__=Typed,
+            eval_metrics=(List[str], Field(default=["accuracy"], min_length=1)),
+            prompts_to_eval=(List[str], Field(default=["best"], min_length=1)),
+            eval_size=(Optional[float], Field(default=None, gt=0, allow_inf_nan=False)),
+            seed=(int, Field(default=42, ge=0)),
+        )
+        run_model = create_model(
+            cls.algo_name + "RunConfig",
+            __base__=Typed,
+            name=(str, "run"),
+            output_dir=(str, Field(default="outputs/run", min_length=1)),
+            start_step=(int, Field(default=1, gt=0)),
+            substep_delay=(float, Field(default=1.5, ge=0)),
+            verbosity=(int, Field(default=1, ge=0)),
+            overwrite=(bool, False),
+        )
+        config_model = create_model(
+            cls.algo_name + "Config",
+            __base__=Typed,
+            name=(Literal[tuple((cls.algo_name, *cls.aliases))], cls.algo_name),
+            train=(train_model, ...),
+            eval=(eval_model, {
+                "eval_metrics": ["accuracy"],
+                "eval_size": None,
+                "seed": 42,
+                "prompts_to_eval": ["best"],
+            }),
+            dataset=(str, os.fspath(dataset_path)),
+            prompt=(str, os.fspath(initial_prompt_path)),
+            run=(run_model, config["run"]),
+        )
+        return config_model(
+            name=cls.algo_name,
+            train=train,
+            eval={
+                "eval_metrics": ["accuracy"],
+                "eval_size": None,
+                "seed": 42,
+                "prompts_to_eval": ["best"],
+            },
+            dataset=os.fspath(dataset_path),
+            prompt=os.fspath(initial_prompt_path),
+            run=config["run"],
+        )
 
     def generate_section(self, section, *, filepath, mode="file", overwrite=False,
                          dataset_path="my_dataset.yaml", initial_prompt_path="my_initial_prompts.yaml", echo=True):
@@ -1408,6 +1619,8 @@ class AlgorithmConfigGenerator(Typed, Registry):
         if section == "prompt":
             return generate_prompt_config(filepath, overwrite=overwrite, echo=echo)
         config = factories[section]()
+        if section == "algo":
+            config = config.model_dump(mode="json")
         schema = {p.key: p for p in self.runtime_params()}
         comments = {
             "dataset.setup": "Mode-specific data preparation settings; generation does not download or read data.",
@@ -1524,9 +1737,9 @@ class AlgorithmConfigGenerator(Typed, Registry):
         return list({p.key: p for p in result}.values())
 
     @classmethod
-    def runtime_config(cls, *, run_name=None, dataset_name=None):
-        """Generate version 2; default_config remains a legacy constructor adapter."""
-        legacy = cls.default_config(run_name=run_name, dataset_name=dataset_name)
+    def runtime_config(cls, *, run_name: Optional[str] = None, dataset_name: Optional[str] = None) -> GeneratedConfig:
+        """Return the validated version-2 configuration template as a Typed model."""
+        legacy = cls.default_config(run_name=run_name, dataset_name=dataset_name).model_dump()
         config = {}
         for param in cls.runtime_params():
             _deep_set(config, param.key, copy.deepcopy(param.default))
@@ -1549,10 +1762,15 @@ class AlgorithmConfigGenerator(Typed, Registry):
         library = config["algorithm"]["prompt"].pop("initial_instruction")
         config["algorithm"]["prompt"]["initial_instructions"] = list(library.values())
         config["task_losses"] = generic["task_losses"]
-        return config
+        return _config_model(params=cls.runtime_params(), values=config,
+                             name=cls.algo_name.title() + "RuntimeConfig")
 
     @classmethod
     def apply_runtime_overrides(cls, config, overrides=None):
+        if isinstance(config, GeneratedConfig):
+            values: Dict[str, Any] = config.model_dump()
+            cls.apply_runtime_overrides(values, overrides)
+            return type(config)(**values)
         schema = {p.key: p for p in cls.runtime_params()}
         for key, value in (overrides or {}).items():
             if key.startswith("run.") and key not in schema:
@@ -1564,10 +1782,12 @@ class AlgorithmConfigGenerator(Typed, Registry):
 
     @classmethod
     def validate_runtime(cls, config):
+        if isinstance(config, GeneratedConfig):
+            config = config.model_dump()
         from .runtime_config import DatasetConfig, LLMConfig
         schema = {p.key: p for p in cls.runtime_params()}
         existing = _flatten(config)
-        defaults = cls.runtime_config(dataset_name=config.get("dataset", {}).get("name"))
+        defaults = cls.runtime_config(dataset_name=config.get("dataset", {}).get("name")).model_dump()
         for key, param in schema.items():
             if key in ("algorithm.prompt.initial_instruction", "algorithm.prompt.initial_instructions"):
                 continue
@@ -1717,13 +1937,12 @@ class AlgorithmConfigGenerator(Typed, Registry):
 
     def instantiate(self, config, *, llms=None, base_dir=None):
         """Materialize an algorithm and context, without registry setup or API calls when pools are supplied."""
-        from .cli.common import RuntimeArgs
         if isinstance(config, RuntimeArgs):
             return self.instantiate_typed(config, llms=llms)
         from .runtime_config import DatasetConfig, LLMConfig
         from .algo_builder import AlgorithmBuilder
         from .prompt_template import PromptTemplate
-        config = copy.deepcopy(config)
+        config = config.model_dump() if isinstance(config, GeneratedConfig) else copy.deepcopy(config)
         if config.get("config_version") != 2:
             raise ValueError("instantiate requires a version-2 runtime config")
         self.validate_runtime(config)
@@ -1794,7 +2013,7 @@ class AlgorithmConfigGenerator(Typed, Registry):
                     pools[role] = role_config.build()
             ctx = RunConfigContext(builder=builder, llms=pools, tasks=tasks, dataset=dataset,
                                    initial_prompt=prompt, initial_prompts=seeds)
-            legacy = self.default_config(run_name=config["run"]["name"], dataset_name=ds_config.name)
+            legacy = self.default_config(run_name=config["run"]["name"], dataset_name=ds_config.name).model_dump()
             legacy["run"].update({k: v for k, v in algorithm.items() if k != "name" and k in legacy["run"]})
             legacy["run"].update({k: v for k, v in config["run"].items() if k in legacy["run"]})
             legacy["algorithm"].update({k: v for k, v in algorithm.items() if k in legacy["algorithm"]})
@@ -1817,28 +2036,30 @@ class AlgorithmConfigGenerator(Typed, Registry):
 
     @staticmethod
     def training_settings(config):
-        from .cli.common import RuntimeArgs
-        return config.config.train if isinstance(config, RuntimeArgs) else config["algorithm"]
+        if isinstance(config, RuntimeArgs):
+            return config.config.train
+        return config.algorithm if isinstance(config, GeneratedConfig) else config["algorithm"]
 
     @staticmethod
     def training_value(settings, name):
         return getattr(settings, name) if isinstance(settings, Typed) else settings[name]
 
     def _training_kwargs(
-        self, config: Dict[str, Any], ctx: RunConfigContext
-    ) -> Dict[str, Any]:
-        """Base-class fields shared by every algorithm constructor."""
-        from .cli.common import RuntimeArgs
+        self, config: Union[GeneratedConfig, Dict[str, Any], RuntimeArgs], ctx: RunConfigContext
+    ) -> TrainingKwargs:
+        """Return validated fields shared by every algorithm constructor."""
         if isinstance(config, RuntimeArgs):
             train, run = config.config.train, config.config.run
-            fields = ("steps", "batch_size", "loss_batch_size", "gradient_batch_size",
+            fields: Tuple[str, ...] = ("steps", "batch_size", "loss_batch_size", "gradient_batch_size",
                       "num_task_demonstrations", "num_candidates", "use_fixed_training_batch")
-            return {"tasks": ctx.tasks, **{key: getattr(train, key) for key in fields},
+            return TrainingKwargs(**{"tasks": ctx.tasks, **{key: getattr(train, key) for key in fields},
                     "eval_every": 1, "eval_batch_size": None, "eval_initial_prompt": False,
                     "eval_first_step": False, "eval_last_step": False,
-                    "name": run.name, "verbosity": run.verbosity, "substep_delay": run.substep_delay}
-        run = config["run"]
-        return {
+                    "name": run.name, "verbosity": run.verbosity, "substep_delay": run.substep_delay})
+        if isinstance(config, GeneratedConfig):
+            config = config.model_dump()
+        run: Dict[str, Any] = config["run"]
+        return TrainingKwargs(**{
             "tasks": ctx.tasks,
             "steps": run["steps"],
             "batch_size": run["batch_size"],
@@ -1855,52 +2076,60 @@ class AlgorithmConfigGenerator(Typed, Registry):
             "name": run["name"],
             "verbosity": run["verbosity"],
             "substep_delay": run["substep_delay"],
-        }
+        })
 
     def _temperature_kwargs(
-        self, config: Dict[str, Any], roles: Sequence[str]
-    ) -> Dict[str, Any]:
-        """Per-role ``*_llm_temperature`` constructor fields from
+        self, config: Union[GeneratedConfig, Dict[str, Any], RuntimeArgs], roles: Sequence[str]
+    ) -> TemperatureKwargs:
+        """Validated per-role ``*_llm_temperature`` constructor fields from
         ``llm.temperatures``."""
-        from .cli.common import RuntimeArgs
-        if isinstance(config, RuntimeArgs):
-            return {role + "_llm_temperature": getattr(config.config.train, role + "_llm").temperature
-                    for role in roles}
-        temps = config["llm"]["temperatures"]
-        fields = {
+        fields: Dict[str, str] = {
             "task": "task_llm_temperature",
             "optimizer": "optimizer_llm_temperature",
             "gradient": "gradient_llm_temperature",
             "loss": "loss_llm_temperature",
         }
-        return {fields[r]: temps.get(r) for r in roles}
+        unknown: Set[str] = set(roles) - fields.keys()
+        if len(unknown) > 0:
+            raise ValueError(f"Unknown temperature roles {sorted(unknown)}; expected {list(fields)}.")
+        # Morphic materializes defaults, so exclude_unset alone does not omit unused roles.
+        omitted: Dict[str, Any] = {
+            field: (Optional[float], Field(None, exclude=True, ge=0, le=2))
+            for role, field in fields.items() if role not in roles
+        }
+        model: Type[TemperatureKwargs] = create_model(
+            "SelectedTemperatureKwargs", __base__=TemperatureKwargs, **omitted
+        )
+        if isinstance(config, RuntimeArgs):
+            return model(**{fields[role]: getattr(config.config.train, role + "_llm").temperature
+                            for role in roles})
+        if isinstance(config, GeneratedConfig):
+            config = config.model_dump()
+        temps: Dict[str, Optional[float]] = config["llm"]["temperatures"]
+        return model(**{fields[role]: temps[role] for role in roles})
 
     def _resolve_task_losses(
-        self, config: Dict[str, Any], ctx: RunConfigContext
-    ) -> Dict[str, str]:
-        """Merge the YAML ``task_losses`` over the dataset defaults.
-
-        Precedence: per-task YAML entries win; selected tasks missing from
-        the YAML fall back to the dataset's ``task_losses`` ClassVar (via
-        the builder); entries for unselected tasks are dropped.
-        """
-        from .cli.common import RuntimeArgs
-        losses = config.dataset.task_losses if isinstance(config, RuntimeArgs) else config.get("task_losses")
-        selected = {task.task_name for task in ctx.tasks}
-        yaml_losses = {
-            name: str(metric)
-            for name, metric in (losses or {}).items()
-            if name in selected
-        }
-        if len(yaml_losses) < len(selected):
-            try:
-                defaults = dict(ctx.builder.get_task_losses(tasks=ctx.tasks))
-            except Exception:
-                defaults = {}
-            for name in selected:
-                if name not in yaml_losses and name in defaults:
-                    yaml_losses[name] = defaults[name]
-        return yaml_losses
+        self, config: Union[GeneratedConfig, Dict[str, Any], RuntimeArgs], ctx: RunConfigContext
+    ) -> TaskLosses:
+        """Resolve selected task losses, failing loudly when defaults are missing."""
+        if isinstance(config, RuntimeArgs):
+            losses: Dict[str, str] = config.dataset.task_losses
+        elif isinstance(config, GeneratedConfig):
+            losses = config.model_dump()["task_losses"]
+        else:
+            losses = config["task_losses"]
+        selected: Set[str] = {task.task_name for task in ctx.tasks}
+        resolved: Dict[str, str] = {name: metric for name, metric in losses.items() if name in selected}
+        if len(resolved) < len(selected):
+            defaults: Dict[str, str] = ctx.builder.get_task_losses(tasks=ctx.tasks)
+            for name in selected - resolved.keys():
+                if name not in defaults:
+                    raise ValueError(
+                        f"No loss configured for selected task {name!r}; "
+                        f"configured tasks: {list(losses)}, dataset defaults: {list(defaults)}."
+                    )
+                resolved[name] = defaults[name]
+        return TaskLosses(losses=resolved)
 
     @abstractmethod
     def build_algorithm(
@@ -1916,13 +2145,13 @@ class AlgorithmConfigGenerator(Typed, Registry):
         """
 
 
-def _closest_key(key: str, candidates: Sequence[str]) -> Optional[str]:
-    """Best schema-key suggestion for an unknown override (difflib)."""
-    import difflib
-
-    matches = difflib.get_close_matches(key, candidates, n=1, cutoff=0.5)
-    return matches[0] if matches else None
-
+# Fuzzy key matching is intentionally disabled to avoid misleading suggestions.
+# def _closest_key(key: str, candidates: Sequence[str]) -> Optional[str]:
+#     """Best schema-key suggestion for an unknown override (difflib)."""
+#     import difflib
+#
+#     matches = difflib.get_close_matches(key, candidates, n=1, cutoff=0.5)
+#     return matches[0] if matches else None
 
 # ---------------------------------------------------------------------------
 # Fixed selector: CLI name -> generator class
@@ -2074,6 +2303,7 @@ class _CommentingYamlEmitter:
         params: Optional[List[ConfigParam]] = None,
     ):
         self.generator = generator
+        config = config.model_dump() if isinstance(config, GeneratedConfig) else config
         self.config = config
         self.params = params if params is not None else (generator.runtime_params() if config.get("config_version") == 2 else generator.params)
         self._decl_idx = {

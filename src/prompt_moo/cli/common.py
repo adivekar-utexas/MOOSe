@@ -129,7 +129,10 @@ class ConfigFileArgs(Typed):
 
 def load_config_args(config_path, argv=None):
     import prompt_moo.algorithm
-    from prompt_moo.config_generator import get_config_generator
+    from prompt_moo.config_generator import (
+        _SEPARATED_ALGO_OMITTED_FIELDS,
+        get_config_generator,
+    )
     from prompt_moo.runtime_config import LLMConfig
 
     path = Path(config_path).resolve()
@@ -140,8 +143,8 @@ def load_config_args(config_path, argv=None):
     generator = get_config_generator(selector.name)()
     types = {"int": int, "float": float, "bool": bool, "str": str,
              "list[str]": list[str], "list[int]": list[int], "list[dict]": list[dict],
-             "dict": dict, "path": str, "enum": str, "any": Any}
-    defaults = generator.algo_config()["train"]
+             "dict": dict, "path": str, "enum": str}
+    defaults = generator.algo_config().train
     fields = {}
     for param in generator.runtime_params():
         if not param.key.startswith("algorithm."):
@@ -149,11 +152,20 @@ def load_config_args(config_path, argv=None):
         key = param.key.removeprefix("algorithm.")
         if "." in key or key in ("name", "prompt"):
             continue
-        typ = LLMConfig if key.endswith("_llm") else types[param.type]
-        if key == "cfg_prompt_ids":
+        if key in _SEPARATED_ALGO_OMITTED_FIELDS:
+            continue
+        if key.endswith("_llm"):
+            typ = LLMConfig
+        elif key == "cfg_prompt_ids":
             from pydantic import StrictInt, StrictStr
             typ = list[StrictInt | StrictStr]
-        default = defaults.get(key, param.default)
+        elif key in ("loss_batch_size", "gradient_batch_size"):
+            typ = int
+        else:
+            typ = types[param.type]
+        default = getattr(defaults, key)
+        if key.endswith("_llm"):
+            default = default.model_dump(mode="python")
         constraints = {}
         if param.choices:
             from typing import Literal

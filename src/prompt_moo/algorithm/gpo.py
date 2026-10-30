@@ -1287,10 +1287,11 @@ class GpoConfigGenerator(AlgorithmConfigGenerator):
         algorithm = self.training_settings(config)
         use_textual_feedback: bool = self.training_value(algorithm, "use_textual_feedback")
         kwargs: Dict[str, Any] = {
-            **self._training_kwargs(config, ctx),
+            "tasks": ctx.tasks,
+            **self._training_kwargs(config, ctx).model_dump(exclude={"tasks"}),
             "task_llm": ctx.role("task"),
             "optimizer_llm": ctx.role("optimizer"),
-            "task_losses": self._resolve_task_losses(config, ctx),
+            "task_losses": self._resolve_task_losses(config, ctx).losses,
         }
         if use_textual_feedback:
             kwargs["loss_llm"] = ctx.role("loss")
@@ -1299,7 +1300,7 @@ class GpoConfigGenerator(AlgorithmConfigGenerator):
         else:
             temperature_roles = ("task", "optimizer")
 
-        kwargs.update(self._temperature_kwargs(config, temperature_roles))
+        kwargs.update(self._temperature_kwargs(config, temperature_roles).model_dump(exclude_unset=True))
         kwargs.update(
             {
                 "k": self.training_value(algorithm, "k"),

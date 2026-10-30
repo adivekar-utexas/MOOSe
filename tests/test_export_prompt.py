@@ -50,7 +50,9 @@ def test_export_roundtrip(saved_run, tmp_path, ids, expected):
     ds, _, _ = fixture_data(tmp_path)
     ds_path = tmp_path / "dataset.yaml"
     ds_path.write_text(yaml.safe_dump({"dataset": ds.source.model_dump(mode="json"), "task_losses": {task.task_name: "accuracy"}}))
-    algo = generator.algo_config(dataset_path="dataset.yaml", initial_prompt_path=str(destination))
+    algo = generator.algo_config(
+        dataset_path="dataset.yaml", initial_prompt_path=str(destination)
+    ).model_dump(mode="json")
     for role in generator.llm_roles:
         algo["train"][role + "_llm"]["name"] = "fake"
     algo_path = tmp_path / "retrain.yaml"
