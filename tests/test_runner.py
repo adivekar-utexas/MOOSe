@@ -270,7 +270,6 @@ class TestAlgorithmInstantiation:
             tasks=[FLUENCY_TASK],
             steps=2,
             batch_size=5,
-            eval_every=1,
             name="test_opro",
             k=3,
         )

@@ -15,7 +15,7 @@ import pandas as pd
 from concurry import ProgressBar
 from morphic import Registry, Typed, validate
 from morphic.typed import format_exception_msg
-from pydantic import Field, PrivateAttr, conint
+from pydantic import Field, PrivateAttr
 
 from .config import promptmoo_config
 from .data_input import Dataset
@@ -34,54 +34,6 @@ from .observability import ObservabilityManager, suppress_litellm_logging_noise
 from .prompt_optimizer import PromptOptimizer
 from .prompt_template import PromptTemplate
 from .task_predictor import TaskPredictor
-
-
-@validate
-def should_evaluate_at_step(
-    *,
-    step: conint(ge=0),
-    total_steps: conint(ge=1),
-    eval_every: conint(ge=1),
-    eval_initial_prompt: bool = True,
-    eval_first_step: bool = True,
-    eval_last_step: bool = True,
-) -> bool:
-    """Determine whether to run evaluation at the given step.
-
-    Step 0 is the baseline (initial prompt, before any optimization).
-    Steps 1..total_steps are optimization steps.
-
-    The ``eval_every`` parameter controls periodic evaluation: every
-    ``eval_every`` steps starting from step ``eval_every``.  The three
-    boolean flags control mandatory evaluation at the boundary steps.
-    ``eval_every`` overrides the boolean flags: if a step is a multiple
-    of ``eval_every``, it is always evaluated regardless of the flags.
-
-    Args:
-        step: Current step number (0 = baseline, 1..total_steps = optimization).
-            Must be >= 0.  Enforced by ``@validate`` + ``conint(ge=0)``.
-        total_steps: Total number of optimization steps (the ``steps`` param).
-            Must be >= 1.
-        eval_every: Evaluate every N optimization steps.  Must be >= 1.
-        eval_initial_prompt: If True, always evaluate at step 0 (baseline).
-        eval_first_step: If True, always evaluate at step 1 (first optimized prompt).
-        eval_last_step: If True, always evaluate at step ``total_steps`` (final prompt).
-
-    Returns:
-        True if evaluation should run at this step.
-
-    Raises:
-        ValidationError: If step < 0, total_steps < 1, or eval_every < 1.
-    """
-    if step == 0:
-        return eval_initial_prompt
-    if step == 1 and eval_first_step:
-        return True
-    if step == total_steps and eval_last_step:
-        return True
-    if step >= 1 and step % eval_every == 0:
-        return True
-    return False
 
 
 class PromptAlgorithm(Typed, Registry, ABC):
@@ -130,18 +82,6 @@ class PromptAlgorithm(Typed, Registry, ABC):
     batch_size: int
     loss_batch_size: Optional[int] = None
     gradient_batch_size: Optional[int] = None
-    # Legacy compatibility fields; train() never schedules held-out evaluation.
-    eval_every: int = 1
-    eval_initial_prompt: bool = True
-    eval_first_step: bool = True
-    eval_last_step: bool = True
-    # Cap on the number of test samples used per evaluation.  None (default)
-    # evaluates the full test set.  When set, the deterministic full-test
-    # shuffle is truncated to its first eval_batch_size samples (the same
-    # subset at every step), keeping evaluation within the batch-invocation
-    # timeout on large test sets (e.g., BRIGHTER's 2767 rows).  Mirrors
-    # EmoPrompt's eval_batch_size behavior.
-    eval_batch_size: Optional[int] = Field(default=None, ge=1)
     name: str
     verbosity: int = (
         1  # 0=silent, 1=default (progress bar), 2=detailed, 3=debug (with LLM I/O)
@@ -202,8 +142,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
             initial_prompt: Initial prompt template
             output_dir: Optional output directory (auto-generated if None)
             start_step: Optimization step to start/resume from (default: 1).
-                Step 0 (baseline eval) always runs when ``eval_initial_prompt``
-                is True, regardless of ``start_step``.
+                Step 0 registers the initial prompt regardless of ``start_step``.
 
         Returns:
             Dict with final_prompt, output_dir, and run_id
@@ -1201,9 +1140,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
 
         When ``use_fixed_training_batch`` is False (default), each step
         samples a different batch using ``step`` as the random seed.
-        ``full=True`` calls (evaluation) always use a fixed shuffle seed
-        (``random_state=0``) so a truncated eval subset (``eval_batch_size``)
-        is the same samples at every step.
+        ``full=True`` calls use a fixed shuffle seed (``random_state=0``).
 
         Args:
             data: Full dataset DataFrame
@@ -1328,10 +1265,6 @@ class PromptAlgorithm(Typed, Registry, ABC):
     ) -> Dict[str, Any]:
         """Evaluate prompt on test set.
 
-        When ``eval_batch_size`` is set, only the first that many samples of
-        the deterministic full-test shuffle are evaluated (the same subset at
-        every step), mirroring EmoPrompt's ``_evaluate_pareto_front``.
-
         Args:
             dataset: Dataset object
             prompt: Prompt template to evaluate
@@ -1349,17 +1282,6 @@ class PromptAlgorithm(Typed, Registry, ABC):
             step=step,
             full=True,
         )
-        if (
-            self.eval_batch_size is not None
-            and len(test_batch.samples) > self.eval_batch_size
-        ):
-            # full=True shuffles with a fixed random state, so the first
-            # eval_batch_size samples are the same at every step.
-            test_batch = Batch(
-                step=test_batch.step,
-                samples=test_batch.samples[: self.eval_batch_size],
-            )
-
         predictor: TaskPredictor = TaskPredictor.of(self.task_predictor["name"])
         if self.verbosity >= 2:
             print(

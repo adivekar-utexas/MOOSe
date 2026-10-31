@@ -5,7 +5,7 @@ import pytest
 from morphic import Typed
 
 from prompt_moo.config_generator import (
-    RunConfigContext, TaskLosses, TemperatureKwargs, TrainingKwargs,
+    GeneratedConfig, RunConfigContext, TaskLosses, TemperatureKwargs, TrainingKwargs,
     get_config_generator,
 )
 from prompt_moo.data_structures import Task
@@ -68,3 +68,33 @@ def test_task_loss_resolution_does_not_swallow_builder_errors() -> None:
     builder.get_task_losses.return_value = {}
     with pytest.raises(ValueError, match="No loss configured.*missing"):
         generator._resolve_task_losses(generator.default_config(), context)
+
+
+@pytest.mark.parametrize("name", ["opro", "gpo", "textgrad", "emoprompt"])
+def test_generation_and_override_boundaries_keep_models(name):
+    generator = get_config_generator(name)()
+    for config in (generator.default_config(), generator.runtime_config(), generator.algo_config()):
+        assert isinstance(config, GeneratedConfig)
+    original = generator.runtime_config()
+    changed = generator.apply_runtime_overrides(original, {"algorithm.steps": "12"})
+    assert isinstance(changed, GeneratedConfig)
+    assert isinstance(changed.algorithm, GeneratedConfig)
+    assert changed.algorithm.steps == 12
+    assert original.algorithm.steps != changed.algorithm.steps
+    with pytest.raises(ValueError):
+        generator.apply_runtime_overrides(original, {"algorithm.steps": 0})
+    restored = generator.from_values(changed.model_dump())
+    assert isinstance(restored, GeneratedConfig)
+    assert restored.model_dump() == changed.model_dump()
+
+
+def test_generator_config_annotations_exclude_mapping_fallbacks():
+    import ast
+    import inspect
+    from prompt_moo import config_generator
+
+    module = ast.parse(inspect.getsource(config_generator))
+    for node in ast.walk(module):
+        if isinstance(node, ast.arg) and node.arg == "config":
+            assert node.annotation is not None
+            assert ast.unparse(node.annotation) == "Union[GeneratedConfig, RuntimeArgs]"

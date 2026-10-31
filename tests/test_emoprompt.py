@@ -55,7 +55,6 @@ def _make_algo(**overrides: Any) -> EmoPrompt:
         task_llm=None,
         optimizer_llm=None,
         batch_size=4,
-        eval_every=1,
         tasks=TASKS,
         num_steps=3,
     )

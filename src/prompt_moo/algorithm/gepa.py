@@ -827,7 +827,6 @@ class GEPA(PromptAlgorithm):
 		# GEPA is driven by max_budget; fill base-required fields with safe defaults
 		# so a GEPA config doesn't have to specify the linear-loop hyperparameters.
 		data.setdefault("steps", int(data.get("max_budget", 100)))
-		data.setdefault("eval_every", 1)
 		data.setdefault("batch_size", 1)
 		data.setdefault("loss_batch_size", 1)
 		data.setdefault("gradient_batch_size", 1)

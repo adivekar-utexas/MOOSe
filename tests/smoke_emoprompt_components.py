@@ -56,7 +56,7 @@ assert "One prompt is:" in meta2
 
 # 4. algorithm construction (num_steps required, steps synced)
 algo = EmoPrompt(name="e", task_llm=None, optimizer_llm=None, batch_size=4,
-                 eval_every=1, tasks=tasks, num_steps=3)
+                 tasks=tasks, num_steps=3)
 print("algo ok: steps =", algo.steps, "num_steps =", algo.num_steps,
       "pop_size =", algo.population_size)
 assert algo.steps == 3 and algo.num_steps == 3 and algo.population_size == 5
@@ -76,7 +76,7 @@ assert abs(algo._aggregate_task_values("flu", [0.2, 0.6, 1.0]) - 0.6) < 1e-9
 # 5b. aggregation modes (auto = default spec-driven rule)
 assert algo.aggregation_mode == "auto"
 algo_vote = EmoPrompt(name="e_vote", task_llm=None, optimizer_llm=None,
-                      batch_size=4, eval_every=1, tasks=tasks, num_steps=3,
+                      batch_size=4, tasks=tasks, num_steps=3,
                       aggregation_mode="majority_vote")
 algo_vote._task_output_specs = {
     "coh": TaskOutputSpec.ordinal_int(min_val=1, max_val=5),
@@ -87,7 +87,7 @@ print("vote-all (continuous):", algo_vote._aggregate_task_values(
 # all-distinct values -> deterministic first-seen winner.
 assert algo_vote._aggregate_task_values("flu", [0.2, 0.6, 1.0]) == 0.2
 algo_mean = EmoPrompt(name="e_mean", task_llm=None, optimizer_llm=None,
-                      batch_size=4, eval_every=1, tasks=tasks, num_steps=3,
+                      batch_size=4, tasks=tasks, num_steps=3,
                       aggregation_mode="mean")
 algo_mean._task_output_specs = {
     "coh": TaskOutputSpec.ordinal_int(min_val=1, max_val=5),

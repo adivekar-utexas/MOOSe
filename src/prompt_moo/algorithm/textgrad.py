@@ -1836,6 +1836,8 @@ class TextGradSingleRunContext(SingleRunContext):
 from ..config_generator import (  # noqa: E402  (colocated config generator)
     COMMON_CONFIG_PARAMS,
     AlgorithmConfigGenerator,
+    GeneratedConfig,
+    RuntimeArgs,
     ConfigParam,
     RunContext,
 )
@@ -1913,12 +1915,12 @@ class TextGradConfigGenerator(AlgorithmConfigGenerator):
     ]
 
     def build_algorithm(
-        self, config: Dict[str, Any], ctx: RunContext
+        self, config: Union[GeneratedConfig, RuntimeArgs], ctx: RunContext
     ) -> TextGrad:
         """Build a :class:`TextGrad` instance from the generated config.
 
         Args:
-            config: The fully validated configuration dictionary.
+            config: The fully validated configuration model.
             ctx: Run context carrying resolved LLM configs and tasks.
 
         Returns:

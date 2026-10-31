@@ -248,7 +248,6 @@ def _run_one_config(
                 tasks=tasks,
                 steps=STEPS,
                 batch_size=BATCH_SIZE,
-                eval_every=EVAL_EVERY,
                 name=f"textgrad_modes_{config_name}",
                 verbosity=2,
                 validation_metric="accuracy",

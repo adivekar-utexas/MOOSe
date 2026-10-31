@@ -124,7 +124,6 @@ class TestTextGradBatchSizeValidation:
                 batch_size=3,
                 loss_batch_size=3,
                 gradient_batch_size=1,
-                eval_every=1,
                 name="test",
                 validation_metric="accuracy",
             ).train(
@@ -144,7 +143,6 @@ class TestTextGradBatchSizeValidation:
                 batch_size=3,
                 loss_batch_size=1,
                 gradient_batch_size=4,
-                eval_every=1,
                 name="test",
                 validation_metric="accuracy",
             ).train(
@@ -678,7 +676,6 @@ class TestTextGradMultiTaskStrategyValidation:
             batch_size=2,
             loss_batch_size=1,
             gradient_batch_size=1,
-            eval_every=1,
             name="test",
             validation_metric="accuracy",
         )
@@ -697,7 +694,6 @@ class TestTextGradMultiTaskStrategyValidation:
             batch_size=2,
             loss_batch_size=1,
             gradient_batch_size=1,
-            eval_every=1,
             name="test",
             validation_metric="accuracy",
             loss_task_strategy="combine_all_tasks",
@@ -717,7 +713,6 @@ class TestTextGradMultiTaskStrategyValidation:
             batch_size=2,
             loss_batch_size=1,
             gradient_batch_size=1,
-            eval_every=1,
             name="test",
             validation_metric="accuracy",
             loss_task_strategy="separate_tasks",
@@ -738,7 +733,6 @@ class TestTextGradMultiTaskStrategyValidation:
                 batch_size=2,
                 loss_batch_size=1,
                 gradient_batch_size=1,
-                eval_every=1,
                 name="test",
                 validation_metric="accuracy",
                 loss_task_strategy="combine_all_tasks",
@@ -758,7 +752,6 @@ class TestTextGradMultiTaskStrategyValidation:
                 batch_size=2,
                 loss_batch_size=1,
                 gradient_batch_size=1,
-                eval_every=1,
                 name="test",
                 validation_metric="accuracy",
                 loss_task_strategy="separate_tasks",
@@ -1565,7 +1558,6 @@ class TestTextGradValidationGateDisabled:
             "batch_size": 2,
             "loss_batch_size": 1,
             "gradient_batch_size": 1,
-            "eval_every": 1,
             "name": "test",
             "validation_metric": "none",
         }

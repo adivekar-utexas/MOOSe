@@ -63,7 +63,7 @@ def test_training_never_reads_test_and_preserves_selection(tmp_path, monkeypatch
     monkeypatch.setattr(OPRO, "evaluate", forbidden)
     pool = Pool()
     algo = OPRO(task_llm=pool, optimizer_llm=Pool(True), tasks=[task], steps=1,
-                batch_size=2, eval_every=1, name="decoupled", task_losses={"rating": "accuracy"},
+                batch_size=2, name="decoupled", task_losses={"rating": "accuracy"},
                 num_candidates=2, num_task_demonstrations=0, verbosity=0)
     run = tmp_path / "run"
     with temp_config(substep_delay=0, batch_invocation_timeout=10):

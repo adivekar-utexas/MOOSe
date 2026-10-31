@@ -167,7 +167,6 @@ def run_single(
                 tasks=tasks,
                 steps=STEPS,
                 batch_size=BATCH_SIZE,
-                eval_every=1,
                 name=f"evoprompt_e2e_{job_name}",
                 verbosity=1,
             )

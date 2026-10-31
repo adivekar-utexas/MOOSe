@@ -32,7 +32,7 @@ def test_yaml_runtime(tmp_path, algo, dataset):
     config['algorithm']['batch_size'] = 2
     parsed = yaml.safe_load(_CommentingYamlEmitter(g, config).render())
     pools = {r + '_model': Mock() for r in g.llm_roles}
-    instance, ctx = g.instantiate(parsed, llms=pools)
+    instance, ctx = g.instantiate(g.from_values(parsed), llms=pools)
     assert instance.steps == 8
     assert 'prompt' not in parsed
     assert 'initial_prompt' not in parsed['algorithm']
@@ -49,7 +49,7 @@ def test_yaml_runtime(tmp_path, algo, dataset):
     assert loaded.render_instructions() == ctx.initial_prompt.render_instructions()
     assert loaded.save_artifact(str(tmp_path / 'prompts')) == artifact
     parsed['algorithm']['initial_prompt'] = [artifact] if algo == 'emoprompt' else artifact
-    _, restored = g.instantiate(parsed, llms=pools)
+    _, restored = g.instantiate(g.from_values(parsed), llms=pools)
     assert restored.initial_prompt.artifact() == loaded.artifact()
 
 
@@ -160,10 +160,11 @@ def test_explicit_validation_and_hf_wildguard(tmp_path, monkeypatch):
 def test_invalid_config_and_overrides():
     g = get_config_generator('opro')()
     c = runtime_example(g, )
-    g.apply_runtime_overrides(c, {'algorithm.k': '7'})
+    c = g.apply_runtime_overrides(g.from_values(c), {'algorithm.k': '7'})
+    c = c.model_dump()
     assert c['algorithm']['k'] == 7
     with pytest.raises(ValueError):
-        g.instantiate(c, llms={})
+        g.instantiate(g.from_values(c), llms={})
     with pytest.raises(ValueError):
         dataset_example(mode='huggingface')
 
@@ -181,8 +182,9 @@ def test_prompt_overrides_and_prefix_roundtrip(tmp_path, algo, dataset):
               'input_col_labels': {c: 'Custom ' + c for c in ds.input_cols},
               'task_output_formats': {t: 'CUSTOM FORMAT' for t in ds.gt_cols},
               'task_output_mappings': {ds.gt_cols[0]: {'custom': 0}}}
-    g.apply_runtime_overrides(config, {'algorithm.prompt.' + k: v for k, v in fields.items()})
-    _, ctx = g.instantiate(config, llms={r + '_model': Mock() for r in g.llm_roles})
+    config = g.apply_runtime_overrides(g.from_values(config), {'algorithm.prompt.' + k: v for k, v in fields.items()})
+    config = config.model_dump()
+    _, ctx = g.instantiate(g.from_values(config), llms={r + '_model': Mock() for r in g.llm_roles})
     prompt = ctx.initial_prompt
     for key, value in fields.items():
         assert getattr(prompt, key) == value
@@ -275,11 +277,11 @@ def test_instruction_validation_points_at_missing_tasks():
         config['algorithm'][role + '_llm']['name'] = 'openai/mock'
     config['algorithm']['prompt']['initial_instructions'] = {'anger': 'Rate anger.'}
     with pytest.raises(ValueError, match=r"algorithm\.prompt\.initial_instructions: missing instruction for task\(s\): fear, joy, sadness, surprise"):
-        g.validate_runtime(config)
+        g.validate_runtime(g.from_values(config))
     config['algorithm']['prompt']['initial_instructions'] = {'anger': 'a', 'fear': 'f', 'joy': 'j',
                                                              'sadness': 's', 'surprise': 'u', 'nope': 'x'}
     with pytest.raises(ValueError, match=r"unexpected task\(s\): nope"):
-        g.validate_runtime(config)
+        g.validate_runtime(g.from_values(config))
 
 
 def test_instruction_list_seed_index_and_emoprompt_contract():
@@ -292,7 +294,7 @@ def test_instruction_list_seed_index_and_emoprompt_contract():
         {'anger': 'a2', 'fear': 'f2', 'joy': 'j2', 'nope': 'x'},
     ]
     with pytest.raises(ValueError, match=r"algorithm\.prompt\.initial_instructions\[1\]: missing instruction for task\(s\): sadness, surprise; unexpected task\(s\): nope"):
-        g.validate_runtime(config)
+        g.validate_runtime(g.from_values(config))
     # A list of instruction maps is only meaningful for EmoPrompt.
     other = get_config_generator('textgrad')()
     other_config = runtime_example(other, dataset_name='BRIGHTER')
@@ -303,12 +305,12 @@ def test_instruction_list_seed_index_and_emoprompt_contract():
         for i in range(2)
     ]
     with pytest.raises(ValueError, match="only valid for EmoPrompt"):
-        other.instantiate(other_config, llms={})
+        other.instantiate(other.from_values(other_config), llms={})
     # A list holding a single map is fine for non-EmoPrompt algorithms.
     other_config['algorithm']['prompt']['initial_instructions'] = [
         {t: f'single {t}' for t in ('anger', 'fear', 'joy', 'sadness', 'surprise')}
     ]
-    other.validate_runtime(other_config)
+    other_config = other.validate_runtime(other.from_values(other_config)).model_dump()
 
 
 def test_emoprompt_instruction_maps_seed_population():
@@ -320,8 +322,9 @@ def test_emoprompt_instruction_maps_seed_population():
         {t: f'seed0 {t}' for t in ('anger', 'fear', 'joy', 'sadness', 'surprise')},
         {t: f'seed1 {t}' for t in ('anger', 'fear', 'joy', 'sadness', 'surprise')},
     ]
-    g.apply_runtime_overrides(config, {'algorithm.prompt.initial_instructions': maps})
-    _, ctx = g.instantiate(config, llms={r + '_model': Mock() for r in g.llm_roles})
+    config = g.apply_runtime_overrides(g.from_values(config), {'algorithm.prompt.initial_instructions': maps})
+    config = config.model_dump()
+    _, ctx = g.instantiate(g.from_values(config), llms={r + '_model': Mock() for r in g.llm_roles})
     assert len(ctx.initial_prompts) == 2
     assert ctx.initial_prompt.instruction == maps[0]
     assert ctx.initial_prompts[1].instruction == maps[1]
@@ -333,16 +336,18 @@ def test_single_instruction_map_applied_when_deriving_prompt():
     for role in g.llm_roles:
         config['algorithm'][role + '_llm']['name'] = 'openai/mock'
     override = {'prompt_harm_label': 'Custom prompt harm instruction.'}
-    g.apply_runtime_overrides(config, {'algorithm.prompt.initial_instructions': override})
+    config = g.apply_runtime_overrides(g.from_values(config), {'algorithm.prompt.initial_instructions': override})
+    config = config.model_dump()
     with pytest.raises(ValueError, match="missing instruction for task\\(s\\): response_harm_label, response_refusal_label"):
-        g.validate_runtime(config)
+        g.validate_runtime(g.from_values(config))
     complete = {
         'prompt_harm_label': 'Custom prompt harm instruction.',
         'response_harm_label': 'Custom response harm instruction.',
         'response_refusal_label': 'Custom refusal instruction.',
     }
-    g.apply_runtime_overrides(config, {'algorithm.prompt.initial_instructions': complete})
-    _, ctx = g.instantiate(config, llms={r + '_model': Mock() for r in g.llm_roles})
+    config = g.apply_runtime_overrides(g.from_values(config), {'algorithm.prompt.initial_instructions': complete})
+    config = config.model_dump()
+    _, ctx = g.instantiate(g.from_values(config), llms={r + '_model': Mock() for r in g.llm_roles})
     assert ctx.initial_prompt.instruction == complete
 
 
@@ -352,7 +357,8 @@ def test_emoprompt_single_map_seeds_population():
     for role in g.llm_roles:
         config['algorithm'][role + '_llm']['name'] = 'openai/mock'
     single = {t: f'only {t}' for t in ('anger', 'fear', 'joy', 'sadness', 'surprise')}
-    g.apply_runtime_overrides(config, {'algorithm.prompt.initial_instructions': [single]})
-    _, ctx = g.instantiate(config, llms={r + '_model': Mock() for r in g.llm_roles})
+    config = g.apply_runtime_overrides(g.from_values(config), {'algorithm.prompt.initial_instructions': [single]})
+    config = config.model_dump()
+    _, ctx = g.instantiate(g.from_values(config), llms={r + '_model': Mock() for r in g.llm_roles})
     assert len(ctx.initial_prompts) == config['algorithm']['seed_population_size']
     assert all(s.instruction == single for s in ctx.initial_prompts)

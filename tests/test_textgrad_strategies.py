@@ -57,7 +57,6 @@ def _base_params() -> Dict[str, Any]:
         "tasks": _make_tasks(),
         "steps": 1,
         "batch_size": 2,
-        "eval_every": 99999,
         "name": "test",
         "task_llm": fake,
         "gradient_llm": fake,

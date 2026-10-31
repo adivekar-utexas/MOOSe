@@ -131,7 +131,6 @@ class TestOPROPaperDefaults:
             batch_size=2,
             loss_batch_size=2,
             gradient_batch_size=2,
-            eval_every=1,
             name="t",
             task_losses=TASK_LOSSES,
         )
@@ -148,7 +147,6 @@ class TestOPROPaperDefaults:
             batch_size=2,
             loss_batch_size=2,
             gradient_batch_size=2,
-            eval_every=1,
             name="t",
             task_losses=TASK_LOSSES,
         )
@@ -165,7 +163,6 @@ class TestOPROPaperDefaults:
             batch_size=2,
             loss_batch_size=2,
             gradient_batch_size=2,
-            eval_every=1,
             name="t",
             task_losses=TASK_LOSSES,
         )
@@ -183,7 +180,6 @@ class TestOPROPaperDefaults:
             batch_size=2,
             loss_batch_size=2,
             gradient_batch_size=2,
-            eval_every=1,
             name="t",
             task_losses=TASK_LOSSES,
         )
@@ -200,7 +196,6 @@ class TestOPROPaperDefaults:
             batch_size=2,
             loss_batch_size=2,
             gradient_batch_size=2,
-            eval_every=1,
             name="t",
             task_losses=TASK_LOSSES,
         )
@@ -513,7 +508,6 @@ class TestOPROE2E:
                     batch_size=2,
                     loss_batch_size=2,
                     gradient_batch_size=2,
-                    eval_every=1,
                     name="e2e",
                     task_losses=TASK_LOSSES,
                     k=5,
@@ -655,7 +649,6 @@ class TestOPROFixedTrainingBatch:
                     batch_size=4,
                     loss_batch_size=4,
                     gradient_batch_size=4,
-                    eval_every=99,
                     name="fixed_batch",
                     task_losses=TASK_LOSSES,
                     k=5,
@@ -683,7 +676,7 @@ class TestOPROFixedTrainingBatch:
             # step 2 predict, step 2 candidate eval (x2+), step 3 predict, step 3 candidate eval (x2+),
             # plus baseline eval (step 0) and final eval (step 3 last_step).
             # With num_candidates=1, no candidate eval calls happen.
-            # With eval_every=99 and eval_last_step=True, eval runs at step 0 and step 3.
+            # With eval runs at step 0 and step 3.
             # Task LLM calls: step 0 eval (full test), step 1 predict (batch),
             # step 2 predict (batch), step 3 predict (batch), step 3 eval (full test).
             # The predict calls (indices 1, 2, 3) are the ones with batch_size=4.
@@ -723,7 +716,6 @@ class TestOPROFixedTrainingBatch:
             tasks=TASKS,
             steps=1,
             batch_size=2,
-            eval_every=1,
             name="t",
             task_losses=TASK_LOSSES,
         )
@@ -882,7 +874,6 @@ class TestMultiCandidateE2E:
                     batch_size=2,
                     loss_batch_size=2,
                     gradient_batch_size=2,
-                    eval_every=1,
                     name="mc3",
                     task_losses=TASK_LOSSES,
                     k=20,
@@ -943,7 +934,6 @@ class TestMultiCandidateE2E:
                     batch_size=2,
                     loss_batch_size=2,
                     gradient_batch_size=2,
-                    eval_every=99,
                     name="mc1",
                     task_losses=TASK_LOSSES,
                     k=20,
@@ -995,7 +985,6 @@ class TestMultiCandidateE2E:
                     batch_size=2,
                     loss_batch_size=2,
                     gradient_batch_size=2,
-                    eval_every=99,
                     name="select",
                     task_losses=TASK_LOSSES,
                     k=20,
@@ -1044,7 +1033,6 @@ class TestMultiCandidateE2E:
                     batch_size=2,
                     loss_batch_size=2,
                     gradient_batch_size=2,
-                    eval_every=99,
                     name="allpush",
                     task_losses=TASK_LOSSES,
                     k=20,
@@ -1091,7 +1079,6 @@ class TestOPROBatchSizeValidation:
                 batch_size=10,
                 loss_batch_size=5,
                 gradient_batch_size=10,
-                eval_every=1,
                 name="t",
                 task_losses=TASK_LOSSES,
             )
@@ -1108,7 +1095,6 @@ class TestOPROBatchSizeValidation:
                 batch_size=10,
                 loss_batch_size=10,
                 gradient_batch_size=3,
-                eval_every=1,
                 name="t",
                 task_losses=TASK_LOSSES,
             )
@@ -1122,7 +1108,6 @@ class TestOPROBatchSizeValidation:
             tasks=TASKS,
             steps=1,
             batch_size=24,
-            eval_every=1,
             name="t",
             task_losses=TASK_LOSSES,
         )

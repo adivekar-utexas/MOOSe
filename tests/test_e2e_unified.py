@@ -512,7 +512,6 @@ def _run_algorithm_e2e(
             "tasks": tasks,
             "steps": STEPS,
             "batch_size": BATCH_SIZE,
-            "eval_every": EVAL_EVERY,
             "name": f"unified_e2e_{algo_name}_{task_mode}",
             "verbosity": 2,
         }

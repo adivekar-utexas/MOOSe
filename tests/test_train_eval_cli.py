@@ -347,18 +347,6 @@ def test_actual_cli_train_then_eval_with_fake_pools(tmp_path, monkeypatch):
     assert frame["rating_accuracy"].tolist() == [1]
 
 
-@pytest.mark.parametrize("algo", sorted({g.algo_name for g in ALGORITHM_GENERATORS.values()}))
-def test_separated_algo_generation_omits_legacy_evaluation(tmp_path, algo):
-    obsolete = {"eval_every", "eval_batch_size", "eval_initial_prompt", "eval_first_step", "eval_last_step"}
-    generator = get_config_generator(algo)()
-    config = generator.algo_config().model_dump(mode="json")
-    assert not obsolete.intersection(config["train"])
-    assert not obsolete.intersection(config["run"])
-    path = tmp_path / "algo.yaml"
-    assert main(["gen-algo-cfg", "--" + algo, "--path", str(path)]) == 0
-    text = path.read_text(encoding="utf-8")
-    assert all(key not in text for key in obsolete)
-
 
 def test_generation_remains_independent(tmp_path, monkeypatch):
     import prompt_moo.cli.train as train_module

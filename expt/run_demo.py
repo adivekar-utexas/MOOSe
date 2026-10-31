@@ -321,8 +321,6 @@ def run_single(
             #     tasks=tasks,
             #     steps=STEPS,
             #     batch_size=BATCH_SIZE,
-            #     eval_every=1,
-            #     eval_batch_size=160,
             #     name=f"opro_{job_name}",
             #     verbosity=1,
             # )
@@ -337,8 +335,6 @@ def run_single(
             #     tasks=tasks,
             #     steps=STEPS,
             #     batch_size=BATCH_SIZE,
-            #     eval_every=1,
-            #     eval_batch_size=160,
             #     name=f"gpo_{job_name}",
             #     verbosity=1,
             # )
@@ -354,16 +350,13 @@ def run_single(
                 tasks=tasks,
                 steps=STEPS,
                 batch_size=BATCH_SIZE,
-                eval_every=1,
-                eval_batch_size=160,
                 validation_metric="mae",
                 name=f"textgrad_{job_name}",
                 verbosity=2,
             )
 
             # EmoPrompt (NSGA-II): population search with Pareto-front
-            # selection; the rank-0 front is evaluated as an ensemble at
-            # every eval_every step.
+            # selection; use explicit evaluation for the rank-0 ensemble.
             # algo = EmoPrompt(
             #     task_llm=task_llm,
             #     optimizer_llm=optimizer_llm,
@@ -372,8 +365,6 @@ def run_single(
             #     num_candidates=NUM_CANDIDATES,
             #     num_steps=STEPS,
             #     batch_size=BATCH_SIZE,
-            #     eval_batch_size=EVAL_BATCH_SIZE,
-            #     eval_every=1,
             #     dataset_name=dataset_class_name,
             #     task_losses=builder.get_task_losses(tasks=tasks),
             #     tasks=tasks,

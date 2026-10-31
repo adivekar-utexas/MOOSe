@@ -157,7 +157,6 @@ def _run_one_config(*, config_name: str, api_key: str, dataset: Any, tasks: List
                 tasks=tasks,
                 steps=STEPS,
                 batch_size=BATCH_SIZE,
-                eval_every=EVAL_EVERY,
                 name=f"opro_e2e_{config_name}",
                 verbosity=2,
             )

@@ -29,7 +29,7 @@ A flexible, modular framework for optimizing prompts using textual gradients and
 ## Training and explicit evaluation
 
 All `.train()` implementations optimize and score candidates internally only;
-legacy `eval_every`/boundary flags do not trigger held-out evaluation. GEPA's
+held-out evaluation is a separate saved-prompt operation. GEPA's
 fixed dominance-selection batch now comes from training data, not test data.
 
 ```python
@@ -215,9 +215,12 @@ IDs are evaluated sequentially on the same deterministic test sample.
 minimum one sample) or an integral sample count > 1, capped at the test size.
 Omit it to use the full test split. Sampling defaults to `--eval.seed 42`; logging
 defaults to `--run.verbosity 1`. Each ID saves `evals/eval_prompt_id_<id>.parquet`
-within that run. Generated separated algorithm YAML omits obsolete
-`eval_every`, `eval_batch_size`, `eval_initial_prompt`, `eval_first_step`, and
-`eval_last_step` controls; legacy Python/runtime configurations remain compatible. Accuracy
+within that run. Algorithm configuration contains training settings only; evaluation is
+configured separately through the saved-prompt evaluation command. Generator APIs accept `GeneratedConfig` or `RuntimeArgs`,
+not raw mappings. Construct a model from serialized input with
+`generator.from_values(raw_values)`; override and validation methods return a
+new model rather than mutating the input. YAML serialization happens only at
+the file boundary. Accuracy
 maximizes exact-label matches; MAE minimizes numeric absolute error. Use both
 only for numeric labels (for example, ordinal integer ratings), not arbitrary
 string categories. The summary config.initial_prompt_artifact identifies the initial prompt; use an ID from

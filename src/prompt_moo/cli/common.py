@@ -129,10 +129,7 @@ class ConfigFileArgs(Typed):
 
 def load_config_args(config_path, argv=None):
     import prompt_moo.algorithm
-    from prompt_moo.config_generator import (
-        _SEPARATED_ALGO_OMITTED_FIELDS,
-        get_config_generator,
-    )
+    from prompt_moo.config_generator import get_config_generator
     from prompt_moo.runtime_config import LLMConfig
 
     path = Path(config_path).resolve()
@@ -151,8 +148,6 @@ def load_config_args(config_path, argv=None):
             continue
         key = param.key.removeprefix("algorithm.")
         if "." in key or key in ("name", "prompt"):
-            continue
-        if key in _SEPARATED_ALGO_OMITTED_FIELDS:
             continue
         if key.endswith("_llm"):
             typ = LLMConfig

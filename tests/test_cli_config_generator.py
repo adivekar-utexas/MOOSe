@@ -230,8 +230,8 @@ def test_emitted_meta_and_output_follow_run_name(algo):
 def test_apply_overrides_coerces_cli_strings():
     g = generator("opro")
     cfg = g.default_config(run_name="t").model_dump()
-    g.apply_overrides(
-        cfg,
+    cfg = g.apply_overrides(
+        g.from_values(cfg),
         {
             "run.steps": "12",
             "run.batch_size": "8",
@@ -240,6 +240,7 @@ def test_apply_overrides_coerces_cli_strings():
             "algorithm.use_fixed_training_batch": "false",
         },
     )
+    cfg = cfg.model_dump()
     assert cfg["run"]["steps"] == 12 and isinstance(cfg["run"]["steps"], int)
     assert cfg["run"]["batch_size"] == 8 and isinstance(
         cfg["run"]["batch_size"], int
@@ -255,7 +256,8 @@ def test_apply_overrides_dotted_algorithm_k_coerces_via_schema_type():
     arrive as strings and must coerce through the schema type (int)."""
     g = generator("opro")
     cfg = g.default_config(run_name="t").model_dump()
-    g.apply_overrides(cfg, {"algorithm.k": "7"})
+    cfg = g.apply_overrides(g.from_values(cfg), {"algorithm.k": "7"})
+    cfg = cfg.model_dump()
     assert cfg["algorithm"]["k"] == 7
     assert isinstance(cfg["algorithm"]["k"], int)
 
@@ -349,8 +351,9 @@ def test_morphic_cli_contract_documents_nested_overrides():
 def test_apply_overrides_merge_replaces_nested_values(algo):
     g = generator(algo)
     cfg = g.default_config(run_name="t").model_dump()
-    out = g.apply_overrides(cfg, {"run.steps": 3, "run.name": "renamed"})
-    assert out is cfg
+    out = g.apply_overrides(g.from_values(cfg), {"run.steps": 3, "run.name": "renamed"})
+    assert out is not cfg
+    cfg = out.model_dump()
     assert cfg["run"]["steps"] == 3
     assert cfg["run"]["name"] == "renamed"
 
@@ -360,7 +363,8 @@ def test_apply_overrides_rejects_invalid_enum_choice():
     g = generator("gpo")
     cfg = g.default_config(run_name="t").model_dump()
     with pytest.raises(ValueError):
-        g.apply_overrides(cfg, {"algorithm.trajectory_strategy": "nonsense"})
+        cfg = g.apply_overrides(g.from_values(cfg), {"algorithm.trajectory_strategy": "nonsense"})
+        cfg = cfg.model_dump()
 
 
 @pytest.mark.unit
@@ -369,7 +373,8 @@ def test_apply_overrides_unknown_key_raises_with_suggestion(algo):
     g = generator(algo)
     cfg = g.default_config(run_name="t").model_dump()
     with pytest.raises(ValueError, match="Unknown parameter") as exc_info:
-        g.apply_overrides(cfg, {"run.stp": 1})
+        cfg = g.apply_overrides(g.from_values(cfg), {"run.stp": 1})
+        cfg = cfg.model_dump()
     assert "did you mean" not in str(exc_info.value)
 
 
@@ -386,13 +391,13 @@ def test_validate_requires_user_supplied_secrets(algo):
     g = generator(algo)
     cfg = g.default_config(run_name="t").model_dump()
     with pytest.raises(ValueError, match="llm.family_config.api_base"):
-        g.validate(cfg)
+        g.validate(g.from_values(cfg))
 
     cfg["llm"]["family_config"]["api_base"] = "https://user.example/v1"
     with pytest.raises(
         ValueError, match="llm.family_config.endpoint_env_vars"
     ):
-        g.validate(cfg)
+        g.validate(g.from_values(cfg))
 
 
 @pytest.mark.unit
@@ -402,7 +407,7 @@ def test_validate_accepts_config_with_user_fields_filled(algo):
     cfg = g.default_config(run_name="t").model_dump()
     cfg["llm"]["family_config"]["api_base"] = "https://user.example/v1"
     cfg["llm"]["family_config"]["endpoint_env_vars"] = ["MY_API_KEY_VAR"]
-    g.validate(cfg)
+    g.validate(g.from_values(cfg))
 
 
 @pytest.mark.unit
@@ -413,7 +418,7 @@ def test_validate_deleted_family_config_block_uses_registry_fallback(algo):
     g = generator(algo)
     cfg = g.default_config(run_name="t").model_dump()
     del cfg["llm"]["family_config"]
-    g.validate(cfg)
+    g.validate(g.from_values(cfg))
 
 
 @pytest.mark.unit
@@ -462,14 +467,14 @@ def test_validate_rejects_unknown_leaf_and_foreign_algo_name(algo):
     cfg["llm"]["family_config"]["endpoint_env_vars"] = ["MY_KEY"]
     cfg["bogus"] = 1
     with pytest.raises(ValueError, match="Unknown config key"):
-        g.validate(cfg)
+        g.validate(g.from_values(cfg))
 
     cfg = g.default_config(run_name="t").model_dump()
     cfg["llm"]["family_config"]["api_base"] = "https://user.example/v1"
     cfg["llm"]["family_config"]["endpoint_env_vars"] = ["MY_KEY"]
     cfg["algo_name"] = "definitely_not_this_algo"
     with pytest.raises(ValueError, match="algo_name mismatch"):
-        g.validate(cfg)
+        g.validate(g.from_values(cfg))
 
 
 # ---------------------------------------------------------------------------

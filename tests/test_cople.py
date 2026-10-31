@@ -217,7 +217,6 @@ def test_cople_acceptance_compares_best_candidate_to_current_score() -> None:
         tasks=tasks,
         num_steps=2,
         batch_size=2,
-        eval_every=1,
         name="test_cople",
         task_losses={task.task_name: "accuracy" for task in tasks},
         candidate_generator=lambda **_: ["better"],

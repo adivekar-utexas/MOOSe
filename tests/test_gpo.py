@@ -132,7 +132,6 @@ class TestGPOPaperDefaults:
             batch_size=2,
             loss_batch_size=2,
             gradient_batch_size=2,
-            eval_every=1,
             name="t",
             task_losses=TASK_LOSSES,
         )
@@ -149,7 +148,6 @@ class TestGPOPaperDefaults:
             batch_size=2,
             loss_batch_size=2,
             gradient_batch_size=2,
-            eval_every=1,
             name="t",
             task_losses=TASK_LOSSES,
         )
@@ -166,7 +164,6 @@ class TestGPOPaperDefaults:
             batch_size=2,
             loss_batch_size=2,
             gradient_batch_size=2,
-            eval_every=1,
             name="t",
             task_losses=TASK_LOSSES,
         )
@@ -185,7 +182,6 @@ class TestGPOPaperDefaults:
             batch_size=2,
             loss_batch_size=2,
             gradient_batch_size=2,
-            eval_every=1,
             name="t",
             task_losses=TASK_LOSSES,
         )
@@ -202,7 +198,6 @@ class TestGPOPaperDefaults:
             batch_size=2,
             loss_batch_size=2,
             gradient_batch_size=2,
-            eval_every=1,
             name="t",
             task_losses=TASK_LOSSES,
         )
@@ -219,7 +214,6 @@ class TestGPOPaperDefaults:
             batch_size=2,
             loss_batch_size=2,
             gradient_batch_size=2,
-            eval_every=5,
             name="t",
             task_losses=TASK_LOSSES,
         )
@@ -584,7 +578,6 @@ class TestGPOE2E:
                 batch_size=2,
                 loss_batch_size=2,
                 gradient_batch_size=2,
-                eval_every=99,
                 name="e2e_test",
                 task_losses=TASK_LOSSES,
                 verbosity=2,
@@ -738,7 +731,6 @@ class TestGPOE2E:
                 batch_size=2,
                 loss_batch_size=2,
                 gradient_batch_size=2,
-                eval_every=99,
                 name="evolve",
                 task_losses=TASK_LOSSES,
                 verbosity=0,
@@ -845,7 +837,6 @@ class TestGPOForcesUnusedLLMsToNone:
             tasks=TASKS,
             steps=1,
             batch_size=2,
-            eval_every=1,
             name="t",
             task_losses=TASK_LOSSES,
         )
@@ -863,7 +854,6 @@ class TestGPOForcesUnusedLLMsToNone:
             tasks=TASKS,
             steps=1,
             batch_size=2,
-            eval_every=1,
             name="t",
             task_losses=TASK_LOSSES,
             use_textual_feedback=True,
@@ -892,7 +882,6 @@ class TestGPOPostInitializeValidation:
                 batch_size=4,
                 loss_batch_size=2,
                 gradient_batch_size=4,
-                eval_every=1,
                 name="t",
                 task_losses=TASK_LOSSES,
             )
@@ -909,7 +898,6 @@ class TestGPOPostInitializeValidation:
                 batch_size=4,
                 loss_batch_size=4,
                 gradient_batch_size=2,
-                eval_every=1,
                 name="t",
                 task_losses=TASK_LOSSES,
             )
@@ -923,7 +911,6 @@ class TestGPOPostInitializeValidation:
             tasks=TASKS,
             steps=1,
             batch_size=8,
-            eval_every=1,
             name="t",
             task_losses=TASK_LOSSES,
         )

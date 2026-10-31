@@ -657,6 +657,8 @@ class OPROSingleRunContext(SingleRunContext):
 from ..config_generator import (  # noqa: E402  (colocated config generator)
     COMMON_CONFIG_PARAMS,
     AlgorithmConfigGenerator,
+    GeneratedConfig,
+    RuntimeArgs,
     ConfigParam,
     RunContext,
 )
@@ -732,7 +734,7 @@ class OproConfigGenerator(AlgorithmConfigGenerator):
         ),
     ]
 
-    def build_algorithm(self, config: Dict[str, Any], ctx: RunContext) -> OPRO:
+    def build_algorithm(self, config: Union[GeneratedConfig, RuntimeArgs], ctx: RunContext) -> OPRO:
         """Wire the validated config onto the OPRO constructor."""
         algo = self.training_settings(config)
         kwargs = {"tasks": ctx.tasks, **self._training_kwargs(config, ctx).model_dump(exclude={"tasks"})}

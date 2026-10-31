@@ -46,6 +46,7 @@ from typing import (
     Dict,
     List,
     Optional,
+    Union,
     Set,
     Tuple,
     TypedDict,
@@ -1485,7 +1486,7 @@ class EmoPrompt(PromptAlgorithm):
        children and truncates the population back to
        :attr:`population_size` members via NSGA-II selection.
 
-    Evaluation (eval_every steps) uses the **rank-0 Pareto front as an
+    Explicit evaluation uses the **rank-0 Pareto front as an
     ensemble**: every front member predicts every test sample; per task,
     the member predictions are aggregated per
     :attr:`aggregation_mode` — "auto" (default) applies the
@@ -1536,12 +1537,6 @@ class EmoPrompt(PromptAlgorithm):
     # comparable inside the NSGA-II pool (otherwise dominance would mix
     # scores computed on different samples).
     use_fixed_training_batch: bool = True
-
-    # Optional cap on the number of test samples used by the pareto-front
-    # ensemble evaluation.  When set, evaluation takes the first N samples
-    # of the deterministic full-test shuffle (the same N at every step).
-    # None (default) = the complete test set.
-    eval_batch_size: Optional[int] = Field(default=None, ge=1)
 
     # How the Pareto-front ensemble aggregates the per-member predictions
     # of each task (see _aggregate_task_values):
@@ -2048,7 +2043,7 @@ class EmoPrompt(PromptAlgorithm):
         per-training-sample records with the full prompt (instruction +
         sample), the train-set prediction, and the ground truths.
 
-        Whenever eval_every triggers, the rank-0 Pareto front is
+        During explicit evaluation, the rank-0 Pareto front is
         evaluated as an ensemble on the test split (majority vote for
         discrete tasks, mean for continuous tasks).
 
@@ -2312,8 +2307,7 @@ class EmoPrompt(PromptAlgorithm):
         predictions are aggregated per :attr:`aggregation_mode` (see
         :meth:`_aggregate_task_values`).  Members whose prediction for a
         sample failed to parse are excluded from that sample's
-        aggregation.  When :attr:`eval_batch_size` is set, only the first
-        that many samples of the deterministic full-test shuffle are used.
+        aggregation. All test samples are evaluated in deterministic order.
 
         Returns:
             Dict with the base PromptAlgorithm.evaluate shape —
@@ -2331,16 +2325,6 @@ class EmoPrompt(PromptAlgorithm):
         test_batch: Batch = self._sample_batch(
             data=test_data, dataset=dataset, step=step, full=True,
         )
-        if (
-            self.eval_batch_size is not None
-            and len(test_batch.samples) > self.eval_batch_size
-        ):
-            # full=True shuffles with a fixed random state, so the first
-            # eval_batch_size samples are the same at every step.
-            test_batch = Batch(
-                step=test_batch.step,
-                samples=test_batch.samples[: self.eval_batch_size],
-            )
         front: List[EmoPromptPopulationMember] = self.pareto_front
         if len(front) == 0:
             front = list(self.population)
@@ -3216,6 +3200,8 @@ class EmoPromptSingleRunContext(SingleRunContext):
 from ..config_generator import (  # noqa: E402  (colocated config generator)
     COMMON_CONFIG_PARAMS,
     AlgorithmConfigGenerator,
+    GeneratedConfig,
+    RuntimeArgs,
     ConfigParam,
     RunContext,
 )
@@ -3309,22 +3295,23 @@ class EmoPromptConfigGenerator(AlgorithmConfigGenerator):
     ]
 
     @classmethod
-    def _finalize_defaults(cls, config: Dict[str, Any]) -> Dict[str, Any]:
+    def _finalize_defaults(cls, config: Union[GeneratedConfig, RuntimeArgs]) -> GeneratedConfig:
         """Sync EmoPrompt's evolutionary config with the run block."""
         config = super()._finalize_defaults(config)
-        config["algorithm"]["num_steps"] = config["run"]["steps"]
-        config["algorithm"]["seed_population_size"] = config["algorithm"][
-            "population_size"
-        ]
-        return config
+        algorithm = type(config.algorithm)(**{
+            **config.algorithm.model_dump(),
+            "num_steps": config.run.steps,
+            "seed_population_size": config.algorithm.population_size,
+        })
+        return type(config)(**{**config.model_dump(), "algorithm": algorithm})
 
     def build_algorithm(
-        self, config: Dict[str, Any], ctx: RunContext
+        self, config: Union[GeneratedConfig, RuntimeArgs], ctx: RunContext
     ) -> EmoPrompt:
         """Build an :class:`EmoPrompt` instance from the generated config.
 
         Args:
-            config: The fully validated configuration dictionary.
+            config: The fully validated configuration model.
             ctx: Run context carrying resolved LLM configs and tasks.
 
         Returns:

@@ -244,7 +244,6 @@ def _run_one_config(
                 mutator=mutator,
                 max_budget=MAX_BUDGET,
                 batch_size=BATCH_SIZE,
-                eval_every=EVAL_EVERY,
                 name=f"gepa_modes_{config_name}",
                 verbosity=2,
             )

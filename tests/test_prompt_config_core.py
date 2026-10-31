@@ -104,12 +104,12 @@ def test_runtime_resolves_library_without_leaking_to_prompt(tmp_path, monkeypatc
     assert list(parsed["algorithm"]["prompt"]["initial_instruction"]) == [9, 2]
     assert "initial_instructions" not in parsed["algorithm"]["prompt"]
     assert "algorithm.prompt.initial_instruction" in _flatten(parsed)
-    generator.validate_runtime(parsed)
+    parsed = generator.validate_runtime(generator.from_values(parsed)).model_dump()
     assert parsed["algorithm"]["cfg_prompt_ids"] == ([9, 2] if name == "emoprompt" else [9])
     # GPO's legacy builder has an unrelated _training_kwargs signature mismatch.
     if name == "gpo":
         monkeypatch.setattr(type(generator), "build_algorithm", Mock(return_value=Mock()))
-    _, context = generator.instantiate(parsed, llms={role + "_model": Mock() for role in generator.llm_roles})
+    _, context = generator.instantiate(generator.from_values(parsed), llms={role + "_model": Mock() for role in generator.llm_roles})
     assert context.initial_prompt.instruction == {"target": "first"}
     if name == "emoprompt":
         assert [p.instruction for p in context.initial_prompts] == [{"target": "first"}, {"target": "second"}]
@@ -122,8 +122,9 @@ def test_legacy_runtime_validation_and_id_override():
     for role in generator.llm_roles:
         config["algorithm"][role + "_llm"].update(name="openai/mock", api_key_name="MOCK_KEY")
     config["algorithm"]["prompt"]["initial_instructions"] = [{"target": "legacy"}]
-    generator.validate_runtime(config)
+    config = generator.validate_runtime(generator.from_values(config)).model_dump()
     assert "initial_instruction" not in config["algorithm"]["prompt"]
-    generator.apply_runtime_overrides(config, {"algorithm.cfg_prompt_ids": "[2]"})
+    config = generator.apply_runtime_overrides(generator.from_values(config), {"algorithm.cfg_prompt_ids": "[2]"})
+    config = config.model_dump()
     assert config["algorithm"]["cfg_prompt_ids"] == [2]
     assert generator.algo_config().train.cfg_prompt_ids is None

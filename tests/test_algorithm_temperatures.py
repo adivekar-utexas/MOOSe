@@ -54,7 +54,6 @@ def _make_opro(**overrides):
         batch_size=2,
         loss_batch_size=2,
         gradient_batch_size=2,
-        eval_every=1,
         name="test",
         task_losses=TASK_LOSSES,
     )
@@ -71,7 +70,6 @@ def _make_gpo(**overrides):
         tasks=TASKS,
         steps=1,
         batch_size=2,
-        eval_every=1,
         name="test",
         task_losses=TASK_LOSSES,
     )
@@ -90,7 +88,6 @@ def _make_textgrad(**overrides):
         tasks=TASKS,
         steps=1,
         batch_size=2,
-        eval_every=1,
         name="test",
         validation_metric="accuracy",
     )
@@ -108,7 +105,6 @@ def _make_pe2(**overrides):
         tasks=TASKS,
         steps=1,
         batch_size=2,
-        eval_every=1,
         name="test",
         task_losses=TASK_LOSSES,
     )

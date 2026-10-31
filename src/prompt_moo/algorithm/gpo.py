@@ -1179,6 +1179,8 @@ class GPOSingleRunContext(SingleRunContext):
 from ..config_generator import (  # noqa: E402  (colocated config generator)
     COMMON_CONFIG_PARAMS,
     AlgorithmConfigGenerator,
+    GeneratedConfig,
+    RuntimeArgs,
     ConfigParam,
     RunContext,
 )
@@ -1274,11 +1276,11 @@ class GpoConfigGenerator(AlgorithmConfigGenerator):
         ),
     ]
 
-    def build_algorithm(self, config: Dict[str, Any], ctx: RunContext) -> GPO:
+    def build_algorithm(self, config: Union[GeneratedConfig, RuntimeArgs], ctx: RunContext) -> GPO:
         """Build a :class:`GPO` instance from the generated config.
 
         Args:
-            config: The fully validated configuration dictionary.
+            config: The fully validated configuration model.
             ctx: Run context carrying resolved LLM configs and tasks.
 
         Returns:

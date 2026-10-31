@@ -127,7 +127,6 @@ class TestMultiCandidateDefaults:
             batch_size=2,
             loss_batch_size=2,
             gradient_batch_size=2,
-            eval_every=1,
             name="t",
             task_losses=TASK_LOSSES,
         )
@@ -142,7 +141,6 @@ class TestMultiCandidateDefaults:
             batch_size=2,
             loss_batch_size=2,
             gradient_batch_size=2,
-            eval_every=1,
             name="t",
             task_losses=TASK_LOSSES,
         )
@@ -159,7 +157,6 @@ class TestMultiCandidateDefaults:
             batch_size=2,
             loss_batch_size=1,
             gradient_batch_size=1,
-            eval_every=1,
             name="t",
             validation_metric="accuracy",
         )
@@ -227,7 +224,6 @@ def _make_eval_algo(**overrides: Any) -> OPRO:
         batch_size=8,
         loss_batch_size=8,
         gradient_batch_size=8,
-        eval_every=1,
         name="t",
         task_losses=TASK_LOSSES,
     )
@@ -246,39 +242,7 @@ def _eval_template() -> PromptTemplate:
     )
 
 
-class TestEvalBatchTruncation:
-    """eval_batch_size caps the test set evaluated by the base evaluate().
-
-    Replicates EmoPrompt's truncation logic: the deterministic full-test
-    shuffle is cut to its first eval_batch_size samples (same subset at
-    every step) so large test sets (e.g., BRIGHTER's 2767 rows) stay
-    within the batch-invocation timeout.
-    """
-
-    def test_default_eval_batch_size_is_none(self):
-        assert PromptAlgorithm.model_fields["eval_batch_size"].default is None
-
-    def test_evaluate_truncates_to_eval_batch_size(self):
-        pool = _FakeLLMPool()
-        algo = _make_eval_algo(task_llm=pool, eval_batch_size=25)
-        dataset = _MockEvalDataset(data_dir=".")
-
-        res_a = algo.evaluate(
-            dataset=dataset, prompt=_eval_template(), step=1
-        )
-        res_b = algo.evaluate(
-            dataset=dataset, prompt=_eval_template(), step=3
-        )
-
-        # Only eval_batch_size prompts hit the LLM, at every step.
-        assert pool.batch_sizes == [25, 25]
-        assert len(res_a["prompt_predictions"]) == 25
-        # The truncated subset is the same at every step.
-        texts_a = [s.inputs["text"] for s in res_a["dataset_inputs"]]
-        texts_b = [s.inputs["text"] for s in res_b["dataset_inputs"]]
-        assert texts_a == texts_b
-        assert len(set(texts_a)) == 25
-
+class TestExplicitEvaluation:
     def test_evaluate_full_when_unset(self):
         pool = _FakeLLMPool()
         algo = _make_eval_algo(task_llm=pool)
@@ -302,7 +266,6 @@ class TestEvalBatchTruncation:
             batch_size=8,
             loss_batch_size=8,
             gradient_batch_size=8,
-            eval_every=1,
             name="t",
             task_losses=TASK_LOSSES,
         )

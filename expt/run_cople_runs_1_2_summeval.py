@@ -190,7 +190,6 @@ def run_single(
                 tasks=tasks,
                 num_steps=STEPS,
                 batch_size=BATCH_SIZE,
-                eval_every=1,
                 name=f"cople_e2e_{job_name}",
                 task_losses=builder.get_task_losses(tasks=tasks),
                 num_candidates=NUM_CANDIDATES,
