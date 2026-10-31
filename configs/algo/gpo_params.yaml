@@ -120,12 +120,12 @@ eval:
 # ---- dataset: data source and split sizes ----
 
 # Runtime data source and split sizes.
-dataset: ""
+dataset: "../data/wildguard_dataset.yaml"
 
 # ---- prompt: starting prompt(s) ----
 
 # Starting prompt(s) block.
-prompt: ""
+prompt: "../prompts/wildguard_prompts.yaml"
 
 # ---- run: loop and evaluation control ----
 
