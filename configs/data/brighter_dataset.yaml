@@ -128,8 +128,8 @@ dataset:
       train: "..\\..\\expt\\BRIGHTER\\BRIGHTER-train.parquet"
       # Test.
       test: "..\\..\\expt\\BRIGHTER\\BRIGHTER-test.parquet"
-    # Format.
-    format: csv
+    # File format must match the prepared Parquet splits above.
+    format: parquet
     # Data dir.
     data_dir: "..\\..\\expt"
     # Seed.

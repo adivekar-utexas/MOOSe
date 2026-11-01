@@ -1,15 +1,16 @@
 """Generate dataset and task-loss YAML templates using Morphic CLI parsing."""
 import sys
 
-from morphic import Typed
 from pydantic import Field, model_validator
 from pydantic_settings import CliImplicitFlag, SettingsConfigDict
 
+from .common import CommandArgs, run_command
 
-class DatasetConfigArgs(Typed):
+
+class DatasetConfigArgs(CommandArgs):
+    command = "gen-dataset-cfg"
     model_config = SettingsConfigDict(
-        cli_prog_name="promptmoo gen-dataset-cfg", cli_enforce_required=True,
-        cli_exit_on_error=True, env_prefix="PROMPTMOO_GEN_DATASET_",
+        cli_prog_name="promptmoo gen-dataset-cfg", env_prefix="PROMPTMOO_GEN_DATASET_",
     )
 
     hf: CliImplicitFlag[bool] = Field(False, description="Generate a Hugging Face dataset template.")
@@ -37,10 +38,4 @@ def main(argv=None):
     arguments = list(sys.argv[1:] if argv is None else argv)
     if arguments and arguments[0] == "gen-dataset-cfg":
         arguments = arguments[1:]
-    try:
-        args = DatasetConfigArgs.parse_cli_args(arguments)
-        generate(args)
-    except (OSError, ValueError) as exc:
-        print(f"promptmoo gen-dataset-cfg: error: {exc}", file=sys.stderr)
-        raise SystemExit(2) from exc
-    return 0
+    return run_command(DatasetConfigArgs, generate, arguments)

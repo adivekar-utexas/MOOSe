@@ -46,13 +46,31 @@ def test_dataset_generation_does_not_select_algorithm(tmp_path, monkeypatch):
     assert 'opro' not in path.read_text()
 
 
-def test_dataset_command_module_and_overwrite(tmp_path):
+@pytest.mark.parametrize('prefix', [[], ['gen-dataset-cfg']])
+def test_dataset_command_module_and_overwrite(tmp_path, prefix):
     from prompt_moo.cli.gen_data_config import main as dataset_main
 
     path = tmp_path / 'nested' / 'dataset.yaml'
-    assert dataset_main(['gen-dataset-cfg', '--hf', f'--path={path}']) == 0
-    assert dataset_main(['gen-dataset-cfg', '--file', f'--path={path}', '--overwrite']) == 0
+    assert dataset_main([*prefix, '--hf', f'--path={path}']) == 0
+    assert dataset_main([*prefix, '--file', f'--path={path}', '--overwrite']) == 0
     assert yaml.safe_load(path.read_text())['dataset']['mode'] == 'file'
+
+
+@pytest.mark.parametrize('error_type', [OSError, ValueError, KeyError])
+def test_dataset_command_reports_generation_errors(monkeypatch, capsys, error_type):
+    from prompt_moo.cli import gen_data_config
+
+    error = error_type('generation failed')
+
+    def fail(args):
+        raise error
+
+    monkeypatch.setattr(gen_data_config, 'generate', fail)
+    with pytest.raises(SystemExit) as exc:
+        gen_data_config.main(['--hf', '--path', 'dataset.yaml'])
+    assert exc.value.code == 2
+    assert exc.value.__cause__ is error
+    assert capsys.readouterr().err == f'promptmoo gen-dataset-cfg: error: {error}\n'
 
 
 @pytest.mark.parametrize('alias', sorted(ALGORITHM_GENERATORS))
