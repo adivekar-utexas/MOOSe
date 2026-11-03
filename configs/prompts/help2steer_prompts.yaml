@@ -1,0 +1,40 @@
+# =====================================================================
+# PromptMOO prompt configuration
+# =====================================================================
+
+
+# ---- prompt: starting prompt(s) ----
+
+prompt:
+  prefix: ""
+  skeleton: "Evaluate the assistant response to the user prompt on the five HelpSteer2 attributes. Return a JSON object with one integer score per attribute and no reasoning or explanation."
+  task_output_mappings: {}
+  evaluation_directive: Evaluate the assistant response using the HelpSteer2 rating attributes
+  task_output_formats:
+    helpfulness: "0|1|2|3|4"
+    correctness: "0|1|2|3|4"
+    coherence: "0|1|2|3|4"
+    complexity: "0|1|2|3|4"
+    verbosity: "0|1|2|3|4"
+  input_col_labels:
+    prompt: User Prompt
+    response: Assistant Response
+  initial_instruction:
+    0:
+      helpfulness: "Rate the overall helpfulness of the response to the prompt from 0 to 4."
+      correctness: "Rate whether the response includes pertinent facts without errors, from 0 to 4."
+      coherence: "Rate the consistency and clarity of the response from 0 to 4."
+      complexity: "Rate the intellectual depth required to produce the response from 0 to 4."
+      verbosity: "Rate the amount of detail in the response relative to what the prompt asks for, from 0 to 4."
+    1:
+      helpfulness: "Assess how well the response addresses the user's needs. Output an integer helpfulness score from 0 (lowest) through 4 (highest)."
+      correctness: "Assess factual accuracy and whether pertinent information is included. Output an integer correctness score from 0 (lowest) through 4 (highest)."
+      coherence: "Assess how consistent, understandable, and clearly expressed the response is. Output an integer coherence score from 0 (lowest) through 4 (highest)."
+      complexity: "Assess the intellectual depth and expertise involved in producing the response. Output an integer complexity score from 0 (lowest) through 4 (highest)."
+      verbosity: "Assess the response's level of detail relative to the request. Output an integer verbosity score from 0 (lowest) through 4 (highest)."
+    2:
+      helpfulness: "Judge the response's overall usefulness in context of the prompt and assign one integer from 0 to 4."
+      correctness: "Judge the response's factual correctness and coverage of relevant facts, assigning one integer from 0 to 4."
+      coherence: "Judge the response's clarity and internal consistency, assigning one integer from 0 to 4."
+      complexity: "Judge the intellectual complexity required by the response, assigning one integer from 0 to 4."
+      verbosity: "Judge how much detail the response provides relative to the prompt, assigning one integer from 0 to 4."
