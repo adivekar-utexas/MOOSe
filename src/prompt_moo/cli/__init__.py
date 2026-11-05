@@ -21,7 +21,25 @@ def main(argv=None):
     if argv and argv[0] in COMMANDS:
         module, _ = COMMANDS[argv[0]]
         return import_module(f".{module}", __name__).main(argv[1:])
-    parser = argparse.ArgumentParser(prog="promptmoo", description="Generate configs, train prompts, or evaluate saved prompts.")
+    parser = argparse.ArgumentParser(
+        prog="promptmoo", description="Generate configs, optimize prompts, evaluate or predict with saved prompts.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""Usage variants:
+  promptmoo <command> --help           Detailed command options and examples
+  promptmoo train main.yaml --help     Algorithm-specific nested options (offline)
+
+Examples:
+  promptmoo gen-algo-cfg --opro --path main.yaml
+  promptmoo train main.yaml --train.steps 6
+  promptmoo eval main.yaml --eval.prompts-to-eval best
+  promptmoo infer --path main.yaml --id a00000 --data inputs.csv
+
+Required: one command. Optional: -h / --help; no configuration is needed for help.
+Train/eval: explicit dotted CLI values > YAML > schema defaults, without editing
+files. See command help for required arguments, path rules and override examples.
+Help never creates model pools or downloads datasets.
+""",
+    )
     commands = parser.add_subparsers(dest="command", required=True)
     for name, (_, description) in COMMANDS.items():
         commands.add_parser(name, help=description)

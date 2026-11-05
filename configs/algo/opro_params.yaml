@@ -15,9 +15,10 @@ name: opro
 # Independent saved-prompt inference; eval remains unchanged.
 infer:
   # Null inherits train.task_llm; partial mappings override individual fields.
-  task_llm: null
+  task_llm:
+    name: openai/openrouter/deepseek/deepseek-v4.1-flash
   # Null uses all input rows; fractions <= 1 or integral counts > 1.
-  infer_size: null
+  infer_size: 100
   # Deterministic row sampling.
   seed: 42
 # Train.

@@ -53,10 +53,10 @@ def test_infer_no_ground_truth_preserves_schema_and_overrides(inference_run):
     output = pd.read_parquet(files[0])
     original = pd.read_csv(source)
     pd.testing.assert_frame_equal(output[original.columns], original)
-    assert list(output.columns) == ["text", "extra", "pred_rating", "prompt"]
+    assert list(output.columns) == ["text", "extra", "pred_rating", "llm prompt"]
     assert output.pred_rating.tolist() == [1, 1, 1]
-    assert all(text in rendered for text, rendered in zip(output.text, output.prompt))
-    assert all(rendered.endswith("SUFFIX") for rendered in output.prompt)
+    assert all(text in rendered for text, rendered in zip(output.text, output["llm prompt"]))
+    assert all(rendered.endswith("SUFFIX") for rendered in output["llm prompt"])
     assert models[0].name == "other"
     assert models[0].temperature == 0.8
     assert models[0].max_tokens == 123
@@ -120,7 +120,19 @@ def test_prediction_failure_is_loud_and_pool_stopped(inference_run, monkeypatch)
     assert pools[0].stopped
     assert not (run / "infer").exists()
 
-@pytest.mark.parametrize("column", ["prompt", "pred_rating"])
+def test_original_prompt_column_is_preserved(inference_run):
+    config, run, ident, source, _, _ = inference_run
+    original = pd.DataFrame({"text": ["input"], "prompt": ["original user prompt"]})
+    original.to_csv(source, index=False)
+    assert main(["infer", "--path", str(config), "--id", ident]) == 0
+    output = pd.read_parquet(next((run / "infer").glob("*.parquet")))
+    pd.testing.assert_frame_equal(output[original.columns], original)
+    assert "input" in output["llm prompt"].iloc[0]
+    metadata = json.loads(next((run / "infer").glob("*.json")).read_text())
+    assert metadata["output_columns"] == ["pred_rating", "llm prompt"]
+
+
+@pytest.mark.parametrize("column", ["llm prompt", "pred_rating"])
 def test_output_column_collision_preserves_input(inference_run, column):
     config, run, ident, source, pools, _ = inference_run
     original = pd.DataFrame({"text": ["input"], column: ["original"]})

@@ -124,6 +124,20 @@ def test_train_separated_yaml_and_json_prompt(training_files, monkeypatch, tmp_p
         pool.stop.assert_called_once_with()
 
 
+def test_train_steps_cli_replaces_yaml_without_mutating_file(training_files, monkeypatch):
+    generator, _, _, _, algo, algo_path = training_files
+    algo["train"]["steps"] = 19
+    write_yaml(Path(algo_path), algo)
+    original = Path(algo_path).read_bytes()
+    algorithm, build, _, _ = install_training_mocks(monkeypatch, generator)
+    assert main(["train", algo_path, "--train.steps", "6"]) == 0
+    runtime, _ = build.call_args.args
+    assert runtime.config.train.steps == 6
+    assert runtime.config.run.start_step == 1
+    algorithm.train.assert_called_once()
+    assert Path(algo_path).read_bytes() == original
+
+
 def test_train_config_relative_prompt_and_cleanup_on_error(training_files, monkeypatch):
     generator, _, dataset_path, _, algo, algo_path = training_files
     algo["prompt"] = "../prompt.yaml"

@@ -68,7 +68,7 @@ def evaluate(args):
 
 def main(argv=None):
     try:
-        _, runtime, _ = load_command_args(argv)
+        _, runtime, _ = load_command_args(argv, command="eval")
         return evaluate(runtime.config)
     except (OSError, ValueError, KeyError) as exc:
         print(f"promptmoo eval: error: {exc}", file=sys.stderr)

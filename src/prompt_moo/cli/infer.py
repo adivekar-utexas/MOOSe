@@ -7,7 +7,7 @@ from typing import Dict, List, Optional, Set
 
 import pandas as pd
 from morphic import Typed, validate
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, create_model, field_validator, model_validator
 from pydantic_settings import CliUnknownArgs, SettingsConfigDict
 from slowburn import SlowBurnLLM
 
@@ -131,7 +131,7 @@ def infer(args: InferCommandArgs, overrides: Optional[List[str]] = None) -> str:
     missing: Set[str] = set(dataset.input_cols) - set(data.columns)
     if len(missing) > 0 or data[dataset.input_cols].isna().any().any():
         raise ValueError(f"Inference input requires non-null columns {dataset.input_cols}; missing: {sorted(missing)}")
-    output_columns: List[str] = [f"pred_{task.task_name}" for task in prompt.tasks] + ["prompt"]
+    output_columns: List[str] = [f"pred_{task.task_name}" for task in prompt.tasks] + ["llm prompt"]
     collisions: Set[str] = set(output_columns) & set(data.columns)
     if len(collisions) > 0:
         raise ValueError(f"Inference output columns collide with original input columns: {sorted(collisions)}")
@@ -159,7 +159,7 @@ def infer(args: InferCommandArgs, overrides: Optional[List[str]] = None) -> str:
             raise ValueError(f"Invalid prediction for sample {sample.sample_id}: {prediction.parser_error}; missing tasks {sorted(missing_tasks)}")
     for task in prompt.tasks:
         data[f"pred_{task.task_name}"] = [by_id[sample.sample_id].task_outputs[task.task_name] for sample in samples]
-    data["prompt"] = [by_id[sample.sample_id].prompt for sample in samples]
+    data["llm prompt"] = [by_id[sample.sample_id].prompt for sample in samples]
     stamp: str = datetime.now().strftime("%Y%m%d%H%M%S")
     destination: Path = Path(config.run.output_dir) / "infer" / f"infer-{args.id}__{stamp}.parquet"
     metadata_path: Path = destination.with_suffix(".json")
@@ -198,4 +198,4 @@ def _run_inference(args: _InferInvocation) -> None:
 @validate
 def main(argv: Optional[List[str]] = None) -> int:
     """Run the standalone inference command with native dotted overrides."""
-    return run_command(_InferInvocation, _run_inference, argv)
+    return run_command(_InferInvocation, _run_inference, argv, help_schema=cli_aliases(create_model("InferHelpArgs", __base__=InferCommandArgs)))

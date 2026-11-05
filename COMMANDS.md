@@ -42,10 +42,28 @@ export destinations are protected unless `--overwrite` is supplied.
 ```powershell
 promptmoo --help
 promptmoo gen-algo-cfg --help
+promptmoo train --help
+promptmoo train main.yaml --help
+promptmoo eval main.yaml --help
+promptmoo infer --help
 ```
 
-Use `promptmoo <command> --help` for command options. The usage summaries below
-show common options, not every algorithm-specific training field.
+Every registered command supports `-h` / `--help`, with descriptions, required
+and optional arguments, examples, and applicable precedence rules. Help exits 0
+without executing commands, creating model pools, downloading datasets, writing
+files, or modifying configuration. Generic train/eval help needs no config;
+`train CONFIG --help` and `eval CONFIG --help` read only the main YAML's algorithm
+selector and dynamically expose that algorithm's native schema fields, even if
+its dataset/prompt references do not exist. Displayed option defaults are schema
+defaults, not resolved YAML values. The usage summaries below show common options,
+not every algorithm-specific training field.
+
+For example, `promptmoo train main.yaml --train.steps 6` replaces YAML
+`train.steps`, running **6 optimization steps** with the default
+`run.start_step = 1`. Explicit CLI fields take precedence over main YAML fields,
+then schema defaults; nested overrides preserve sibling fields. Help never
+applies overrides or validates execution-only requirements. Environment variables
+are not configuration sources (model `api_key_name` is resolved only at runtime).
 
 ## Defaults and overrides
 
@@ -465,7 +483,7 @@ infer:
 Oversized counts, empty inputs, null/missing inputs, invalid responses, and
 output-column collisions fail loudly. Fractional counts round down with a
 minimum of one row. Outputs preserve every original column and add
-`pred_<task_name>` and `prompt` (the complete rendered per-row LLM prompt,
+`pred_<task_name>` and `llm prompt` (the complete rendered per-row LLM prompt,
 including model suffixes). No metrics are produced and `eval` is unchanged.
 
 Files are written to

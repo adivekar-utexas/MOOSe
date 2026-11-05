@@ -1,7 +1,11 @@
 """Typed CLI schemas with native Morphic parsing and YAML settings sources."""
 from pathlib import Path
 import sys
-from typing import Any, ClassVar, Dict
+from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Optional, Type
+
+from . import COMMANDS
+from ._help import show_help, wants_help
+from prompt_moo import config_generator
 
 from morphic import Typed
 from pydantic import Field, create_model, model_validator
@@ -9,7 +13,9 @@ from pydantic_settings import (CliPositionalArg, CliUnknownArgs, SettingsConfigD
                                YamlConfigSettingsSource)
 import yaml
 
-from prompt_moo.runtime_config import DatasetConfig, InferenceArgs
+if TYPE_CHECKING:
+    from prompt_moo.config_generator import AlgorithmConfigGenerator
+from prompt_moo.runtime_config import DatasetConfig, InferenceArgs, LLMConfig
 
 
 def load_mapping(path):
@@ -54,13 +60,13 @@ class RunArgs(Typed):
 
 
 class ConfigArgs(Typed):
-    name: str
-    train: TrainArgs
-    dataset: str
-    prompt: str
-    run: RunArgs = Field(default_factory=RunArgs)
-    eval: EvalArgs = Field(default_factory=EvalArgs)
-    infer: InferenceArgs = Field(default_factory=InferenceArgs)
+    name: str = Field(description="Algorithm selector from the main YAML; must match the selected schema.")
+    train: TrainArgs = Field(description="Algorithm-specific optimization settings; dotted flags replace individual YAML fields.")
+    dataset: str = Field(description="Dataset YAML reference, relative to the main YAML.")
+    prompt: str = Field(description="Prompt YAML or saved prompt JSON reference, relative to the main YAML.")
+    run: RunArgs = Field(default_factory=RunArgs, description="Execution and output settings; optional overrides.")
+    eval: EvalArgs = Field(default_factory=EvalArgs, description="Saved-prompt evaluation selection, metrics and sampling.")
+    infer: InferenceArgs = Field(default_factory=InferenceArgs, description="Inference model and input sampling settings.")
 
     @model_validator(mode="before")
     @classmethod
@@ -136,17 +142,7 @@ class ConfigFileArgs(Typed):
     model_config = SettingsConfigDict(cli_ignore_unknown_args=True)
 
 
-def load_config_args(config_path, argv=None):
-    import prompt_moo.algorithm
-    from prompt_moo.config_generator import get_config_generator
-    from prompt_moo.runtime_config import LLMConfig
-
-    path = Path(config_path).resolve()
-    class Selector(Typed):
-        name: str
-        model_config = SettingsConfigDict(extra="ignore")
-    selector = yaml_schema(Selector, path).parse_cli_args([])
-    generator = get_config_generator(selector.name)()
+def _config_schema(generator: "AlgorithmConfigGenerator") -> Type[ConfigArgs]:
     types = {"int": int, "float": float, "bool": bool, "str": str,
              "list[str]": list[str], "list[int]": list[int], "list[dict]": list[dict],
              "dict": dict, "path": str, "enum": str}
@@ -181,6 +177,19 @@ def load_config_args(config_path, argv=None):
     training = create_model(generator.algo_name + "TrainArgs", __base__=TrainArgs, **fields)
     schema = create_model(generator.algo_name + "ConfigArgs", __base__=ConfigArgs,
                           train=(training, ...))
+    return schema
+
+
+def load_config_args(config_path, argv=None):
+    import prompt_moo.algorithm
+
+    path = Path(config_path).resolve()
+    class Selector(Typed):
+        name: str
+        model_config = SettingsConfigDict(extra="ignore")
+    selector = yaml_schema(Selector, path).parse_cli_args([])
+    generator = config_generator.get_config_generator(selector.name)()
+    schema = _config_schema(generator)
     config = cli_aliases(yaml_schema(schema, path)).parse_cli_args(argv or [])
     if config.name not in (generator.algo_name, *generator.aliases):
         raise ValueError("name does not match the selected algorithm")
@@ -203,14 +212,39 @@ def load_config_args(config_path, argv=None):
     return generator, runtime, path.parent
 
 
-def load_command_args(argv=None):
-    file = ConfigFileArgs.parse_cli_args(argv)
+class _CommonTrainingHelp(TrainArgs):
+    steps: int = Field(description="Number of optimization steps; CLI replaces YAML train.steps.")
+    task_llm: LLMConfig
+
+
+def load_command_args(argv=None, *, command: str = "train"):
+    arguments: List[str] = list(sys.argv[1:] if argv is None else argv)
+    if wants_help(arguments):
+        schema: Type[ConfigArgs] = create_model(
+            "CommonConfigHelp", __base__=ConfigArgs, train=(_CommonTrainingHelp, ...),
+        )
+        if len(arguments) > 0 and not arguments[0].startswith("-"):
+            file = ConfigFileArgs.parse_cli_args([arg for arg in arguments if arg not in ("-h", "--help")])
+            mapping: Dict[str, Any] = load_mapping(file.config_path)
+            schema = _config_schema(config_generator.get_config_generator(mapping["name"])())
+        show_help(
+            schema=cli_aliases(schema), command=command, description=COMMANDS[command][1],
+            usage=f"promptmoo {command} CONFIG [--FIELD VALUE ...]\n       promptmoo {command} [CONFIG] --help",
+        )
+    file = ConfigFileArgs.parse_cli_args(arguments)
     return load_config_args(file.config_path, file.overrides)
 
 
-def run_command(schema, handler, argv=None):
+def run_command(schema, handler, argv=None, *, help_schema: Optional[Type[Typed]] = None):
+    arguments: List[str] = list(sys.argv[1:] if argv is None else argv)
+    if wants_help(arguments):
+        show_help(
+            schema=schema if help_schema is None else help_schema,
+            command=schema.command, description=COMMANDS[schema.command][1],
+            usage=f"promptmoo {schema.command} [options]\n       promptmoo {schema.command} --help",
+        )
     try:
-        handler(schema.parse_cli_args(argv))
+        handler(schema.parse_cli_args(arguments))
     except (OSError, ValueError, KeyError) as exc:
         print(f"promptmoo {schema.command}: error: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc
