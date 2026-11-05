@@ -1,7 +1,7 @@
 """Typed CLI schemas with native Morphic parsing and YAML settings sources."""
 from pathlib import Path
 import sys
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Dict
 
 from morphic import Typed
 from pydantic import Field, create_model, model_validator
@@ -9,7 +9,7 @@ from pydantic_settings import (CliPositionalArg, CliUnknownArgs, SettingsConfigD
                                YamlConfigSettingsSource)
 import yaml
 
-from prompt_moo.runtime_config import DatasetConfig
+from prompt_moo.runtime_config import DatasetConfig, InferenceArgs
 
 
 def load_mapping(path):
@@ -60,6 +60,15 @@ class ConfigArgs(Typed):
     prompt: str
     run: RunArgs = Field(default_factory=RunArgs)
     eval: EvalArgs = Field(default_factory=EvalArgs)
+    infer: InferenceArgs = Field(default_factory=InferenceArgs)
+
+    @model_validator(mode="before")
+    @classmethod
+    def inherit_inference_model(cls, values: Dict[str, Any]) -> Dict[str, Any]:
+        inference: Dict[str, Any] = dict(values.get("infer") or {})
+        if inference.get("task_llm") is not None:
+            inference["task_llm"] = {**values["train"]["task_llm"], **inference["task_llm"]}
+        return {**values, "infer": inference}
 
 
 class DatasetArgs(Typed):
@@ -180,7 +189,8 @@ def load_config_args(config_path, argv=None):
     source = dataset.dataset
     source = source.model_copy(update={
         "data_dir": str((data_path.parent / source.data_dir).resolve()),
-        "path": {s: str((data_path.parent / p).resolve()) for s, p in source.path.items()},
+        "path": {s: str((data_path.parent / p).resolve()) if p is not None else None
+                 for s, p in source.path.items()},
     })
     dataset = dataset.model_copy(update={"dataset": source})
     prompt_path = (path.parent / config.prompt).resolve()

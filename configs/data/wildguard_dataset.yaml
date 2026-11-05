@@ -106,6 +106,8 @@ dataset:
       train: "..\\..\\expt\\WildGuard\\WildGuard-train.parquet"
       # Test.
       test: "..\\..\\expt\\WildGuard\\WildGuard-test.parquet"
+      # Optional inference file; null uses test. --data overrides this path.
+      infer: null
     # Format.
     format: parquet
     # Data dir.

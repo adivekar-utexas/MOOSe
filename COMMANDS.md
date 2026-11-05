@@ -31,6 +31,7 @@ Windows PowerShell is assumed.
 | `gen-algo-cfg` | Generate a main algorithm/run YAML template |
 | `train` | Optimize prompts using a main YAML and its dataset/prompt references |
 | `eval` | Evaluate saved prompts from a previous run |
+| `infer` | Predict with one saved prompt without ground truths or metrics |
 | `export-prompt` | Export saved prompts into a reusable prompt YAML |
 
 Generation is offline: no dataset downloads or LLM calls. Generated files and
@@ -432,3 +433,43 @@ Integer-ID run artifacts and integer evaluation/export selections are rejected;
 there is no legacy compatibility. Numeric seed-library keys in newly authored
 prompt configs are not saved artifact IDs. Exported libraries retain hash keys
 and can be used directly as training input.
+
+## `infer`
+
+Run predictions independently of training and evaluation:
+
+```powershell
+promptmoo infer --path configs\algo\gpo_params.yaml --id abc123 --data inputs.parquet --infer.task_llm.name openai/model --infer.task_llm.temperature 0.2
+```
+
+`--id` is one saved six-character prompt ID in the configured `run.output_dir`.
+Inference uses only one task LLM; omitted fields inherit `train.task_llm`, with
+partial overrides in the algorithm YAML's `infer.task_llm` or dotted CLI flags.
+No optimizer pools, ground-truth columns, losses, or metrics are required.
+The dataset YAML still declares task metadata; input files need only its input
+columns. The original `prompt` YAML is not read.
+
+Input precedence is `--data`, then dataset `path.infer` (or `setup.path.infer`),
+then `path.test`. `infer` paths default to null. Dataset paths resolve relative
+to the dataset YAML; `--data` resolves from the working directory. CSV and
+parquet are supported, selected by filename extension. For Hub datasets, use
+`--data` or configure a local `dataset.path` inference/test file.
+
+```yaml
+infer:
+  task_llm: null  # Inherit train.task_llm; partial mappings override individual fields.
+  infer_size: null  # All rows; 0 < size <= 1 selects a fraction; > 1 is an integral count.
+  seed: 42  # Deterministic sampling.
+```
+
+Oversized counts, empty inputs, null/missing inputs, invalid responses, and
+output-column collisions fail loudly. Fractional counts round down with a
+minimum of one row. Outputs preserve every original column and add
+`pred_<task_name>` and `prompt` (the complete rendered per-row LLM prompt,
+including model suffixes). No metrics are produced and `eval` is unchanged.
+
+Files are written to
+`<run.output_dir>\infer\infer-<prompt_id>__<YYYYMMDDHHMMSS>.parquet`.
+A same-stem JSON contains resolved safe model settings, seed, size, row count,
+source paths, and input/prompt SHA-256 digests, never API-key values.
+Existing output names are never overwritten.

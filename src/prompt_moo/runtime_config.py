@@ -1,8 +1,10 @@
 """Typed, stateless configuration inputs; no CLI parsing or persistent registry."""
-from typing import Any, ClassVar, Dict, List, Optional
+from typing import Any, ClassVar, Dict, List, Optional, Union
+
+from slowburn import SlowBurnLLM
 
 from morphic import Typed
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from .data_input import FileDataset, HuggingFaceDataset
 from .data_structures import Task
@@ -36,14 +38,14 @@ class LLMConfig(Typed):
     output_cost_per_token: Optional[float] = None
 
     @model_validator(mode="after")
-    def check_values(self):
+    def check_values(self) -> "LLMConfig":
         if not self.name.strip() or not self.api_key_name.isidentifier():
             raise ValueError("Model name and a single environment-variable name are required")
         if self.timeout <= 0 or self.max_tokens <= 0 or self.max_concurrent <= 0 or self.num_retries < 0:
             raise ValueError("Invalid LLM timeout, token, concurrency or retry limit")
         return self
 
-    def build(self):
+    def build(self) -> SlowBurnLLM:
         from .algo_builder import _require_env
         from slowburn import create_llm, CostLimit
         from concurry import RateLimit, RateLimitAlgorithm
@@ -87,13 +89,13 @@ class LLMConfig(Typed):
         return pool
 
 
-def default_dataset_tasks():
+def default_dataset_tasks() -> Dict[str, Dict[str, Union[str, Dict[str, Union[str, int]]]]]:
     return {"task": {"task_name": "task", "task_description": "Describe the prediction task",
                      "gt_col": "label", "output_spec": {"type": "ordinal_int", "min_val": 0, "max_val": 1},
                      "mappings": {}, "loss": "accuracy"}}
 
 
-def output_spec_from_config(config):
+def output_spec_from_config(config) -> TaskOutputSpec:
     params = dict(config)
     kind = params.pop("type", None)
     factories = {"ordinal_int": TaskOutputSpec.ordinal_int,
@@ -111,7 +113,7 @@ class DatasetConfig(Typed):
     data_dir: str = "expt"
     input_cols: List[str] = Field(default_factory=lambda: ["text"])
     setup: Dict[str, Any] = Field(default_factory=dict)
-    path: Dict[str, str] = Field(default_factory=dict)
+    path: Dict[str, Optional[str]] = Field(default_factory=lambda: {"infer": None})
     format: str = "parquet"
     hf_id: Optional[str] = None
     hf_config: Optional[str] = None
@@ -129,7 +131,7 @@ class DatasetConfig(Typed):
 
     @model_validator(mode="before")
     @classmethod
-    def unpack_setup(cls, values):
+    def unpack_setup(cls, values) -> object:
         if not isinstance(values, dict):
             return values
         values = dict(values)
@@ -151,7 +153,7 @@ class DatasetConfig(Typed):
         return values
 
     @model_validator(mode="after")
-    def check_source(self):
+    def check_source(self) -> "DatasetConfig":
         if self.mode not in ("file", "huggingface") or self.format not in ("csv", "parquet"):
             raise ValueError("Dataset mode must be file/hf/huggingface and format csv/parquet")
         if self.mode == "huggingface" and not self.hf_id:
@@ -165,9 +167,9 @@ class DatasetConfig(Typed):
         self.task_entries()
         return self
 
-    def task_entries(self):
+    def task_entries(self) -> List[Dict[object, object]]:
         raw = self.tasks
-        items = raw.items() if isinstance(raw, dict) else enumerate(raw or [])
+        items = raw.items() if isinstance(raw, dict) else enumerate(raw)
         entries = []
         for key, item in items:
             where = f"dataset.tasks[{key}]"
@@ -187,7 +189,7 @@ class DatasetConfig(Typed):
             raise ValueError("Duplicate dataset task names")
         return entries
 
-    def build(self):
+    def build(self) -> Union[FileDataset, HuggingFaceDataset]:
         entries = self.task_entries()
         specs = {}
         for entry in entries:
@@ -206,3 +208,23 @@ class DatasetConfig(Typed):
         base = FileDataset if self.mode == "file" else HuggingFaceDataset
         cls = type("Configured" + self.name, (base,), attrs)
         return cls(data_dir=self.data_dir, source=self)
+
+class InferenceArgs(Typed):
+    """Single-model inference settings; null size retains every input row."""
+
+    task_llm: Optional[LLMConfig] = None
+    infer_size: Optional[float] = Field(None, gt=0, allow_inf_nan=False)
+    seed: int = Field(42, ge=0)
+
+    @field_validator("infer_size", mode="before")
+    @classmethod
+    def reject_boolean_size(cls, value: object) -> object:
+        if isinstance(value, bool):
+            raise ValueError(f"infer_size must be a fraction or integral count, received {value!r}")
+        return value
+
+    @model_validator(mode="after")
+    def check_size(self) -> "InferenceArgs":
+        if self.infer_size is not None and self.infer_size > 1 and not self.infer_size.is_integer():
+            raise ValueError(f"infer_size must be a fraction <= 1 or integral count, received {self.infer_size}")
+        return self

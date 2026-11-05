@@ -80,7 +80,7 @@ def test_all_selected_algorithm_schemas_hydrate(tmp_path, name):
 def test_parser_is_inherited_and_canonical_fields():
     from morphic import Typed
     from prompt_moo.cli.common import ConfigArgs, DatasetArgs, TrainArgs, EvalArgs
-    assert list(ConfigArgs.model_fields) == ["name", "train", "dataset", "prompt", "run", "eval"]
+    assert list(ConfigArgs.model_fields) == ["name", "train", "dataset", "prompt", "run", "eval", "infer"]
     for schema in (ConfigArgs, DatasetArgs, TrainArgs, EvalArgs):
         assert schema.parse_cli_args.__func__ is Typed.parse_cli_args.__func__
     assert not issubclass(TrainArgs, ConfigArgs)

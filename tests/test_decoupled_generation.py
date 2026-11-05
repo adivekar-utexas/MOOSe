@@ -83,7 +83,8 @@ def test_all_algorithms_generate_separate_sections(tmp_path, alias):
     p = yaml.safe_load(prompt.read_text())
     a = yaml.safe_load(algo.read_text())
     assert set(p) == {'prompt'}
-    assert set(a) == {'name', 'train', 'eval', 'dataset', 'prompt', 'run'}
+    assert set(a) == {'name', 'train', 'eval', 'infer', 'dataset', 'prompt', 'run'}
+    assert a['infer'] == {'task_llm': None, 'infer_size': None, 'seed': 42}
     assert 'prompt' not in a['train']
     assert a['dataset'] == 'dataset.yaml'
     assert a['prompt'] == 'prompt.yaml'

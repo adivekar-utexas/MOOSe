@@ -15,6 +15,8 @@ dataset:
   mode: huggingface
   # Dataset identifier stored in run artifacts; no preset lookup.
   name: HelpSteer2
+  # Optional local inference source; --data overrides it. Null falls back to path.test.
+  path: {infer: null}
   # Input column names supplied to the predictor.
   input_cols: [prompt, response]
   # Task metadata keyed by task name; each task needs a ground-truth column and output specification.

@@ -12,6 +12,14 @@
 
 # Name.
 name: opro
+# Independent saved-prompt inference; eval remains unchanged.
+infer:
+  # Null inherits train.task_llm; partial mappings override individual fields.
+  task_llm: null
+  # Null uses all input rows; fractions <= 1 or integral counts > 1.
+  infer_size: null
+  # Deterministic row sampling.
+  seed: 42
 # Train.
 train:
   # Number of optimization steps after the step-0 baseline evaluation.
@@ -108,12 +116,12 @@ eval:
 # ---- dataset: data source and split sizes ----
 
 # Runtime data source and split sizes.
-dataset: ""
+dataset: "../data/wildguard_dataset.yaml"
 
 # ---- prompt: starting prompt(s) ----
 
 # Starting prompt(s) block.
-prompt: ""
+prompt: "../prompts/wildguard_prompts.yaml"
 
 # ---- run: loop and evaluation control ----
 

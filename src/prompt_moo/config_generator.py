@@ -41,6 +41,7 @@ from pydantic import Field, StrictInt, StrictStr, create_model
 from .config import LLM_CONFIGS
 from .data_structures import Task
 from .cli.common import RuntimeArgs
+from .runtime_config import InferenceArgs
 
 
 class GeneratedConfig(Typed):
@@ -1376,7 +1377,7 @@ class AlgorithmConfigGenerator(Typed, Registry):
 
         raw_values["dataset"]["data_dir"] = source_path(raw_values["dataset"]["data_dir"])
         raw_values["dataset"]["path"] = {
-            split: source_path(path)
+            split: source_path(path) if path is not None else None
             for split, path in raw_values["dataset"]["path"].items()
         }
         rendered = _CommentingYamlEmitter(self, raw_values).render()
@@ -1511,6 +1512,7 @@ class AlgorithmConfigGenerator(Typed, Registry):
             __base__=GeneratedConfig,
             name=(Literal[tuple((cls.algo_name, *cls.aliases))], cls.algo_name),
             train=(train_model, ...),
+            infer=(InferenceArgs, Field(default_factory=InferenceArgs)),
             eval=(eval_model, {
                 "eval_metrics": ["accuracy"],
                 "eval_size": None,
@@ -1554,6 +1556,10 @@ class AlgorithmConfigGenerator(Typed, Registry):
             "prompt": "Prompt YAML or saved prompt JSON path, resolved relative to this main YAML.",
             "train": "Algorithm-specific training settings; override leaves with --train.<field>.",
             "eval": "Saved-prompt evaluation settings; training does not run evaluation.",
+            "infer": "Independent inference settings; never computes metrics or loads optimizer models.",
+            "infer.task_llm": "Null inherits train.task_llm; a partial mapping overrides only supplied fields.",
+            "infer.infer_size": "Null selects all rows; positive fractions <= 1 or integral counts > 1.",
+            "infer.seed": "Deterministic inference sampling seed.",
             "eval.eval_metrics": "Metrics computed on the shared test sample; defaults to accuracy only.",
             "eval.eval_size": "Positive fraction <= 1 or integral row count; null evaluates the full test split.",
             "eval.seed": "Deterministic seed used to sample test rows for all selected prompts.",
@@ -1879,7 +1885,7 @@ class AlgorithmConfigGenerator(Typed, Registry):
         root = base_dir or os.getcwd()
         source = ds_config.model_dump()
         source["data_dir"] = os.path.join(root, source["data_dir"])
-        source["path"] = {s: os.path.join(root, p) for s, p in source["path"].items()}
+        source["path"] = {s: os.path.join(root, p) if p is not None else None for s, p in source["path"].items()}
         dataset = DatasetConfig(**source).build()
         tasks = dataset.tasks
         builder = AlgorithmBuilder(dataset=dataset)
@@ -2464,7 +2470,7 @@ def dataset_config(mode="file"):
     if mode not in ("file", "huggingface"):
         raise ValueError("Dataset mode must be file or huggingface")
     setup = (
-        {"path": {"train": "train.csv", "test": "test.csv"}, "format": "csv", "data_dir": "data", "seed": 42}
+        {"path": {"train": "train.csv", "test": "test.csv", "infer": None}, "format": "csv", "data_dir": "data", "seed": 42}
         if mode == "file" else
         {"hf_id": "organization/dataset", "hf_config": None,
          "hf_split_configs": {}, "split_map": {"train": "train", "test": "test"},
@@ -2472,6 +2478,7 @@ def dataset_config(mode="file"):
          "data_dir": "data", "seed": 42}
     )
     return {"dataset": {"mode": mode, "name": "my_dataset",
+            **({"path": {"infer": None}} if mode == "huggingface" else {}),
             "input_cols": ["input"], "tasks": {"target": {
                 "task_name": "target", "task_description": "Describe the prediction task.",
                 "gt_col": "target", "output_spec": {"type": "ordinal_int", "min_val": 0, "max_val": 1},
@@ -2496,6 +2503,7 @@ def generate_dataset_config(*, filepath, mode="file", overwrite=False, echo=True
         "path": "Logical split to local file path; provide train and test, optionally val.",
         "train": "Training source file, resolved relative to this dataset YAML.",
         "test": "Held-out test source file, resolved relative to this dataset YAML.",
+        "infer": "Optional inference source file; null falls back to test. --data takes precedence.",
         "format": "Local source file format: csv or parquet.",
         "data_dir": "Prepared data/cache directory, relative to this dataset YAML.",
         "seed": "Deterministic split and sampling seed.",

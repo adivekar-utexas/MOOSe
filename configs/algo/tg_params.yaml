@@ -12,6 +12,14 @@
 
 # Name.
 name: textgrad
+# Independent saved-prompt inference; eval remains unchanged.
+infer:
+  # Null inherits train.task_llm; partial mappings override individual fields.
+  task_llm: null
+  # Null uses all input rows; fractions <= 1 or integral counts > 1.
+  infer_size: null
+  # Deterministic row sampling.
+  seed: 42
 # Train.
 train:
   # Number of optimization steps after the step-0 baseline evaluation.
