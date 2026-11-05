@@ -378,7 +378,7 @@ class SingleRunContext(Typed, Registry):
                                    train_size=dataset.train_size, test_size=dataset.test_size,
                                    seed=dataset.seed, val_fraction=0).model_dump(mode="json")
         config["data_dir"] = os.path.abspath(config["data_dir"])
-        config["path"] = {k: os.path.abspath(v) for k, v in config["path"].items()}
+        config["path"] = {k: os.path.abspath(v) if v is not None else None for k, v in config["path"].items()}
         model = SingleRunContext.safe_model_config(vars(task_llm).get("_promptmoo_model_config")) if task_llm is not None else None
         return {"dataset": config, "tasks": [t.model_dump(mode="json") for t in tasks],
                 "task_model": model, "task_predictor": predictor,
