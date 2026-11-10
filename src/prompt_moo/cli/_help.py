@@ -92,7 +92,7 @@ Examples:
   --dataset-path, --initial-prompt-path and --overwrite are optional.
   CLI reference values replace template defaults; no input YAML or environment
   settings source. References resolve relative to the generated main YAML at run
-  time. api_key_name names an environment variable, never a secret.
+  time. --train.task-llm.api-key names an environment variable, never a secret.
   Generation is offline; existing files require --overwrite.
 
 Examples:
@@ -107,7 +107,9 @@ def wants_help(arguments: List[str]) -> bool:
 
 def show_help(*, schema: Type[Typed], command: str, description: str, usage: str) -> NoReturn:
     """Render native schema options without constructing settings or runtime objects."""
-    source: CliSettingsSource = CliSettingsSource(schema, cli_prog_name=f"promptmoo {command}")
+    source: CliSettingsSource = CliSettingsSource(
+        schema, cli_prog_name=f"promptmoo {command}", cli_avoid_json=True,
+    )
     parser: argparse.ArgumentParser = source.root_parser
     parser.description = description
     parser.usage = usage

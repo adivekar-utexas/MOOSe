@@ -46,7 +46,7 @@ def inference_run(tmp_path, monkeypatch):
 def test_infer_no_ground_truth_preserves_schema_and_overrides(inference_run):
     config, run, ident, source, pools, models = inference_run
     assert main(["infer", "--path", str(config), "--id", ident,
-                 "--infer.task_llm.name", "other", "--infer.task_llm.temperature", "0.8"]) == 0
+                 "--infer.task-llm.name", "other", "--infer.task-llm.temperature", "0.8"]) == 0
     files = list((run / "infer").glob("*.parquet"))
     assert len(files) == 1
     assert re.fullmatch(f"infer-{ident}__[0-9]{{14}}.parquet", files[0].name)
@@ -157,6 +157,6 @@ def test_rejects_credential_url_before_model_creation(inference_run):
     config, run, ident, _, pools, _ = inference_run
     with pytest.raises(SystemExit):
         main(["infer", "--path", str(config), "--id", ident,
-              "--infer.task_llm.api_base", "https://user:secret@example.com"])
+              "--infer.task-llm.api-base", "https://user:secret@example.com"])
     assert len(pools) == 0
     assert not (run / "infer").exists()

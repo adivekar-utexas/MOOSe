@@ -7,7 +7,7 @@ from .common import CommandArgs
 
 
 class GenerationArgs(CommandArgs):
-    model_config = SettingsConfigDict(cli_kebab_case=False)
+    model_config = SettingsConfigDict(cli_kebab_case=True)
     path: str = Field(description="Destination YAML file.", min_length=1)
     overwrite: CliImplicitFlag[bool] = Field(False, description="Replace an existing file.")
 
@@ -29,4 +29,4 @@ AlgorithmConfigArgs = create_model(
     **{alias.replace("-", "_"): (CliImplicitFlag[bool], Field(False, description=f"Select {get_config_generator(alias).algo_name}."))
        for alias in sorted(ALGORITHM_GENERATORS)},
 )
-AlgorithmConfigArgs.model_config["cli_shortcuts"] = {"text_g": "text-g"}
+

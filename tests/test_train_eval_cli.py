@@ -111,6 +111,11 @@ def test_train_separated_yaml_and_json_prompt(training_files, monkeypatch, tmp_p
         prompt_path = str(tmp_path / "prompt.json")
         with open(prompt_path, "w", encoding="utf-8") as stream:
             json.dump(prompt.artifact(), stream)
+        with pytest.raises(SystemExit) as exc:
+            main(["train", algo_path, "--prompt", prompt_path])
+        assert exc.value.code == 2
+        build.assert_not_called()
+        return
     assert main(["train", algo_path, "--prompt", prompt_path,
                  "--run.output-dir", "outputs/custom", "--run.start-step", "2"]) == 0
     config, context = build.call_args.args
@@ -197,7 +202,7 @@ def test_eval_list_forms_and_default_split(tmp_path, monkeypatch, capsys, metric
     stub_artifacts(tmp_path, ["a00000"])
     monkeypatch.chdir(tmp_path.parent)
     algo_path = write_yaml(tmp_path / "algo.yaml", {"run": {"output_dir": tmp_path.name}})
-    assert main(["eval", algo_path, "--eval.prompts_to_eval", "a00000", "--eval.eval_metrics", json.dumps(["accuracy", "mae"])]) == 0
+    assert main(["eval", algo_path, "--eval.prompts-to-eval", "a00000", "--eval.eval-metrics", json.dumps(["accuracy", "mae"])]) == 0
     factory.assert_called_once_with("EmoPrompt", run_dir=tmp_path.name)
     call = context.evaluate_prompt.call_args
     assert call.args == ("a00000", ["accuracy", "mae"])
@@ -239,7 +244,7 @@ def test_eval_explicit_options(tmp_path, monkeypatch, capsys, size, count):
                      for task, value in (("first", 0.5), ("second", None))}}
         for prompt_id in ("a00007", "a00002")
     ]
-    main(["eval", algo_path, "--eval.prompts_to_eval", '["a00007","a00002"]', "--eval.eval_size", size, "--eval.seed", "13", "--run.verbosity", "0"])
+    main(["eval", algo_path, "--eval.prompts-to-eval", '["a00007","a00002"]', "--eval.eval-size", size, "--eval.seed", "13", "--run.verbosity", "0"])
     factory.assert_called_once_with("OPRO", run_dir=str(tmp_path))
     calls = context.evaluate_prompt.call_args_list
     assert [call.args for call in calls] == [("a00007", ["accuracy"]), ("a00002", ["accuracy"])]
@@ -279,7 +284,7 @@ def test_eval_empty_test_split_never_builds_context(tmp_path, monkeypatch):
     }}))
     algo_path = write_yaml(tmp_path / "algo.yaml", {"run": {"output_dir": str(tmp_path)}})
     with pytest.raises(SystemExit) as exc:
-        main(["eval", algo_path, "--eval.prompts_to_eval", "a00000", "--eval.eval_size", "0.5"])
+        main(["eval", algo_path, "--eval.prompts-to-eval", "a00000", "--eval.eval-size", "0.5"])
     assert exc.value.code == 2
     factory.assert_not_called()
 
@@ -313,10 +318,15 @@ def test_actual_cli_train_then_eval_with_fake_pools(tmp_path, monkeypatch):
     dataset_path = write_yaml(tmp_path / "dataset.yaml", {
         "dataset": dataset.source.model_dump(mode="json"), "task_losses": {"rating": "accuracy"},
     })
-    prompt_path = tmp_path / "initial.json"
-    prompt_path.write_text(json.dumps(prompt.artifact()), encoding="utf-8")
+    prompt_path = tmp_path / "initial.yaml"
+    portable = {key: getattr(prompt, key) for key in (
+        "prefix", "skeleton", "evaluation_directive", "task_output_formats",
+        "task_output_mappings", "input_col_labels",
+    )}
+    portable["initial_instruction"] = {"a00000": prompt.instruction}
+    write_yaml(prompt_path, {"prompt": portable})
     algo = generator.algo_config(
-        dataset_path="dataset.yaml", initial_prompt_path="initial.json"
+        dataset_path="dataset.yaml", initial_prompt_path="initial.yaml"
     ).model_dump(mode="json")
     algo["train"].update(steps=1, batch_size=2, num_candidates=2, num_task_demonstrations=0)
     algo["run"].update(verbosity=0, substep_delay=0)
@@ -349,8 +359,8 @@ def test_actual_cli_train_then_eval_with_fake_pools(tmp_path, monkeypatch):
     assert best["initial_instruction"][str(final_id)] == saved_final["instruction"]
     algo["run"]["output_dir"] = str(run)
     write_yaml(Path(algo_path), algo)
-    assert main(["eval", algo_path, "--eval.prompts_to_eval", json.dumps(["best", initial_id, final_id]),
-                 "--eval.eval_size", "0.5", "--eval.eval_metrics", '["accuracy","mae"]', "--run.verbosity", "0"]) == 0
+    assert main(["eval", algo_path, "--eval.prompts-to-eval", json.dumps(["best", initial_id, final_id]),
+                 "--eval.eval-size", "0.5", "--eval.eval-metrics", '["accuracy","mae"]', "--run.verbosity", "0"]) == 0
     assert all(pool.stopped for pool in pools)
     context = SingleRunContext(run_dir=str(run))
     frame = context.load_eval_prompt_data(initial_id)
@@ -386,7 +396,7 @@ def test_minimal_train_resolves_references_and_ids(training_files, monkeypatch, 
     algorithm, build, _, _ = install_training_mocks(monkeypatch, generator)
     args = ["train", algo_path, "--run.output-dir", str(tmp_path / "run")]
     if selected is not None:
-        args.extend(["--train.cfg_prompt_ids", "7"])
+        args.extend(["--train.cfg-prompt-ids", "7"])
     assert main(args) == 0
     _, context = build.call_args.args
     assert context.initial_prompt.instruction == {"target": "Selected instruction" if selected else "First instruction"}
@@ -411,7 +421,7 @@ def test_invalid_cli_prompt_ids_fail_before_pools(training_files, monkeypatch, i
     generator, _, dataset_path, prompt_path, _, algo_path = training_files
     _, _, _, factory = install_training_mocks(monkeypatch, generator)
     with pytest.raises(SystemExit) as exc:
-        main(["train", algo_path, "--train.cfg_prompt_ids", json.dumps(ids)])
+        main(["train", algo_path, "--train.cfg-prompt-ids", json.dumps(ids)])
     assert exc.value.code == 2
     factory.assert_not_called()
 
@@ -449,7 +459,7 @@ def test_eval_best_expands_final_selection_and_deduplicates(tmp_path, monkeypatc
         "prompt_id": ident, "metrics": {}, "path": str(ident),
     }
     monkeypatch.setattr(module, "SingleRunContext", Mock(of=Mock(return_value=context)))
-    args = load_config_args(config, ["--eval.prompts_to_eval", '["best","a00000","a00001","a00002"]'])[1].config
+    args = load_config_args(config, ["--eval.prompts-to-eval", '["best","a00000","a00001","a00002"]'])[1].config
     assert evaluate(args) == 0
     assert [c.args[0] for c in context.evaluate_prompt.call_args_list] == list(dict.fromkeys([*best_ids, "a00000", "a00001", "a00002"]))
     frames = [c.kwargs["evaluation_data"] for c in context.evaluate_prompt.call_args_list]
@@ -464,5 +474,5 @@ def test_eval_best_missing_artifact_fails_before_dataset(tmp_path, monkeypatch):
     build = Mock(side_effect=AssertionError("Must fail before dataset reconstruction"))
     monkeypatch.setattr(DatasetConfig, "build", build)
     with pytest.raises(ValueError, match="best_prompt.json"):
-        evaluate(load_config_args(config, ["--eval.prompts_to_eval", "best"])[1].config)
+        evaluate(load_config_args(config, ["--eval.prompts-to-eval", "best"])[1].config)
     build.assert_not_called()

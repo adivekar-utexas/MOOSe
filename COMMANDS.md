@@ -144,7 +144,7 @@ Generate a main algorithm/run template.
 
 ```text
 usage: promptmoo gen-algo-cfg [-h]
-           (--opro | --gpo | --textgrad | --tg | --text-g | --emoprompt | --emo_prompt)
+           (--opro | --gpo | --textgrad | --tg | --text-g | --emoprompt | --emo-prompt)
            --path str [--overwrite]
            [--dataset-path str] [--initial-prompt-path str]
 ```
@@ -153,13 +153,13 @@ usage: promptmoo gen-algo-cfg [-h]
 |--------|-------------------|
 | `--opro` / `--gpo` / `--textgrad` / `--emoprompt` | **Exactly one required.** Algorithm selector; no default |
 | `--tg` / `--text-g` | Aliases for `--textgrad` |
-| `--emo_prompt` | Alias for `--emoprompt` |
+| `--emo-prompt` | Alias for `--emoprompt` |
 | `--path str` | **Required.** Destination main YAML; no default |
 | `--dataset-path str` | Dataset reference; default: `my_dataset.yaml` |
 | `--initial-prompt-path str` | Prompt reference; default: `my_initial_prompts.yaml` |
 | `--overwrite` | Replace an existing file; default: false |
 
-Path options also accept `--dataset_path` and `--initial_prompt_path`.
+Path options use hyphens, not underscores.
 The output uses `name`, `train`, `eval`, `dataset`, `prompt`, and `run`, not
 `algorithm:`. Complete model names and settings for each LLM role before running.
 `api_key_name` is the **name of an environment variable** holding the key, never
@@ -195,7 +195,7 @@ usage: promptmoo train main.yaml [--train.steps int]
 | `--train.cfg-prompt-ids list` | Override seed-library selection; omitted selection follows algorithm defaults |
 | `--train.task-llm.max-tokens int` | Override one model setting without replacing its siblings |
 | `--dataset str` | Override the dataset YAML reference |
-| `--prompt str` | Override the prompt YAML or saved prompt JSON reference |
+| `--prompt str` | Override the prompt YAML reference |
 | `--run.output-dir str` | Override run location; schema default: `outputs/run` |
 | `--run.start-step int` | Positive start step; schema default: `1` (fresh run) |
 | `--run.verbosity int` | Nonnegative logging detail; schema default: `1` |
@@ -353,7 +353,7 @@ run:
 Fill model names and task metadata before training. The dataset document contains
 `dataset` and nonempty `task_losses` mappings; the prompt document contains a
 `prompt` mapping with the existing integer-keyed `initial_instruction` library.
-Saved prompt JSON artifacts may also be used as the main `prompt` path.
+Configuration inputs must use `.yaml` or `.yml`, including the main `prompt` reference. Internal saved run artifacts remain unchanged.
 
 ### 3. Train, evaluate, and export
 
@@ -381,7 +381,7 @@ the actual run directory before using `--cfg-path`.
 ### Overrides and list syntax
 
 Morphic's inherited `Typed.parse_cli_args()` handles types, nested JSON and leaf patches.
-Both underscore and dashed nested flag spellings are accepted. Precedence is
+CLI flags use hyphens only; Python attributes and YAML keys retain underscores. Nested settings and metrics remain typed classes. Precedence is
 schema defaults < hydrated YAML < inline JSON/CLI leaf overrides; unrelated
 siblings survive deep patches. Use JSON arrays, comma-separated values, or
 repeated flags for lists (not space-separated positional list tokens).
@@ -457,7 +457,7 @@ and can be used directly as training input.
 Run predictions independently of training and evaluation:
 
 ```powershell
-promptmoo infer --path configs\algo\gpo_params.yaml --id abc123 --data inputs.parquet --infer.task_llm.name openai/model --infer.task_llm.temperature 0.2
+promptmoo infer --path configs\algo\gpo_params.yaml --id abc123 --data inputs.parquet --infer.task-llm.name openai/model --infer.task-llm.temperature 0.2
 ```
 
 `--id` is one saved six-character prompt ID in the configured `run.output_dir`.

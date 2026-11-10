@@ -5,6 +5,7 @@ from typing import Dict, Iterator, List
 from unittest.mock import Mock
 from uuid import uuid4
 import shutil
+import re
 
 import pytest
 import yaml
@@ -57,6 +58,8 @@ def test_all_help_is_detailed_and_offline(
     assert result.value.code == 0
     output: str = capsys.readouterr().out
     assert "usage: promptmoo" in output
+    assert "json" not in output.lower()
+    assert all("_" not in flag for flag in re.findall(r"--[\w.-]+", output))
     assert "Examples:" in output
     assert "required" in output.lower()
     if command is not None:
@@ -91,7 +94,7 @@ def test_config_help_exposes_dynamic_fields_without_loading_references(
         if parameter.key.startswith("algorithm."):
             key: str = parameter.key.removeprefix("algorithm.")
             if "." not in key and key not in ("name", "prompt"):
-                assert "--train." + key in output
+                assert "--train." + key.replace("_", "-") in output
     assert config_path.read_text(encoding="utf-8") == content
     assert list(help_directory.iterdir()) == [config_path]
 
@@ -108,5 +111,5 @@ def test_help_algorithm_specific_options_do_not_leak(
             main([command, str(config_path), "--help"])
         assert result.value.code == 0
         outputs[algorithm] = capsys.readouterr().out
-    assert "--train.warmup_steps" in outputs["gpo"]
-    assert "--train.warmup_steps" not in outputs["opro"]
+    assert "--train.warmup-steps" in outputs["gpo"]
+    assert "--train.warmup-steps" not in outputs["opro"]

@@ -18,8 +18,15 @@ if TYPE_CHECKING:
 from prompt_moo.runtime_config import DatasetConfig, InferenceArgs, LLMConfig
 
 
+def require_yaml_path(path):
+    path = Path(path)
+    if path.suffix.lower() not in (".yaml", ".yml"):
+        raise ValueError(f"{path}: configuration files must use .yaml or .yml")
+    return path
+
+
 def load_mapping(path):
-    with Path(path).open(encoding="utf-8") as stream:
+    with require_yaml_path(path).open(encoding="utf-8") as stream:
         value = yaml.safe_load(stream)
     if not isinstance(value, dict):
         raise ValueError(f"{path}: config root must be a mapping")
@@ -27,7 +34,8 @@ def load_mapping(path):
 
 
 class CommandArgs(Typed):
-    model_config = SettingsConfigDict(cli_enforce_required=True, cli_exit_on_error=True)
+    model_config = SettingsConfigDict(cli_enforce_required=True, cli_exit_on_error=True,
+                                      cli_kebab_case=True)
     command: ClassVar[str] = ""
 
 
@@ -63,7 +71,7 @@ class ConfigArgs(Typed):
     name: str = Field(description="Algorithm selector from the main YAML; must match the selected schema.")
     train: TrainArgs = Field(description="Algorithm-specific optimization settings; dotted flags replace individual YAML fields.")
     dataset: str = Field(description="Dataset YAML reference, relative to the main YAML.")
-    prompt: str = Field(description="Prompt YAML or saved prompt JSON reference, relative to the main YAML.")
+    prompt: str = Field(description="Prompt YAML reference, relative to the main YAML.")
     run: RunArgs = Field(default_factory=RunArgs, description="Execution and output settings; optional overrides.")
     eval: EvalArgs = Field(default_factory=EvalArgs, description="Saved-prompt evaluation selection, metrics and sampling.")
     infer: InferenceArgs = Field(default_factory=InferenceArgs, description="Inference model and input sampling settings.")
@@ -111,6 +119,7 @@ def yaml_schema(schema, path):
     Morphic only enables init settings by default; it has no root YAML-file
     keyword. TypedPath is for nested Typed fields, not string path references.
     """
+    path = require_yaml_path(path)
     class FileSettings(schema):
         @classmethod
         def settings_customise_sources(cls, settings_cls, init_settings, env_settings,
@@ -124,13 +133,13 @@ def cli_aliases(schema):
     def visit(model, prefix=""):
         for key, field in model.model_fields.items():
             dotted = prefix + key
-            if "_" in dotted:
-                aliases[dotted] = dotted.replace("_", "-")
+            if key == "api_key_name":
+                aliases[dotted.replace("_", "-")] = (prefix + "api_key").replace("_", "-")
             annotation = field.annotation
             if isinstance(annotation, type) and issubclass(annotation, Typed):
                 visit(annotation, dotted + ".")
     visit(schema)
-    schema.model_config.update(cli_shortcuts=aliases, cli_kebab_case=False,
+    schema.model_config.update(cli_shortcuts=aliases, cli_kebab_case=True,
                                cli_enforce_required=False, cli_exit_on_error=True)
     return schema
 
@@ -203,11 +212,8 @@ def load_config_args(config_path, argv=None):
     })
     dataset = dataset.model_copy(update={"dataset": source})
     prompt_path = (path.parent / config.prompt).resolve()
-    if prompt_path.suffix.lower() == ".json":
-        runtime = RuntimeArgs(config=config, dataset=dataset, prompt_artifact=str(prompt_path), root=path.parent)
-    else:
-        prompt = yaml_schema(PromptArgs, prompt_path).parse_cli_args([])
-        runtime = RuntimeArgs(config=config, dataset=dataset, prompt=prompt, root=path.parent)
+    prompt = yaml_schema(PromptArgs, prompt_path).parse_cli_args([])
+    runtime = RuntimeArgs(config=config, dataset=dataset, prompt=prompt, root=path.parent)
     generator.validate_typed(runtime)
     return generator, runtime, path.parent
 

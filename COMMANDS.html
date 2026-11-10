@@ -148,14 +148,14 @@
 <p>All commands and their usage (v0.1.0). Usage examples below retain the
 original CLI spellings; Morphic help uses typed metavariables (<code>str</code>, <code>int</code>,
 <code>list[int]</code>, <code>list[str]</code>, and nullable types) instead of uppercase placeholders.
-<code>train</code> additionally accepts <code>--initial-prompt</code> for <code>--algo.initial_prompt</code>;
+<code>train</code> additionally accepts <code>--initial-prompt</code> for <code>--algo.initial-prompt</code>;
 <code>eval</code> additionally accepts <code>--prompt-ids</code> for <code>--ids</code> / <code>--id</code>. The value <code>best</code>
 expands to the final training selection saved in <code>best_prompt.json</code> (the entire
 final Pareto front for EmoPrompt). Overlapping IDs are evaluated only once.
 Space-separated
 ID lists and space/comma/YAML/JSON metric lists remain supported.
-Algorithm-generation path options also accept underscore spellings
-(<code>--dataset_path</code>, <code>--initial_prompt_path</code>).</p>
+Algorithm-generation path options use hyphenated spellings only
+(<code>--dataset-path</code>, <code>--initial-prompt-path</code>).</p>
 <h2 id="entry-points">Entry points</h2>
 <p>The package registers one console script:</p>
 <pre><code class="language-powershell">promptmoo &lt;command&gt; [<span class="hljs-type">options</span>]
@@ -321,7 +321,7 @@ IDs retain their supplied order and must exist and be unique.</p>
 <hr>
 <h2 id="gen-algo-cfg"><code>gen-algo-cfg</code></h2>
 <pre><code>usage: promptmoo gen-algo-cfg [-h]
-                                 (--emo_prompt | --emoprompt | --gpo | --opro | --text-g | --textgrad)
+                                 (--emo-prompt | --emoprompt | --gpo | --opro | --text-g | --textgrad)
                                  --path PATH [--overwrite]
                                  [--dataset-path DATASET_PATH]
                                  [--initial-prompt-path INITIAL_PROMPT_PATH]
@@ -335,7 +335,7 @@ IDs retain their supplied order and must exist and be unique.</p>
 </thead>
 <tbody>
 <tr>
-<td><code>--opro</code> / <code>--gpo</code> / <code>--textgrad</code> (<code>--text-g</code>) / <code>--emoprompt</code> (<code>--emo_prompt</code>)</td>
+<td><code>--opro</code> / <code>--gpo</code> / <code>--textgrad</code> (<code>--text-g</code>) / <code>--emoprompt</code> (<code>--emo-prompt</code>)</td>
 <td>Algorithm template to generate (exactly one required)</td>
 </tr>
 <tr>
@@ -374,7 +374,7 @@ variable</strong> holding the key — never inline the secret.</p>
 <hr>
 <h2 id="train"><code>train</code></h2>
 <pre><code>usage: promptmoo train [-h] --algo ALGO [--dataset DATASET]
-                       [--algo.initial_prompt INITIAL_PROMPT] [--cfg-prompt-ids IDS ...]
+                       [--algo.initial-prompt INITIAL_PROMPT] [--cfg-prompt-ids IDS ...]
                        [--output-dir OUTPUT_DIR] [--start-step START_STEP]
                        [--verbosity VERBOSITY]
 </code></pre>
@@ -395,7 +395,7 @@ variable</strong> holding the key — never inline the secret.</p>
 <td><strong>Required.</strong> Algorithm YAML (must have <code>algorithm.name</code>)</td>
 </tr>
 <tr>
-<td><code>--algo.initial_prompt INITIAL_PROMPT</code></td>
+<td><code>--algo.initial-prompt INITIAL_PROMPT</code></td>
 <td>Prompt section YAML <strong>or</strong> saved prompt JSON artifact. Resolved relative to the current directory; if omitted, the algorithm YAML's <code>initial_prompt</code> reference is used (resolved relative to the algorithm file)</td>
 </tr>
 <tr>
@@ -530,7 +530,7 @@ python <span class="hljs-literal">-m</span> prompt_moo eval <span class="hljs-li
 <h2 id="notes">Notes</h2>
 <ul>
 <li>Algorithm selectors across the <code>gen-*</code> commands: <code>--opro</code>, <code>--gpo</code>,
-<code>--textgrad</code> (alias <code>--text-g</code>), <code>--emoprompt</code> (alias <code>--emo_prompt</code>).</li>
+<code>--textgrad</code> (alias <code>--text-g</code>), <code>--emoprompt</code> (alias <code>--emo-prompt</code>).</li>
 <li>Generation is safe and offline: no downloads, no LLM calls, no overwrite
 without <code>--overwrite</code>.</li>
 <li><code>train --start-step</code> is the crash-recovery knob: <code>1</code> starts fresh; a later

@@ -22,7 +22,7 @@ def config_path(tmp_path):
     return str(tmp_path / "main.yaml")
 
 
-@pytest.mark.parametrize("spelling", ["task_llm.max_tokens", "task-llm.max-tokens"])
+@pytest.mark.parametrize("spelling", ["task-llm.max-tokens"])
 def test_native_nested_json_leaf_merge(config_path, spelling):
     args = parsed(config_path, ["--train", json.dumps({"steps": 9}),
                                      "--train." + spelling, "500"])
@@ -34,8 +34,24 @@ def test_native_nested_json_leaf_merge(config_path, spelling):
     assert args.config.train.steps == 9
 
 
+@pytest.mark.parametrize("flag", ["--train.task_llm.max_tokens", "--eval.eval_metrics"])
+def test_underscore_cli_flags_are_rejected(config_path, flag):
+    with pytest.raises(SystemExit) as exc:
+        parsed(config_path, [flag, "500"])
+    assert exc.value.code == 2
+
+
+def test_hyphenated_api_key_keeps_typed_model(config_path):
+    from prompt_moo.runtime_config import LLMConfig
+
+    args = parsed(config_path, ["--train.task-llm.api-key", "CUSTOM_KEY"])
+    assert isinstance(args.config.train.task_llm, LLMConfig)
+    assert args.config.train.task_llm.api_key_name == "CUSTOM_KEY"
+    assert args.config.train.task_llm.name == "offline"
+
+
 def test_eval_defaults_and_native_lists(config_path):
-    args = parsed(config_path, ["--eval.prompts_to_eval", '["0","best"]'])
+    args = parsed(config_path, ["--eval.prompts-to-eval", '["0","best"]'])
     assert args.config.eval.prompts_to_eval == ["0", "best"]
     assert args.config.eval.eval_metrics == ["accuracy"]
     args = parsed(config_path, ["--eval.prompts-to-eval", "0,best",
@@ -45,7 +61,7 @@ def test_eval_defaults_and_native_lists(config_path):
 
 
 @pytest.mark.parametrize("override", [["--train.steps", "oops"], ["--train.typo", "3"],
-                                      ["--run.start-step", "0"], ["--eval.eval_metrics", "[]"]])
+                                      ["--run.start-step", "0"], ["--eval.eval-metrics", "[]"]])
 def test_invalid_overrides(config_path, override):
     with pytest.raises((ValueError, SystemExit)):
         parsed(config_path, [*override])

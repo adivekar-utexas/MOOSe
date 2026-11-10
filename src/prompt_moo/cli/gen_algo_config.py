@@ -9,8 +9,6 @@ class AlgoConfigArgs(AlgorithmConfigArgs):
     command = "gen-algo-cfg"
     model_config = SettingsConfigDict(
         cli_prog_name="promptmoo gen-algo-cfg", env_prefix="PROMPTMOO_GEN_ALGO_",
-        cli_shortcuts={"text_g": "text-g", "dataset_path": "dataset-path",
-                       "initial_prompt_path": "initial-prompt-path"},
     )
     dataset_path: str = "my_dataset.yaml"
     initial_prompt_path: str = "my_initial_prompts.yaml"
