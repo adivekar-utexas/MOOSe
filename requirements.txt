@@ -1,7 +1,7 @@
 concurry[all]>=0.13.0
 datasets==4.0.0
 dotenv
-litellm==1.*
+litellm>=1.109.1,<2
 morphic>=0.2.4,<0.3
 numpy==2.3.4
 # openai==2.4.0
