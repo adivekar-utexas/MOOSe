@@ -1,9 +1,11 @@
 """Typed, stateless configuration inputs; no CLI parsing or persistent registry."""
 from typing import Any, ClassVar, Dict, List, Optional, Union
 
+import litellm
+from litellm.types.utils import is_decisions_model_mode
 from slowburn import SlowBurnLLM
 
-from morphic import Typed
+from morphic import Typed, validate
 from pydantic import Field, field_validator, model_validator
 
 from .data_input import FileDataset, HuggingFaceDataset
@@ -19,6 +21,23 @@ class ReasoningLevel(_SerializedEnum):
     HIGH = "high"
     XHIGH = "xhigh"
     MAX = "max"
+
+
+@validate
+def is_decision_model(*, model_name: str) -> bool:
+    """Whether ``model_name`` is a LiteLLM decision model (e.g. ``typesafe/jev-latest``).
+
+    Decision models are served by ``litellm.asystemone`` instead of chat
+    completions, and can only fill the task role.
+    """
+    try:
+        model_info = litellm.get_model_info(model=model_name)
+    except litellm.ModelNotMappedError:
+        # A valid state, not a silent default: LiteLLM's registry lists every
+        # decision model, so unmapped names (e.g. the proxy's
+        # ``openai/deepseek-*`` relays) are chat models.
+        return False
+    return is_decisions_model_mode(model_info["mode"])
 
 
 class LLMConfig(Typed):
@@ -53,7 +72,6 @@ class LLMConfig(Typed):
         saved_config = SingleRunContext.safe_model_config(self.model_dump(mode="json"))
         key = _require_env(self.api_key_name)
         if self.input_cost_per_token is not None and self.output_cost_per_token is not None:
-            import litellm
             litellm.register_model({self.name: {
                 "input_cost_per_token": self.input_cost_per_token,
                 "output_cost_per_token": self.output_cost_per_token,
@@ -68,7 +86,12 @@ class LLMConfig(Typed):
         if self.budget_5h_usd is not None:
             limits["budget"] = [CostLimit(budget_usd=self.budget_5h_usd, window=18000,
                                           algorithm=RateLimitAlgorithm.GCRA)]
-        if "deepseek" in self.name.lower():
+        litellm_params: Dict[str, Any]
+        if is_decision_model(model_name=self.name):
+            # ``reasoning_effort`` / ``extra_body`` are chat-only parameters;
+            # decision models (System One) do not accept them.
+            litellm_params = {}
+        elif "deepseek" in self.name.lower():
             # LiteLLM drops a top-level ``reasoning_effort`` for DeepSeek model
             # names because ``supports_reasoning`` is False for them and
             # slowburn sets ``litellm.drop_params = True``, so the param never

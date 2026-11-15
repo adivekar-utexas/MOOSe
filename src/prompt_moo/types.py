@@ -4,8 +4,10 @@ import json
 import re
 from typing import Any, List, Optional, Protocol, runtime_checkable
 
+from concurry import BaseFuture
 from morphic import AutoEnum, validate
 from morphic.typed import format_exception_msg
+from slowburn import SystemOneRequest
 
 from prompt_moo.exceptions import PromptParsingError
 
@@ -108,6 +110,29 @@ class LLMPool(Protocol):
         validator: Optional[Any] = None,
     ) -> Any:
         """Submit a batch of prompts and return a Future-like result."""
+        ...
+
+    def stop(self) -> None:
+        """Shut down the pool."""
+        ...
+
+
+@runtime_checkable
+class DecisionLLMPool(Protocol):
+    """Duck-typed interface for decision-model pools (SlowBurnLLM built for e.g. ``typesafe/jev-latest``).
+
+    Decision models answer typed questions (``choice`` / ``score`` / ``noul``)
+    through ``litellm.asystemone`` instead of generating text, so they can
+    only fill the task role.
+    """
+
+    def call_systemone_batch(
+        self,
+        *,
+        requests: List[SystemOneRequest],
+        verbosity: int = 1,
+    ) -> BaseFuture:
+        """Submit one System One request per item; the future resolves to ``List[DecisionsResponse]``."""
         ...
 
     def stop(self) -> None:
