@@ -1567,7 +1567,8 @@ class AlgorithmConfigGenerator(Typed, Registry):
             "algorithm.task_losses": "Task losses section in the SAME dataset YAML; keep these references identical.",
             "algorithm.initial_prompt": "Initial prompt YAML file; relative to this algorithm YAML.",
             "dataset.setup.require_login": "HF only: log in with the configured token; saves HF credentials, not Git credentials.",
-            "dataset.tasks.target.output_spec": "Declarative TaskOutputSpec mapping; no inline Python or callable code.",
+            "dataset.tasks.target.output_spec": ("Declarative TaskOutputSpec mapping; no inline Python or callable code. "
+                                         "Optional criteria describe each level/label for decision models."),
         }
         params = []
         def describe(mapping, prefix=""):

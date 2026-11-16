@@ -33,7 +33,32 @@ from .loss_computer import LossComputer
 from .observability import ObservabilityManager, suppress_litellm_logging_noise
 from .prompt_optimizer import PromptOptimizer
 from .prompt_template import PromptTemplate
-from .task_predictor import TaskPredictor
+from .task_predictor import (
+    TaskPredictor,
+    check_task_predictor_matches_model,
+    resolve_task_predictor_name,
+)
+
+
+# @validate omitted: Morphic lifecycle helper that edits the raw pre-validation
+# data dict in place (validation would copy it, losing the edit).
+def _derive_task_predictor(data: Dict[str, Any]) -> None:
+    """Set or check ``data["task_predictor"]`` against ``data["task_llm"]`` before validation.
+
+    Shared by ``PromptAlgorithm`` and ``GEPAMutator`` (which is ``Typed`` but
+    not a ``PromptAlgorithm``). An omitted predictor is derived from the task
+    model; an explicit one must match it.
+    """
+    if "task_llm" not in data:
+        raise ValueError(f"task_llm is required to select the task predictor; received keys {list(data.keys())}.")
+    task_llm: Any = data["task_llm"]
+    if "task_predictor" not in data or data["task_predictor"] is None:
+        data["task_predictor"] = {"name": resolve_task_predictor_name(task_llm=task_llm)}
+        return
+    task_predictor: Dict[str, Any] = data["task_predictor"]
+    if "name" not in task_predictor:
+        raise ValueError(f"task_predictor must have a 'name'; received {task_predictor!r}.")
+    check_task_predictor_matches_model(task_predictor_name=task_predictor["name"], task_llm=task_llm)
 
 
 class PromptAlgorithm(Typed, Registry, ABC):
@@ -53,8 +78,10 @@ class PromptAlgorithm(Typed, Registry, ABC):
 
     _allow_subclass_override = True
 
-    # Core components (configured via dicts or Registry keys)
-    task_predictor: Dict[str, Any] = Field(default_factory=lambda: {"name": "standard"})
+    # Core components (configured via dicts or Registry keys).
+    # ``task_predictor`` has no default: ``pre_initialize`` derives it from the
+    # task model when omitted (decision model -> "decision", else "standard").
+    task_predictor: Dict[str, Any]
     loss_computer: Dict[str, Any]
     gradient_computer: Dict[str, Any]
     prompt_optimizer: Dict[str, Any]
@@ -122,6 +149,14 @@ class PromptAlgorithm(Typed, Registry, ABC):
     )  # Dict[str, TaskOutputSpec]
     _fixed_batch: Optional[Batch] = PrivateAttr(default=None)
     _output_dir: Optional[str] = PrivateAttr(default=None)
+
+    @classmethod
+    def pre_initialize(cls, data: dict) -> None:
+        """Derive ``task_predictor`` from the task model, or check an explicit one.
+
+        Morphic runs this base hook before every subclass ``pre_initialize``.
+        """
+        _derive_task_predictor(data)
 
     @validate
     def train(
@@ -248,6 +283,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
                     current_prompt,
                     self.task_llm,
                     verbosity=self.verbosity,
+                    **self._predictor_kwargs(prompt=current_prompt),
                     **self._get_algorithm_context(step),
                 )
                 self._record_predictions(observer=observer, predictions=predictions)
@@ -398,6 +434,32 @@ class PromptAlgorithm(Typed, Registry, ABC):
         except Exception as e:
             observer.log_error(current_step, format_exception_msg(e))
             raise
+
+    def _predictor_kwargs(
+        self,
+        *,
+        prompt: PromptTemplate,
+        dataset: Optional[Dataset] = None,
+    ) -> Dict[str, Any]:
+        """Per-call kwargs every TaskPredictor receives (``DecisionTaskPredictor`` requires them).
+
+        Specs come from ``train()``'s per-run state, or from ``dataset`` for
+        calls made outside ``train()`` (e.g. ``evaluate``).
+        """
+        if dataset is not None:
+            specs: Dict[str, Any] = {
+                task.task_name: dataset.task_output_specs[task.task_name]
+                for task in self.tasks
+                if task.task_name in dataset.task_output_specs
+            }
+        elif self._task_output_specs is not None:
+            specs = self._task_output_specs
+        else:
+            raise RuntimeError(
+                f"{self.__class__.__name__}._task_output_specs is None. It is set at the start of "
+                f"train(); pass dataset= when predicting outside train()."
+            )
+        return {"task_output_specs": specs, "input_col_labels": prompt.input_col_labels}
 
     def _evaluation_settings(self, dataset: Dataset) -> Dict[str, Any]:
         from .context_manager import SingleRunContext
@@ -1055,6 +1117,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
             candidate,
             self.task_llm,
             verbosity=0,
+            **self._predictor_kwargs(prompt=candidate),
             **algorithm_context,
         )
 
@@ -1296,6 +1359,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
             prompt,
             self.task_llm,
             verbosity=self.verbosity,
+            **self._predictor_kwargs(prompt=prompt, dataset=dataset),
             **context_kwargs,
         )
 

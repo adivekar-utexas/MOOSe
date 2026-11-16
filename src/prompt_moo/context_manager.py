@@ -253,7 +253,7 @@ class SingleRunContext(Typed, Registry):
         from .metrics import Metric
         from .prompt_template import PromptTemplate
         from .runtime_config import DatasetConfig, LLMConfig
-        from .task_predictor import TaskPredictor
+        from .task_predictor import TaskPredictor, check_task_predictor_matches_model
 
         run_dir = self.run_dir
         from .prompt_artifacts import validate_prompt_id, prompt_artifact_path
@@ -289,6 +289,10 @@ class SingleRunContext(Typed, Registry):
                 raise ValueError("Run has no reconstructable model; supply task_llm or model_config")
             task_llm = LLMConfig(**config).build()
         try:
+            # The saved name is kept, but must still match the model actually
+            # used (e.g. after a model_config override).
+            check_task_predictor_matches_model(
+                task_predictor_name=settings["task_predictor"]["name"], task_llm=task_llm)
             predictions = TaskPredictor.of(settings["task_predictor"]["name"]).predict(
                 Batch(step=0, samples=samples), prompt, task_llm, verbosity=verbosity,
                 input_col_labels=prompt.input_col_labels,

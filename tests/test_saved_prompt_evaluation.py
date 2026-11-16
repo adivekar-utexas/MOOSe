@@ -40,6 +40,30 @@ class Pool:
         self.stopped = True
 
 
+class DecisionPool:
+    """Stamped decision-model pool (as LLMConfig.build() would return for JEV)."""
+
+    def __init__(self, *, choice="yes"):
+        self._promptmoo_model_config = {"name": "typesafe/jev-latest", "api_key_name": "JEV_KEY"}
+        self.choice = choice
+        self.requests = []
+        self.stopped = False
+
+    def call_systemone_batch(self, *, requests, **kwargs):
+        from litellm.types.decisions import DecisionsResponse
+        self.requests.extend(requests)
+        answer = {"type": "choice", "choice": self.choice, "confidence": 0.9,
+                  "probabilities": {"no": 0.1, "yes": 0.9} if self.choice == "yes" else {"no": 0.9, "yes": 0.1}}
+        responses = [DecisionsResponse(model="jev-latest", answers={"rating": answer}) for _ in requests]
+        class Future:
+            def result(self, **kwargs):
+                return responses
+        return Future()
+
+    def stop(self):
+        self.stopped = True
+
+
 def fixture_data(root):
     train, test = root / "train.csv", root / "test.csv"
     pd.DataFrame({"text": ["training", "training2"], "label": [1, 0]}).to_csv(train, index=False)
@@ -150,6 +174,34 @@ assert result["metrics"]["rating"]["accuracy"]["value"] == 1
     assert Path(observer.output_dir, "evals", f"eval_prompt_id_{ident}.parquet").exists()
 
 
+def _saved_run(tmp_path, *, task_llm, predictor_name):
+    dataset, task, prompt = fixture_data(tmp_path)
+    observer = ObservabilityManager(output_dir=str(tmp_path / "run"), verbosity=0)
+    observer.log_config({"evaluation_settings": reconstruction_settings(
+        dataset, [task], task_llm, {"name": predictor_name})})
+    saved_path = observer.save_prompt(prompt, step=0)
+    ident = json.loads((Path(observer.output_dir) / saved_path).read_text())["prompt_id"]
+    return observer.output_dir, ident
+
+
+def test_decision_model_evaluation_uses_decision_predictor(tmp_path):
+    pool = DecisionPool(choice="yes")
+    run_dir, ident = _saved_run(tmp_path, task_llm=pool, predictor_name="decision")
+    result = SingleRunContext(run_dir=run_dir).evaluate_prompt(ident, task_llm=pool, verbosity=0)
+    assert len(pool.requests) == 2
+    assert pool.requests[0].questions["rating"]["type"] == "choice"
+    assert result["metrics"]["rating"]["accuracy"]["value"] == 1
+    assert result["predictions"]["pred_rating"].tolist() == [1, 1]
+
+
+def test_saved_predictor_contradicting_model_raises(tmp_path):
+    pool = DecisionPool()
+    run_dir, ident = _saved_run(tmp_path, task_llm=pool, predictor_name="standard")
+    with pytest.raises(ValueError, match="standard.*decision"):
+        SingleRunContext(run_dir=run_dir).evaluate_prompt(ident, task_llm=pool, verbosity=0)
+    assert pool.requests == []
+
+
 def test_model_sanitization():
     saved = safe_model_config({"name": "fake", "api_key_name": "SAFE_KEY", "api_key": "secret", "token": "secret"})
     assert "secret" not in json.dumps(saved)
@@ -174,7 +226,7 @@ def test_gepa_training_uses_training_selection_batch(tmp_path, monkeypatch):
     # this regression checks split access and train persistence, not tree internals.
     monkeypatch.setattr(GEPASearchTree, "add_root", lambda self, **kwargs: None)
     monkeypatch.setattr(GEPA, "step", lambda self, **kwargs: None)
-    def mutate(self, *, parent_prompt, train_batch):
+    def mutate(self, *, parent_prompt, train_batch, task_output_specs):
         return parent_prompt.model_copy(update={"instruction": {"rating": "Mutated"}}), {}
     monkeypatch.setattr(GEPAMutator, "mutate", mutate)
     mutator = GEPAMutator(task_llm=None, optimizer_llm=None, tasks=[task],

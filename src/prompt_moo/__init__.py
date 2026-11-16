@@ -80,7 +80,7 @@ from .prompt_trajectory import PromptTrajectory, TrajectoryElement
 from .task_output_spec import TaskOutputSpec
 
 # Pipeline base classes and shared implementations
-from .task_predictor import StandardTaskPredictor, TaskPredictor
+from .task_predictor import DecisionTaskPredictor, StandardTaskPredictor, TaskPredictor
 
 __all__ = [
     # Algorithms
@@ -114,6 +114,7 @@ __all__ = [
     # Pipeline components (base + shared)
     "TaskPredictor",
     "StandardTaskPredictor",
+    "DecisionTaskPredictor",
     "LossComputer",
     "TaskLevelLossComputer",
     "GradientComputer",

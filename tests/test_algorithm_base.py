@@ -286,3 +286,76 @@ class TestExplicitEvaluation:
         assert [s.inputs["text"] for s in train_1.samples] != [
             s.inputs["text"] for s in train_2.samples
         ]
+
+
+# ---------------------------------------------------------------------------
+# Task predictor auto-selection from the task model
+# ---------------------------------------------------------------------------
+from prompt_moo.task_predictor import DecisionTaskPredictor, StandardTaskPredictor, TaskPredictor
+
+
+class _StampedPool:
+    """Caller-built pool carrying the model stamp that LLMConfig.build() sets."""
+
+    def __init__(self, *, model_name: str) -> None:
+        self._promptmoo_model_config = {"name": model_name, "api_key_name": "KEY"}
+
+
+def _opro(**overrides: Any) -> OPRO:
+    kwargs: Dict[str, Any] = dict(
+        optimizer_llm=None, tasks=TASKS, steps=1, batch_size=2,
+        loss_batch_size=2, gradient_batch_size=2, name="t", task_losses=TASK_LOSSES,
+    )
+    kwargs.update(overrides)
+    return OPRO(**kwargs)
+
+
+class TestTaskPredictorAutoSelection:
+    def test_decision_model_selects_decision_predictor(self):
+        algo = _opro(task_llm=_StampedPool(model_name="typesafe/jev-latest"))
+        assert TaskPredictor.get_subclass(algo.task_predictor["name"]) is DecisionTaskPredictor
+
+    def test_chat_model_selects_standard_predictor(self):
+        algo = _opro(task_llm=_StampedPool(model_name="openai/deepseek-v4-pro-max"))
+        assert TaskPredictor.get_subclass(algo.task_predictor["name"]) is StandardTaskPredictor
+
+    def test_explicit_standard_with_decision_model_raises(self):
+        with pytest.raises(ValueError, match="standard.*decision"):
+            _opro(task_llm=_StampedPool(model_name="typesafe/jev-latest"), task_predictor={"name": "standard"})
+
+    def test_explicit_decision_with_chat_model_raises(self):
+        with pytest.raises(ValueError, match="decision.*standard"):
+            _opro(task_llm=_StampedPool(model_name="gpt-4o-mini"), task_predictor={"name": "decision"})
+
+    def test_explicit_alias_matching_model_is_accepted(self):
+        algo = _opro(task_llm=_StampedPool(model_name="gpt-4o-mini"), task_predictor={"name": "default"})
+        assert TaskPredictor.get_subclass(algo.task_predictor["name"]) is StandardTaskPredictor
+
+    def test_unstamped_pool_honours_explicit_predictor(self):
+        algo = _opro(task_llm=_FakeLLMPool(), task_predictor={"name": "decision"})
+        assert TaskPredictor.get_subclass(algo.task_predictor["name"]) is DecisionTaskPredictor
+
+
+class TestGEPAMutatorDecisionGuard:
+    def _mutator(self, **overrides: Any):
+        from prompt_moo.algorithm.gepa import GEPAMutator
+
+        kwargs: Dict[str, Any] = dict(
+            optimizer_llm=None, tasks=TASKS, loss_computer={"name": "unused"},
+            gradient_computer={"name": "unused"}, prompt_optimizer={"name": "unused"},
+        )
+        kwargs.update(overrides)
+        return GEPAMutator(**kwargs)
+
+    def test_decision_task_model_without_loss_llm_raises(self):
+        with pytest.raises(ValueError, match="loss_llm"):
+            self._mutator(task_llm=_StampedPool(model_name="typesafe/jev-latest"))
+
+    def test_decision_task_model_with_text_loss_llm_resolves_decision(self):
+        mutator = self._mutator(task_llm=_StampedPool(model_name="typesafe/jev-latest"),
+                                loss_llm=_StampedPool(model_name="gpt-4o-mini"))
+        assert TaskPredictor.get_subclass(mutator.task_predictor["name"]) is DecisionTaskPredictor
+
+    def test_chat_task_model_resolves_standard(self):
+        mutator = self._mutator(task_llm=_StampedPool(model_name="gpt-4o-mini"))
+        assert TaskPredictor.get_subclass(mutator.task_predictor["name"]) is StandardTaskPredictor

@@ -16,9 +16,15 @@ name: opro
 infer:
   # Null inherits train.task_llm; partial mappings override individual fields.
   task_llm:
-    name: openai/openrouter/deepseek/deepseek-v4.1-flash
+    name: typesafe/jev-latest
+    api_key_name: TYPESAFE_API_KEY
+    # Use LiteLLM's native TypeSafe endpoint, not the OmniRoute gateway.
+    api_base: null
+    # Do not inherit the training model's custom token prices.
+    input_cost_per_token: 0.000000042
+    output_cost_per_token: null
   # Null uses all input rows; fractions <= 1 or integral counts > 1.
-  infer_size: 100
+  infer_size: 50
   # Deterministic row sampling.
   seed: 42
 # Train.

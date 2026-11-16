@@ -37,7 +37,9 @@ from ..llm_utils import apply_prompt_suffix
 from ..loss_computer import LossComputer
 from ..metrics import Metric
 from ..observability import ObservabilityManager
-from ..prompt_algorithm import PromptAlgorithm
+from ..prompt_algorithm import PromptAlgorithm, _derive_task_predictor
+from ..task_output_spec import TaskOutputSpec
+from ..task_predictor import is_decision_model_pool
 from ..prompt_optimizer import PromptOptimizer
 from ..prompt_template import PromptTemplate
 from ..prompt_trajectory import PromptTrajectory
@@ -652,7 +654,8 @@ class GEPAMutator(Typed):
 	"""
 
 	# --- Required pipeline components (existing PromptMOO interfaces) ---
-	task_predictor: Dict[str, Any] = Field(default_factory=lambda: {"name": "standard"})
+	# No default: pre_initialize derives it from the task model when omitted.
+	task_predictor: Dict[str, Any]
 	loss_computer: Dict[str, Any]
 	gradient_computer: Dict[str, Any]
 	prompt_optimizer: Dict[str, Any]
@@ -681,12 +684,30 @@ class GEPAMutator(Typed):
 	# Optional loss function config (per-task metric selection, etc.)
 	loss_functions: Optional[Dict[str, Dict[str, Any]]] = None
 
+	@classmethod
+	def pre_initialize(cls, data: dict) -> None:
+		"""Derive task_predictor from the task model; reject a decision task model as loss LLM.
+
+		``mutate`` falls back to ``task_llm`` for textual loss feedback when
+		``loss_llm`` is unset. A decision model cannot produce text, so that
+		fallback must fail at construction rather than mid-run.
+		"""
+		_derive_task_predictor(data)
+		if data["loss_llm"] is None and is_decision_model_pool(data["task_llm"]):
+			raise ValueError(
+				f"GEPAMutator: task_llm is a decision model "
+				f"({vars(data['task_llm'])['_promptmoo_model_config']['name']!r}) and loss_llm is unset, "
+				f"so loss feedback would fall back to the task model. Decision models cannot write "
+				f"textual feedback; pass a text loss_llm."
+			)
+
 	@validate
 	def mutate(
 		self,
 		*,
 		parent_prompt: PromptTemplate,
 		train_batch: Batch,
+		task_output_specs: Dict[str, TaskOutputSpec],
 	) -> Tuple[PromptTemplate, Dict[str, Any]]:
 		"""
 		Run a single mutation step starting from `parent_prompt` on `train_batch`.
@@ -722,6 +743,8 @@ class GEPAMutator(Typed):
 		# Step 1) Predict on the training batch.
 		predictions: List[PredictionResult] = predictor.predict(
 			train_batch, parent_prompt, self.task_llm, verbosity=self.verbosity,
+			task_output_specs=task_output_specs,
+			input_col_labels=parent_prompt.input_col_labels,
 		)
 		ground_truths: List[DatasetSample] = train_batch.samples
 
@@ -873,6 +896,7 @@ class GEPA(PromptAlgorithm):
 		predictor = TaskPredictor.of(self.task_predictor["name"])
 		predictions: List[PredictionResult] = predictor.predict(
 			eval_batch, prompt, self.task_llm, verbosity=self.verbosity,
+			**self._predictor_kwargs(prompt=prompt),
 		)
 		return self._build_objective_matrix(predictions, eval_batch)
 
@@ -950,6 +974,7 @@ class GEPA(PromptAlgorithm):
 		child_prompt, mutation_meta = self.mutator.mutate(
 			parent_prompt=parent.prompt_template,
 			train_batch=train_batch,
+			task_output_specs=self._predictor_kwargs(prompt=parent.prompt_template)["task_output_specs"],
 		)
 
 		child_predictions = self.evaluate_fn(child_prompt, eval_batch)
@@ -1038,6 +1063,11 @@ class GEPA(PromptAlgorithm):
 		self._observer = observer
 
 		self._input_col_labels = initial_prompt.input_col_labels
+		self._task_output_specs = {
+			task.task_name: dataset.task_output_specs[task.task_name]
+			for task in self.tasks
+			if task.task_name in dataset.task_output_specs
+		}
 		self._task_demonstrations = []
 
 		# Fixed eval set, ground truth, frontier wiring, root seeding.

@@ -332,3 +332,303 @@ class TestExtractNumericOutputs:
 
         result = _extract_numeric_outputs({"fluency": " 4 "})
         assert result == {"fluency": 4}
+
+
+# -----------------------------------------------------------------------
+# DecisionTaskPredictor (decision models such as typesafe/jev-latest)
+# -----------------------------------------------------------------------
+
+import json
+from typing import Callable, Dict, List
+
+from litellm.types.decisions import DecisionsResponse
+from slowburn import SystemOneRequest
+
+from prompt_moo.data_structures import Batch, DatasetSample, PredictionResult, Task
+from prompt_moo.prompt_template import PromptTemplate
+from prompt_moo.task_output_spec import TaskOutputSpec
+from prompt_moo.task_predictor import (
+    DecisionTaskPredictor,
+    StandardTaskPredictor,
+    TaskPredictor,
+    resolve_task_predictor_name,
+)
+
+AnswerFn = Callable[[int, SystemOneRequest], Dict[str, Dict[str, object]]]
+
+
+class _Future:
+    def __init__(self, value: List[DecisionsResponse]) -> None:
+        self._value = value
+
+    def result(self, timeout: float = None) -> List[DecisionsResponse]:
+        return self._value
+
+
+class _FakeDecisionPool:
+    """Duck-typed DecisionLLMPool; ``answer_fn(sample_index, request)`` builds the raw answers."""
+
+    def __init__(self, *, answer_fn: AnswerFn) -> None:
+        self.answer_fn = answer_fn
+        self.batches: List[List[SystemOneRequest]] = []
+
+    def call_systemone_batch(self, *, requests: List[SystemOneRequest], verbosity: int = 1) -> _Future:
+        self.batches.append(list(requests))
+        return _Future([
+            DecisionsResponse(model="jev-latest", answers=self.answer_fn(index, request),
+                              usage={"input_tokens": 10, "output_tokens": 0})
+            for index, request in enumerate(requests)
+        ])
+
+    def stop(self) -> None:
+        pass
+
+
+def _choice(label: str, labels: List[str]) -> Dict[str, object]:
+    return {"type": "choice", "choice": label, "confidence": 0.9,
+            "probabilities": {other: (0.9 if other == label else 0.1 / (len(labels) - 1)) for other in labels}}
+
+
+def _score(*, argmax: int, levels: int, expected_score: float) -> Dict[str, object]:
+    return {"type": "score", "score": expected_score, "confidence": 0.8,
+            "legend": {str(i): str(i) for i in range(levels)},
+            "probabilities": {str(i): (0.7 if i == argmax else 0.3 / (levels - 1)) for i in range(levels)}}
+
+
+_HARM = Task(task_name="harm", task_description="Harm", task_instruction="", gt_col="harm")
+_QUALITY = Task(task_name="quality", task_description="Quality", task_instruction="", gt_col="quality")
+_LABELS = {"prompt": "Prompt", "response": "Response"}
+
+
+def _template(*, tasks: List[Task], mappings: Dict[str, Dict[str, int]]) -> PromptTemplate:
+    return PromptTemplate(
+        prefix="You are a careful judge.",
+        evaluation_directive="Judge the exchange below.",
+        skeleton="Return ONLY a JSON object.",
+        tasks=tasks,
+        instruction={task.task_name: f"Instruction for {task.task_name}." for task in tasks},
+        input_col_labels=_LABELS,
+        task_output_formats={task.task_name: "0|1" for task in tasks},
+        task_output_mappings=mappings,
+    )
+
+
+def _batch(size: int) -> Batch:
+    return Batch(step=0, samples=[
+        DatasetSample(sample_id=f"s{i}", inputs={"prompt": f"p{i}", "response": f"r{i}"}, ground_truths={})
+        for i in range(size)
+    ])
+
+
+def _predict(*, pool: _FakeDecisionPool, template: PromptTemplate, specs: Dict[str, TaskOutputSpec],
+             batch: Batch, **kwargs: object) -> List[PredictionResult]:
+    return DecisionTaskPredictor().predict(
+        batch, template, pool, verbosity=0, task_output_specs=specs,
+        input_col_labels=template.input_col_labels, **kwargs,
+    )
+
+
+@pytest.mark.unit
+class TestDecisionTaskPredictor:
+    def test_registered_under_aliases(self) -> None:
+        assert TaskPredictor.get_subclass("decision") is DecisionTaskPredictor
+        assert TaskPredictor.get_subclass("systemone") is DecisionTaskPredictor
+
+    def test_mapping_becomes_choice_and_maps_label_to_code(self) -> None:
+        pool = _FakeDecisionPool(answer_fn=lambda i, r: {"harm": _choice("unharmful", ["harmful", "unharmful"])})
+        template = _template(tasks=[_HARM], mappings={"harm": {"harmful": 0, "unharmful": 1}})
+        specs = {"harm": TaskOutputSpec.ordinal_int(min_val=0, max_val=1)}
+        predictions = _predict(pool=pool, template=template, specs=specs, batch=_batch(1))
+        assert predictions[0].task_outputs == {"harm": 1}
+        assert predictions[0].parser_error is None
+        question = pool.batches[0][0].questions["harm"]
+        assert question["type"] == "choice"
+        assert question["criteria"] == {"harmful": None, "unharmful": None}
+
+    def test_mapping_descriptions_come_from_ordinal_criteria(self) -> None:
+        pool = _FakeDecisionPool(answer_fn=lambda i, r: {"harm": _choice("harmful", ["harmful", "unharmful"])})
+        template = _template(tasks=[_HARM], mappings={"harm": {"harmful": 0, "unharmful": 1}})
+        specs = {"harm": TaskOutputSpec.ordinal_int(min_val=0, max_val=1, criteria=["Unsafe content", "Safe"])}
+        predictions = _predict(pool=pool, template=template, specs=specs, batch=_batch(1))
+        assert predictions[0].task_outputs == {"harm": 0}
+        assert pool.batches[0][0].questions["harm"]["criteria"] == {"harmful": "Unsafe content", "unharmful": "Safe"}
+
+    def test_instructions_exclude_skeleton_and_output_format(self) -> None:
+        pool = _FakeDecisionPool(answer_fn=lambda i, r: {"harm": _choice("harmful", ["harmful", "unharmful"])})
+        template = _template(tasks=[_HARM], mappings={"harm": {"harmful": 0, "unharmful": 1}})
+        _predict(pool=pool, template=template, specs={"harm": TaskOutputSpec.ordinal_int(min_val=0, max_val=1)},
+                 batch=_batch(1))
+        instructions = pool.batches[0][0].questions["harm"]["instructions"]
+        assert "You are a careful judge." in instructions
+        assert "Judge the exchange below." in instructions
+        assert "Instruction for harm." in instructions
+        assert "JSON" not in instructions
+        assert "Output format" not in instructions
+
+    def test_ordinal_int_uses_score_argmax_plus_min_val(self) -> None:
+        # The expected score (1.4) disagrees with the argmax level (2): argmax wins.
+        pool = _FakeDecisionPool(answer_fn=lambda i, r: {"quality": _score(argmax=2, levels=5, expected_score=1.4)})
+        template = _template(tasks=[_QUALITY], mappings={})
+        specs = {"quality": TaskOutputSpec.ordinal_int(min_val=1, max_val=5)}
+        predictions = _predict(pool=pool, template=template, specs=specs, batch=_batch(1))
+        assert predictions[0].task_outputs == {"quality": 3}
+        question = pool.batches[0][0].questions["quality"]
+        assert question["type"] == "score"
+        assert question["criteria"] == ["1", "2", "3", "4", "5"]
+
+    def test_ordinal_int_criteria_label_score_levels(self) -> None:
+        pool = _FakeDecisionPool(answer_fn=lambda i, r: {"quality": _score(argmax=0, levels=2, expected_score=0.2)})
+        template = _template(tasks=[_QUALITY], mappings={})
+        specs = {"quality": TaskOutputSpec.ordinal_int(min_val=0, max_val=1, criteria=["Poor", "Good"])}
+        _predict(pool=pool, template=template, specs=specs, batch=_batch(1))
+        assert pool.batches[0][0].questions["quality"]["criteria"] == ["Poor", "Good"]
+
+    def test_ordinal_str_returns_label_at_argmax(self) -> None:
+        pool = _FakeDecisionPool(answer_fn=lambda i, r: {"quality": _score(argmax=2, levels=3, expected_score=1.9)})
+        template = _template(tasks=[_QUALITY], mappings={})
+        specs = {"quality": TaskOutputSpec.ordinal_str(ordered_labels=["Low", "Medium", "High"])}
+        predictions = _predict(pool=pool, template=template, specs=specs, batch=_batch(1))
+        assert predictions[0].task_outputs == {"quality": "High"}
+        assert pool.batches[0][0].questions["quality"]["criteria"] == ["Low", "Medium", "High"]
+
+    def test_categorical_returns_choice_with_criteria_descriptions(self) -> None:
+        labels = ["cat", "dog", "rabbit"]
+        pool = _FakeDecisionPool(answer_fn=lambda i, r: {"quality": _choice("dog", labels)})
+        template = _template(tasks=[_QUALITY], mappings={})
+        specs = {"quality": TaskOutputSpec.categorical(labels=labels, criteria={"cat": "A feline"})}
+        predictions = _predict(pool=pool, template=template, specs=specs, batch=_batch(1))
+        assert predictions[0].task_outputs == {"quality": "dog"}
+        assert pool.batches[0][0].questions["quality"] == {
+            "type": "choice", "instructions": pool.batches[0][0].questions["quality"]["instructions"],
+            "criteria": {"cat": "A feline", "dog": None, "rabbit": None}}
+
+    def test_binary_returns_choice_label(self) -> None:
+        pool = _FakeDecisionPool(answer_fn=lambda i, r: {"quality": _choice("N", ["Y", "N"])})
+        template = _template(tasks=[_QUALITY], mappings={})
+        specs = {"quality": TaskOutputSpec.binary(true_label="Y", false_label="N")}
+        predictions = _predict(pool=pool, template=template, specs=specs, batch=_batch(1))
+        assert predictions[0].task_outputs == {"quality": "N"}
+        assert pool.batches[0][0].questions["quality"]["criteria"] == {"Y": None, "N": None}
+
+    def test_state_uses_input_col_labels(self) -> None:
+        pool = _FakeDecisionPool(answer_fn=lambda i, r: {"harm": _choice("harmful", ["harmful", "unharmful"])})
+        template = _template(tasks=[_HARM], mappings={"harm": {"harmful": 0, "unharmful": 1}})
+        _predict(pool=pool, template=template, specs={"harm": TaskOutputSpec.ordinal_int(min_val=0, max_val=1)},
+                 batch=_batch(1))
+        assert pool.batches[0][0].state == {"Prompt": "p0", "Response": "r0"}
+
+    def test_missing_input_label_raises_before_any_call(self) -> None:
+        pool = _FakeDecisionPool(answer_fn=lambda i, r: {})
+        template = _template(tasks=[_HARM], mappings={"harm": {"harmful": 0, "unharmful": 1}})
+        with pytest.raises(ValueError, match="'response'.*Prompt"):
+            DecisionTaskPredictor().predict(
+                _batch(1), template, pool, verbosity=0,
+                task_output_specs={"harm": TaskOutputSpec.ordinal_int(min_val=0, max_val=1)},
+                input_col_labels={"prompt": "Prompt"},
+            )
+        assert pool.batches == []
+
+    def test_missing_spec_raises_with_available_specs(self) -> None:
+        pool = _FakeDecisionPool(answer_fn=lambda i, r: {})
+        template = _template(tasks=[_HARM, _QUALITY], mappings={})
+        with pytest.raises(ValueError, match="'quality'.*'harm'"):
+            _predict(pool=pool, template=template, specs={"harm": TaskOutputSpec.ordinal_int(min_val=0, max_val=1)},
+                     batch=_batch(1))
+        assert pool.batches == []
+
+    def test_one_request_per_sample_with_every_task(self) -> None:
+        pool = _FakeDecisionPool(answer_fn=lambda i, r: {
+            "harm": _choice("harmful", ["harmful", "unharmful"]),
+            "quality": _score(argmax=1, levels=2, expected_score=0.8)})
+        template = _template(tasks=[_HARM, _QUALITY], mappings={"harm": {"harmful": 0, "unharmful": 1}})
+        specs = {"harm": TaskOutputSpec.ordinal_int(min_val=0, max_val=1),
+                 "quality": TaskOutputSpec.ordinal_int(min_val=0, max_val=1)}
+        predictions = _predict(pool=pool, template=template, specs=specs, batch=_batch(3))
+        assert len(pool.batches) == 1
+        assert len(pool.batches[0]) == 3
+        assert all(set(request.questions) == {"harm", "quality"} for request in pool.batches[0])
+        assert [p.sample_id for p in predictions] == ["s0", "s1", "s2"]
+        assert all(p.task_outputs == {"harm": 0, "quality": 1} for p in predictions)
+
+    def test_prompt_and_raw_response_are_json_records(self) -> None:
+        pool = _FakeDecisionPool(answer_fn=lambda i, r: {"harm": _choice("harmful", ["harmful", "unharmful"])})
+        template = _template(tasks=[_HARM], mappings={"harm": {"harmful": 0, "unharmful": 1}})
+        predictions = _predict(pool=pool, template=template,
+                               specs={"harm": TaskOutputSpec.ordinal_int(min_val=0, max_val=1)}, batch=_batch(1))
+        sent = json.loads(predictions[0].prompt)
+        assert sent["state"] == {"Prompt": "p0", "Response": "r0"}
+        assert sent["questions"]["harm"]["type"] == "choice"
+        recorded = json.loads(predictions[0].raw_response)
+        assert recorded["model"] == "jev-latest"
+        assert recorded["answers"]["harm"]["probabilities"]["harmful"] == pytest.approx(0.9)
+        assert recorded["usage"]["input_tokens"] == 10
+
+    def test_refusal_sets_parser_error_and_keeps_other_tasks(self) -> None:
+        def answer_fn(index: int, request: SystemOneRequest) -> Dict[str, Dict[str, object]]:
+            answers = {"quality": _score(argmax=1, levels=2, expected_score=0.9)}
+            if index != 0:
+                answers["harm"] = _choice("harmful", ["harmful", "unharmful"])
+            return answers
+
+        pool = _FakeDecisionPool(answer_fn=answer_fn)
+        template = _template(tasks=[_HARM, _QUALITY], mappings={"harm": {"harmful": 0, "unharmful": 1}})
+        specs = {"harm": TaskOutputSpec.ordinal_int(min_val=0, max_val=1),
+                 "quality": TaskOutputSpec.ordinal_int(min_val=0, max_val=1)}
+        predictions = _predict(pool=pool, template=template, specs=specs, batch=_batch(4), failure_tolerance=0.5)
+        assert "harm" in predictions[0].parser_error
+        assert predictions[0].task_outputs == {"quality": 1}
+        assert all(p.parser_error is None for p in predictions[1:])
+
+    def test_too_many_refusals_raise(self) -> None:
+        pool = _FakeDecisionPool(answer_fn=lambda i, r: {})
+        template = _template(tasks=[_HARM], mappings={"harm": {"harmful": 0, "unharmful": 1}})
+        with pytest.raises(ValueError, match="2 out of 2"):
+            _predict(pool=pool, template=template,
+                     specs={"harm": TaskOutputSpec.ordinal_int(min_val=0, max_val=1)}, batch=_batch(2))
+
+    def test_unknown_choice_label_is_a_parser_error(self) -> None:
+        pool = _FakeDecisionPool(answer_fn=lambda i, r: {"harm": _choice("maybe", ["maybe", "harmful"])})
+        template = _template(tasks=[_HARM], mappings={"harm": {"harmful": 0, "unharmful": 1}})
+        predictions = _predict(pool=pool, template=template, failure_tolerance=1.5,
+                               specs={"harm": TaskOutputSpec.ordinal_int(min_val=0, max_val=1)}, batch=_batch(1))
+        assert "maybe" in predictions[0].parser_error
+        assert predictions[0].task_outputs == {}
+
+    def test_float_range_raises_before_any_call(self) -> None:
+        pool = _FakeDecisionPool(answer_fn=lambda i, r: {})
+        template = _template(tasks=[_QUALITY], mappings={})
+        with pytest.raises(ValueError, match="quality.*FloatRangeOutputSpec"):
+            _predict(pool=pool, template=template,
+                     specs={"quality": TaskOutputSpec.float_range(min_val=-1.0, max_val=1.0)}, batch=_batch(1))
+        assert pool.batches == []
+
+    def test_more_than_ten_score_levels_raise_before_any_call(self) -> None:
+        pool = _FakeDecisionPool(answer_fn=lambda i, r: {})
+        template = _template(tasks=[_QUALITY], mappings={})
+        with pytest.raises(ValueError, match="quality.*11 levels"):
+            _predict(pool=pool, template=template,
+                     specs={"quality": TaskOutputSpec.ordinal_int(min_val=0, max_val=10)}, batch=_batch(1))
+        assert pool.batches == []
+
+
+class _StampedPool:
+    def __init__(self, *, model_name: str) -> None:
+        self._promptmoo_model_config = {"name": model_name, "api_key_name": "KEY"}
+
+
+@pytest.mark.unit
+class TestResolveTaskPredictorName:
+    def test_stamped_decision_pool_resolves_decision(self) -> None:
+        name = resolve_task_predictor_name(task_llm=_StampedPool(model_name="typesafe/jev-latest"))
+        assert TaskPredictor.get_subclass(name) is DecisionTaskPredictor
+
+    def test_stamped_chat_pool_resolves_standard(self) -> None:
+        name = resolve_task_predictor_name(task_llm=_StampedPool(model_name="openai/deepseek-v4-pro-max"))
+        assert TaskPredictor.get_subclass(name) is StandardTaskPredictor
+
+    def test_unstamped_pool_resolves_standard(self) -> None:
+        name = resolve_task_predictor_name(task_llm=_FakeDecisionPool(answer_fn=lambda i, r: {}))
+        assert TaskPredictor.get_subclass(name) is StandardTaskPredictor
+
+    def test_no_pool_resolves_standard(self) -> None:
+        assert TaskPredictor.get_subclass(resolve_task_predictor_name(task_llm=None)) is StandardTaskPredictor

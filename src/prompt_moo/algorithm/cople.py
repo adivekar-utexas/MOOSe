@@ -1864,6 +1864,7 @@ class COPLE(PromptAlgorithm):
             prompt,
             self.task_llm,
             verbosity=0,
+            **self._predictor_kwargs(prompt=prompt),
             **numeric_context,
         )
         feedbacks = loss_comp.compute(

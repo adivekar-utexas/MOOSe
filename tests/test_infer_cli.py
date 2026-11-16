@@ -160,3 +160,20 @@ def test_rejects_credential_url_before_model_creation(inference_run):
               "--infer.task-llm.api-base", "https://user:secret@example.com"])
     assert len(pools) == 0
     assert not (run / "infer").exists()
+
+
+def test_decision_model_inference_uses_decision_predictor(inference_run, monkeypatch):
+    from tests.test_saved_prompt_evaluation import DecisionPool
+    config, run, ident, _, _, _ = inference_run
+    pools = []
+    def build(self):
+        pool = DecisionPool(choice="no")
+        pools.append(pool)
+        return pool
+    monkeypatch.setattr(LLMConfig, "build", build)
+    assert main(["infer", "--path", str(config), "--id", ident]) == 0
+    output = pd.read_parquet(next((run / "infer").glob("*.parquet")))
+    assert output.pred_rating.tolist() == [0, 0, 0]
+    assert len(pools[0].requests) == 3
+    assert json.loads(output["llm prompt"].iloc[0])["state"] == {"Text": "first"}
+    assert pools[0].stopped

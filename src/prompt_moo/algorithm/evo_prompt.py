@@ -1067,6 +1067,7 @@ class EvoPrompt(PromptAlgorithm):
                     new_prompt,
                     self.task_llm,
                     verbosity=self.verbosity,
+                    **self._predictor_kwargs(prompt=new_prompt),
                     **algo_ctx,
                 )
                 self._record_predictions(
@@ -1416,6 +1417,7 @@ class EvoPrompt(PromptAlgorithm):
                     seed_prompt,
                     self.task_llm,
                     verbosity=self.verbosity,
+                    **self._predictor_kwargs(prompt=seed_prompt),
                     **seed_context,
                 )
 

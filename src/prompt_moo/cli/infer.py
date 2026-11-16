@@ -15,8 +15,9 @@ from prompt_moo.context_manager import SingleRunContext
 from prompt_moo.data_structures import Batch, DatasetSample, PredictionResult
 from prompt_moo.prompt_artifacts import prompt_artifact_path, validate_prompt_id
 from prompt_moo.prompt_template import PromptTemplate
-from prompt_moo.runtime_config import DatasetConfig, InferenceArgs, LLMConfig
-from prompt_moo.task_predictor import TaskPredictor
+from prompt_moo.runtime_config import DatasetConfig, InferenceArgs, LLMConfig, output_spec_from_config
+from prompt_moo.task_output_spec import TaskOutputSpec
+from prompt_moo.task_predictor import TaskPredictor, resolve_task_predictor_name
 
 from .common import CommandArgs, RunArgs, cli_aliases, run_command, yaml_schema
 
@@ -141,11 +142,15 @@ def infer(args: InferCommandArgs, overrides: Optional[List[str]] = None) -> str:
     samples: List[DatasetSample] = [DatasetSample(
         sample_id=str(index), inputs={column: row[column] for column in dataset.input_cols}, ground_truths={}
     ) for index, row in data.iterrows()]
+    task_output_specs: Dict[str, TaskOutputSpec] = {
+        entry["task_name"]: output_spec_from_config(entry["output_spec"]) for entry in dataset.task_entries()
+    }
     pool: SlowBurnLLM = settings.task_llm.build()
     try:
-        predictions: List[PredictionResult] = TaskPredictor.of("standard").predict(
+        predictions: List[PredictionResult] = TaskPredictor.of(resolve_task_predictor_name(task_llm=pool)).predict(
             batch=Batch(step=0, samples=samples), prompt_template=prompt,
             llm_pool=pool, verbosity=config.run.verbosity,
+            task_output_specs=task_output_specs, input_col_labels=prompt.input_col_labels,
         )
     finally:
         pool.stop()

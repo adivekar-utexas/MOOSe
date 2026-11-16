@@ -392,6 +392,7 @@ class TextGrad(PromptAlgorithm):
             prompt,
             self.task_llm,
             verbosity=0,
+            **self._predictor_kwargs(prompt=prompt),
             **context_kwargs,
         )
 

@@ -395,3 +395,69 @@ class TestImmutability:
         spec = TaskOutputSpec.binary(true_label="Y", false_label="N")
         with pytest.raises(Exception):
             spec.true_label = "Yes"
+
+
+# ---------------------------------------------------------------------------
+# Rubric criteria (decision-model score / choice descriptions)
+# ---------------------------------------------------------------------------
+class TestCriteria:
+    """``criteria`` describes each level/label for decision models (JEV)."""
+
+    def test_ordinal_int_defaults_to_none(self) -> None:
+        assert TaskOutputSpec.ordinal_int(min_val=0, max_val=3).criteria is None
+
+    def test_ordinal_int_accepts_one_description_per_level(self) -> None:
+        spec = TaskOutputSpec.ordinal_int(min_val=1, max_val=3, criteria=["bad", "ok", "good"])
+        assert spec.criteria == ["bad", "ok", "good"]
+
+    def test_ordinal_int_length_mismatch_reports_expected_and_received(self) -> None:
+        with pytest.raises(ValueError, match="expected 4.*received 2"):
+            TaskOutputSpec.ordinal_int(min_val=0, max_val=3, criteria=["a", "b"])
+
+    def test_ordinal_str_length_mismatch_raises(self) -> None:
+        with pytest.raises(ValueError, match="expected 3.*received 1"):
+            TaskOutputSpec.ordinal_str(ordered_labels=["Low", "Medium", "High"], criteria=["only one"])
+
+    def test_ordinal_str_accepts_matching_length(self) -> None:
+        spec = TaskOutputSpec.ordinal_str(ordered_labels=["Low", "High"], criteria=["weak", "strong"])
+        assert spec.criteria == ["weak", "strong"]
+
+    def test_categorical_accepts_subset_of_labels(self) -> None:
+        spec = TaskOutputSpec.categorical(labels=["cat", "dog", "rabbit"], criteria={"cat": "feline"})
+        assert spec.criteria == {"cat": "feline"}
+
+    def test_categorical_unknown_key_reports_available_labels(self) -> None:
+        with pytest.raises(ValueError, match="horse.*cat"):
+            TaskOutputSpec.categorical(labels=["cat", "dog"], criteria={"horse": "equine"})
+
+    def test_round_trip_through_config_and_reconstruction(self) -> None:
+        from prompt_moo.context_manager import SingleRunContext
+        from prompt_moo.data_structures import Task
+        from prompt_moo.runtime_config import output_spec_from_config
+
+        spec = output_spec_from_config(
+            {"type": "ordinal_int", "min_val": 0, "max_val": 1, "criteria": ["absent", "present"]}
+        )
+        assert spec.criteria == ["absent", "present"]
+
+        class _Dataset:
+            dataset_name = "criteria"
+            data_dir = "."
+            input_cols = ["text"]
+            task_output_specs = {"rating": spec}
+            task_output_mappings = {}
+            train_size = None
+            test_size = None
+            seed = 0
+
+            def train_path(self) -> str:
+                return "train.csv"
+
+            def test_path(self) -> str:
+                return "test.csv"
+
+        task = Task(task_name="rating", task_description="Rate", task_instruction="", gt_col="label")
+        settings = SingleRunContext.reconstruction_settings(_Dataset(), [task], None, {"name": "standard"})
+        saved = settings["dataset"]["tasks"]["rating"]["output_spec"]
+        assert saved["criteria"] == ["absent", "present"]
+        assert output_spec_from_config(saved).criteria == ["absent", "present"]

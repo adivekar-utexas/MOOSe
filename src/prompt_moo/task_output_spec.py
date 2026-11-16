@@ -29,6 +29,7 @@ from abc import ABC
 from typing import Callable, ClassVar, Dict, List, Optional
 
 from morphic import Registry, Typed
+from pydantic import model_validator
 
 
 class TaskOutputSpec(Typed, Registry, ABC):
@@ -111,6 +112,7 @@ class TaskOutputSpec(Typed, Registry, ABC):
         max_val: int,
         format_fn: Optional[Callable] = None,
         output_noun: Optional[str] = None,
+        criteria: Optional[List[str]] = None,
     ) -> "OrdinalIntOutputSpec":
         """Ordinal integer scale (e.g. 1-5 rating).
 
@@ -119,12 +121,15 @@ class TaskOutputSpec(Typed, Registry, ABC):
             max_val: Maximum valid integer (inclusive).
             format_fn: Optional ``(spec) -> str`` to override description_str.
             output_noun: Optional override for output_noun (default: "score").
+            criteria: Optional description per level, lowest first
+                (length must equal ``max_val - min_val + 1``).
         """
         return OrdinalIntOutputSpec(
             min_val=min_val,
             max_val=max_val,
             format_fn=format_fn,
             output_noun_override=output_noun,
+            criteria=criteria,
         )
 
     @classmethod
@@ -134,6 +139,7 @@ class TaskOutputSpec(Typed, Registry, ABC):
         ordered_labels: List[str],
         format_fn: Optional[Callable] = None,
         output_noun: Optional[str] = None,
+        criteria: Optional[List[str]] = None,
     ) -> "OrdinalStrOutputSpec":
         """Ordinal string scale (e.g. "Low", "Medium", "High").
 
@@ -141,11 +147,13 @@ class TaskOutputSpec(Typed, Registry, ABC):
             ordered_labels: Labels in ascending order.
             format_fn: Optional ``(spec) -> str`` to override description_str.
             output_noun: Optional override for output_noun (default: "rating").
+            criteria: Optional description per label, in ``ordered_labels`` order.
         """
         return OrdinalStrOutputSpec(
             ordered_labels=ordered_labels,
             format_fn=format_fn,
             output_noun_override=output_noun,
+            criteria=criteria,
         )
 
     @classmethod
@@ -155,6 +163,7 @@ class TaskOutputSpec(Typed, Registry, ABC):
         labels: List[str],
         format_fn: Optional[Callable] = None,
         output_noun: Optional[str] = None,
+        criteria: Optional[Dict[str, str]] = None,
     ) -> "CategoricalOutputSpec":
         """Unordered categorical labels (e.g. "Cat", "Dog", "Rabbit").
 
@@ -162,11 +171,13 @@ class TaskOutputSpec(Typed, Registry, ABC):
             labels: Valid label strings (order in list = order in prompt).
             format_fn: Optional ``(spec) -> str`` to override description_str.
             output_noun: Optional override for output_noun (default: "label").
+            criteria: Optional ``{label: description}`` for some or all labels.
         """
         return CategoricalOutputSpec(
             labels=labels,
             format_fn=format_fn,
             output_noun_override=output_noun,
+            criteria=criteria,
         )
 
     @classmethod
@@ -223,13 +234,33 @@ class TaskOutputSpec(Typed, Registry, ABC):
 # ---------------------------------------------------------------------------
 
 
+def _check_level_criteria(*, criteria: Optional[List[str]], num_levels: int, spec_name: str) -> None:
+    """Raise when per-level rubric descriptions do not cover every level exactly once."""
+    if criteria is not None and len(criteria) != num_levels:
+        raise ValueError(
+            f"{spec_name}.criteria must have one description per level: "
+            f"expected {num_levels}, received {len(criteria)} ({criteria!r})."
+        )
+
+
 class OrdinalIntOutputSpec(TaskOutputSpec):
-    """Ordinal integer scale: 1, 2, 3, 4, 5."""
+    """Ordinal integer scale: 1, 2, 3, 4, 5.
+
+    ``criteria`` optionally describes each level, lowest first. Decision
+    models (e.g. JEV) use them as score-level rubrics; when absent, levels
+    are labelled by their value.
+    """
 
     aliases: ClassVar[List[str]] = ["ordinal_int", "ordinal-int", "int"]
 
     min_val: int
     max_val: int
+    criteria: Optional[List[str]] = None
+
+    @model_validator(mode="after")
+    def check_criteria(self) -> "OrdinalIntOutputSpec":
+        _check_level_criteria(criteria=self.criteria, num_levels=self.num_classes, spec_name=type(self).__name__)
+        return self
 
     @property
     def format_str(self) -> str:
@@ -247,11 +278,20 @@ class OrdinalIntOutputSpec(TaskOutputSpec):
 
 
 class OrdinalStrOutputSpec(TaskOutputSpec):
-    """Ordinal string scale: "Low", "Medium", "High"."""
+    """Ordinal string scale: "Low", "Medium", "High".
+
+    ``criteria`` optionally describes each label, in ``ordered_labels`` order.
+    """
 
     aliases: ClassVar[List[str]] = ["ordinal_str", "ordinal-str"]
 
     ordered_labels: List[str]
+    criteria: Optional[List[str]] = None
+
+    @model_validator(mode="after")
+    def check_criteria(self) -> "OrdinalStrOutputSpec":
+        _check_level_criteria(criteria=self.criteria, num_levels=self.num_classes, spec_name=type(self).__name__)
+        return self
 
     @property
     def format_str(self) -> str:
@@ -272,11 +312,26 @@ class OrdinalStrOutputSpec(TaskOutputSpec):
 
 
 class CategoricalOutputSpec(TaskOutputSpec):
-    """Unordered categorical labels: "Cat", "Dog", "Rabbit"."""
+    """Unordered categorical labels: "Cat", "Dog", "Rabbit".
+
+    ``criteria`` optionally describes some or all labels (keys must be labels).
+    """
 
     aliases: ClassVar[List[str]] = ["categorical", "multiclass"]
 
     labels: List[str]
+    criteria: Optional[Dict[str, str]] = None
+
+    @model_validator(mode="after")
+    def check_criteria(self) -> "CategoricalOutputSpec":
+        if self.criteria is not None:
+            unknown: List[str] = [key for key in self.criteria if key not in self.labels]
+            if len(unknown) > 0:
+                raise ValueError(
+                    f"{type(self).__name__}.criteria keys must be labels; unknown keys {unknown}. "
+                    f"Available labels: {self.labels}."
+                )
+        return self
 
     @property
     def format_str(self) -> str:

@@ -1736,7 +1736,8 @@ class EmoPrompt(PromptAlgorithm):
         """
         context: Dict[str, Any] = self._get_algorithm_context(0)
         predictions: List[PredictionResult] = predictor.predict(
-            batch, prompt, self.task_llm, verbosity=verbosity, **context,
+            batch, prompt, self.task_llm, verbosity=verbosity,
+            **self._predictor_kwargs(prompt=prompt), **context,
         )
         feedbacks = loss_comp.compute(
             predictions=predictions,
@@ -2354,6 +2355,7 @@ class EmoPrompt(PromptAlgorithm):
                 member.prompt_template,
                 self.task_llm,
                 verbosity=self.verbosity,
+                **self._predictor_kwargs(prompt=member.prompt_template, dataset=dataset),
                 **context_kwargs,
             )
             for member in front
