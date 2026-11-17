@@ -3,7 +3,7 @@ import hashlib
 import json
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional, Set
+from typing import Dict, List, Optional, Set, Union
 
 import pandas as pd
 from morphic import Typed, validate
@@ -163,7 +163,17 @@ def infer(args: InferCommandArgs, overrides: Optional[List[str]] = None) -> str:
         if prediction.parser_error is not None or len(missing_tasks) > 0:
             raise ValueError(f"Invalid prediction for sample {sample.sample_id}: {prediction.parser_error}; missing tasks {sorted(missing_tasks)}")
     for task in prompt.tasks:
-        data[f"pred_{task.task_name}"] = [by_id[sample.sample_id].task_outputs[task.task_name] for sample in samples]
+        values: List[Union[int, str]] = [by_id[sample.sample_id].task_outputs[task.task_name] for sample in samples]
+        mapping: Optional[Dict[str, int]] = prompt.task_output_mappings.get(task.task_name)
+        if mapping is not None and len(mapping) > 0:
+            labels_by_code: Dict[int, str] = {code: label for label, code in mapping.items()}
+            if len(labels_by_code) != len(mapping):
+                raise ValueError(f"Cannot export labels for task {task.task_name!r}: mapping codes must be unique; received {mapping}")
+            unknown = set(values) - set(labels_by_code)
+            if len(unknown) > 0:
+                raise ValueError(f"Cannot export labels for task {task.task_name!r}: predictions {unknown} are not in mapping {mapping}")
+            values = [labels_by_code[value] for value in values]
+        data[f"pred_{task.task_name}"] = values
     data["llm prompt"] = [by_id[sample.sample_id].prompt for sample in samples]
     stamp: str = datetime.now().strftime("%Y%m%d%H%M%S")
     destination: Path = Path(config.run.output_dir) / "infer" / f"infer-{args.id}__{stamp}.parquet"

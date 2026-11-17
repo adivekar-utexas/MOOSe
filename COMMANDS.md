@@ -484,7 +484,10 @@ Oversized counts, empty inputs, null/missing inputs, invalid responses, and
 output-column collisions fail loudly. Fractional counts round down with a
 minimum of one row. Outputs preserve every original column and add
 `pred_<task_name>` and `llm prompt` (the complete rendered per-row LLM prompt,
-including model suffixes). No metrics are produced and `eval` is unchanged.
+including model suffixes). Predictions with saved label-to-code mappings are
+exported as the original string labels, not internal numeric codes; unmapped
+predictions retain their native values. Mapping codes must be unique for label
+export. No metrics are produced and `eval` is unchanged.
 
 Files are written to
 `<run.output_dir>\infer\infer-<prompt_id>__<YYYYMMDDHHMMSS>.parquet`.

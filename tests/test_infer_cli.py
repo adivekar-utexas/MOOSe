@@ -54,7 +54,7 @@ def test_infer_no_ground_truth_preserves_schema_and_overrides(inference_run):
     original = pd.read_csv(source)
     pd.testing.assert_frame_equal(output[original.columns], original)
     assert list(output.columns) == ["text", "extra", "pred_rating", "llm prompt"]
-    assert output.pred_rating.tolist() == [1, 1, 1]
+    assert output.pred_rating.tolist() == ["yes", "yes", "yes"]
     assert all(text in rendered for text, rendered in zip(output.text, output["llm prompt"]))
     assert all(rendered.endswith("SUFFIX") for rendered in output["llm prompt"])
     assert models[0].name == "other"
@@ -67,6 +67,17 @@ def test_infer_no_ground_truth_preserves_schema_and_overrides(inference_run):
     assert len(metadata["input_sha256"]) == 64
     assert metadata["task_llm"]["name"] == "other"
     assert not (run / "evals").exists()
+
+
+def test_infer_without_label_mapping_keeps_numeric_predictions(inference_run):
+    config, run, ident, _, _, _ = inference_run
+    artifact = next((run / "prompts").glob(f"prompt_*_id_{ident}.json"))
+    saved = json.loads(artifact.read_text())
+    saved["task_output_mappings"] = {}
+    artifact.write_text(json.dumps(saved), encoding="utf-8")
+    assert main(["infer", "--path", str(config), "--id", ident]) == 0
+    output = pd.read_parquet(next((run / "infer").glob("*.parquet")))
+    assert output.pred_rating.tolist() == [1, 1, 1]
 
 
 def test_file_precedence(inference_run, tmp_path):
@@ -173,7 +184,7 @@ def test_decision_model_inference_uses_decision_predictor(inference_run, monkeyp
     monkeypatch.setattr(LLMConfig, "build", build)
     assert main(["infer", "--path", str(config), "--id", ident]) == 0
     output = pd.read_parquet(next((run / "infer").glob("*.parquet")))
-    assert output.pred_rating.tolist() == [0, 0, 0]
+    assert output.pred_rating.tolist() == ["no", "no", "no"]
     assert len(pools[0].states) == 3
     assert json.loads(output["llm prompt"].iloc[0])["state"] == {"Text": "first"}
     assert pools[0].stopped
