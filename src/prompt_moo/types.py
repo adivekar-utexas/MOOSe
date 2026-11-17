@@ -2,12 +2,11 @@
 
 import json
 import re
-from typing import Any, List, Optional, Protocol, runtime_checkable
+from typing import Any, Dict, List, Optional, Protocol, Union, runtime_checkable
 
 from concurry import BaseFuture
 from morphic import AutoEnum, validate
 from morphic.typed import format_exception_msg
-from slowburn import SystemOneRequest
 
 from prompt_moo.exceptions import PromptParsingError
 
@@ -128,11 +127,12 @@ class DecisionLLMPool(Protocol):
 
     def call_systemone_batch(
         self,
+        states: List[Union[str, Dict[str, Any], List[Any]]],
         *,
-        requests: List[SystemOneRequest],
+        questions: Dict[str, Dict[str, Any]],
         verbosity: int = 1,
     ) -> BaseFuture:
-        """Submit one System One request per item; the future resolves to ``List[DecisionsResponse]``."""
+        """Ask the shared ``questions`` of each state; the future resolves to ``List[DecisionsResponse]``."""
         ...
 
     def stop(self) -> None:

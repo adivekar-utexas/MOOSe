@@ -174,6 +174,6 @@ def test_decision_model_inference_uses_decision_predictor(inference_run, monkeyp
     assert main(["infer", "--path", str(config), "--id", ident]) == 0
     output = pd.read_parquet(next((run / "infer").glob("*.parquet")))
     assert output.pred_rating.tolist() == [0, 0, 0]
-    assert len(pools[0].requests) == 3
+    assert len(pools[0].states) == 3
     assert json.loads(output["llm prompt"].iloc[0])["state"] == {"Text": "first"}
     assert pools[0].stopped

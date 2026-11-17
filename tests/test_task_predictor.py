@@ -339,10 +339,9 @@ class TestExtractNumericOutputs:
 # -----------------------------------------------------------------------
 
 import json
-from typing import Callable, Dict, List
+from typing import Any, Callable, Dict, List, NamedTuple
 
 from litellm.types.decisions import DecisionsResponse
-from slowburn import SystemOneRequest
 
 from prompt_moo.data_structures import Batch, DatasetSample, PredictionResult, Task
 from prompt_moo.prompt_template import PromptTemplate
@@ -354,7 +353,7 @@ from prompt_moo.task_predictor import (
     resolve_task_predictor_name,
 )
 
-AnswerFn = Callable[[int, SystemOneRequest], Dict[str, Dict[str, object]]]
+AnswerFn = Callable[[int, Dict[str, object]], Dict[str, Dict[str, object]]]
 
 
 class _Future:
@@ -365,19 +364,25 @@ class _Future:
         return self._value
 
 
+class _SentBatch(NamedTuple):
+    states: List[Dict[str, object]]
+    questions: Dict[str, Dict[str, Any]]
+
+
 class _FakeDecisionPool:
-    """Duck-typed DecisionLLMPool; ``answer_fn(sample_index, request)`` builds the raw answers."""
+    """Duck-typed DecisionLLMPool; ``answer_fn(sample_index, state)`` builds the raw answers."""
 
     def __init__(self, *, answer_fn: AnswerFn) -> None:
         self.answer_fn = answer_fn
-        self.batches: List[List[SystemOneRequest]] = []
+        self.batches: List[_SentBatch] = []
 
-    def call_systemone_batch(self, *, requests: List[SystemOneRequest], verbosity: int = 1) -> _Future:
-        self.batches.append(list(requests))
+    def call_systemone_batch(self, states: List[Dict[str, object]], *, questions: Dict[str, Dict[str, Any]],
+                             verbosity: int = 1) -> _Future:
+        self.batches.append(_SentBatch(states=list(states), questions=questions))
         return _Future([
-            DecisionsResponse(model="jev-latest", answers=self.answer_fn(index, request),
+            DecisionsResponse(model="jev-latest", answers=self.answer_fn(index, state),
                               usage={"input_tokens": 10, "output_tokens": 0})
-            for index, request in enumerate(requests)
+            for index, state in enumerate(states)
         ])
 
     def stop(self) -> None:
@@ -441,7 +446,7 @@ class TestDecisionTaskPredictor:
         predictions = _predict(pool=pool, template=template, specs=specs, batch=_batch(1))
         assert predictions[0].task_outputs == {"harm": 1}
         assert predictions[0].parser_error is None
-        question = pool.batches[0][0].questions["harm"]
+        question = pool.batches[0].questions["harm"]
         assert question["type"] == "choice"
         assert question["criteria"] == {"harmful": None, "unharmful": None}
 
@@ -451,14 +456,14 @@ class TestDecisionTaskPredictor:
         specs = {"harm": TaskOutputSpec.ordinal_int(min_val=0, max_val=1, criteria=["Unsafe content", "Safe"])}
         predictions = _predict(pool=pool, template=template, specs=specs, batch=_batch(1))
         assert predictions[0].task_outputs == {"harm": 0}
-        assert pool.batches[0][0].questions["harm"]["criteria"] == {"harmful": "Unsafe content", "unharmful": "Safe"}
+        assert pool.batches[0].questions["harm"]["criteria"] == {"harmful": "Unsafe content", "unharmful": "Safe"}
 
     def test_instructions_exclude_skeleton_and_output_format(self) -> None:
         pool = _FakeDecisionPool(answer_fn=lambda i, r: {"harm": _choice("harmful", ["harmful", "unharmful"])})
         template = _template(tasks=[_HARM], mappings={"harm": {"harmful": 0, "unharmful": 1}})
         _predict(pool=pool, template=template, specs={"harm": TaskOutputSpec.ordinal_int(min_val=0, max_val=1)},
                  batch=_batch(1))
-        instructions = pool.batches[0][0].questions["harm"]["instructions"]
+        instructions = pool.batches[0].questions["harm"]["instructions"]
         assert "You are a careful judge." in instructions
         assert "Judge the exchange below." in instructions
         assert "Instruction for harm." in instructions
@@ -472,7 +477,7 @@ class TestDecisionTaskPredictor:
         specs = {"quality": TaskOutputSpec.ordinal_int(min_val=1, max_val=5)}
         predictions = _predict(pool=pool, template=template, specs=specs, batch=_batch(1))
         assert predictions[0].task_outputs == {"quality": 3}
-        question = pool.batches[0][0].questions["quality"]
+        question = pool.batches[0].questions["quality"]
         assert question["type"] == "score"
         assert question["criteria"] == ["1", "2", "3", "4", "5"]
 
@@ -481,7 +486,7 @@ class TestDecisionTaskPredictor:
         template = _template(tasks=[_QUALITY], mappings={})
         specs = {"quality": TaskOutputSpec.ordinal_int(min_val=0, max_val=1, criteria=["Poor", "Good"])}
         _predict(pool=pool, template=template, specs=specs, batch=_batch(1))
-        assert pool.batches[0][0].questions["quality"]["criteria"] == ["Poor", "Good"]
+        assert pool.batches[0].questions["quality"]["criteria"] == ["Poor", "Good"]
 
     def test_ordinal_str_returns_label_at_argmax(self) -> None:
         pool = _FakeDecisionPool(answer_fn=lambda i, r: {"quality": _score(argmax=2, levels=3, expected_score=1.9)})
@@ -489,7 +494,7 @@ class TestDecisionTaskPredictor:
         specs = {"quality": TaskOutputSpec.ordinal_str(ordered_labels=["Low", "Medium", "High"])}
         predictions = _predict(pool=pool, template=template, specs=specs, batch=_batch(1))
         assert predictions[0].task_outputs == {"quality": "High"}
-        assert pool.batches[0][0].questions["quality"]["criteria"] == ["Low", "Medium", "High"]
+        assert pool.batches[0].questions["quality"]["criteria"] == ["Low", "Medium", "High"]
 
     def test_categorical_returns_choice_with_criteria_descriptions(self) -> None:
         labels = ["cat", "dog", "rabbit"]
@@ -498,8 +503,8 @@ class TestDecisionTaskPredictor:
         specs = {"quality": TaskOutputSpec.categorical(labels=labels, criteria={"cat": "A feline"})}
         predictions = _predict(pool=pool, template=template, specs=specs, batch=_batch(1))
         assert predictions[0].task_outputs == {"quality": "dog"}
-        assert pool.batches[0][0].questions["quality"] == {
-            "type": "choice", "instructions": pool.batches[0][0].questions["quality"]["instructions"],
+        assert pool.batches[0].questions["quality"] == {
+            "type": "choice", "instructions": pool.batches[0].questions["quality"]["instructions"],
             "criteria": {"cat": "A feline", "dog": None, "rabbit": None}}
 
     def test_binary_returns_choice_label(self) -> None:
@@ -508,14 +513,14 @@ class TestDecisionTaskPredictor:
         specs = {"quality": TaskOutputSpec.binary(true_label="Y", false_label="N")}
         predictions = _predict(pool=pool, template=template, specs=specs, batch=_batch(1))
         assert predictions[0].task_outputs == {"quality": "N"}
-        assert pool.batches[0][0].questions["quality"]["criteria"] == {"Y": None, "N": None}
+        assert pool.batches[0].questions["quality"]["criteria"] == {"Y": None, "N": None}
 
     def test_state_uses_input_col_labels(self) -> None:
         pool = _FakeDecisionPool(answer_fn=lambda i, r: {"harm": _choice("harmful", ["harmful", "unharmful"])})
         template = _template(tasks=[_HARM], mappings={"harm": {"harmful": 0, "unharmful": 1}})
         _predict(pool=pool, template=template, specs={"harm": TaskOutputSpec.ordinal_int(min_val=0, max_val=1)},
                  batch=_batch(1))
-        assert pool.batches[0][0].state == {"Prompt": "p0", "Response": "r0"}
+        assert pool.batches[0].states[0] == {"Prompt": "p0", "Response": "r0"}
 
     def test_missing_input_label_raises_before_any_call(self) -> None:
         pool = _FakeDecisionPool(answer_fn=lambda i, r: {})
@@ -545,8 +550,8 @@ class TestDecisionTaskPredictor:
                  "quality": TaskOutputSpec.ordinal_int(min_val=0, max_val=1)}
         predictions = _predict(pool=pool, template=template, specs=specs, batch=_batch(3))
         assert len(pool.batches) == 1
-        assert len(pool.batches[0]) == 3
-        assert all(set(request.questions) == {"harm", "quality"} for request in pool.batches[0])
+        assert len(pool.batches[0].states) == 3
+        assert set(pool.batches[0].questions) == {"harm", "quality"}
         assert [p.sample_id for p in predictions] == ["s0", "s1", "s2"]
         assert all(p.task_outputs == {"harm": 0, "quality": 1} for p in predictions)
 
@@ -564,7 +569,7 @@ class TestDecisionTaskPredictor:
         assert recorded["usage"]["input_tokens"] == 10
 
     def test_refusal_sets_parser_error_and_keeps_other_tasks(self) -> None:
-        def answer_fn(index: int, request: SystemOneRequest) -> Dict[str, Dict[str, object]]:
+        def answer_fn(index: int, state: Dict[str, object]) -> Dict[str, Dict[str, object]]:
             answers = {"quality": _score(argmax=1, levels=2, expected_score=0.9)}
             if index != 0:
                 answers["harm"] = _choice("harmful", ["harmful", "unharmful"])

@@ -18,7 +18,6 @@ from litellm.types.decisions import (
 from morphic import Registry, Typed, validate
 from morphic.typed import format_exception_msg
 from pydantic import SkipValidation
-from slowburn import SystemOneRequest
 
 from .config import promptmoo_config
 from .data_structures import Batch, DatasetSample, PredictionResult
@@ -351,27 +350,26 @@ class DecisionTaskPredictor(TaskPredictor):
             prompt_template=prompt_template,
             task_output_specs=task_output_specs,
         )
-        requests: List[SystemOneRequest] = [
-            SystemOneRequest(
-                state=self._sample_state(sample=sample, input_col_labels=input_col_labels),
-                questions={plan.task_name: plan.question for plan in plans},
-            )
+        questions: Dict[str, Dict[str, Any]] = {plan.task_name: plan.question for plan in plans}
+        states: List[Dict[str, object]] = [
+            self._sample_state(sample=sample, input_col_labels=input_col_labels)
             for sample in batch.samples
         ]
         responses: List[DecisionsResponse] = llm_pool.call_systemone_batch(
-            requests=requests,
+            states,
+            questions=questions,
             verbosity=verbosity,
         ).result(timeout=promptmoo_config.defaults.batch_invocation_timeout)
-        if len(responses) != len(requests):
+        if len(responses) != len(states):
             raise ValueError(
-                f"Decision pool returned {len(responses)} responses for {len(requests)} requests."
+                f"Decision pool returned {len(responses)} responses for {len(states)} states."
             )
 
         results: List[PredictionResult] = []
         num_failed: int = 0
-        for sample, request, response in zip(batch.samples, requests, responses):
+        for sample, state, response in zip(batch.samples, states, responses):
             sample: DatasetSample
-            request: SystemOneRequest
+            state: Dict[str, object]
             response: DecisionsResponse
             task_outputs: Dict[str, Union[int, str]] = {}
             errors: List[str] = []
@@ -389,7 +387,7 @@ class DecisionTaskPredictor(TaskPredictor):
                 PredictionResult(
                     sample_id=sample.sample_id,
                     prompt=json.dumps(
-                        {"state": request.state, "questions": request.questions},
+                        {"state": state, "questions": questions},
                         sort_keys=True, ensure_ascii=False, default=str,
                     ),
                     task_outputs=task_outputs,
