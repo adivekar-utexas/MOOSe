@@ -76,6 +76,27 @@ unless `--overwrite` is supplied.
 
 ---
 
+## Evaluate GPO/OPRO carried-forward prompts
+
+Use the experiment helper with an existing run directory and the main algorithm
+YAML (the config path is explicit because run logs do not retain its source path):
+
+```powershell
+python expt\eval_carried_forward.py "D:\outputs\run" --config "D:\configs\main.yaml"
+```
+
+The helper resolves the accepted prompt artifact at each step (or the old artifact
+when rejected), writes `carried_forward_prompts.json` in the run directory, and
+invokes the existing `promptmoo eval` implementation once with all unique IDs,
+`eval_size=250`, and `seed=42`. All selected prompts use the same test sample;
+if fewer than 250 test records exist, all available records are used. Evaluation
+metrics come from the main YAML; dataset/model reconstruction and evaluation
+outputs follow the existing eval command. This makes real model calls.
+
+Add `--dry-run` to save/display the step-to-ID mapping without evaluating. Repeated
+IDs remain in the timeline but are evaluated only once. This helper expects
+GPO/OPRO acceptance logs, not EmoPrompt population ledgers.
+
 ## `gen-dataset-cfg`
 
 Generate a dataset and task-loss template.
