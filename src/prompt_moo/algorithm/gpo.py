@@ -17,10 +17,16 @@ from ..data_structures import (
     NumericFeedback,
     PredictionResult,
     Task,
+    TaskInstruction,
     TextGradient,
     TextualFeedback,
 )
 from ..gradient_computer import GradientComputer
+from ..instruction_schema import (
+    parse_structured_instructions,
+    render_current_instructions,
+    render_output_schema,
+)
 from ..llm_utils import apply_prompt_suffix
 from ..metrics import Metric
 from ..prompt_algorithm import PromptAlgorithm
@@ -34,7 +40,6 @@ from ..prompt_trajectory import (
 from ..types import (
     TrajectoryOrder,
     TrajectoryStrategy,
-    extract_instructions_json,
 )
 
 
@@ -60,8 +65,8 @@ class GPOTrajectoryElement(TrajectoryElement):
                     lines.append(f"Score: {fb.display_score}")
         else:
             lines.append("Prompt:")
-            for task_name, instruction_text in self.instructions.items():
-                lines.append(f"- {task_name}: {instruction_text}")
+            for task_name, instruction in self.instructions.items():
+                lines.append(f"- {task_name}: {instruction.flatten()}")
             score_parts: List[str] = []
             for task_name, feedbacks in self.numeric_scores.items():
                 for fb in feedbacks:
@@ -250,19 +255,19 @@ class GPO(PromptAlgorithm):
     def _embed_instructions(
         self,
         *,
-        instructions: Union[str, Dict[str, str]],
+        instructions: Union[str, Dict[str, TaskInstruction]],
     ) -> "np.ndarray":
         """Embed prompt instructions into an L2-normalized vector.
 
         Args:
             instructions: Single instruction string or dict mapping
-                task_name -> instruction text.
+                task_name -> ``TaskInstruction`` (embedded as ``flatten()``).
 
         Returns:
             1-D numpy array (L2-normalized) suitable for cosine similarity
             via dot product.
         """
-        text = _instructions_to_text(instructions)
+        text: str = _instructions_to_text(instructions)
         model = self._get_embedding_model()
         embedding = model.encode(text, normalize_embeddings=True)
         return embedding
@@ -583,11 +588,7 @@ class GPOOptimizer(PromptOptimizer):
         placeholders_str: str = ", ".join(placeholders)
 
         # --- Current instructions section (matches paper's "The current prompt is:") ---
-        current_instr_lines: List[str] = []
-        for task in tasks:
-            instr_text: str = current_prompt.instruction[task.task_name]
-            current_instr_lines.append(f"- {task.task_name}: {instr_text}")
-        current_instructions_text: str = "\n".join(current_instr_lines)
+        current_instructions_text: str = render_current_instructions(prompt=current_prompt, tasks=tasks)
 
         # --- Template with <Instruction_*> placeholders (paper-faithful: shows
         # WHERE the instruction goes, but uses placeholders instead of actual text) ---
@@ -602,7 +603,7 @@ class GPOOptimizer(PromptOptimizer):
         sample_placeholder_str: str = "\n".join(sample_placeholder_lines)
         template_section: str = (
             "The task LLM receives a prompt with this structure, where each "
-            f"{placeholders_str} is replaced with your instruction and the "
+            f"{placeholders_str} is replaced with your whole structured instruction block and the "
             "sample data is filled in:\n"
             "---\n"
             f"{current_prompt.skeleton.strip()}\n\n"
@@ -638,12 +639,7 @@ Preserve aspects that are working well, but remove or rewrite aspects that are c
 """
 
         # --- JSON output format ---
-        example_instruction: str = ",\n".join(
-            [
-                f'        "{task.task_name}": "improved instruction for {task.task_name}"'
-                for task in tasks
-            ]
-        )
+        example_instruction: str = render_output_schema(prompt=current_prompt, tasks=tasks)
 
         # --- Generation instruction ---
         generation_instruction: str = (
@@ -663,53 +659,22 @@ The current instructions are:
 
 {template_section}
 {demos_section}{gradient_section}{generation_instruction}
-You are allowed to change up to {max_word_changes} words in each current instruction.
+You are allowed to change up to {max_word_changes} words in each current instruction and all criterion descriptions combined (the flattened text).
 
 Generate exactly ONE improved instruction set **as a single JSON dictionary only**.
 Do not include any text outside the JSON.
 
 The JSON structure should be:
-{{
-  "instructions": {{
-{example_instruction}
-  }}
-}}""".strip()
+{example_instruction}""".strip()
 
         return meta_prompt
 
     @validate
     def parse_meta_prompt_response(
-        self,
-        *,
-        response: str,
-        tasks: List[Task],
-        **kwargs: Any,
-    ) -> Dict[str, str]:
-        """Parse GPO meta-prompt response.
-
-        Args:
-            response: Raw LLM response
-            tasks: List of tasks
-            **kwargs: Unused
-
-        Returns:
-            Dict mapping task names to new instructions
-
-        Raises:
-            ValueError: If parsing fails
-        """
-        task_names: List[str] = [t.task_name for t in tasks]
-        result: Dict[str, str] = extract_instructions_json(
-            response, task_names=task_names
-        )
-        for task in tasks:
-            if task.task_name not in result:
-                raise ValueError(
-                    f"GPO optimizer LLM did not produce instruction for task "
-                    f"{task.task_name!r}. Parsed keys: {list(result.keys())}. "
-                    f"Expected keys: {task_names}."
-                )
-        return result
+        self, *, response: str, tasks: List[Task], current_prompt: PromptTemplate, **kwargs: Any,
+    ) -> Dict[str, TaskInstruction]:
+        """Parse the shared structured optimizer contract."""
+        return parse_structured_instructions(response=response, prompt=current_prompt, tasks=tasks)
 
     def _format_gradients_for_meta_prompt(
         self, gradients: Dict[Task, List[TextGradient]]

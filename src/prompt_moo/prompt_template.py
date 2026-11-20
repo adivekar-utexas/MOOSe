@@ -11,7 +11,13 @@ from typing import Dict, List, Optional
 from morphic import Typed, validate
 from pydantic import Field
 
-from .data_structures import DatasetSample, Task
+from .data_structures import DatasetSample, Task, TaskInstruction
+from .task_output_spec import TaskOutputSpec, resolve_task_criteria
+
+# Version 2 stores each task instruction as {instructions, criteria}; version 1
+# stored a plain string and still loads (strings coerce to TaskInstruction).
+PROMPT_ARTIFACT_VERSION: int = 2
+_READABLE_ARTIFACT_VERSIONS = (1, 2)
 
 
 class PromptTemplate(Typed):
@@ -36,7 +42,10 @@ class PromptTemplate(Typed):
     Attributes:
         skeleton: Frozen evaluation directive + output constraints + JSON format.
         tasks: Ordered list of Task objects in this template.
-        instruction: Mutable per-task instructions, updated by the optimizer.
+        instruction: Per-task ``TaskInstruction`` (instruction text plus
+            label-level criteria), updated by the optimizer. Plain strings
+            coerce to an instruction without criteria. The criteria keys are
+            the task's frozen labels once ``with_resolved_criteria`` has run.
         input_col_labels: Maps raw column names to human-readable display labels
             for the ``## Sample:`` section.
     """
@@ -45,10 +54,64 @@ class PromptTemplate(Typed):
     evaluation_directive: str = ""
     skeleton: str = ""
     tasks: List[Task]
-    instruction: Dict[str, str]
+    instruction: Dict[str, TaskInstruction]
     input_col_labels: Dict[str, str] = Field(default_factory=dict)
     task_output_formats: Dict[str, str] = Field(default_factory=dict)
     task_output_mappings: Dict[str, Dict[str, int]] = Field(default_factory=dict)
+
+    # No @validate on the two copy builders below: their "PromptTemplate"
+    # return type cannot be resolved while the class is being defined, and
+    # the PromptTemplate constructor they call validates every field anyway.
+    def with_instructions(self, instruction: Dict[str, TaskInstruction]) -> "PromptTemplate":
+        """Validated copy with ``instruction`` replaced (strings/dicts coerce to TaskInstruction).
+
+        Use this instead of ``model_copy(update=...)``, which skips validation
+        and would leave plain strings in ``instruction``.
+        """
+        return PromptTemplate(**{**self.model_dump(), "instruction": instruction})
+
+    @validate
+    def task_labels(self, task_name: str) -> List[str]:
+        """The frozen criteria labels of ``task_name``, in label order.
+
+        These are the criteria keys of a prompt resolved by
+        ``with_resolved_criteria``; an unresolved prompt has none.
+        """
+        if task_name not in self.instruction:
+            raise ValueError(
+                f"Task {task_name!r} not found in prompt instructions. "
+                f"Available: {list(self.instruction.keys())}."
+            )
+        return list(self.instruction[task_name].criteria.keys())
+
+    def with_resolved_criteria(self, *, task_output_specs: Dict[str, TaskOutputSpec]) -> "PromptTemplate":
+        """Copy whose criteria keys are each task's frozen labels, in label order.
+
+        Descriptions come from the prompt's own criteria first, then the spec's
+        ``criteria``, else ``None``. Tasks without a spec keep their criteria
+        unchanged (legacy datasets may omit specs).
+
+        Raises:
+            ValueError: When a task's prompt criteria name a label outside its
+                frozen label set.
+        """
+        resolved: Dict[str, TaskInstruction] = {}
+        for task_name, task_instruction in self.instruction.items():
+            task_name: str
+            task_instruction: TaskInstruction
+            if task_name not in task_output_specs:
+                resolved[task_name] = task_instruction
+                continue
+            resolved[task_name] = TaskInstruction(
+                instructions=task_instruction.instructions,
+                criteria=resolve_task_criteria(
+                    task_name=task_name,
+                    spec=task_output_specs[task_name],
+                    mapping=self.task_output_mappings[task_name] if task_name in self.task_output_mappings else None,
+                    prompt_criteria=task_instruction.criteria,
+                ),
+            )
+        return self.with_instructions(resolved)
 
     def artifact(self) -> dict:
         """Self-contained portable prompt payload, independent of a training run."""
@@ -58,7 +121,7 @@ class PromptTemplate(Typed):
             kind = "ordinal_int" if format_str and all(p.strip().lstrip("-").isdigit() for p in parts) else "categorical" if "|" in format_str else "unspecified"
             return {"type": kind, "format": format_str or None,
                     "mapping": self.task_output_mappings.get(task_name)}
-        return {"artifact_version": 1, **self.model_dump(mode="json"),
+        return {"artifact_version": PROMPT_ARTIFACT_VERSION, **self.model_dump(mode="json"),
                 "required_inputs": list(self.input_col_labels),
                 "output_types": {t.task_name: output_type(t.task_name) for t in self.tasks}}
 
@@ -68,8 +131,12 @@ class PromptTemplate(Typed):
         if "prompt_id" in payload:
             from .prompt_artifacts import validate_prompt_id
             validate_prompt_id(payload["prompt_id"])
-        if payload.pop("artifact_version", 1) != 1:
-            raise ValueError("Unsupported prompt artifact version")
+        artifact_version: object = payload.pop("artifact_version", 1)
+        if artifact_version not in _READABLE_ARTIFACT_VERSIONS:
+            raise ValueError(
+                f"Unsupported prompt artifact version {artifact_version!r}; "
+                f"readable versions: {list(_READABLE_ARTIFACT_VERSIONS)}."
+            )
         inputs = payload.pop("required_inputs", None)
         payload.pop("output_types", None)
         for key in ("prompt_id", "generation_step", "compiled_prompt", "is_final", "created_at"):
@@ -130,11 +197,11 @@ class PromptTemplate(Typed):
                     f"not found in instruction dict. "
                     f"Available: {list(self.instruction.keys())}."
                 )
-            instr_str: str = f"- {task_filter}: {self.instruction[task_filter]}"
+            instr_str: str = f"- {task_filter}: {self.instruction[task_filter].flatten()}"
         else:
             instr_lines: List[str] = []
             for task in self.tasks:
-                instr_text: str = self.instruction[task.task_name]
+                instr_text: str = self.instruction[task.task_name].flatten()
                 instr_lines.append(f"- {task.task_name}: {instr_text}")
             instr_str = "\n".join(instr_lines)
 

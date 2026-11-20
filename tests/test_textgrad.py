@@ -14,7 +14,7 @@ information-flow requirements from the TextGrad paper (Yuksekgonul et al., 2024)
 
 import sys
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 import pytest
 
@@ -538,16 +538,20 @@ class TestTextGradOptimizerParsing:
             "Here is the improved instruction:\n"
             '{"instructions": {"fluency": "new fluency instr", "consistency": "new consistency instr"} }'
         )
-        result = optimizer.parse_meta_prompt_response(response=response, tasks=TASKS)
-        assert result["fluency"] == "new fluency instr"
-        assert result["consistency"] == "new consistency instr"
+        result = optimizer.parse_meta_prompt_response(
+            response=response, tasks=TASKS, current_prompt=_make_prompt_template(),
+        )
+        assert result["fluency"].instructions == "new fluency instr"
+        assert result["consistency"].instructions == "new consistency instr"
 
     def test_rejects_empty_json(self):
         from prompt_moo.algorithm.textgrad import TextGradOptimizer
 
         optimizer = TextGradOptimizer()
         with pytest.raises(ValueError):
-            optimizer.parse_meta_prompt_response(response="no json here", tasks=TASKS)
+            optimizer.parse_meta_prompt_response(
+                response="no json here", tasks=TASKS, current_prompt=_make_prompt_template(),
+            )
 
 
 class TestTextGradE2EPromptFlow:
@@ -1063,7 +1067,7 @@ class TestTextGradSeparateOptimizer:
         )
         assert "<FEEDBACK>" in meta
         assert "Improve fluency instruction" in meta
-        assert "Output ONLY the improved instruction text" in meta
+        assert "Output ONLY a JSON object for this task with instructions and criteria." in meta
 
     def test_separate_optimizer_context_lm_system_prompt_filtered(self):
         """In separate_tasks optimizer mode, the <CONTEXT> block's
@@ -1158,7 +1162,10 @@ class _MockFuture:
 
 
 class _TextGradMockLLM:
-    """Mock LLM that returns distinct per-task instruction strings."""
+    """Mock LLM returning distinct single-task structured instructions.
+
+    Like SlowBurn, the validator's return value becomes the result.
+    """
 
     _prompt_suffix = ""
 
@@ -1167,8 +1174,11 @@ class _TextGradMockLLM:
 
     def call_llm_batch(self, *, prompts, verbosity=1, validator=None, **kw):
         self._call_count += 1
-        results = [f"improved_instruction_{i}" for i in range(len(prompts))]
-        return _MockFuture(results)
+        responses = [
+            '{"instructions": "improved_instruction_%d_%d"}' % (self._call_count, i)
+            for i in range(len(prompts))
+        ]
+        return _MockFuture([validator(r) if validator is not None else r for r in responses])
 
     def stop(self):
         pass
@@ -1378,10 +1388,11 @@ class TestTextGradMetaPromptStructure:
     - Valid JSON in multi-task <VARIABLE>
     """
 
-    def _build_multi_task_meta_prompt(self) -> str:
+    def _build_multi_task_meta_prompt(self, *, prompt_template: Optional[PromptTemplate] = None) -> str:
         from prompt_moo.algorithm.textgrad import TextGradOptimizer
 
-        prompt_template = _make_prompt_template()
+        if prompt_template is None:
+            prompt_template = _make_prompt_template()
         preds = _make_predictions()
         gts = _make_samples()
 
@@ -1412,10 +1423,11 @@ class TestTextGradMetaPromptStructure:
             input_col_labels=INPUT_COL_LABELS,
         )
 
-    def _build_single_task_meta_prompt(self) -> str:
+    def _build_single_task_meta_prompt(self, *, prompt_template: Optional[PromptTemplate] = None) -> str:
         from prompt_moo.algorithm.textgrad import TextGradOptimizer
 
-        prompt_template = _make_prompt_template()
+        if prompt_template is None:
+            prompt_template = _make_prompt_template()
         preds = _make_predictions()
         gts = _make_samples()
 
@@ -1532,6 +1544,23 @@ class TestTextGradMetaPromptStructure:
         meta: str = self._build_single_task_meta_prompt()
         assert meta.count("<CONVERSATION>") == 2
         assert meta.count("</CONVERSATION>") == 2
+
+    def test_both_modes_list_frozen_label_keys_in_schema(self):
+        """The output schema of both modes names each task's exact frozen labels."""
+        from prompt_moo.instruction_schema import FROZEN_LABELS_NOTE
+        from prompt_moo.task_output_spec import TaskOutputSpec
+
+        resolved: PromptTemplate = _make_prompt_template().with_resolved_criteria(
+            task_output_specs={t.task_name: TaskOutputSpec.ordinal_int(min_val=1, max_val=5) for t in TASKS}
+        )
+        metas: List[str] = [
+            self._build_multi_task_meta_prompt(prompt_template=resolved),
+            self._build_single_task_meta_prompt(prompt_template=resolved),
+        ]
+        for meta in metas:
+            assert FROZEN_LABELS_NOTE in meta
+            assert '"criteria": {\n        "1": "one-line description of label 1",' in meta
+            assert '"5": "one-line description of label 5"' in meta
 
 
 class TestTextGradValidationGateDisabled:

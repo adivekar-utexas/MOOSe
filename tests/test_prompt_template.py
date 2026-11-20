@@ -11,9 +11,10 @@ Validates:
 
 import pytest
 
-from prompt_moo.data_structures import Task
+from prompt_moo.data_structures import Task, TaskInstruction
 from prompt_moo.prompt_template import PromptTemplate
 from prompt_moo.prompt_presets import prompt_preset
+from prompt_moo.task_output_spec import TaskOutputSpec
 
 
 COHERENCE_TASK = Task(
@@ -412,3 +413,31 @@ class TestPromptTemplateOutputFormatFiltering:
         )
         rendered: str = pt.render_instructions()
         assert '"fluency": 1|2|3|4|5' in rendered
+
+
+@pytest.mark.unit
+class TestStructuredInstructionRendering:
+    """Structured instructions flatten for vanilla LLMs and round-trip through artifacts."""
+
+    def test_flatten_without_descriptions_is_byte_identical(self):
+        plain: PromptTemplate = _make_multi_template()
+        resolved: PromptTemplate = plain.with_resolved_criteria(task_output_specs={
+            "coherence": TaskOutputSpec.ordinal_int(min_val=1, max_val=5),
+            "fluency": TaskOutputSpec.ordinal_int(min_val=1, max_val=5),
+        })
+        assert list(resolved.instruction["coherence"].criteria) == ["1", "2", "3", "4", "5"]
+        assert resolved.render_instructions() == plain.render_instructions()
+
+    def test_flatten_lists_described_labels_only(self):
+        template: PromptTemplate = _make_single_template().with_instructions({
+            "coherence": {"instructions": "Rate coherence.", "criteria": {"1": "Incoherent.", "2": None}},
+        })
+        assert "- coherence: Rate coherence.\n    - 1: Incoherent.\n" in template.render_instructions()
+        assert "    - 2:" not in template.render_instructions()
+
+    def test_version_1_artifact_loads_with_string_instructions(self):
+        payload: dict = {**_make_single_template().model_dump(mode="json"), "artifact_version": 1,
+                         "instruction": {"coherence": COHERENCE_TASK.task_instruction}}
+        loaded: PromptTemplate = PromptTemplate.from_artifact(payload)
+        assert loaded.instruction["coherence"] == TaskInstruction(instructions=COHERENCE_TASK.task_instruction)
+        assert PromptTemplate.from_artifact(loaded.artifact()) == loaded

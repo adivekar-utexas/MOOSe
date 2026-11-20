@@ -20,21 +20,23 @@ import numpy as np
 from morphic import Registry, Typed, validate
 from pydantic import PrivateAttr, conint
 
-from .data_structures import NumericFeedback
+from .data_structures import NumericFeedback, TaskInstruction
 from .types import TrajectoryOrder
 
 
-def _instructions_to_text(instructions: Union[str, Dict[str, str]]) -> str:
+@validate
+def _instructions_to_text(instructions: Union[str, Dict[str, TaskInstruction]]) -> str:
     """Flatten instructions into a single string for embedding.
 
-    For multi-task dicts, concatenates ``task_name: instruction`` pairs
-    separated by newlines so the embedding captures all task content.
+    For multi-task dicts, concatenates ``task_name: flattened instruction``
+    pairs separated by newlines so the embedding captures all task content,
+    including criterion descriptions.
     """
     if isinstance(instructions, str):
         return instructions
     return "\n".join(
-        f"{task_name}: {instruction_text}"
-        for task_name, instruction_text in instructions.items()
+        f"{task_name}: {instruction.flatten()}"
+        for task_name, instruction in instructions.items()
     )
 
 
@@ -48,7 +50,8 @@ class TrajectoryElement(Typed, Registry, ABC):
 
     Attributes:
         instructions: The prompt instructions used at this trajectory step.
-            Either a single string or a dict mapping task_name -> instruction.
+            Either a single string or a dict mapping task_name ->
+            ``TaskInstruction`` (plain strings coerce).
         numeric_scores: Per-task numeric feedback objects.  Each
             ``NumericFeedback`` carries its own ``optimization_direction``,
             so the trajectory never needs to guess which way is "better".
@@ -56,7 +59,7 @@ class TrajectoryElement(Typed, Registry, ABC):
 
     _allow_subclass_override = True
 
-    instructions: Union[str, Dict[str, str]]
+    instructions: Union[str, Dict[str, TaskInstruction]]
     numeric_scores: Dict[str, List[NumericFeedback]]
 
     @abstractmethod
@@ -349,7 +352,11 @@ class PromptTrajectory(Typed):
         """
         return [
             {
-                "instructions": elem.instructions,
+                "instructions": (
+                    elem.instructions
+                    if isinstance(elem.instructions, str)
+                    else {name: value.model_dump() for name, value in elem.instructions.items()}
+                ),
                 "numeric_scores": {
                     task_name: [fb.model_dump() for fb in feedbacks]
                     for task_name, feedbacks in elem.numeric_scores.items()

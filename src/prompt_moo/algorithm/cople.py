@@ -61,6 +61,7 @@ from ..data_structures import (
     TextualFeedback,
 )
 from ..gradient_computer import GradientComputer
+from ..instruction_schema import carry_instruction_criteria
 from ..loss_computer import LossComputer
 from ..observability import ObservabilityManager, suppress_litellm_logging_noise
 from ..prompt_algorithm import PromptAlgorithm
@@ -129,7 +130,7 @@ def _prompt_with_instructions(
     prompt: PromptTemplate,
     instructions: Mapping[str, str],
 ) -> PromptTemplate:
-    """Copy prompt while replacing only its instruction mapping."""
+    """Copy prompt while replacing only its instruction text; criteria carry over unchanged."""
 
     updated_tasks: List[Task] = []
     for task in prompt.tasks:
@@ -147,7 +148,7 @@ def _prompt_with_instructions(
         prefix=prompt.prefix,
         evaluation_directive=prompt.evaluation_directive,
         tasks=updated_tasks,
-        instruction=dict(instructions),
+        instruction=carry_instruction_criteria(prompt=prompt, instructions=dict(instructions)),
         input_col_labels=prompt.input_col_labels,
         task_output_formats=prompt.task_output_formats,
         task_output_mappings=prompt.task_output_mappings,
@@ -380,7 +381,7 @@ class CopleInfluentialTokens(Typed):
         influences: Dict[str, Dict[int, float]] = {}
         _require_tokenizer(tokenizer)
         for task in task_list:
-            instruction = prompt.instruction[task.task_name]
+            instruction = prompt.instruction[task.task_name].instructions
             spans = _word_spans(instruction)
             task_heap: List[Tuple[float, int]] = []
             task_influences: Dict[int, float] = {}
@@ -389,7 +390,7 @@ class CopleInfluentialTokens(Typed):
                 masked_instruction = _replace_word(
                     instruction, position, "", spans
                 )
-                masked_instructions = dict(prompt.instruction)
+                masked_instructions = {name: value.instructions for name, value in prompt.instruction.items()}
                 masked_instructions[task.task_name] = masked_instruction
                 masked_prompt = _prompt_with_instructions(
                     prompt, masked_instructions
@@ -427,7 +428,9 @@ class CopleInfluentialTokens(Typed):
 # Candidate generation and combinatorial sampling
 # ---------------------------------------------------------------------------
 class CopleOptimizer(PromptOptimizer):
-    """Generate constrained lexical substitutions for COPLE.
+    """Compatibility mode optimizes only instruction text, preserving criteria unchanged.
+
+    Generate constrained lexical substitutions for COPLE.
 
     This optimizer intentionally does not call an optimizer LLM.  It uses a
     masked language model to propose replacements for one selected word per
@@ -792,7 +795,7 @@ class CopleOptimizer(PromptOptimizer):
         result: Dict[str, List[str]] = {}
         for task in task_list:
             task_name = task.task_name
-            instruction = current_prompt.instruction[task_name]
+            instruction = current_prompt.instruction[task_name].instructions
             position = position_map[task_name]
             spans = _word_spans(instruction)
             if position is None:
@@ -961,7 +964,7 @@ class CopleOptimizer(PromptOptimizer):
         """Apply one joint whole-word replacement mapping to a prompt."""
 
         _require_tokenizer(tokenizer)
-        instructions = dict(current_prompt.instruction)
+        instructions = {name: value.instructions for name, value in current_prompt.instruction.items()}
         for task_name, position in token_positions.items():
             if position is None:
                 continue
@@ -1544,7 +1547,7 @@ class COPLE(PromptAlgorithm):
         substituted rather than a tokenizer subword unit.
         """
 
-        instruction = prompt.instruction[task_name]
+        instruction = prompt.instruction[task_name].instructions
         return [
             instruction[start:end] for start, end in _word_spans(instruction)
         ]
@@ -1604,7 +1607,7 @@ class COPLE(PromptAlgorithm):
             zip(candidate_prompts or [], candidate_scores or []),
             start=1,
         ):
-            evaluated_candidates[index] = dict(candidate_prompt.instruction)
+            evaluated_candidates[index] = {name: value.instructions for name, value in candidate_prompt.instruction.items()}
             per_task = {}
             for task, feedbacks in scores.items():
                 if len(feedbacks) == 0:
@@ -1651,7 +1654,7 @@ class COPLE(PromptAlgorithm):
         row: Dict[str, Any] = {
             "step": step,
             "current_instructions": json.dumps(
-                dict(current_prompt.instruction),
+                {name: value.instructions for name, value in current_prompt.instruction.items()},
                 sort_keys=True,
             ),
             "candidate_tokens_per_task": json.dumps(
@@ -1684,7 +1687,7 @@ class COPLE(PromptAlgorithm):
             ),
             "final_prompt": new_prompt.render_instructions(),
             "final_instructions": json.dumps(
-                dict(new_prompt.instruction),
+                {name: value.instructions for name, value in new_prompt.instruction.items()},
                 sort_keys=True,
             ),
             "accepted": accepted,
@@ -1707,8 +1710,8 @@ class COPLE(PromptAlgorithm):
         for task in self.tasks:
             task_name = task.task_name
             _require_tokenizer(self._tokenizer)
-            old_instruction = old_prompt.instruction[task_name]
-            new_instruction = new_prompt.instruction[task_name]
+            old_instruction = old_prompt.instruction[task_name].instructions
+            new_instruction = new_prompt.instruction[task_name].instructions
             old_words = [
                 old_instruction[start:end] for start, end in _word_spans(old_instruction)
             ]
@@ -1979,7 +1982,7 @@ class COPLE(PromptAlgorithm):
             task.task_name: {
                 position: position
                 for position in range(
-                    len(_word_spans(initial_prompt.instruction[task.task_name]))
+                    len(_word_spans(initial_prompt.instruction[task.task_name].instructions))
                 )
             }
             for task in self.tasks
@@ -2204,7 +2207,7 @@ class COPLE(PromptAlgorithm):
                 initial_position
             )
             word_count = len(
-                _word_spans(current_prompt.instruction[task.task_name])
+                _word_spans(current_prompt.instruction[task.task_name].instructions)
             )
             if current_position is None or current_position >= word_count:
                 positions[task.task_name] = None

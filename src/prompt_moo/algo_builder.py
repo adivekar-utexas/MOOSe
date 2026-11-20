@@ -7,7 +7,7 @@ from concurry import RateLimit, RateLimitAlgorithm
 
 from prompt_moo.config import LLM_CONFIGS, promptmoo_config
 from prompt_moo.data_input import Dataset
-from prompt_moo.data_structures import Task
+from prompt_moo.data_structures import Task, TaskInstruction
 from prompt_moo.prompt_template import PromptTemplate
 
 
@@ -386,7 +386,11 @@ def _build_task_output_formats(*, dataset: Dataset, tasks: List[Task]) -> Dict[s
 
 @validate
 def _get_initial_prompt(*, dataset: Dataset, tasks: List[Task]) -> PromptTemplate:
-    """Build a prompt preset, adapting legacy custom dataset metadata if needed."""
+    """Build a prompt preset, adapting legacy custom dataset metadata if needed.
+
+    The returned prompt's criteria keys are each task's frozen labels
+    (see ``PromptTemplate.with_resolved_criteria``).
+    """
     from .prompt_presets import prompt_preset
     settings = prompt_preset(dataset.dataset_name)
     names = {t.task_name for t in tasks}
@@ -404,7 +408,9 @@ def _get_initial_prompt(*, dataset: Dataset, tasks: List[Task]) -> PromptTemplat
         settings[field] = {k: v for k, v in settings[field].items() if k in names}
     settings["task_output_mappings"] = {t.task_name: dataset.task_output_mappings[t.task_name]
                                         for t in tasks if t.task_name in dataset.task_output_mappings}
-    return PromptTemplate(tasks=tasks, **settings)
+    return PromptTemplate(tasks=tasks, **settings).with_resolved_criteria(
+        task_output_specs=dataset.task_output_specs,
+    )
 
 
 @validate
@@ -426,8 +432,8 @@ def _get_task_losses(
 
 @validate
 def _get_seed_population(
-    *, dataset: Dataset, population: Optional[List[Dict[str, str]]]
-) -> List[Dict[str, str]]:
+    *, dataset: Dataset, population: Optional[List[Dict[str, TaskInstruction]]]
+) -> List[Dict[str, TaskInstruction]]:
     """Return explicit seeds or the matching prompt-side default seeds."""
     if population is not None:
         if len(population) == 0:
@@ -453,7 +459,7 @@ def _initialize_prompt_population(
     n: int,
     *,
     dataset: Dataset,
-    population: Optional[List[Dict[str, str]]] = None,
+    population: Optional[List[Dict[str, TaskInstruction]]] = None,
     tasks: Optional[List[Task]] = None,
 ) -> List[PromptTemplate]:
     """Build ``n`` prompt templates from explicit or prompt-side seeds."""
@@ -465,10 +471,11 @@ def _initialize_prompt_population(
     template = _get_initial_prompt(dataset=dataset, tasks=selected_tasks)
     result: List[PromptTemplate] = []
     for index in range(n):
-        seed = seeds[index % len(seeds)]
-        result.append(template.model_copy(update={"instruction": {
-            task.task_name: seed[task.task_name] for task in selected_tasks
-        }}))
+        seed: Dict[str, TaskInstruction] = seeds[index % len(seeds)]
+        seeded: PromptTemplate = template.with_instructions(
+            {task.task_name: seed[task.task_name] for task in selected_tasks}
+        )
+        result.append(seeded.with_resolved_criteria(task_output_specs=dataset.task_output_specs))
     return result
 
 
@@ -672,7 +679,7 @@ class AlgorithmBuilder:
         self,
         n: int,
         *,
-        population: Optional[List[Dict[str, str]]] = None,
+        population: Optional[List[Dict[str, TaskInstruction]]] = None,
         tasks: Optional[List[Task]] = None,
     ) -> List[PromptTemplate]:
         """Build a seed population of ``n`` ``PromptTemplate`` instances.
@@ -687,7 +694,8 @@ class AlgorithmBuilder:
         Args:
             n: Number of seed prompts to return.
             population: Optional explicit seed population.  Each entry maps
-                task name -> per-task instruction text.  When provided, the
+                task name -> per-task instruction (a string or
+                ``{instructions, criteria}``).  When provided, the
                 dataset's hardcoded seeds are ignored.
             tasks: Optional task subset; defaults to ``dataset.tasks``.
 

@@ -402,7 +402,7 @@ def test_best_artifact_uses_shared_prompt_config(tmp_path, count):
     manager = ObservabilityManager(output_dir=str(tmp_path / "run"))
     manager.log_config({"algo_name": "EmoPrompt" if count > 1 else "OPRO"})
     for index in range(count):
-        candidate = prompt.model_copy(update={"instruction": {t.task_name: f"Instruction {index}" for t in prompt.tasks}})
+        candidate = prompt.with_instructions({t.task_name: f"Instruction {index}" for t in prompt.tasks})
         manager.save_prompt(candidate, step=index, final=True)
     manager.finalize()
     artifact = json.loads((tmp_path / "run" / "best_prompt.json").read_text())
@@ -412,5 +412,7 @@ def test_best_artifact_uses_shared_prompt_config(tmp_path, count):
     assert shared["prefix"] == prompt.prefix
     assert shared["skeleton"] == prompt.skeleton
     assert shared["task_output_formats"] == prompt.task_output_formats
-    assert next(iter(shared["initial_instruction"].values())) == {t.task_name: "Instruction 0" for t in prompt.tasks}
+    assert next(iter(shared["initial_instruction"].values())) == {
+        t.task_name: {"instructions": "Instruction 0", "criteria": {}} for t in prompt.tasks
+    }
     assert json.loads((tmp_path / "run" / "run_summary.json").read_text())["best_prompt_artifact"] == "best_prompt.json"

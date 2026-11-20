@@ -229,7 +229,7 @@ def test_gepa_training_uses_training_selection_batch(tmp_path, monkeypatch):
     monkeypatch.setattr(GEPASearchTree, "add_root", lambda self, **kwargs: None)
     monkeypatch.setattr(GEPA, "step", lambda self, **kwargs: None)
     def mutate(self, *, parent_prompt, train_batch, task_output_specs):
-        return parent_prompt.model_copy(update={"instruction": {"rating": "Mutated"}}), {}
+        return parent_prompt.with_instructions({"rating": "Mutated"}), {}
     monkeypatch.setattr(GEPAMutator, "mutate", mutate)
     mutator = GEPAMutator(task_llm=None, optimizer_llm=None, tasks=[task],
                           loss_computer={"name": "unused"}, gradient_computer={"name": "unused"},

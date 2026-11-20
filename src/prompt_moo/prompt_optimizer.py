@@ -17,14 +17,17 @@ from .data_structures import (
     OptimizerResult,
     PredictionResult,
     Task,
+    TaskInstruction,
     TextGradient,
+)
+from .instruction_schema import (
+    parse_structured_instructions,
+    render_current_instructions,
+    render_output_schema,
 )
 from .llm_utils import apply_prompt_suffix
 from .prompt_template import PromptTemplate
 from .prompt_trajectory import PromptTrajectory
-from .types import (
-    extract_instructions_json,
-)
 
 # Export validator for use when creating LLM pools
 __all__ = [
@@ -59,7 +62,7 @@ def validate_optimizer_response(result: str, **context) -> bool:
             if "instructions" in parsed or "instruction" in parsed:
                 return True
             # Or it's a dict mapping task names to instructions
-            if len(parsed) > 0 and all(isinstance(v, str) for v in parsed.values()):
+            if len(parsed) > 0 and all(isinstance(v, (str, dict)) for v in parsed.values()):
                 return True
         return False
     except (json.JSONDecodeError, ValueError):
@@ -118,7 +121,7 @@ class PromptOptimizer(Typed, Registry, ABC):
     @abstractmethod
     def parse_meta_prompt_response(
         self, *, response: str, tasks: List[Task], **kwargs: Any
-    ) -> Dict[str, str]:
+    ) -> Dict[str, TaskInstruction]:
         """Parse LLM response into task instructions.
 
         Args:
@@ -196,13 +199,13 @@ class PromptOptimizer(Typed, Registry, ABC):
         # Call optimizer LLM with structural validator for retry
         task_names: List[str] = [t.task_name for t in tasks]
 
-        def _optimizer_validator(response_text: str) -> Dict[str, str]:
+        def _optimizer_validator(response_text: str) -> Dict[str, TaskInstruction]:
             """Parse and validate the response, returning the instructions dict.
 
             SlowBurnLLM's ``validator`` uses the return value as the result
             when it is not ``False``.  Returning the parsed dict directly
             avoids a redundant second parse and ensures the result type is
-            ``Dict[str, str]`` rather than a raw string or bool.
+            ``Dict[str, TaskInstruction]`` rather than a raw string or bool.
 
             Returns:
                 Parsed instructions dict (triggers success / stops retry).
@@ -211,14 +214,12 @@ class PromptOptimizer(Typed, Registry, ABC):
                 ValueError: If parsing fails or required tasks are missing
                     (triggers retry via SlowBurnLLM's retry_on=[ValueError]).
             """
-            parsed: Dict[str, str] = self.parse_meta_prompt_response(
-                response=response_text, tasks=tasks, **kwargs
+            parsed: Dict[str, TaskInstruction] = self.parse_meta_prompt_response(
+                response=response_text, tasks=tasks, current_prompt=current_prompt, **kwargs
             )
-            if not isinstance(parsed, dict) or len(parsed) == 0:
-                raise ValueError("Parsed instructions dict is empty")
-            if len(set(task_names) & set(parsed.keys())) == 0:
+            if set(task_names) != set(parsed.keys()):
                 raise ValueError(
-                    f"No expected task names found in parsed instructions. "
+                    f"Parsed instructions must cover exactly the expected tasks. "
                     f"Expected: {task_names}, got: {list(parsed.keys())}"
                 )
             return parsed
@@ -231,7 +232,7 @@ class PromptOptimizer(Typed, Registry, ABC):
         ).result(timeout=promptmoo_config.defaults.batch_invocation_timeout)
         if len(responses) == 0:
             raise ValueError(f"{self.__class__.__name__}: No responses from LLM")
-        new_instructions: Dict[str, str] = responses[0]
+        new_instructions: Dict[str, TaskInstruction] = responses[0]
 
         if len(new_instructions) == 0:
             raise ValueError(
@@ -241,7 +242,7 @@ class PromptOptimizer(Typed, Registry, ABC):
         # Update tasks with new instructions
         updated_tasks: List[Task] = []
         for task in tasks:
-            new_instr: Optional[str] = new_instructions.get(task.task_name)
+            new_instr: Optional[TaskInstruction] = new_instructions.get(task.task_name)
             if new_instr is None:
                 raise ValueError(
                     f"{self.__class__.__name__}: optimizer LLM did not produce "
@@ -252,7 +253,7 @@ class PromptOptimizer(Typed, Registry, ABC):
                 Task(
                     task_name=task.task_name,
                     task_description=task.task_description,
-                    task_instruction=new_instr,
+                    task_instruction=new_instr.instructions,
                     gt_col=task.gt_col,
                 )
             )
@@ -312,7 +313,7 @@ class LLMBasedOptimizer(PromptOptimizer):
 
 Current prompt template:
 """
-        prompt += current_prompt.render_instructions()
+        prompt += render_current_instructions(prompt=current_prompt, tasks=tasks)
         prompt += "\n\nImprovement suggestions:\n"
 
         for task, grad_list in gradients.items():
@@ -325,12 +326,7 @@ Current prompt template:
 Based on these suggestions, generate improved instructions for each task.
 
 Return ONLY a valid JSON object in this format:
-{{
-  "instructions": {{
-    "{task_names[0] if len(task_names) > 0 else "task1"}": "improved instruction",
-    ...
-  }}
-}}
+{render_output_schema(prompt=current_prompt, tasks=tasks)}
 
 Use these exact task names: {", ".join(task_names)}
 """
@@ -342,8 +338,8 @@ Use these exact task names: {", ".join(task_names)}
         *,
         response: str,
         tasks: List[Task],
+        current_prompt: PromptTemplate,
         **kwargs: Any,
-    ) -> Dict[str, str]:
-        """Parse instructions from LLM response."""
-        task_names: List[str] = [t.task_name for t in tasks]
-        return extract_instructions_json(response, task_names=task_names)
+    ) -> Dict[str, TaskInstruction]:
+        """Parse instructions without losing criterion descriptions."""
+        return parse_structured_instructions(response=response, prompt=current_prompt, tasks=tasks)

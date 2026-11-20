@@ -1,6 +1,6 @@
 """TextGrad algorithm, optimizer, gradient computer, and loss computer."""
 
-from typing import Any, ClassVar, Dict, List, Optional, Set, Tuple, Type, Union
+from typing import Any, Callable, ClassVar, Dict, List, Optional, Set, Tuple, Type, Union
 
 from morphic import validate
 from morphic.typed import format_exception_msg
@@ -17,10 +17,16 @@ from ..data_structures import (
     OptimizerResult,
     PredictionResult,
     Task,
+    TaskInstruction,
     TextGradient,
     TextualFeedback,
 )
 from ..gradient_computer import GradientComputer
+from ..instruction_schema import (
+    parse_structured_instructions,
+    render_current_instructions,
+    render_output_schema,
+)
 from ..llm_utils import apply_prompt_suffix
 from ..loss_computer import LossComputer
 from ..metrics import Metric
@@ -33,8 +39,6 @@ from ..types import (
     COMBINE_ALL_TASKS,
     SEPARATE_TASKS,
     TaskStrategy,
-    extract_instructions_json,
-    strip_smart_quotes,
 )
 
 BACKWARD_SYSTEM_PROMPT: str = (
@@ -147,7 +151,7 @@ class TextGrad(PromptAlgorithm):
     _current_validation_score: Optional[float] = PrivateAttr(default=None)
     _validation_batch: Optional[Batch] = PrivateAttr(default=None)
 
-    _previous_instructions: Optional[Dict[str, str]] = PrivateAttr(default=None)
+    _previous_instructions: Optional[Dict[str, TaskInstruction]] = PrivateAttr(default=None)
     _last_predictions: Optional[List[PredictionResult]] = PrivateAttr(default=None)
     _last_ground_truths: Optional[List[DatasetSample]] = PrivateAttr(default=None)
 
@@ -609,7 +613,6 @@ class TextGradOptimizer(PromptOptimizer):
                 "to build per-task <CONTEXT> blocks."
             )
         all_meta_prompts: List[str] = []
-        all_new_instructions: Dict[str, str] = {}
 
         for task in tasks:
             if task not in gradients:
@@ -628,45 +631,39 @@ class TextGradOptimizer(PromptOptimizer):
                 )
             )
 
-        prompts_to_send: List[str] = apply_prompt_suffix(all_meta_prompts, llm_pool)
-        responses: List[str] = llm_pool.call_llm_batch(
-            prompts=prompts_to_send,
-            verbosity=verbosity,
-        ).result(timeout=promptmoo_config.defaults.batch_invocation_timeout)
-
-        if len(responses) != len(tasks):
-            raise ValueError(
-                f"TextGradOptimizer separate_tasks: expected {len(tasks)} responses, "
-                f"got {len(responses)}"
+        # One call per task, each validated by the shared parser restricted to
+        # that task; all calls are submitted before waiting on any result.
+        pending: List[Any] = [
+            llm_pool.call_llm_batch(
+                prompts=apply_prompt_suffix([meta], llm_pool),
+                verbosity=verbosity,
+                validator=self._single_task_validator(current_prompt=current_prompt, task=task),
             )
-
-        for task, response in zip(tasks, responses):
-            instruction: str = str(response).strip()
-            instruction = strip_smart_quotes(instruction)
-            if len(instruction) == 0:
-                instruction = task.task_instruction
-            all_new_instructions[task.task_name] = instruction
-
-        updated_tasks: List[Task] = []
-        for task in tasks:
-            updated_tasks.append(
-                Task(
-                    task_name=task.task_name,
-                    task_description=task.task_description,
-                    task_instruction=all_new_instructions[task.task_name],
-                    gt_col=task.gt_col,
+            for task, meta in zip(tasks, all_meta_prompts)
+        ]
+        all_new_instructions: Dict[str, TaskInstruction] = {}
+        for task, future in zip(tasks, pending):
+            responses: List[Dict[str, TaskInstruction]] = future.result(
+                timeout=promptmoo_config.defaults.batch_invocation_timeout
+            )
+            if len(responses) != 1:
+                raise ValueError(
+                    f"TextGradOptimizer separate_tasks: expected 1 response for task "
+                    f"{task.task_name!r}, got {len(responses)}."
                 )
-            )
+            all_new_instructions[task.task_name] = responses[0][task.task_name]
 
+        updated_tasks: List[Task] = [
+            Task(
+                task_name=task.task_name,
+                task_description=task.task_description,
+                task_instruction=all_new_instructions[task.task_name].instructions,
+                gt_col=task.gt_col,
+            )
+            for task in tasks
+        ]
         new_prompt: PromptTemplate = PromptTemplate(
-            skeleton=current_prompt.skeleton,
-            prefix=current_prompt.prefix,
-            evaluation_directive=current_prompt.evaluation_directive,
-            instruction=all_new_instructions,
-            tasks=updated_tasks,
-            input_col_labels=current_prompt.input_col_labels,
-            task_output_formats=current_prompt.task_output_formats,
-            task_output_mappings=current_prompt.task_output_mappings,
+            **{**current_prompt.model_dump(), "instruction": all_new_instructions, "tasks": updated_tasks}
         )
 
         combined_meta: str = "\n\n---\n\n".join(all_meta_prompts)
@@ -675,6 +672,15 @@ class TextGradOptimizer(PromptOptimizer):
             meta_prompt=combined_meta,
             raw_response=str(all_new_instructions),
         )
+
+    @staticmethod
+    def _single_task_validator(
+        *, current_prompt: PromptTemplate, task: Task,
+    ) -> Callable[[str], Dict[str, TaskInstruction]]:
+        """SlowBurn validator parsing one task's structured instruction (raises ValueError to retry)."""
+        def validator(response: str) -> Dict[str, TaskInstruction]:
+            return parse_structured_instructions(response=response, prompt=current_prompt, tasks=[task])
+        return validator
 
     def _create_single_task_meta_prompt(
         self,
@@ -715,14 +721,16 @@ Here is the role of the variable you will improve:
 <ROLE>instruction for the '{task.task_name}' task in the system prompt to a language model</ROLE>
 
 The variable is the text within the following span:
-<VARIABLE>{current_prompt.instruction[task.task_name]}</VARIABLE>
+<VARIABLE>{render_current_instructions(prompt=current_prompt, tasks=[task])}</VARIABLE>
 
 Here is the context and feedback we got for the variable:
 
 {context_block}
 
 Improve the instruction using the feedback provided in <FEEDBACK> tags.
-Output ONLY the improved instruction text for '{task.task_name}'. Do not include JSON, quotes, or any other formatting.
+Output ONLY a JSON object for this task with instructions and criteria.
+{render_output_schema(prompt=current_prompt, tasks=[task])}
+For this single-task response you may omit the outer task-name wrapper.
 """.strip()
 
     @validate
@@ -751,12 +759,7 @@ Output ONLY the improved instruction text for '{task.task_name}'. Do not include
 
         gradient_text: str = self._format_gradients_for_meta_prompt(gradients)
 
-        current_instructions_text: str = ",\n".join(
-            [
-                f'  "{task.task_name}": "{current_prompt.instruction[task.task_name]}"'
-                for task in tasks
-            ]
-        )
+        current_instructions_text: str = render_current_instructions(prompt=current_prompt, tasks=tasks)
 
         context_block: str = self._build_context_block(
             predictions=resolved_predictions,
@@ -766,12 +769,7 @@ Output ONLY the improved instruction text for '{task.task_name}'. Do not include
             feedback_text=gradient_text,
         )
 
-        example_instruction: str = ",\n".join(
-            [
-                f'        "{task.task_name}": "Improved instruction for {task.task_name} based on the feedback provided."'
-                for task in tasks
-            ]
-        )
+        example_instruction: str = render_output_schema(prompt=current_prompt, tasks=tasks)
 
         meta_prompt: str = f"""You are part of an optimization system that improves text (i.e., the variable). You will receive some feedback, and use the feedback to improve the variable. The feedback may be noisy — identify what is important and what is correct. Pay attention to the role description of the variable, and the context in which it is used.
 
@@ -780,9 +778,7 @@ Here is the role of the variable you will improve:
 
 The variable is the text within the following span:
 <VARIABLE>
-{{
 {current_instructions_text}
-}}
 </VARIABLE>
 
 Here is the context and feedback we got for the variable:
@@ -795,30 +791,16 @@ Generate exactly ONE improved instruction set **as a single JSON dictionary only
 Do not include any text outside the JSON.
 
 The JSON structure should be:
-{{
-  "instructions": {{
-{example_instruction}
-  }}
-}}""".strip()
+{example_instruction}""".strip()
 
         return meta_prompt
 
     @validate
     def parse_meta_prompt_response(
-        self,
-        *,
-        response: str,
-        tasks: List[Task],
-        **kwargs: Any,
-    ) -> Dict[str, str]:
-        task_names: List[str] = [t.task_name for t in tasks]
-        result: Dict[str, str] = extract_instructions_json(
-            response, task_names=task_names
-        )
-        for task in tasks:
-            if task.task_name not in result:
-                result[task.task_name] = task.task_instruction
-        return result
+        self, *, response: str, tasks: List[Task], current_prompt: PromptTemplate, **kwargs: Any,
+    ) -> Dict[str, TaskInstruction]:
+        """Parse the shared structured optimizer contract."""
+        return parse_structured_instructions(response=response, prompt=current_prompt, tasks=tasks)
 
     @staticmethod
     def _format_gradients_for_meta_prompt(
@@ -1225,7 +1207,7 @@ class TextGradGradientComputer(GradientComputer):
         single task so the gradient LLM sees a consistent, single-task view
         of the forward pass.  ``<VARIABLE>`` shows only this task's instruction.
         """
-        current_instruction: str = prompt_template.instruction[task.task_name]
+        current_instruction: str = prompt_template.instruction[task.task_name].flatten()
 
         prompt: str = BACKWARD_SYSTEM_PROMPT + "\n\n"
 
@@ -1309,7 +1291,7 @@ class TextGradGradientComputer(GradientComputer):
         ``<OBJECTIVE_FUNCTION>`` contains feedback from all tasks.
         """
         all_instructions: str = "\n".join(
-            f"  {tn}: {instr}" for tn, instr in prompt_template.instruction.items()
+            f"  {tn}: {instr.flatten()}" for tn, instr in prompt_template.instruction.items()
         )
 
         task_names_str: str = ", ".join(t.task_name for t in tasks)

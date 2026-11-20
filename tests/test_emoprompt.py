@@ -223,7 +223,10 @@ class TestParetoFrontSnapshot:
         for i, row in df.iterrows():
             member = members[i]
             assert member.prompt_template.render_instructions() in row["prompt"]
-            assert _as_dict(row["instructions"]) == {"coh": "i1", "flu": "i2"}
+            assert _as_dict(row["instructions"]) == {
+                "coh": {"instructions": "i1", "criteria": {}},
+                "flu": {"instructions": "i2", "criteria": {}},
+            }
             system = _as_dict(row["system"])
             assert system["skeleton"] == "SKEL"
             assert system["input_col_labels"] == {}
@@ -497,3 +500,31 @@ class TestParetoFrontSnapshot:
 
         # Step file absent -> None (with a printed report).
         assert ctx.load_child_data(step=2, child_index=1) is None
+
+
+class TestStructuredMetaPrompts:
+    """Mutate and combine meta-prompts use the shared structured schema."""
+
+    def _prompt(self, *, coh: str) -> PromptTemplate:
+        return PromptTemplate(
+            skeleton="SKEL",
+            instruction={"coh": coh, "flu": "Rate fluency"},
+            tasks=TASKS,
+        ).with_resolved_criteria(task_output_specs={
+            "coh": TaskOutputSpec.ordinal_int(min_val=1, max_val=2),
+            "flu": TaskOutputSpec.float_range(min_val=0.0, max_val=1.0),
+        })
+
+    @pytest.mark.parametrize("decision, parents", [("mutate", 1), ("combine", 2)])
+    def test_schema_lists_frozen_label_keys(self, decision: str, parents: int):
+        from prompt_moo.algorithm.emoprompt import EmoPromptOptimizer
+        from prompt_moo.instruction_schema import FROZEN_LABELS_NOTE
+
+        prompts: List[PromptTemplate] = [self._prompt(coh=f"Rate coherence {i}") for i in range(parents)]
+        meta: str = EmoPromptOptimizer().create_meta_prompt(
+            gradients={}, current_prompt=prompts[0], tasks=TASKS,
+            child_spec={"decision": decision, "prompts": prompts},
+        )
+        assert FROZEN_LABELS_NOTE in meta
+        assert '"2": "one-line description of label 2"' in meta
+        assert '"flu": {\n      "instructions": "improved instruction for flu",\n      "criteria": {}' in meta

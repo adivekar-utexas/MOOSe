@@ -98,7 +98,9 @@ def _config_model(*, params: Sequence[ConfigParam], values: Dict[str, Any], name
             if dotted == "task_losses":
                 field_type = Dict[StrictStr, StrictStr]
             elif dotted == "algorithm.prompt.initial_instruction":
-                field_type = Optional[Dict[Union[StrictInt, StrictStr], Dict[StrictStr, StrictStr]]]
+                # A task value is a string or {instructions, criteria}; its
+                # structure is checked by _validate_instruction_value.
+                field_type = Optional[Dict[Union[StrictInt, StrictStr], Dict[StrictStr, Union[StrictStr, Dict[StrictStr, Any]]]]]
             elif isinstance(value, dict) and has_children:
                 field_type = build(tree=value, prefix=dotted, model_name=model_name + key.title())
             elif param is not None:
@@ -876,6 +878,47 @@ def _validate_instruction_maps(
             problems.append(f"unexpected task(s): {', '.join(unexpected)}")
         if problems:
             raise ValueError(f"{where}: " + "; ".join(problems))
+        for task_name, value in instruction_map.items():
+            _validate_instruction_value(value=value, where=f"{where}[{task_name}]")
+
+
+_INSTRUCTION_VALUE_KEYS: Tuple[str, ...] = ("instructions", "criteria")
+
+
+def _validate_instruction_value(*, value: Any, where: str) -> None:
+    """Require a task instruction to be a string or ``{instructions, criteria}``.
+
+    ``criteria`` is optional and maps label -> description (string or null).
+    Whether the labels belong to the task's frozen label set is checked once
+    the dataset specs are known (``PromptTemplate.with_resolved_criteria``).
+    """
+    if isinstance(value, str):
+        return
+    if not isinstance(value, dict):
+        raise ValueError(
+            f"{where}: expected an instruction string or a mapping with keys "
+            f"{list(_INSTRUCTION_VALUE_KEYS)} ('criteria' optional); got {type(value).__name__}: {value!r}"
+        )
+    unexpected: List[str] = [str(key) for key in value if key not in _INSTRUCTION_VALUE_KEYS]
+    if len(unexpected) > 0 or "instructions" not in value:
+        raise ValueError(
+            f"{where}: expected keys {list(_INSTRUCTION_VALUE_KEYS)} ('criteria' optional); "
+            f"got {list(value.keys())}"
+        )
+    if not isinstance(value["instructions"], str):
+        raise ValueError(f"{where}.instructions: expected a string; got {value['instructions']!r}")
+    if "criteria" not in value:
+        return
+    criteria: Any = value["criteria"]
+    if not isinstance(criteria, dict):
+        raise ValueError(f"{where}.criteria: expected a mapping of label -> description; got {criteria!r}")
+    for label, description in criteria.items():
+        if not isinstance(label, str):
+            raise ValueError(f"{where}.criteria: label {label!r} must be a string (quote numeric labels)")
+        if description is not None and not isinstance(description, str):
+            raise ValueError(
+                f"{where}.criteria[{label}]: expected a string or null; got {description!r}"
+            )
 
 
 # ---------------------------------------------------------------------------
@@ -1845,12 +1888,15 @@ class AlgorithmConfigGenerator(Typed, Registry):
             prompt = PromptTemplate(**{**prompt.model_dump(), **rendering})
             if maps:
                 maps = maps if isinstance(maps, list) else [maps]
-                seeds = [prompt.model_copy(update={"instruction": instructions}) for instructions in maps]
+                seeds = [prompt.with_instructions(instructions) for instructions in maps]
                 prompt = seeds[0]
             else:
                 seeds = None
             if self.algo_name == "emoprompt" and not seeds:
                 seeds = [prompt] * runtime.config.train.seed_population_size
+        prompt = prompt.with_resolved_criteria(task_output_specs=dataset.task_output_specs)
+        seeds = [seed.with_resolved_criteria(task_output_specs=dataset.task_output_specs)
+                 for seed in seeds] if seeds is not None else None
         for candidate in seeds or [prompt]:
             if {t.task_name for t in candidate.tasks} != {t.task_name for t in dataset.tasks} or set(candidate.input_col_labels) != set(dataset.input_cols):
                 raise ValueError("Prompt artifact task/input contract differs from dataset")
@@ -1909,7 +1955,7 @@ class AlgorithmConfigGenerator(Typed, Registry):
             prompt = PromptTemplate(**{**prompt.model_dump(), **prompt_overrides})
             if value is not None:
                 _validate_instruction_maps([value], task_names, "algorithm.initial_prompt")
-                prompt = prompt.model_copy(update={"instruction": value})
+                prompt = prompt.with_instructions(value)
             return prompt
         initial = getattr(algorithm, "initial_prompt", None)
         if isinstance(initial, list):
@@ -1931,8 +1977,11 @@ class AlgorithmConfigGenerator(Typed, Registry):
             single_map = instruction_maps[0]
         if isinstance(single_map, dict) and initial is None:
             instruction = dict(single_map)
-            prompt = prompt.model_copy(update={"instruction": instruction})
-            seeds = [s.model_copy(update={"instruction": instruction}) for s in seeds] if seeds else seeds
+            prompt = prompt.with_instructions(instruction)
+            seeds = [s.with_instructions(instruction) for s in seeds] if seeds else seeds
+        prompt = prompt.with_resolved_criteria(task_output_specs=dataset.task_output_specs)
+        seeds = [seed.with_resolved_criteria(task_output_specs=dataset.task_output_specs)
+                 for seed in seeds] if seeds is not None else None
         for candidate in seeds or [prompt]:
             if {t.task_name for t in candidate.tasks} != {t.task_name for t in tasks} or set(candidate.input_col_labels) != set(dataset.input_cols):
                 raise ValueError("Prompt artifact task/input contract differs from dataset")

@@ -525,7 +525,9 @@ class TestOPROE2E:
 
             topk = opro.trajectory.get_topk()
             assert len(topk) == 2
-            stored_instructions = [e.instructions for e in topk]
+            stored_instructions = [
+                {name: value.instructions for name, value in e.instructions.items()} for e in topk
+            ]
             assert initial_instr in stored_instructions, (
                 f"Trajectory should contain the initial prompt instructions "
                 f"(evaluated at step 0), got: {stored_instructions}"
@@ -890,7 +892,9 @@ class TestMultiCandidateE2E:
                 f"got {len(topk)}"
             )
 
-            all_instructions = [e.instructions for e in topk]
+            all_instructions = [
+                {name: value.model_dump() for name, value in e.instructions.items()} for e in topk
+            ]
             unique_instructions = set(
                 json.dumps(i, sort_keys=True) for i in all_instructions
             )
@@ -1000,7 +1004,7 @@ class TestMultiCandidateE2E:
                 )
 
             final = results["final_prompt"]
-            final_fluency_instr = final.instruction["fluency"]
+            final_fluency_instr = final.instruction["fluency"].instructions
             assert "fluency_" in final_fluency_instr, (
                 f"Expected final instruction from a generated candidate, "
                 f"got: {final_fluency_instr}"
@@ -1223,7 +1227,9 @@ class TestOPROIntegerScores:
 class TestOPROMetaPromptStructure:
     """Verify the meta-prompt follows OPRO paper conventions."""
 
-    def _build_meta_prompt(self, *, order: str = "worst_to_best") -> str:
+    def _build_meta_prompt(
+        self, *, order: str = "worst_to_best", current_prompt: Optional[PromptTemplate] = None,
+    ) -> str:
         from prompt_moo.algorithm.opro import OPROOptimizer
 
         traj = PromptTrajectory(k=20, order=order, metric_priority="accuracy")
@@ -1258,7 +1264,7 @@ class TestOPROMetaPromptStructure:
         ]
         return OPROOptimizer().create_meta_prompt(
             gradients={},
-            current_prompt=_make_prompt(),
+            current_prompt=current_prompt if current_prompt is not None else _make_prompt(),
             tasks=TASKS,
             trajectory=traj,
             task_demonstrations=demos,
@@ -1268,6 +1274,20 @@ class TestOPROMetaPromptStructure:
                 "consistency": {"metric": "accuracy"},
             },
         )
+
+    def test_schema_lists_frozen_label_keys(self):
+        """The output schema names each task's exact frozen labels."""
+        from prompt_moo.instruction_schema import FROZEN_LABELS_NOTE
+        from prompt_moo.task_output_spec import TaskOutputSpec
+
+        resolved: PromptTemplate = _make_prompt().with_resolved_criteria(task_output_specs={
+            "fluency": TaskOutputSpec.ordinal_int(min_val=1, max_val=3),
+            "consistency": TaskOutputSpec.binary(true_label="yes", false_label="no"),
+        })
+        meta: str = self._build_meta_prompt(current_prompt=resolved)
+        assert FROZEN_LABELS_NOTE in meta
+        assert '"3": "one-line description of label 3"' in meta
+        assert '"no": "one-line description of label no"' in meta
 
     def test_no_prompt_template_section(self):
         """The paper does NOT show the full prompt template."""

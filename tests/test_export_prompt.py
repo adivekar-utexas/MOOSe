@@ -17,7 +17,7 @@ def saved_run(tmp_path):
     manager = ObservabilityManager(output_dir=str(run))
     manager.log_config({"algo_name": "OPRO"})
     for index in range(3):
-        candidate = prompt.model_copy(update={"instruction": {t.task_name: f"Instruction {index}" for t in prompt.tasks}})
+        candidate = prompt.with_instructions({t.task_name: f"Instruction {index}" for t in prompt.tasks})
         manager.save_prompt(candidate, step=index, final=index > 0)
     manager.finalize()
     config = tmp_path / "algo.yaml"

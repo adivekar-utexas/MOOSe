@@ -26,10 +26,12 @@ from ..data_structures import (
     NumericFeedback,
     PredictionResult,
     Task,
+    TaskInstruction,
     TextGradient,
     TextualFeedback,
 )
 from ..gradient_computer import GradientComputer
+from ..instruction_schema import carry_instruction_criteria
 from ..llm_utils import apply_prompt_suffix
 from ..loss_computer import LossComputer, TaskLevelLossComputer
 from ..prompt_algorithm import PromptAlgorithm
@@ -77,7 +79,7 @@ class PE2(PromptAlgorithm):
     gradient_llm_temperature: Optional[float] = Field(default=0.7, ge=0.0, le=2.0)
 
     _pe2_conversation: Optional[Dict[str, str]] = PrivateAttr(default=None)
-    _previous_instructions: Optional[Dict[str, str]] = PrivateAttr(default=None)
+    _previous_instructions: Optional[Dict[str, TaskInstruction]] = PrivateAttr(default=None)
     _last_predictions: Optional[List[PredictionResult]] = PrivateAttr(default=None)
     _last_ground_truths: Optional[List[DatasetSample]] = PrivateAttr(default=None)
 
@@ -228,7 +230,9 @@ class PE2(PromptAlgorithm):
 
 
 class PE2Optimizer(PromptOptimizer):
-    """PE2-specific Prompt Optimizer: continues the multi-turn conversation
+    """Compatibility mode optimizes only instruction text, preserving criteria unchanged.
+
+    PE2-specific Prompt Optimizer: continues the multi-turn conversation
     from the PE2GradientComputer's Step 1 reasoning into Step 2 (prompt
     refinement).
 
@@ -345,19 +349,22 @@ Do not include any text outside the JSON."""
         *,
         response: str,
         tasks: List[Task],
+        current_prompt: PromptTemplate,
         **kwargs: Any,
-    ) -> Dict[str, str]:
+    ) -> Dict[str, TaskInstruction]:
         """Parse the optimizer LLM response into a task -> instruction dict.
 
         Handles JSON with ``"instructions"`` wrapper, flat dicts, code fences,
-        and escaped double-braces.
+        and escaped double-braces. Compatibility mode: only the instruction
+        text is parsed; each task's criteria carry over from ``current_prompt``.
 
         Args:
             response: Raw LLM response text.
             tasks: List of tasks (for fallback to original instructions).
+            current_prompt: Prompt whose criteria are carried over.
 
         Returns:
-            Dict mapping each task name to its instruction string.
+            Dict mapping each task name to its ``TaskInstruction``.
 
         Raises:
             ValueError: If no valid JSON found or parsing fails.
@@ -403,12 +410,13 @@ Do not include any text outside the JSON."""
                 f"got: {type(response_json).__name__} with keys {list(response_json.keys()) if isinstance(response_json, dict) else 'N/A'}"
             )
 
-        return {
+        instruction_texts: Dict[str, str] = {
             task.task_name: candidate[task.task_name]
             if task.task_name in candidate
             else task.task_instruction
             for task in tasks
         }
+        return carry_instruction_criteria(prompt=current_prompt, instructions=instruction_texts)
 
 
 class PE2GradientComputer(GradientComputer):

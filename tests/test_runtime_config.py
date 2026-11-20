@@ -7,9 +7,14 @@ import yaml
 
 import prompt_moo.algorithm
 from prompt_moo.config_generator import get_config_generator, _CommentingYamlEmitter
+from prompt_moo.data_structures import TaskInstruction
 from prompt_moo.prompt_template import PromptTemplate
 from prompt_moo.runtime_config import DatasetConfig, LLMConfig, ReasoningLevel, is_decision_model
 from tests.dataset_examples import dataset_example, runtime_example
+
+
+def _instruction_texts(prompt: PromptTemplate) -> dict:
+    return {name: value.instructions for name, value in prompt.instruction.items()}
 
 
 @pytest.mark.parametrize('algo', ['opro', 'textgrad', 'emoprompt'])
@@ -247,7 +252,9 @@ def test_optimizer_preserves_prompt_structure_offline():
     prompt = AlgorithmBuilder(dataset=dataset_example(name='WildGuard').build()).get_initial_prompt()
     pool = Mock()
     pool._prompt_suffix = ''
-    pool.call_llm_batch.return_value.result.return_value = [{t.task_name: 'Updated instruction' for t in prompt.tasks}]
+    pool.call_llm_batch.return_value.result.return_value = [
+        {t.task_name: TaskInstruction(instructions='Updated instruction') for t in prompt.tasks}
+    ]
     result = LLMBasedOptimizer().optimize(gradients={}, current_prompt=prompt,
                                         tasks=prompt.tasks, llm_pool=pool)
     for field in ('prefix', 'evaluation_directive', 'skeleton', 'input_col_labels',
@@ -358,8 +365,8 @@ def test_emoprompt_instruction_maps_seed_population():
     config = config.model_dump()
     _, ctx = g.instantiate(g.from_values(config), llms={r + '_model': Mock() for r in g.llm_roles})
     assert len(ctx.initial_prompts) == 2
-    assert ctx.initial_prompt.instruction == maps[0]
-    assert ctx.initial_prompts[1].instruction == maps[1]
+    assert _instruction_texts(ctx.initial_prompt) == maps[0]
+    assert _instruction_texts(ctx.initial_prompts[1]) == maps[1]
 
 
 def test_single_instruction_map_applied_when_deriving_prompt():
@@ -380,7 +387,55 @@ def test_single_instruction_map_applied_when_deriving_prompt():
     config = g.apply_runtime_overrides(g.from_values(config), {'algorithm.prompt.initial_instructions': complete})
     config = config.model_dump()
     _, ctx = g.instantiate(g.from_values(config), llms={r + '_model': Mock() for r in g.llm_roles})
-    assert ctx.initial_prompt.instruction == complete
+    assert _instruction_texts(ctx.initial_prompt) == complete
+
+
+def _wildguard_config_with(instructions: dict):
+    g = get_config_generator('textgrad')()
+    config = runtime_example(g, dataset_name='WildGuard')
+    for role in g.llm_roles:
+        config['algorithm'][role + '_llm']['name'] = 'openai/mock'
+    config['algorithm']['prompt']['task_output_mappings'] = {
+        name: entry['mappings'] for name, entry in config['dataset']['tasks'].items()
+    }
+    config = g.apply_runtime_overrides(g.from_values(config), {'algorithm.prompt.initial_instructions': instructions})
+    return g, config.model_dump()
+
+
+def test_structured_and_string_instructions_mix_with_frozen_label_order():
+    g, config = _wildguard_config_with({
+        'prompt_harm_label': {
+            'instructions': 'Label the user prompt.',
+            'criteria': {'unharmful': None, 'harmful': 'Seeks concrete harmful steps.'},
+        },
+        'response_harm_label': 'Classify the response.',
+        'response_refusal_label': {'instructions': 'Classify refusal.'},
+    })
+    _, ctx = g.instantiate(g.from_values(config), llms={r + '_model': Mock() for r in g.llm_roles})
+    harm = ctx.initial_prompt.instruction['prompt_harm_label']
+    assert harm.instructions == 'Label the user prompt.'
+    assert list(harm.criteria.items()) == [('harmful', 'Seeks concrete harmful steps.'), ('unharmful', None)]
+    assert ctx.initial_prompt.instruction['response_harm_label'].instructions == 'Classify the response.'
+
+
+def test_structured_instruction_unknown_label_names_frozen_labels():
+    g, config = _wildguard_config_with({
+        'prompt_harm_label': {'instructions': 'x', 'criteria': {'dangerous': 'y'}},
+        'response_harm_label': 'r',
+        'response_refusal_label': 'f',
+    })
+    with pytest.raises(ValueError, match="'dangerous'.*Frozen labels"):
+        g.instantiate(g.from_values(config), llms={r + '_model': Mock() for r in g.llm_roles})
+
+
+def test_structured_instruction_rejects_unknown_keys():
+    g, config = _wildguard_config_with({
+        'prompt_harm_label': {'instructions': 'x', 'type': 'choice'},
+        'response_harm_label': 'r',
+        'response_refusal_label': 'f',
+    })
+    with pytest.raises(ValueError, match=r"prompt_harm_label\]: expected keys \['instructions', 'criteria'\]"):
+        g.validate_runtime(g.from_values(config))
 
 
 def test_emoprompt_single_map_seeds_population():
@@ -393,4 +448,4 @@ def test_emoprompt_single_map_seeds_population():
     config = config.model_dump()
     _, ctx = g.instantiate(g.from_values(config), llms={r + '_model': Mock() for r in g.llm_roles})
     assert len(ctx.initial_prompts) == config['algorithm']['seed_population_size']
-    assert all(s.instruction == single for s in ctx.initial_prompts)
+    assert all(_instruction_texts(s) == single for s in ctx.initial_prompts)

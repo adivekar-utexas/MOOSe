@@ -392,4 +392,4 @@ Analyze the following predictions and ground truths, and provide feedback on wha
         ``KeyError`` if the task is missing — this indicates a broken
         prompt template, not a condition to fall back from.
         """
-        return prompt_template.instruction[task.task_name]
+        return prompt_template.instruction[task.task_name].flatten()

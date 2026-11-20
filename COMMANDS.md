@@ -145,7 +145,9 @@ usage: promptmoo gen-prompt-cfg [-h] --path str [--overwrite]
 No algorithm selector is accepted. The output contains one `prompt:` section
 with shared rendering fields and an `initial_instruction` library. Edit task
 keys and input labels to match the dataset. Keep the other generated fields;
-a different prefix or skeleton requires a separate prompt config.
+a different prefix or skeleton requires a separate prompt config. A task value
+may be a string or `{instructions, criteria}`, where `criteria` maps the task's
+frozen labels to descriptions (or `null`); see the README prompt section.
 
 ### Examples
 

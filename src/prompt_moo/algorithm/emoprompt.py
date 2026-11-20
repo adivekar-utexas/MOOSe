@@ -70,8 +70,14 @@ from ..data_structures import (
     OptimizerResult,
     PredictionResult,
     Task,
+    TaskInstruction,
     TextGradient,
     TextualFeedback,
+)
+from ..instruction_schema import (
+    parse_structured_instructions,
+    render_current_instructions,
+    render_output_schema,
 )
 from ..loss_computer import LossComputer
 from ..metrics import Metric
@@ -82,7 +88,6 @@ from ..types import AggregationMode, EmoChildDecision, EmoSamplerStrategy
 from ..prompt_template import PromptTemplate
 from ..prompt_trajectory import PromptTrajectory
 from ..task_predictor import TaskPredictor
-from ..types import extract_instructions_json
 
 __all__ = [
     "EmoPromptPopulationMember",
@@ -200,9 +205,9 @@ class EmoPromptPopulationMember(Typed):
         return self._fitness_score
 
     @property
-    def instructions(self) -> Dict[str, str]:
-        """Convenience accessor: {task_name: instruction} from the template."""
-        return dict(self.prompt_template.instruction)
+    def instructions(self) -> Dict[str, Dict[str, Any]]:
+        """JSON-ready accessor: {task_name: {instructions, criteria}} from the template."""
+        return {name: value.model_dump() for name, value in self.prompt_template.instruction.items()}
 
     @property
     def n_objectives(self) -> int:
@@ -1255,9 +1260,10 @@ class EmoPromptOptimizer(PromptOptimizer):
       the prompts and generate a better prompt based on this analysis."
       Both parent prompts are combined into one new prompt.
 
-    Both meta-prompts ask for a JSON object mapping each task name to its
-    new instruction text, so :meth:`parse_meta_prompt_response` reuses the
-    shared extract_instructions_json parser.
+    Both meta-prompts ask for the shared structured JSON (each task's
+    instruction plus one description per frozen label), so
+    :meth:`parse_meta_prompt_response` reuses the shared structured
+    instruction parser.
 
     Aliases: "emo_prompt", "emoprompt".
     """
@@ -1270,11 +1276,8 @@ class EmoPromptOptimizer(PromptOptimizer):
 
     @staticmethod
     def _render_instruction_lines(prompt: PromptTemplate) -> str:
-        """Render the per-task instruction lines of one parent prompt."""
-        return "\n".join(
-            f"- {t.task_name}: {prompt.instruction[t.task_name]}"
-            for t in prompt.tasks
-        )
+        """Render the per-task structured instructions of one parent prompt as JSON."""
+        return render_current_instructions(prompt=prompt, tasks=prompt.tasks)
 
     @staticmethod
     def _task_names_json(tasks: List[Task]) -> str:
@@ -1289,8 +1292,8 @@ class EmoPromptOptimizer(PromptOptimizer):
     ) -> str:
         """Mutation meta-prompt: vary the single parent, keeping meaning.
 
-        Shows only the per-task instruction lines, not the full skeleton,
-        and asks for a clean JSON {task_name: instruction} object.
+        Shows only the per-task structured instructions, not the full
+        skeleton, and asks for the shared structured JSON.
         """
         parent: PromptTemplate = child_spec["prompts"][0]
         lines: str = self._render_instruction_lines(parent)
@@ -1299,13 +1302,8 @@ class EmoPromptOptimizer(PromptOptimizer):
             "following prompt while keeping the semantic meaning:\n\n"
             "## Prompt:\n"
             f"{lines}\n\n"
-            "Return ONLY a JSON object mapping each task name (one of "
-            f"{self._task_names_json(tasks)}) to its modified instruction "
-            "text. Do NOT include the output format or skeleton — just the "
-            "instruction text per task.\n\n"
-            "Example response format:\n"
-            '{"task_a": "modified instruction text...", '
-            '"task_b": "other modified text..."}'
+            "Return ONLY the structured JSON, without the skeleton or output format.\n"
+            + render_output_schema(prompt=parent, tasks=tasks)
         )
 
     def _build_combine_meta_prompt(
@@ -1316,9 +1314,8 @@ class EmoPromptOptimizer(PromptOptimizer):
     ) -> str:
         """Combination meta-prompt: analyze both parents, produce one better prompt.
 
-        Shows only the per-task instruction lines of each parent, not the
-        full skeleton, and asks for a clean JSON
-        {task_name: instruction} object.
+        Shows only the per-task structured instructions of each parent, not
+        the full skeleton, and asks for the shared structured JSON.
         """
         prompt_1: PromptTemplate = child_spec["prompts"][0]
         prompt_2: PromptTemplate = child_spec["prompts"][1]
@@ -1331,12 +1328,9 @@ class EmoPromptOptimizer(PromptOptimizer):
             "Another prompt is:\n"
             f"{lines_2}\n\n"
             "Analyze the prompts and generate a better prompt based on this "
-            "analysis, but it should still be a 1-sentence instruction to "
-            "generate text.\n\n"
-            "Return ONLY a JSON object mapping each task name (one of "
-            f"{self._task_names_json(tasks)}) to its improved instruction "
-            "text. Do NOT include the output format or skeleton — just the "
-            "instruction text per task."
+            "analysis: a concise instruction and a one-line description per label.\n\n"
+            "Return ONLY the structured JSON, without the skeleton or output format.\n"
+            + render_output_schema(prompt=prompt_1, tasks=tasks)
         )
 
     # ------------------------------------------------------------------
@@ -1391,15 +1385,10 @@ class EmoPromptOptimizer(PromptOptimizer):
 
     @validate
     def parse_meta_prompt_response(
-        self,
-        *,
-        response: str,
-        tasks: List[Task],
-        **kwargs: Any,
-    ) -> Dict[str, str]:
-        """Parse the LLM response into a {task_name: instruction} dict."""
-        task_names: List[str] = [t.task_name for t in tasks]
-        return extract_instructions_json(response, task_names=task_names)
+        self, *, response: str, tasks: List[Task], current_prompt: PromptTemplate, **kwargs: Any,
+    ) -> Dict[str, TaskInstruction]:
+        """Parse the shared structured optimizer contract."""
+        return parse_structured_instructions(response=response, prompt=current_prompt, tasks=tasks)
 
     # ------------------------------------------------------------------
     # Child generation entry point
@@ -2757,7 +2746,8 @@ class EmoPrompt(PromptAlgorithm):
                     ),
                     "prompt_artifact": observer.save_prompt(member.prompt_template, step=self._member_birth_step(member)),
                     "prompt": member.prompt_template.render_instructions(),
-                    "instructions": member.instructions,
+                    # JSON text: Parquet cannot store empty criteria structs.
+                    "instructions": json.dumps(member.instructions, ensure_ascii=False),
                     "train_records": self._train_records_for_member(
                         member, batch=birth_batch,
                     ),

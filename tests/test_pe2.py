@@ -15,6 +15,7 @@ from prompt_moo.data_structures import (
     NumericFeedback,
     PredictionResult,
     Task,
+    TaskInstruction,
     TextGradient,
 )
 from prompt_moo.algorithm.pe2 import PE2GradientComputer
@@ -612,9 +613,9 @@ class TestPE2OptimizerParsing:
                 }
             }
         )
-        result = opt.parse_meta_prompt_response(response=response, tasks=TASKS)
-        assert result["fluency"] == "Improved fluency instruction"
-        assert result["coherence"] == "Improved coherence instruction"
+        result = opt.parse_meta_prompt_response(response=response, tasks=TASKS, current_prompt=_make_template())
+        assert result["fluency"].instructions == "Improved fluency instruction"
+        assert result["coherence"].instructions == "Improved coherence instruction"
 
     def test_parse_json_with_surrounding_text(self):
         opt = PE2Optimizer()
@@ -623,9 +624,9 @@ class TestPE2OptimizerParsing:
             '{"instructions": {"fluency": "new flu", "coherence": "new coh"}}\n'
             "Done."
         )
-        result = opt.parse_meta_prompt_response(response=response, tasks=TASKS)
-        assert result["fluency"] == "new flu"
-        assert result["coherence"] == "new coh"
+        result = opt.parse_meta_prompt_response(response=response, tasks=TASKS, current_prompt=_make_template())
+        assert result["fluency"].instructions == "new flu"
+        assert result["coherence"].instructions == "new coh"
 
     def test_parse_missing_task_falls_back(self):
         """If the LLM omits a task, fallback to the task's original instruction."""
@@ -637,9 +638,9 @@ class TestPE2OptimizerParsing:
                 }
             }
         )
-        result = opt.parse_meta_prompt_response(response=response, tasks=TASKS)
-        assert result["fluency"] == "new fluency"
-        assert result["coherence"] == COHERENCE.task_instruction
+        result = opt.parse_meta_prompt_response(response=response, tasks=TASKS, current_prompt=_make_template())
+        assert result["fluency"].instructions == "new fluency"
+        assert result["coherence"].instructions == COHERENCE.task_instruction
 
     def test_parse_flat_dict_format(self):
         """PE2Optimizer accepts flat dict (no "instructions" wrapper)."""
@@ -650,26 +651,26 @@ class TestPE2OptimizerParsing:
                 "coherence": "flat coh",
             }
         )
-        result = opt.parse_meta_prompt_response(response=response, tasks=TASKS)
-        assert result["fluency"] == "flat flu"
+        result = opt.parse_meta_prompt_response(response=response, tasks=TASKS, current_prompt=_make_template())
+        assert result["fluency"].instructions == "flat flu"
 
     def test_parse_no_json_raises(self):
         opt = PE2Optimizer()
         with pytest.raises(ValueError, match="No JSON"):
-            opt.parse_meta_prompt_response(response="No JSON here", tasks=TASKS)
+            opt.parse_meta_prompt_response(response="No JSON here", tasks=TASKS, current_prompt=_make_template())
 
     def test_parse_invalid_json_raises(self):
         opt = PE2Optimizer()
         with pytest.raises(ValueError, match="Failed to parse JSON"):
             opt.parse_meta_prompt_response(
-                response="{this is not valid json}", tasks=TASKS
+                response="{this is not valid json}", tasks=TASKS, current_prompt=_make_template()
             )
 
     def test_parse_double_braces_normalized(self):
         opt = PE2Optimizer()
         response = '{{"instructions": {{"fluency": "fixed", "coherence": "fixed"}}}}'
-        result = opt.parse_meta_prompt_response(response=response, tasks=TASKS)
-        assert result["fluency"] == "fixed"
+        result = opt.parse_meta_prompt_response(response=response, tasks=TASKS, current_prompt=_make_template())
+        assert result["fluency"].instructions == "fixed"
 
 
 # ===========================================================================
@@ -1028,20 +1029,30 @@ class TestPE2GoldenOptimizerOutput:
     def test_exact_parsed_instructions(self):
         opt = PE2Optimizer()
         response = '{"instructions": {"fluency": "Be strict on grammar.", "coherence": "Check logical flow."}}'
-        result = opt.parse_meta_prompt_response(response=response, tasks=TASKS)
+        result = opt.parse_meta_prompt_response(response=response, tasks=TASKS, current_prompt=_make_template())
         assert result == {
-            "fluency": "Be strict on grammar.",
-            "coherence": "Check logical flow.",
+            "fluency": TaskInstruction(instructions="Be strict on grammar."),
+            "coherence": TaskInstruction(instructions="Check logical flow."),
         }
 
     def test_missing_task_fallback_value(self):
         opt = PE2Optimizer()
         response = '{"instructions": {"fluency": "New instruction."}}'
-        result = opt.parse_meta_prompt_response(response=response, tasks=TASKS)
+        result = opt.parse_meta_prompt_response(response=response, tasks=TASKS, current_prompt=_make_template())
         assert result == {
-            "fluency": "New instruction.",
-            "coherence": "Rate from 1 to 5.",
+            "fluency": TaskInstruction(instructions="New instruction."),
+            "coherence": TaskInstruction(instructions="Rate from 1 to 5."),
         }
+
+    def test_compatibility_mode_carries_criteria_unchanged(self):
+        """PE2 rewrites only the instruction text; criterion descriptions carry over."""
+        current: PromptTemplate = _make_template().with_instructions({
+            "fluency": {"instructions": "Rate from 1 to 5.", "criteria": {"1": "Unreadable."}},
+            "coherence": "Rate from 1 to 5.",
+        })
+        response = '{"instructions": {"fluency": "Be strict.", "coherence": "Check flow."}}'
+        result = PE2Optimizer().parse_meta_prompt_response(response=response, tasks=TASKS, current_prompt=current)
+        assert result["fluency"] == TaskInstruction(instructions="Be strict.", criteria={"1": "Unreadable."})
 
 
 @pytest.mark.unit
@@ -1289,7 +1300,7 @@ class TestPE2EndToEnd:
 
         assert optimizer_result.new_prompt is not None
         new_instructions = optimizer_result.new_prompt.instruction
-        assert new_instructions["fluency"] == (
+        assert new_instructions["fluency"].instructions == (
             "Rate fluency 1-5. Consider grammar, clarity, readability."
         )
 

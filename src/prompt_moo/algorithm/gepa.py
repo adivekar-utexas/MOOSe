@@ -33,6 +33,7 @@ from concurry import ProgressBar
 from ..config import promptmoo_config
 
 from ..gradient_computer import GradientComputer
+from ..instruction_schema import carry_instruction_criteria
 from ..llm_utils import apply_prompt_suffix
 from ..loss_computer import LossComputer
 from ..metrics import Metric
@@ -58,7 +59,7 @@ from ..data_structures import (
     Batch, 
 	DatasetSample, 
 	PredictionResult, 
-	Task, OptimizerResult, 
+	Task, TaskInstruction, OptimizerResult, 
 	NumericFeedback, 
 	TextualFeedback, 
 	TextGradient
@@ -1232,7 +1233,9 @@ def default_accuracy_correct_fn(
 
 
 class GEPAOptimizer(PromptOptimizer):
-    """
+    """Compatibility mode optimizes only instruction text, preserving criteria unchanged.
+
+    
     GEPA-specific Prompt Optimizer.
 
     Design goal:
@@ -1332,7 +1335,7 @@ class GEPAOptimizer(PromptOptimizer):
             )
 
         all_meta_prompts: List[str] = []
-        all_new_instructions: Dict[str, str] = {}
+        all_new_instruction_texts: Dict[str, str] = {}
 
         for task in tasks:
             if task not in gradients:
@@ -1348,8 +1351,6 @@ class GEPAOptimizer(PromptOptimizer):
                     predictions=predictions,
                     ground_truths=ground_truths,
                     input_col_labels=current_prompt.input_col_labels,
-            task_output_formats=current_prompt.task_output_formats,
-            task_output_mappings=current_prompt.task_output_mappings,
                 )
             )
 
@@ -1368,13 +1369,17 @@ class GEPAOptimizer(PromptOptimizer):
             instruction = strip_smart_quotes(str(response).strip())
             if len(instruction) == 0:
                 instruction = task.task_instruction
-            all_new_instructions[task.task_name] = instruction
+            all_new_instruction_texts[task.task_name] = instruction
+
+        all_new_instructions: Dict[str, TaskInstruction] = carry_instruction_criteria(
+            prompt=current_prompt, instructions=all_new_instruction_texts,
+        )
 
         updated_tasks: List[Task] = [
             Task(
                 task_name=t.task_name,
                 task_description=t.task_description,
-                task_instruction=all_new_instructions[t.task_name],
+                task_instruction=all_new_instructions[t.task_name].instructions,
                 gt_col=t.gt_col,
             )
             for t in tasks
@@ -1436,7 +1441,7 @@ instruction for the '{task.task_name}' task in the system prompt to a language m
 </ROLE>
 
 <VARIABLE>
-{current_prompt.instruction[task.task_name]}
+{current_prompt.instruction[task.task_name].instructions}
 </VARIABLE>
 
 Here is the context and feedback:
@@ -1469,7 +1474,7 @@ Do not output JSON, quotes, or extra formatting.
         gradient_text : str = self._format_gradients_for_meta_prompt(gradients)
 
         current_instructions_text = ",\n".join(
-            [f'  "{t.task_name}": "{current_prompt.instruction[t.task_name]}"' for t in tasks]
+            [f'  "{t.task_name}": "{current_prompt.instruction[t.task_name].instructions}"' for t in tasks]
         )
 
         context_block: str = self._build_context_block(
@@ -1512,14 +1517,15 @@ Return EXACTLY ONE JSON object and nothing else, with this shape:
         *,
         response: str,
         tasks: List[Task],
+        current_prompt: PromptTemplate,
         **kwargs: Any,
-    ) -> Dict[str, str]:
-        task_names = [t.task_name for t in tasks]
-        result = extract_instructions_json(response, task_names=task_names)
+    ) -> Dict[str, TaskInstruction]:
+        task_names: List[str] = [t.task_name for t in tasks]
+        result: Dict[str, str] = extract_instructions_json(response, task_names=task_names)
         for t in tasks:
             if t.task_name not in result:
                 result[t.task_name] = t.task_instruction
-        return result
+        return carry_instruction_criteria(prompt=current_prompt, instructions=result)
 
     @staticmethod
     def _format_gradients_for_meta_prompt(
@@ -1842,7 +1848,7 @@ class GEPAGradientComputer(GradientComputer):
 		gt_by_sample: Dict[str, DatasetSample],
 		input_col_labels: Dict[str, str],
 	) -> str:
-		current_instruction: str = prompt_template.instruction[task.task_name]
+		current_instruction: str = prompt_template.instruction[task.task_name].instructions
 
 		prompt: str = GEPA_BACKWARD_SYSTEM_PROMPT + "\n\n"
 		prompt += (
@@ -1937,7 +1943,7 @@ class GEPAGradientComputer(GradientComputer):
 		"""
 
 		all_instructions: str = "\n".join(
-			f"  {tn}: {instr}" for tn, instr in prompt_template.instruction.items()
+			f"  {tn}: {instr.instructions}" for tn, instr in prompt_template.instruction.items()
 		)
 		task_names_str: str = ", ".join(t.task_name for t in tasks)
 

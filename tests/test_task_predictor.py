@@ -486,7 +486,7 @@ class TestDecisionTaskPredictor:
         template = _template(tasks=[_QUALITY], mappings={})
         specs = {"quality": TaskOutputSpec.ordinal_int(min_val=0, max_val=1, criteria=["Poor", "Good"])}
         _predict(pool=pool, template=template, specs=specs, batch=_batch(1))
-        assert pool.batches[0].questions["quality"]["criteria"] == ["Poor", "Good"]
+        assert pool.batches[0].questions["quality"]["criteria"] == ["0: Poor", "1: Good"]
 
     def test_ordinal_str_returns_label_at_argmax(self) -> None:
         pool = _FakeDecisionPool(answer_fn=lambda i, r: {"quality": _score(argmax=2, levels=3, expected_score=1.9)})
@@ -637,3 +637,50 @@ class TestResolveTaskPredictorName:
 
     def test_no_pool_resolves_standard(self) -> None:
         assert TaskPredictor.get_subclass(resolve_task_predictor_name(task_llm=None)) is StandardTaskPredictor
+
+@pytest.mark.unit
+class TestStructuredDecisionCriteria:
+    def test_prompt_criteria_override_spec_and_preserve_level_order(self) -> None:
+        """Prompt descriptions win, null falls back to the spec seed, and the spec's level order is kept."""
+        template: PromptTemplate = _template(tasks=[_QUALITY], mappings={}).with_instructions({
+            "quality": {"instructions": "Judge quality.", "criteria": {"1": "Excellent", "0": None}}
+        })
+        plans = DecisionTaskPredictor._plan_questions(
+            prompt_template=template,
+            task_output_specs={"quality": TaskOutputSpec.ordinal_int(min_val=0, max_val=1, criteria=["Poor", "Good"])},
+        )
+        assert plans[0].question["criteria"] == ["0: Poor", "1: Excellent"]
+
+    def test_resolved_prompt_null_description_sends_bare_level(self) -> None:
+        """A resolved/optimized prompt's null description is sent as the bare level label."""
+        template: PromptTemplate = _template(tasks=[_QUALITY], mappings={}).with_instructions({
+            "quality": {"instructions": "Judge quality.", "criteria": {"0": None, "1": "Excellent"}}
+        })
+        plans = DecisionTaskPredictor._plan_questions(
+            prompt_template=template,
+            task_output_specs={"quality": TaskOutputSpec.ordinal_int(min_val=0, max_val=1, criteria=["Poor", "Good"])},
+        )
+        assert plans[0].question["criteria"] == ["0", "1: Excellent"]
+        assert plans[0].question["instructions"].endswith("Judge quality.")
+
+    def test_prompt_choice_criteria_override_spec_seed(self) -> None:
+        """Mapped labels use prompt descriptions, falling back only for absent keys."""
+        template: PromptTemplate = _template(tasks=[_QUALITY], mappings={"quality": {"low": 0, "high": 1}}).with_instructions({
+            "quality": {"instructions": "Judge quality.", "criteria": {"high": "Excellent"}}
+        })
+        plans = DecisionTaskPredictor._plan_questions(
+            prompt_template=template,
+            task_output_specs={"quality": TaskOutputSpec.ordinal_int(min_val=0, max_val=1, criteria=["Poor", "Good"])},
+        )
+        assert plans[0].question["criteria"] == {"low": "Poor", "high": "Excellent"}
+
+    def test_unknown_prompt_label_rejected_before_prediction(self) -> None:
+        """A renamed label cannot silently change the output semantics."""
+        template: PromptTemplate = _template(tasks=[_QUALITY], mappings={}).with_instructions({
+            "quality": {"instructions": "Judge.", "criteria": {"other": "Unexpected"}}
+        })
+        with pytest.raises(ValueError, match="other"):
+            DecisionTaskPredictor._plan_questions(
+                prompt_template=template,
+                task_output_specs={"quality": TaskOutputSpec.binary(true_label="yes", false_label="no")},
+            )

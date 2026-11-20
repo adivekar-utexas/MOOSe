@@ -110,9 +110,9 @@ def test_runtime_resolves_library_without_leaking_to_prompt(tmp_path, monkeypatc
     if name == "gpo":
         monkeypatch.setattr(type(generator), "build_algorithm", Mock(return_value=Mock()))
     _, context = generator.instantiate(generator.from_values(parsed), llms={role + "_model": Mock() for role in generator.llm_roles})
-    assert context.initial_prompt.instruction == {"target": "first"}
+    assert context.initial_prompt.instruction["target"].instructions == "first"
     if name == "emoprompt":
-        assert [p.instruction for p in context.initial_prompts] == [{"target": "first"}, {"target": "second"}]
+        assert [p.instruction["target"].instructions for p in context.initial_prompts] == ["first", "second"]
     assert "initial_instructions" not in parsed["algorithm"]["prompt"]
 
 

@@ -74,6 +74,7 @@ from ..data_structures import (
 from ..config import promptmoo_config
 from ..data_input import Dataset
 from ..gradient_computer import GradientComputer
+from ..instruction_schema import carry_instruction_criteria
 from ..llm_utils import apply_prompt_suffix
 from ..loss_computer import LossComputer
 from ..metrics import Metric
@@ -376,7 +377,9 @@ class EvoPromptGradientComputer(GradientComputer):
 
 
 class EvoPromptOptimizer(PromptOptimizer):
-    """EvoPrompt-specific optimizer using LLM-based crossover and mutation.
+    """Compatibility mode optimizes only instruction text, preserving criteria unchanged.
+
+    EvoPrompt-specific optimizer using LLM-based crossover and mutation.
 
     **GA operations:**
 
@@ -415,11 +418,11 @@ class EvoPromptOptimizer(PromptOptimizer):
         Returns a prompt that asks for a clean JSON object.
         """
         lines_a = "\n".join(
-            f"- {t.task_name}: {parent_a.instruction[t.task_name]}"
+            f"- {t.task_name}: {parent_a.instruction[t.task_name].instructions}"
             for t in parent_a.tasks
         )
         lines_b = "\n".join(
-            f"- {t.task_name}: {parent_b.instruction[t.task_name]}"
+            f"- {t.task_name}: {parent_b.instruction[t.task_name].instructions}"
             for t in parent_b.tasks
         )
         task_names_json = json.dumps([t.task_name for t in parent_a.tasks])
@@ -452,7 +455,7 @@ class EvoPromptOptimizer(PromptOptimizer):
         """
         task_names_json = json.dumps([t.task_name for t in parent.tasks])
         lines = "\n".join(
-            f"- {t.task_name}: {parent.instruction[t.task_name]}"
+            f"- {t.task_name}: {parent.instruction[t.task_name].instructions}"
             for t in parent.tasks
         )
         return (
@@ -1756,7 +1759,11 @@ class EvoPrompt(PromptAlgorithm):
         current_prompt: PromptTemplate,
         instructions: Dict[str, str],
     ) -> PromptTemplate:
-        """Build a new PromptTemplate from the parsed instruction dict."""
+        """Build a new PromptTemplate from the parsed instruction texts.
+
+        Compatibility mode: only the instruction text changes; each task's
+        criteria carry over unchanged from ``current_prompt``.
+        """
         updated_tasks: List[Task] = []
         for task in self.tasks:
             new_instr: Optional[str] = instructions.get(task.task_name)
@@ -1778,7 +1785,7 @@ class EvoPrompt(PromptAlgorithm):
             skeleton=current_prompt.skeleton,
             prefix=current_prompt.prefix,
             evaluation_directive=current_prompt.evaluation_directive,
-            instruction=instructions,
+            instruction=carry_instruction_criteria(prompt=current_prompt, instructions=instructions),
             tasks=updated_tasks,
             input_col_labels=current_prompt.input_col_labels,
             task_output_mappings=current_prompt.task_output_mappings,

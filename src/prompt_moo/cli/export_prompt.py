@@ -54,7 +54,7 @@ def export_prompt(args):
         if instructions and set(prompt.instruction) != set(next(iter(instructions.values()))):
             raise ValueError("Selected prompts must have the same task names")
         shared = fields
-        instructions[prompt_id] = prompt.instruction
+        instructions[prompt_id] = {name: value.model_dump() for name, value in prompt.instruction.items()}
     document = {"prompt": {**shared, "initial_instruction": instructions}}
     rendered = yaml.safe_dump(document, sort_keys=False, allow_unicode=True)
     destination.parent.mkdir(parents=True, exist_ok=True)

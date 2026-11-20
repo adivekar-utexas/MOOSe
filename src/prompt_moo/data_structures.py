@@ -5,6 +5,7 @@ All classes use Morphic's Typed pattern for immutability and validation.
 
 This module contains:
 - Task: Represents an evaluation task
+- TaskInstruction: Per-task instruction text plus label-level criteria
 - DatasetSample: Single sample from dataset
 - Batch: Collection of samples for one optimization step
 - PredictionResult: LLM prediction result for a sample
@@ -16,7 +17,7 @@ This module contains:
 """
 
 from typing import Any, Dict, List, Optional
-from pydantic import Field, PrivateAttr
+from pydantic import Field, PrivateAttr, model_validator
 
 from morphic import Typed
 
@@ -56,7 +57,53 @@ class Task(Typed):  # Subclassing Typed makes Task immutable
 
     def __str__(self) -> str:
         return f"Task name: {self.task_name}\nTask description: {self.task_description}\nTask instruction: {self.task_instruction}"
-    
+
+
+class TaskInstruction(Typed):
+    """One task's optimizable instruction in the decision-model question shape.
+
+    Mirrors a LiteLLM decisions question minus ``type``: ``instructions`` is
+    the task-level text and ``criteria`` maps each frozen label (from the
+    task's output spec or label mapping) to an optional one-line description.
+    Decision task models receive it directly as ``questions[task]``; vanilla
+    LLMs receive ``flatten()``.
+
+    A plain string coerces to ``TaskInstruction(instructions=text)`` with no
+    criteria (the vanilla prompt form); ``PromptTemplate`` then fills in the
+    frozen labels with ``None`` descriptions.
+
+    Attributes:
+        instructions: Task-level instruction text.
+        criteria: Ordered ``{label: description}``; ``None`` when the
+            instruction already covers the label.
+    """
+
+    instructions: str
+    criteria: Dict[str, Optional[str]] = Field(default_factory=dict)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_plain_text(cls, data: Any) -> Any:
+        if isinstance(data, str):
+            return {"instructions": data}
+        return data
+
+    def flatten(self) -> str:
+        """Vanilla-LLM rendering: the instruction, then one indented line per described label.
+
+        Labels whose description is ``None`` are omitted, so an instruction
+        without descriptions renders exactly as its ``instructions`` text.
+        """
+        described: List[str] = [
+            f"    - {label}: {description}"
+            for label, description in self.criteria.items()
+            if description is not None
+        ]
+        if len(described) == 0:
+            return self.instructions
+        return "\n".join([self.instructions, *described])
+
+
 # ---------------------------------------------------------------------------
 #  EvoPrompt Data Structures
 # --------------------------------------------------------------------------    
@@ -144,8 +191,8 @@ class EvoPromptPopulationMember(Typed):
         return self._fitness_score
 
     @property
-    def instructions(self) -> Dict[str, str]:
-        """Convenience accessor: ``{task_name: instruction}`` from the template."""
+    def instructions(self) -> Dict[str, TaskInstruction]:
+        """Convenience accessor: ``{task_name: TaskInstruction}`` from the template."""
         return dict(self.prompt_template.instruction)
 
     @property

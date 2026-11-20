@@ -21,8 +21,11 @@ from prompt_moo.task_output_spec import (
     FloatRangeOutputSpec,
     OrdinalIntOutputSpec,
     OrdinalStrOutputSpec,
+    TaskCriteriaLabels,
     TaskOutputSpec,
     collective_output_noun,
+    resolve_task_criteria,
+    task_criteria_labels,
 )
 
 
@@ -461,3 +464,39 @@ class TestCriteria:
         saved = settings["dataset"]["tasks"]["rating"]["output_spec"]
         assert saved["criteria"] == ["absent", "present"]
         assert output_spec_from_config(saved).criteria == ["absent", "present"]
+
+
+# ---------------------------------------------------------------------------
+# Frozen criteria labels shared by the prompt schema and decision predictor
+# ---------------------------------------------------------------------------
+class TestTaskCriteriaLabels:
+    @pytest.mark.parametrize("spec, mapping, expected", [
+        (TaskOutputSpec.ordinal_int(min_val=0, max_val=1), {"harmful": 0, "unharmful": 1},
+         TaskCriteriaLabels(question_type="choice", labels=["harmful", "unharmful"])),
+        (TaskOutputSpec.ordinal_int(min_val=0, max_val=3), None,
+         TaskCriteriaLabels(question_type="score", labels=["0", "1", "2", "3"])),
+        (TaskOutputSpec.ordinal_str(ordered_labels=["Low", "High"]), None,
+         TaskCriteriaLabels(question_type="score", labels=["Low", "High"])),
+        (TaskOutputSpec.categorical(labels=["cat", "dog"]), None,
+         TaskCriteriaLabels(question_type="choice", labels=["cat", "dog"])),
+        (TaskOutputSpec.binary(true_label="Y", false_label="N"), None,
+         TaskCriteriaLabels(question_type="choice", labels=["Y", "N"])),
+        (TaskOutputSpec.float_range(min_val=0.0, max_val=1.0), None,
+         TaskCriteriaLabels(question_type=None, labels=[])),
+    ])
+    def test_type_and_labels_per_spec_and_mapping(self, spec, mapping, expected) -> None:
+        assert task_criteria_labels(spec=spec, mapping=mapping) == expected
+
+    def test_prompt_criteria_take_precedence_over_spec_seed(self) -> None:
+        resolved = resolve_task_criteria(
+            task_name="q", spec=TaskOutputSpec.ordinal_int(min_val=0, max_val=1, criteria=["Poor", "Good"]),
+            mapping=None, prompt_criteria={"1": "Excellent"},
+        )
+        assert resolved == {"0": "Poor", "1": "Excellent"}
+
+    def test_unknown_prompt_label_names_frozen_labels(self) -> None:
+        with pytest.raises(ValueError, match="'safe'.*harmful"):
+            resolve_task_criteria(
+                task_name="harm", spec=TaskOutputSpec.ordinal_int(min_val=0, max_val=1),
+                mapping={"harmful": 0, "unharmful": 1}, prompt_criteria={"safe": "x"},
+            )

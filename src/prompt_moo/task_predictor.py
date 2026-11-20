@@ -20,17 +20,17 @@ from morphic.typed import format_exception_msg
 from pydantic import SkipValidation
 
 from .config import promptmoo_config
-from .data_structures import Batch, DatasetSample, PredictionResult
+from .data_structures import Batch, DatasetSample, PredictionResult, TaskInstruction
 from .llm_utils import apply_prompt_suffix
 from .prompt_template import PromptTemplate
 from .runtime_config import is_decision_model
 from .task_output_spec import (
-    BinaryOutputSpec,
-    CategoricalOutputSpec,
     FloatRangeOutputSpec,
     OrdinalIntOutputSpec,
-    OrdinalStrOutputSpec,
+    TaskCriteriaLabels,
     TaskOutputSpec,
+    resolve_task_criteria,
+    task_criteria_labels,
 )
 from .types import DecisionLLMPool, strip_smart_quotes
 
@@ -441,7 +441,8 @@ class DecisionTaskPredictor(TaskPredictor):
                     f"Task {task.task_name!r} has no output spec; DecisionTaskPredictor needs one per task. "
                     f"Available specs: {list(task_output_specs.keys())}."
                 )
-            instructions: str = "\n\n".join([*preamble, prompt_template.instruction[task.task_name]])
+            task_instruction: TaskInstruction = prompt_template.instruction[task.task_name]
+            instructions: str = "\n\n".join([*preamble, task_instruction.instructions])
             mapping: Optional[Dict[str, int]] = prompt_template.task_output_mappings.get(task.task_name)
             plans.append(
                 cls._plan_question(
@@ -449,6 +450,7 @@ class DecisionTaskPredictor(TaskPredictor):
                     spec=task_output_specs[task.task_name],
                     mapping=mapping if mapping is not None and len(mapping) > 0 else None,
                     instructions=instructions,
+                    prompt_criteria=task_instruction.criteria,
                 )
             )
         return plans
@@ -461,84 +463,61 @@ class DecisionTaskPredictor(TaskPredictor):
         spec: TaskOutputSpec,
         mapping: Optional[Dict[str, int]],
         instructions: str,
+        prompt_criteria: Dict[str, Optional[str]],
     ) -> _DecisionQuestionPlan:
-        if mapping is not None:
-            # Label mappings (e.g. WildGuard harmful:0 / unharmful:1) keep label
-            # semantics explicit as a choice; the answer maps back to its code.
-            return _DecisionQuestionPlan(
-                task_name=task_name,
-                question={
-                    "type": "choice",
-                    "instructions": instructions,
-                    "criteria": {label: cls._mapped_label_criterion(spec=spec, code=code)
-                                 for label, code in mapping.items()},
-                },
-                answer_values=dict(mapping),
-            )
-        if isinstance(spec, OrdinalIntOutputSpec):
-            levels: List[int] = list(range(spec.min_val, spec.max_val + 1))
-            cls._check_score_levels(task_name=task_name, spec=spec, num_levels=len(levels))
-            return _DecisionQuestionPlan(
-                task_name=task_name,
-                question={
-                    "type": "score",
-                    "instructions": instructions,
-                    "criteria": list(spec.criteria) if spec.criteria is not None else [str(v) for v in levels],
-                },
-                answer_values={str(index): value for index, value in enumerate(levels)},
-            )
-        elif isinstance(spec, OrdinalStrOutputSpec):
-            cls._check_score_levels(task_name=task_name, spec=spec, num_levels=len(spec.ordered_labels))
-            return _DecisionQuestionPlan(
-                task_name=task_name,
-                question={
-                    "type": "score",
-                    "instructions": instructions,
-                    "criteria": list(spec.criteria) if spec.criteria is not None else list(spec.ordered_labels),
-                },
-                answer_values={str(index): label for index, label in enumerate(spec.ordered_labels)},
-            )
-        elif isinstance(spec, CategoricalOutputSpec):
-            descriptions: Dict[str, str] = spec.criteria if spec.criteria is not None else {}
-            return _DecisionQuestionPlan(
-                task_name=task_name,
-                question={
-                    "type": "choice",
-                    "instructions": instructions,
-                    "criteria": {label: descriptions.get(label) for label in spec.labels},
-                },
-                answer_values={label: label for label in spec.labels},
-            )
-        elif isinstance(spec, BinaryOutputSpec):
-            return _DecisionQuestionPlan(
-                task_name=task_name,
-                question={
-                    "type": "choice",
-                    "instructions": instructions,
-                    "criteria": {spec.true_label: None, spec.false_label: None},
-                },
-                answer_values={spec.true_label: spec.true_label, spec.false_label: spec.false_label},
-            )
-        elif isinstance(spec, FloatRangeOutputSpec):
+        """Build one decision question from the frozen labels and the prompt's criteria.
+
+        The question type and labels come from ``task_criteria_labels``, the
+        same derivation the optimizer's prompt schema uses. A prompt whose
+        criteria keys are exactly the frozen labels (resolved or optimized)
+        is used as-is, so an optimizer-set ``None`` stays ``None``; otherwise
+        descriptions resolve prompt-first, then from the spec's criteria.
+        """
+        if isinstance(spec, FloatRangeOutputSpec):
             raise ValueError(
                 f"Task {task_name!r} has a {type(spec).__name__} ({spec.min_val} to {spec.max_val}); "
                 f"decision models only answer discrete questions. Use an ordinal or categorical spec."
             )
+        frozen: TaskCriteriaLabels = task_criteria_labels(spec=spec, mapping=mapping)
+        if list(prompt_criteria.keys()) == frozen.labels:
+            descriptions: Dict[str, Optional[str]] = dict(prompt_criteria)
+        else:
+            descriptions = resolve_task_criteria(
+                task_name=task_name, spec=spec, mapping=mapping, prompt_criteria=prompt_criteria,
+            )
+        if frozen.question_type == "choice":
+            # Label mappings (e.g. WildGuard harmful:0 / unharmful:1) keep label
+            # semantics explicit as a choice; the answer maps back to its code.
+            return _DecisionQuestionPlan(
+                task_name=task_name,
+                question={"type": "choice", "instructions": instructions, "criteria": descriptions},
+                answer_values=dict(mapping) if mapping is not None else {label: label for label in frozen.labels},
+            )
+        elif frozen.question_type == "score":
+            cls._check_score_levels(task_name=task_name, spec=spec, num_levels=len(frozen.labels))
+            level_values: List[Union[int, str]] = (
+                list(range(spec.min_val, spec.max_val + 1))
+                if isinstance(spec, OrdinalIntOutputSpec)
+                else list(frozen.labels)
+            )
+            return _DecisionQuestionPlan(
+                task_name=task_name,
+                question={
+                    "type": "score",
+                    "instructions": instructions,
+                    "criteria": [
+                        label if descriptions[label] is None else f"{label}: {descriptions[label]}"
+                        for label in frozen.labels
+                    ],
+                },
+                answer_values={str(index): value for index, value in enumerate(level_values)},
+            )
         else:
             raise ValueError(
                 f"Task {task_name!r} has unsupported output spec {type(spec).__name__} for "
-                f"DecisionTaskPredictor. Supported: OrdinalIntOutputSpec, OrdinalStrOutputSpec, "
-                f"CategoricalOutputSpec, BinaryOutputSpec."
+                f"DecisionTaskPredictor (question type {frozen.question_type!r}). Supported: "
+                f"OrdinalIntOutputSpec, OrdinalStrOutputSpec, CategoricalOutputSpec, BinaryOutputSpec."
             )
-
-    @staticmethod
-    def _mapped_label_criterion(*, spec: TaskOutputSpec, code: int) -> Optional[str]:
-        """Describe a mapped label with the ordinal rubric text of its code, when one exists."""
-        if isinstance(spec, OrdinalIntOutputSpec) and spec.criteria is not None:
-            index: int = code - spec.min_val
-            if 0 <= index < len(spec.criteria):
-                return spec.criteria[index]
-        return None
 
     @staticmethod
     def _check_score_levels(*, task_name: str, spec: TaskOutputSpec, num_levels: int) -> None:

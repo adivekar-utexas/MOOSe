@@ -26,9 +26,9 @@ Usage::
 """
 
 from abc import ABC
-from typing import Callable, ClassVar, Dict, List, Optional
+from typing import Callable, ClassVar, Dict, List, Literal, Optional
 
-from morphic import Registry, Typed
+from morphic import Registry, Typed, validate
 from pydantic import model_validator
 
 
@@ -395,6 +395,112 @@ class FloatRangeOutputSpec(TaskOutputSpec):
 
     def _default_output_noun(self) -> str:
         return "value"
+
+
+# ---------------------------------------------------------------------------
+# Frozen criteria labels (decision-model question shape)
+# ---------------------------------------------------------------------------
+
+DecisionQuestionType = Literal["choice", "score"]
+
+
+class TaskCriteriaLabels(Typed):
+    """The frozen, ordered criteria labels of one task and its decision question type.
+
+    Labels map to ground-truth values, so the optimizer may only rewrite
+    their descriptions. ``score`` labels are ordered lowest level first.
+    A ``FloatRangeOutputSpec`` task has no labels (``labels == []``) and
+    no question type.
+    """
+
+    question_type: Optional[DecisionQuestionType]
+    labels: List[str]
+
+
+@validate
+def task_criteria_labels(*, spec: TaskOutputSpec, mapping: Optional[Dict[str, int]]) -> TaskCriteriaLabels:
+    """Derive the frozen criteria labels of a task from its output spec and label mapping.
+
+    A non-empty label mapping (e.g. WildGuard ``harmful: 0``) makes the task
+    a ``choice`` over the mapping keys; otherwise the spec type decides.
+
+    Args:
+        spec: The task's output spec.
+        mapping: The task's label-to-code mapping, or None/empty when absent.
+
+    Returns:
+        The question type and the ordered labels.
+    """
+    if mapping is not None and len(mapping) > 0:
+        return TaskCriteriaLabels(question_type="choice", labels=list(mapping.keys()))
+    if isinstance(spec, OrdinalIntOutputSpec):
+        return TaskCriteriaLabels(
+            question_type="score", labels=[str(v) for v in range(spec.min_val, spec.max_val + 1)],
+        )
+    elif isinstance(spec, OrdinalStrOutputSpec):
+        return TaskCriteriaLabels(question_type="score", labels=list(spec.ordered_labels))
+    elif isinstance(spec, CategoricalOutputSpec):
+        return TaskCriteriaLabels(question_type="choice", labels=list(spec.labels))
+    elif isinstance(spec, BinaryOutputSpec):
+        return TaskCriteriaLabels(question_type="choice", labels=[spec.true_label, spec.false_label])
+    elif isinstance(spec, FloatRangeOutputSpec):
+        return TaskCriteriaLabels(question_type=None, labels=[])
+    else:
+        raise ValueError(
+            f"Unsupported output spec {type(spec).__name__} for criteria labels. Supported: "
+            f"OrdinalIntOutputSpec, OrdinalStrOutputSpec, CategoricalOutputSpec, BinaryOutputSpec, "
+            f"FloatRangeOutputSpec."
+        )
+
+
+@validate
+def spec_criteria_seeds(*, spec: TaskOutputSpec, mapping: Optional[Dict[str, int]]) -> Dict[str, Optional[str]]:
+    """Seed descriptions per frozen label from the spec's ``criteria`` (None where absent).
+
+    A mapped label takes the ordinal rubric text of its code, when the spec
+    is an ``OrdinalIntOutputSpec`` with criteria. Prompt-level criteria take
+    precedence over these seeds (see ``resolve_task_criteria``).
+    """
+    labels: List[str] = task_criteria_labels(spec=spec, mapping=mapping).labels
+    seeds: Dict[str, Optional[str]] = {label: None for label in labels}
+    if mapping is not None and len(mapping) > 0:
+        if isinstance(spec, OrdinalIntOutputSpec) and spec.criteria is not None:
+            for label, code in mapping.items():
+                index: int = code - spec.min_val
+                if 0 <= index < len(spec.criteria):
+                    seeds[label] = spec.criteria[index]
+        return seeds
+    if isinstance(spec, (OrdinalIntOutputSpec, OrdinalStrOutputSpec)) and spec.criteria is not None:
+        return dict(zip(labels, spec.criteria))
+    if isinstance(spec, CategoricalOutputSpec) and spec.criteria is not None:
+        return {label: spec.criteria[label] if label in spec.criteria else None for label in labels}
+    return seeds
+
+
+@validate
+def resolve_task_criteria(
+    *,
+    task_name: str,
+    spec: TaskOutputSpec,
+    mapping: Optional[Dict[str, int]],
+    prompt_criteria: Dict[str, Optional[str]],
+) -> Dict[str, Optional[str]]:
+    """Descriptions per frozen label: prompt criteria first, then spec seeds, else None.
+
+    Raises:
+        ValueError: When ``prompt_criteria`` names a label outside the frozen set.
+    """
+    seeds: Dict[str, Optional[str]] = spec_criteria_seeds(spec=spec, mapping=mapping)
+    unknown: List[str] = [label for label in prompt_criteria if label not in seeds]
+    if len(unknown) > 0:
+        raise ValueError(
+            f"Task {task_name!r}: prompt criteria name unknown label(s) {unknown}. "
+            f"Frozen labels: {list(seeds.keys())}."
+        )
+    return {
+        label: prompt_criteria[label] if label in prompt_criteria and prompt_criteria[label] is not None else seed
+        for label, seed in seeds.items()
+    }
 
 
 # ---------------------------------------------------------------------------

@@ -321,7 +321,11 @@ class TestGPOOptimizerMetaPrompt:
     """GPO optimizer meta-prompt matches the paper: trajectory + edit distance."""
 
     def _build_meta_prompt(
-        self, *, use_textual_feedback: bool = False, include_demos: bool = False
+        self,
+        *,
+        use_textual_feedback: bool = False,
+        include_demos: bool = False,
+        current_prompt: Optional[PromptTemplate] = None,
     ) -> str:
         from prompt_moo.algorithm.gpo import GPOOptimizer
 
@@ -363,7 +367,7 @@ class TestGPOOptimizerMetaPrompt:
 
         kwargs = dict(
             gradients=gradients,
-            current_prompt=_make_prompt_template(),
+            current_prompt=current_prompt if current_prompt is not None else _make_prompt_template(),
             tasks=TASKS,
             batch=Batch(step=5, samples=_make_samples()),
             trajectory=trajectory,
@@ -385,6 +389,19 @@ class TestGPOOptimizerMetaPrompt:
     def test_default_omits_gradient_section(self):
         meta = self._build_meta_prompt(use_textual_feedback=False)
         assert "Gradients / Improvement suggestions" not in meta
+
+    def test_schema_lists_frozen_label_keys(self):
+        """The output schema names each task's exact frozen labels."""
+        from prompt_moo.instruction_schema import FROZEN_LABELS_NOTE
+        from prompt_moo.task_output_spec import TaskOutputSpec
+
+        resolved: PromptTemplate = _make_prompt_template().with_resolved_criteria(task_output_specs={
+            t.task_name: TaskOutputSpec.ordinal_str(ordered_labels=["Low", "High"]) for t in TASKS
+        })
+        meta: str = self._build_meta_prompt(current_prompt=resolved)
+        assert FROZEN_LABELS_NOTE in meta
+        assert '"Low": "one-line description of label Low"' in meta
+        assert '"High": "one-line description of label High"' in meta
 
     def test_contains_trajectory(self):
         meta = self._build_meta_prompt(use_textual_feedback=False)
@@ -746,11 +763,11 @@ class TestGPOE2E:
         step2_pu = json.loads(run_logs.iloc[1]["prompt_update"])
 
         assert (
-            step1_pu["new_instruction"]["fluency"]
+            step1_pu["new_instruction"]["fluency"]["instructions"]
             == "Improved fluency instruction from optimizer."
         )
         assert (
-            step2_pu["old_instruction"]["fluency"]
+            step2_pu["old_instruction"]["fluency"]["instructions"]
             == "Improved fluency instruction from optimizer."
         )
 

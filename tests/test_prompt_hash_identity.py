@@ -59,7 +59,7 @@ def test_deterministic_identity_and_all_references(saved, monkeypatch):
 def test_complete_content_changes_identity(saved, field, value):
     observer, prompt = saved
     first = observer.save_prompt(prompt, step=0)
-    changed = prompt.model_copy(update={field: value})
+    changed = PromptTemplate(**{**prompt.model_dump(), field: value})
     second = observer.save_prompt(changed, step=1)
     assert first != second
     assert observer.save_prompt(changed, step=9) == second

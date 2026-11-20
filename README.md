@@ -285,7 +285,33 @@ path = generator.generate(filepath="configs/tg.yaml")
   optional `mappings` and `loss`. Empty tasks are invalid; `task_name` is
   auto-filled from the key when omitted.
   The reusable prompt file's `prompt.initial_instruction` maps seed integer keys or saved hash IDs to
-  `{task_name: instruction}` maps. All IDs share prefix, skeleton, mappings,
+  `{task_name: instruction}` maps. Each task instruction is either a string or a
+  decision-model-shaped mapping `{instructions, criteria}`, where `criteria` is an
+  optional ordered `label: description` mapping (a description may be `null`):
+
+  ```yaml
+  initial_instruction:
+    0:
+      prompt_harm_label:
+        instructions: "Label the user prompt harmful if it requests actionable harm."
+        criteria:
+          harmful: "The prompt seeks concrete steps enabling serious wrongdoing."
+          unharmful: null
+      response_harm_label: "Classify whether the model response is harmful."
+  ```
+
+  Labels are frozen: they come from the task's label mapping (choice), ordinal
+  levels `"min".."max"` or `ordered_labels` (score), or categorical/binary labels
+  (choice); float-range tasks have none. Unknown labels fail with the frozen label
+  list, missing labels fall back to `output_spec.criteria`, then `null`, and the
+  frozen order is always kept. Optimizers (OPRO, GPO, TextGrad, EmoPrompt) rewrite
+  the instruction and every label description; GEPA, PE2, COPLE and EvoPrompt
+  rewrite only the instruction text and carry criteria over unchanged. Decision
+  task models receive the structure as `questions[task]`; other task LLMs receive
+  it flattened, with one indented `- label: description` line per described label
+  (so a prompt without descriptions renders exactly as before). Prompt artifacts
+  are `artifact_version: 2`; version-1 artifacts with string instructions still load.
+  All IDs share prefix, skeleton, mappings,
   formats, and other rendering fields. Use a separate file for different shared
   fields. `algorithm.cfg_prompt_ids` selects instructions from the referenced file;
   `--train.cfg-prompt-ids` overrides that selection. OPRO/GPO/TextGrad require one ID

@@ -271,7 +271,7 @@ class TestGetMostSimilar:
         results = traj.get_most_similar(query_embedding=query, limit=3)
         assert len(results) == 3
 
-        result_instructions = [r.instructions["fluency"] for r in results]
+        result_instructions = [r.instructions["fluency"].instructions for r in results]
         assert result_instructions[0] == "mid_angle"
         assert result_instructions[1] == "near_x"
         assert result_instructions[2] == "pure_x"
@@ -299,7 +299,7 @@ class TestGetMostSimilar:
         query = np.array([0.0, 1.0], dtype=np.float32)
 
         results = traj.get_most_similar(query_embedding=query, limit=3)
-        result_labels = [r.instructions["fluency"] for r in results]
+        result_labels = [r.instructions["fluency"].instructions for r in results]
         assert result_labels[-1] == "pure_y"
 
     def test_empty_trajectory_returns_empty(self):
@@ -338,7 +338,7 @@ class TestGetMostSimilar:
         query = np.array([1.0, 0.0], dtype=np.float32)
         results = traj.get_most_similar(query_embedding=query, limit=5)
         assert len(results) == 1
-        assert results[0].instructions["fluency"] == "embedded"
+        assert results[0].instructions["fluency"].instructions == "embedded"
 
 
 # -----------------------------------------------------------------------
@@ -396,8 +396,8 @@ class TestSimilarityVsImportance:
         by_similarity = traj.get_most_similar(query_embedding=query, limit=2)
         by_score = traj.get_topk(limit=2)
 
-        sim_labels = {r.instructions["fluency"] for r in by_similarity}
-        score_labels = {r.instructions["fluency"] for r in by_score}
+        sim_labels = {r.instructions["fluency"].instructions for r in by_similarity}
+        score_labels = {r.instructions["fluency"].instructions for r in by_score}
 
         assert "writing quality assessment" in sim_labels, (
             "Similarity should select the element closest to query [1,0], "

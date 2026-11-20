@@ -13,10 +13,16 @@ from ..data_structures import (
     NumericFeedback,
     PredictionResult,
     Task,
+    TaskInstruction,
     TextGradient,
     TextualFeedback,
 )
 from ..gradient_computer import GradientComputer
+from ..instruction_schema import (
+    parse_structured_instructions,
+    render_current_instructions,
+    render_output_schema,
+)
 from ..metrics import Metric
 from ..prompt_algorithm import PromptAlgorithm
 from ..prompt_optimizer import PromptOptimizer
@@ -25,7 +31,7 @@ from ..prompt_trajectory import (
     PromptTrajectory,
     TrajectoryElement,
 )
-from ..types import TrajectoryOrder, extract_instructions_json
+from ..types import TrajectoryOrder
 
 
 class OPROTrajectoryElement(TrajectoryElement):
@@ -45,9 +51,9 @@ class OPROTrajectoryElement(TrajectoryElement):
                 for fb in feedbacks:
                     lines.append(f"Score: {fb.display_score}")
         else:
-            for task_name, instruction_text in self.instructions.items():
+            for task_name, instruction in self.instructions.items():
                 lines.append(f"{task_name}:")
-                lines.append(f"- Instruction: {instruction_text}")
+                lines.append(f"- Instruction: {instruction.flatten()}")
                 if task_name in self.numeric_scores:
                     for fb in self.numeric_scores[task_name]:
                         lines.append(f"- Score: {fb.display_score}")
@@ -392,23 +398,19 @@ class OPROOptimizer(PromptOptimizer):
                 f"Must be 'worst_to_best' or 'best_to_worst'."
             )
 
-        example_instruction: str = ",\n".join(
-            [f'    "{tn}": "improved instruction for {tn}"' for tn in task_names]
-        )
+        example_instruction: str = render_output_schema(prompt=current_prompt, tasks=tasks)
 
         meta_prompt: str = f"""Your task is to generate improved instructions for each task listed below. Below are some previous instruction sets with their scores. {order_description}
 {score_direction_description}
 {top_k_str}
+Current instructions:
+{render_current_instructions(prompt=current_prompt, tasks=tasks)}
 ---
 {demos_section}
 Generate an instruction for each task that is different from all the instruction sets above and improves the performance scores. The instructions should be concise, effective, and generally applicable to all inputs.
 
 Return ONLY a valid JSON object in this format:
-{{
-  "instructions": {{
 {example_instruction}
-  }}
-}}
 
 DO NOT include any explanations or text outside the JSON.
 """
@@ -416,15 +418,10 @@ DO NOT include any explanations or text outside the JSON.
 
     @validate
     def parse_meta_prompt_response(
-        self,
-        *,
-        response: str,
-        tasks: List[Task],
-        **kwargs: Any,
-    ) -> Dict[str, str]:
-        """Parse the optimizer LLM response into a task -> instruction dict."""
-        task_names: List[str] = [t.task_name for t in tasks]
-        return extract_instructions_json(response, task_names=task_names)
+        self, *, response: str, tasks: List[Task], current_prompt: PromptTemplate, **kwargs: Any,
+    ) -> Dict[str, TaskInstruction]:
+        """Parse the shared structured optimizer contract."""
+        return parse_structured_instructions(response=response, prompt=current_prompt, tasks=tasks)
 
     @staticmethod
     def _format_task_exemplars(
