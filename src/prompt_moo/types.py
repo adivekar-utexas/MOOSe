@@ -120,19 +120,19 @@ class LLMPool(Protocol):
 class DecisionLLMPool(Protocol):
     """Duck-typed interface for decision-model pools (SlowBurnLLM built for e.g. ``typesafe/jev-latest``).
 
-    Decision models answer typed questions (``choice`` / ``score`` / ``noul``)
-    through ``litellm.asystemone`` instead of generating text, so they can
-    only fill the task role.
+    Decision models answer typed OpenAI Decisions questions (``choice`` /
+    ``score`` / ``predicate``) through ``litellm.adecisions`` instead of
+    generating text, so they can only fill the task role.
     """
 
-    def call_systemone_batch(
+    def call_decision_batch(
         self,
-        states: List[Union[str, Dict[str, Any], List[Any]]],
+        inputs: List[Union[str, List[Dict[str, Any]]]],
         *,
-        questions: Dict[str, Dict[str, Any]],
+        questions: List[Dict[str, Any]],
         verbosity: int = 1,
     ) -> BaseFuture:
-        """Ask the shared ``questions`` of each state; the future resolves to ``List[DecisionsResponse]``."""
+        """Ask the shared ``questions`` of each input; the future resolves to ``List[OpenAIDecisionResponse]``."""
         ...
 
     def stop(self) -> None:

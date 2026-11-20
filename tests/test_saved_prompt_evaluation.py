@@ -46,17 +46,19 @@ class DecisionPool:
     def __init__(self, *, choice="yes"):
         self._promptmoo_model_config = {"name": "typesafe/jev-latest", "api_key_name": "JEV_KEY"}
         self.choice = choice
-        self.states = []
+        self.inputs = []
         self.questions = []
         self.stopped = False
 
-    def call_systemone_batch(self, states, *, questions, **kwargs):
-        from litellm.types.decisions import DecisionsResponse
-        self.states.extend(states)
+    def call_decision_batch(self, inputs, *, questions, **kwargs):
+        from litellm.types.decisions import OpenAIDecisionResponse
+        self.inputs.extend(inputs)
         self.questions.append(questions)
-        answer = {"type": "choice", "choice": self.choice, "confidence": 0.9,
-                  "probabilities": {"no": 0.1, "yes": 0.9} if self.choice == "yes" else {"no": 0.9, "yes": 0.1}}
-        responses = [DecisionsResponse(model="jev-latest", answers={"rating": answer}) for _ in states]
+        answer = {"type": "choice", "name": "rating", "choice": self.choice, "confidence": 0.9,
+                  "probabilities": [{"value": "no", "probability": 0.1 if self.choice == "yes" else 0.9},
+                                    {"value": "yes", "probability": 0.9 if self.choice == "yes" else 0.1}]}
+        usage = {"input_tokens": 1, "output_tokens": 0, "total_tokens": 1}
+        responses = [OpenAIDecisionResponse(model="jev-latest", answers=[answer], usage=usage) for _ in inputs]
         class Future:
             def result(self, **kwargs):
                 return responses
@@ -190,8 +192,9 @@ def test_decision_model_evaluation_uses_decision_predictor(tmp_path):
     pool = DecisionPool(choice="yes")
     run_dir, ident = _saved_run(tmp_path, task_llm=pool, predictor_name="decision")
     result = SingleRunContext(run_dir=run_dir).evaluate_prompt(ident, task_llm=pool, verbosity=0)
-    assert len(pool.states) == 2
-    assert pool.questions[0]["rating"]["type"] == "choice"
+    assert len(pool.inputs) == 2
+    assert pool.questions[0][0]["name"] == "rating"
+    assert pool.questions[0][0]["type"] == "choice"
     assert result["metrics"]["rating"]["accuracy"]["value"] == 1
     assert result["predictions"]["pred_rating"].tolist() == [1, 1]
 
@@ -201,7 +204,7 @@ def test_saved_predictor_contradicting_model_raises(tmp_path):
     run_dir, ident = _saved_run(tmp_path, task_llm=pool, predictor_name="standard")
     with pytest.raises(ValueError, match="standard.*decision"):
         SingleRunContext(run_dir=run_dir).evaluate_prompt(ident, task_llm=pool, verbosity=0)
-    assert pool.states == []
+    assert pool.inputs == []
 
 
 def test_model_sanitization():

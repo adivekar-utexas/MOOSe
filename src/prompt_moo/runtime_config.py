@@ -27,7 +27,7 @@ class ReasoningLevel(_SerializedEnum):
 def is_decision_model(*, model_name: str) -> bool:
     """Whether ``model_name`` is a LiteLLM decision model (e.g. ``typesafe/jev-latest``).
 
-    Decision models are served by ``litellm.asystemone`` instead of chat
+    Decision models are served by ``litellm.adecisions`` instead of chat
     completions, and can only fill the task role.
     """
     try:

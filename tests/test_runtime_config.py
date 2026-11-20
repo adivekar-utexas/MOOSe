@@ -97,18 +97,19 @@ def test_deepseek_reasoning_via_extra_body(monkeypatch):
         'extra_body': {'reasoning_effort': 'none'}}
 
 
-def test_decision_model_builds_without_reasoning_effort(monkeypatch):
+@pytest.mark.parametrize('model_name', ['typesafe/jev-latest', 'openrouter/typesafe/jev-1.13'])
+def test_decision_model_builds_without_reasoning_effort(monkeypatch, model_name):
     """JEV builds through the same slowburn path and limits, minus chat-only params."""
     monkeypatch.setenv('MOCK_KEY', 'secret-value')
     pool = Mock()
     factory = Mock(return_value=pool)
     monkeypatch.setattr('slowburn.create_llm', factory)
-    cfg = LLMConfig(name='typesafe/jev-latest', api_key_name='MOCK_KEY',
+    cfg = LLMConfig(name=model_name, api_key_name='MOCK_KEY',
                     api_base='https://proxy.example/typesafe', max_concurrent=7,
                     num_retries=4, max_calls_5h=100, budget_5h_usd=2.0, reasoning='high')
     assert cfg.build() is pool
     kwargs = factory.call_args.kwargs
-    assert kwargs['model'] == 'typesafe/jev-latest'
+    assert kwargs['model'] == model_name
     assert kwargs['api_key'] == 'secret-value'
     assert kwargs['api_base'] == 'https://proxy.example/typesafe'
     assert kwargs['num_retries'] == 4
@@ -116,17 +117,24 @@ def test_decision_model_builds_without_reasoning_effort(monkeypatch):
     assert len(kwargs['limits']['requests']) == 1
     assert len(kwargs['limits']['budget']) == 1
     assert kwargs['litellm_params'] == {}
-    assert pool._promptmoo_model_config['name'] == 'typesafe/jev-latest'
+    assert pool._promptmoo_model_config['name'] == model_name
 
 
 @pytest.mark.parametrize('model_name, expected', [
     ('typesafe/jev-latest', True),
+    ('openrouter/typesafe/jev-1.13', True),
+    ('openrouter/openai/gpt-4o-mini', False),
     ('gpt-4o-mini', False),
     ('openai/deepseek-v4-pro-max', False),
     ('openai/mock', False),
 ])
 def test_is_decision_model(model_name, expected):
     assert is_decision_model(model_name=model_name) is expected
+
+
+def test_openrouter_jev_remains_decision_model_with_price_only_registration(monkeypatch):
+    monkeypatch.setattr('litellm.get_model_info', Mock(return_value={'mode': 'chat'}))
+    assert is_decision_model(model_name='openrouter/typesafe/jev-1.13') is True
 
 
 def test_hf_local_mock(monkeypatch, tmp_path):

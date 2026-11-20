@@ -11,9 +11,11 @@ from typing import Any, Dict, List, Optional, Union
 
 from litellm.types.decisions import (
     MAX_DECISION_QUESTIONS,
-    ChoiceAnswer,
-    DecisionsResponse,
-    ScoreAnswer,
+    OpenAIChoiceAnswer,
+    OpenAIDecisionAnswer,
+    OpenAIDecisionResponse,
+    OpenAIRefusalAnswer,
+    OpenAIScoreAnswer,
 )
 from morphic import Registry, Typed, validate
 from morphic.typed import format_exception_msg
@@ -279,15 +281,15 @@ class StandardTaskPredictor(TaskPredictor):
         return results
 
 
-# System One accepts at most 10 levels per score question (litellm ScoreQuestion).
+# OpenAI Decisions accepts at most 10 levels per score question (litellm OpenAIScoreQuestion).
 _MAX_SCORE_LEVELS: int = 10
 
 
 class _DecisionQuestionPlan(Typed):
-    """How one task is asked as a System One question and how its answer is decoded.
+    """How one task is asked as an OpenAI Decisions question and how its answer is decoded.
 
-    ``answer_values[i]`` is the task output for the i-th choice label (choice
-    questions) or the i-th score level (score questions).
+    ``answer_values`` maps each choice value (choice questions) or each level
+    index as a string (score questions) to the task output.
     """
 
     task_name: str
@@ -296,13 +298,15 @@ class _DecisionQuestionPlan(Typed):
 
 
 class DecisionTaskPredictor(TaskPredictor):
-    """Predicts with a decision model (e.g. ``typesafe/jev-latest``) via System One.
+    """Predicts with a decision model (e.g. ``typesafe/jev-latest``) via the OpenAI Decisions format.
 
-    One request per sample, with one question per task. The question type is
-    derived from the task's output spec and label mapping; the instructions are
-    the prompt's ``prefix`` and ``evaluation_directive`` plus the per-task
-    ``instruction`` (the text the optimizer edits). The prompt's ``skeleton``
-    and JSON output format are excluded because the typed question replaces them.
+    One request per sample, with one named question per task. The question
+    type is derived from the task's output spec and label mapping; the
+    instructions are the prompt's ``prefix`` and ``evaluation_directive`` plus
+    the per-task ``instruction`` (the text the optimizer edits), and each frozen
+    label becomes a choice or score level carrying its criterion description.
+    The prompt's ``skeleton`` and JSON output format are excluded because the
+    typed question replaces them.
 
     Predictions are discrete: score answers use the most probable level, not
     the expected score. The full answer (with probabilities) is kept in
@@ -324,18 +328,18 @@ class DecisionTaskPredictor(TaskPredictor):
         input_col_labels: Dict[str, str],
         **kwargs,
     ) -> List[PredictionResult]:
-        """Generate predictions for a batch with one System One request per sample.
+        """Generate predictions for a batch with one decision request per sample.
 
         Args:
             batch: Batch of dataset samples.
             prompt_template: Current prompt template.
-            llm_pool: Decision-model pool (``call_systemone_batch``).
+            llm_pool: Decision-model pool (``call_decision_batch``).
             verbosity: 0=silent, 1=default, 2=detailed, 3=debug.
             failure_tolerance: Raise when at least this fraction of samples
                 has a refused, missing or undecodable answer.
             task_output_specs: Output spec per task; decides each question type.
-            input_col_labels: Display label per input column, used as the
-                ``state`` keys.
+            input_col_labels: Display label per input column, used to render
+                each sample as ``{label}: {value}`` input lines.
             **kwargs: Algorithm-specific context (unused).
 
         Returns:
@@ -343,39 +347,42 @@ class DecisionTaskPredictor(TaskPredictor):
 
         Raises:
             ValueError: Before any API call, when a task has no spec, a spec
-                cannot be asked as a System One question, an input column has
+                cannot be asked as a decision question, an input column has
                 no label, or the prompt has more than 128 tasks.
         """
         plans: List[_DecisionQuestionPlan] = self._plan_questions(
             prompt_template=prompt_template,
             task_output_specs=task_output_specs,
         )
-        questions: Dict[str, Dict[str, Any]] = {plan.task_name: plan.question for plan in plans}
-        states: List[Dict[str, object]] = [
-            self._sample_state(sample=sample, input_col_labels=input_col_labels)
+        questions: List[Dict[str, Any]] = [plan.question for plan in plans]
+        inputs: List[str] = [
+            self._sample_input(sample=sample, input_col_labels=input_col_labels)
             for sample in batch.samples
         ]
-        responses: List[DecisionsResponse] = llm_pool.call_systemone_batch(
-            states,
+        responses: List[OpenAIDecisionResponse] = llm_pool.call_decision_batch(
+            inputs,
             questions=questions,
             verbosity=verbosity,
         ).result(timeout=promptmoo_config.defaults.batch_invocation_timeout)
-        if len(responses) != len(states):
+        if len(responses) != len(inputs):
             raise ValueError(
-                f"Decision pool returned {len(responses)} responses for {len(states)} states."
+                f"Decision pool returned {len(responses)} responses for {len(inputs)} inputs."
             )
 
         results: List[PredictionResult] = []
         num_failed: int = 0
-        for sample, state, response in zip(batch.samples, states, responses):
+        for sample, decision_input, response in zip(batch.samples, inputs, responses):
             sample: DatasetSample
-            state: Dict[str, object]
-            response: DecisionsResponse
+            decision_input: str
+            response: OpenAIDecisionResponse
+            answers_by_name: Dict[Optional[str], OpenAIDecisionAnswer] = {
+                answer.name: answer for answer in response.answers
+            }
             task_outputs: Dict[str, Union[int, str]] = {}
             errors: List[str] = []
             for plan in plans:
                 try:
-                    task_outputs[plan.task_name] = self._decode_answer(plan=plan, response=response)
+                    task_outputs[plan.task_name] = self._decode_answer(plan=plan, answers_by_name=answers_by_name)
                 except ValueError as decode_error:
                     errors.append(format_exception_msg(decode_error))
             parser_error: Optional[str] = "; ".join(errors) if len(errors) > 0 else None
@@ -387,7 +394,7 @@ class DecisionTaskPredictor(TaskPredictor):
                 PredictionResult(
                     sample_id=sample.sample_id,
                     prompt=json.dumps(
-                        {"state": state, "questions": questions},
+                        {"input": decision_input, "questions": questions},
                         sort_keys=True, ensure_ascii=False, default=str,
                     ),
                     task_outputs=task_outputs,
@@ -406,16 +413,17 @@ class DecisionTaskPredictor(TaskPredictor):
         return results
 
     @staticmethod
-    def _sample_state(*, sample: DatasetSample, input_col_labels: Dict[str, str]) -> Dict[str, object]:
-        state: Dict[str, object] = {}
+    def _sample_input(*, sample: DatasetSample, input_col_labels: Dict[str, str]) -> str:
+        """Render the sample as ``{label}: {value}`` lines, as vanilla task LLMs see it."""
+        lines: List[str] = []
         for column, value in sample.inputs.items():
             if column not in input_col_labels:
                 raise ValueError(
                     f"Input column {column!r} of sample {sample.sample_id!r} has no label in "
                     f"input_col_labels. Available labels: {input_col_labels}."
                 )
-            state[input_col_labels[column]] = value
-        return state
+            lines.append(f"{input_col_labels[column]}: {value}")
+        return "\n".join(lines)
 
     @classmethod
     def _plan_questions(
@@ -426,7 +434,7 @@ class DecisionTaskPredictor(TaskPredictor):
     ) -> List[_DecisionQuestionPlan]:
         if len(prompt_template.tasks) > MAX_DECISION_QUESTIONS:
             raise ValueError(
-                f"System One accepts at most {MAX_DECISION_QUESTIONS} questions per request; "
+                f"Decision models accept at most {MAX_DECISION_QUESTIONS} questions per request; "
                 f"the prompt has {len(prompt_template.tasks)} tasks."
             )
         preamble: List[str] = [
@@ -465,13 +473,15 @@ class DecisionTaskPredictor(TaskPredictor):
         instructions: str,
         prompt_criteria: Dict[str, Optional[str]],
     ) -> _DecisionQuestionPlan:
-        """Build one decision question from the frozen labels and the prompt's criteria.
+        """Build one OpenAI Decisions question from the frozen labels and the prompt's criteria.
 
         The question type and labels come from ``task_criteria_labels``, the
         same derivation the optimizer's prompt schema uses. A prompt whose
         criteria keys are exactly the frozen labels (resolved or optimized)
         is used as-is, so an optimizer-set ``None`` stays ``None``; otherwise
         descriptions resolve prompt-first, then from the spec's criteria.
+        Each label becomes a choice ``{value, description}`` or a score level
+        ``{label, description}``; a ``None`` description is omitted.
         """
         if isinstance(spec, FloatRangeOutputSpec):
             raise ValueError(
@@ -490,7 +500,15 @@ class DecisionTaskPredictor(TaskPredictor):
             # semantics explicit as a choice; the answer maps back to its code.
             return _DecisionQuestionPlan(
                 task_name=task_name,
-                question={"type": "choice", "instructions": instructions, "criteria": descriptions},
+                question={
+                    "type": "choice",
+                    "name": task_name,
+                    "instructions": instructions,
+                    "choices": [
+                        cls._described(key="value", label=label, description=descriptions[label])
+                        for label in frozen.labels
+                    ],
+                },
                 answer_values=dict(mapping) if mapping is not None else {label: label for label in frozen.labels},
             )
         elif frozen.question_type == "score":
@@ -504,9 +522,10 @@ class DecisionTaskPredictor(TaskPredictor):
                 task_name=task_name,
                 question={
                     "type": "score",
+                    "name": task_name,
                     "instructions": instructions,
-                    "criteria": [
-                        label if descriptions[label] is None else f"{label}: {descriptions[label]}"
+                    "levels": [
+                        cls._described(key="label", label=label, description=descriptions[label])
                         for label in frozen.labels
                     ],
                 },
@@ -520,33 +539,48 @@ class DecisionTaskPredictor(TaskPredictor):
             )
 
     @staticmethod
+    def _described(*, key: str, label: str, description: Optional[str]) -> Dict[str, str]:
+        """A choice option (``key="value"``) or score level (``key="label"``), omitting a ``None`` description."""
+        if description is None:
+            return {key: label}
+        return {key: label, "description": description}
+
+    @staticmethod
     def _check_score_levels(*, task_name: str, spec: TaskOutputSpec, num_levels: int) -> None:
         if num_levels > _MAX_SCORE_LEVELS:
             raise ValueError(
                 f"Task {task_name!r} has a {type(spec).__name__} with {num_levels} levels; "
-                f"System One score questions allow at most {_MAX_SCORE_LEVELS}. "
+                f"decision score questions allow at most {_MAX_SCORE_LEVELS}. "
                 f"Use fewer levels or add a label mapping (asked as a choice question)."
             )
 
     @staticmethod
-    def _decode_answer(*, plan: _DecisionQuestionPlan, response: DecisionsResponse) -> Union[int, str]:
-        if plan.task_name not in response.answers:
+    def _decode_answer(
+        *, plan: _DecisionQuestionPlan, answers_by_name: Dict[Optional[str], OpenAIDecisionAnswer],
+    ) -> Union[int, str]:
+        if plan.task_name not in answers_by_name:
             raise ValueError(
-                f"Task {plan.task_name!r}: no answer (refused or missing). "
-                f"Answered tasks: {list(response.answers.keys())}."
+                f"Task {plan.task_name!r}: no answer returned. "
+                f"Answered tasks: {list(answers_by_name.keys())}."
             )
-        answer: object = response.answers[plan.task_name]
+        answer: OpenAIDecisionAnswer = answers_by_name[plan.task_name]
+        if isinstance(answer, OpenAIRefusalAnswer):
+            raise ValueError(f"Task {plan.task_name!r}: the model refused to answer.")
         question_type: object = plan.question["type"]
         if question_type == "choice":
-            if not isinstance(answer, ChoiceAnswer):
+            if not isinstance(answer, OpenAIChoiceAnswer):
                 raise ValueError(f"Task {plan.task_name!r}: expected a choice answer, received {answer!r}.")
+            if not isinstance(answer.choice, str):
+                raise ValueError(
+                    f"Task {plan.task_name!r}: expected a string choice, received {answer.choice!r}."
+                )
             key: str = answer.choice
         elif question_type == "score":
-            if not isinstance(answer, ScoreAnswer):
+            if not isinstance(answer, OpenAIScoreAnswer):
                 raise ValueError(f"Task {plan.task_name!r}: expected a score answer, received {answer!r}.")
             if len(answer.probabilities) == 0:
                 raise ValueError(f"Task {plan.task_name!r}: score answer has no level probabilities.")
-            key = max(answer.probabilities.items(), key=lambda item: item[1])[0]
+            key = str(max(answer.probabilities, key=lambda item: item.probability).value)
         else:
             raise ValueError(f"Task {plan.task_name!r}: unknown planned question type {question_type!r}.")
         if key not in plan.answer_values:

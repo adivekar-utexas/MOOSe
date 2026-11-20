@@ -15,14 +15,7 @@ name: opro
 # Independent saved-prompt inference; eval remains unchanged.
 infer:
   # Null inherits train.task_llm; partial mappings override individual fields.
-  task_llm:
-    name: typesafe/jev-latest
-    api_key_name: TYPESAFE_API_KEY
-    # Use LiteLLM's native TypeSafe endpoint, not the OmniRoute gateway.
-    api_base: null
-    # Do not inherit the training model's custom token prices.
-    input_cost_per_token: 0.000000042
-    output_cost_per_token: null
+  task_llm: null
   # Null uses all input rows; fractions <= 1 or integral counts > 1.
   infer_size: 50
   # Deterministic row sampling.
@@ -30,7 +23,7 @@ infer:
 # Train.
 train:
   # Number of optimization steps after the step-0 baseline evaluation.
-  steps: 8
+  steps: 6
   # Training samples drawn per step for loss/fitness computation.
   batch_size: 32
   # Samples per loss computation; null = batch_size. TextGrad forces 1 (per-instance SGD).
@@ -38,7 +31,7 @@ train:
   # Samples per gradient computation; null = batch_size.  TextGrad forces 1.
   gradient_batch_size: null
   # Paper design: same training subset across all steps so scores are comparable.
-  use_fixed_training_batch: true
+  use_fixed_training_batch: false
   # Exemplar samples shown in the optimizer meta-prompt.
   num_task_demonstrations: 3
   # Candidate instructions generated per step.
@@ -52,11 +45,11 @@ train:
   # LLM invocation settings for the task role.
   task_llm:
     # REQUIRED: LiteLLM provider-prefixed model name; no stale model default.
-    name: openai/deepseek-v4.1-flash-non-reasoning
+    name: openrouter/~typesafe/jev-latest
     # REQUIRED: single environment-variable name holding the API key; never store secrets here.
-    api_key_name: AG0
+    api_key_name: OPENROUTER_API_KEY
     # Optional API base; null uses LiteLLM provider routing.
-    api_base: https://adivekar-server.tailfcaae5.ts.net/1c32-018b-e83f/v1
+    api_base: https://openrouter.ai/api/alpha/decisions
     # Reasoning effort: none, low, medium, high, xhigh or max.
     reasoning: "none"
     # Per-role temperature; null disables optional limits/pricing.
@@ -82,13 +75,13 @@ train:
   # LLM invocation settings for the optimizer role.
   optimizer_llm:
     # REQUIRED: LiteLLM provider-prefixed model name; no stale model default.
-    name: openai/deepseek-v4-pro-max
+    name: openai/deepseek-v4.1-flash-max
     # REQUIRED: single environment-variable name holding the API key; never store secrets here.
     api_key_name: AG0
     # Optional API base; null uses LiteLLM provider routing.
     api_base: https://adivekar-server.tailfcaae5.ts.net/1c32-018b-e83f/v1
     # Reasoning effort: none, low, medium, high, xhigh or max.
-    reasoning: "none"
+    reasoning: high
     # Per-role temperature; null disables optional limits/pricing.
     temperature: 1.0
     # Per-role timeout; null disables optional limits/pricing.
@@ -137,12 +130,12 @@ run:
   # Run label; used in the output directory name and run_summary.json.  Set via -run_name at generation time.
   name: opro_run
   # Run directory (run_summary.json, run_logs/, prompts/, AGENTS.md).  Defaults to outputs/<run.name> at generation time.
-  output_dir: "outputs\\opro_run"
+  output_dir: 'outputs\decisions\opro\wilguard\'
   # Resume a run from this step (crash recovery); 1 = fresh run.
   start_step: 1
   # Seconds to pause between pipeline substeps (API rate smoothing).
   substep_delay: 1.5
   # Logging detail 0..3 (>=3 suppresses litellm noise).
-  verbosity: 1
+  verbosity: 2
   # Delete and recreate `dir` if it already exists.
   overwrite: false
