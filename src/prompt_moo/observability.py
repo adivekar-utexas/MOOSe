@@ -11,8 +11,10 @@ import json
 import os
 import sys
 import warnings
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime
-from typing import Any, Dict, List, Tuple, Optional
+from typing import Any, Dict, Iterator, List, Tuple, Optional
 
 import pandas as pd
 from morphic import Typed, validate
@@ -69,6 +71,26 @@ def suppress_litellm_logging_noise(*, enabled: bool = False) -> bool:
         return True
     except (ImportError, AttributeError):
         return False
+
+
+#: Absolute source config paths of the current CLI run ("main", "dataset", "prompt").
+_RUN_SOURCES: ContextVar[Optional[Dict[str, str]]] = ContextVar("promptmoo_run_sources", default=None)
+
+
+@contextmanager
+def recorded_run_sources(**paths: Optional[str]) -> Iterator[None]:
+    """Record the run's source config files for ``run_summary.json`` and ``AGENTS.md``.
+
+    Set by ``promptmoo train`` around training; library callers may omit it.
+    """
+    resolved: Dict[str, str] = {
+        role: os.path.abspath(path) for role, path in paths.items() if path is not None
+    }
+    token = _RUN_SOURCES.set(resolved)
+    try:
+        yield
+    finally:
+        _RUN_SOURCES.reset(token)
 
 
 def _serialize_value(value: Any) -> Any:
@@ -306,23 +328,22 @@ class ObservabilityManager(Typed):
                     f"Could not read steps_summary.jsonl:\n{format_exception_msg(e)}"
                 ) from e
 
+        sources: Dict[str, str] = dict(_RUN_SOURCES.get() or {})
+        summary: Dict[str, Any] = {
+            "run_id": run_id,
+            "started_at": datetime.now().isoformat(),
+            "config": config,
+        }
+        if len(sources) > 0:
+            summary["source_configs"] = sources
         with open(self.summary_path, "w") as f:
-            json.dump(
-                {
-                    "run_id": run_id,
-                    "started_at": datetime.now().isoformat(),
-                    "config": config,
-                },
-                f,
-                indent=2,
-                default=str,
-            )
+            json.dump(summary, f, indent=2, default=str)
 
         # Deterministically generate AGENTS.md to help investigating this run.
         # This must be entirely deterministic, make no network/LLM calls, and
         # be safe to run even if the run later fails.
         try:
-            self._write_agents_md(config)
+            self._write_agents_md(config, sources=sources)
         except Exception as e:
             if self.verbosity >= 1:
                 print(f"[Observer] Warning: failed to generate AGENTS.md: {e}")
@@ -360,7 +381,8 @@ class ObservabilityManager(Typed):
             if isinstance(item, PromptTemplate):
                 return self.save_prompt(item, step=self._current_step_data.get("step", 0))
             if isinstance(item, dict) and {"skeleton", "tasks", "instruction"} <= set(item):
-                return export(PromptTemplate.from_artifact(item))
+                # A serialized PromptTemplate (model_dump), not a versioned artifact.
+                return export(PromptTemplate(**{k: item[k] for k in PromptTemplate.model_fields if k in item}))
             if isinstance(item, dict):
                 return {k: export(v) for k, v in item.items()}
             if isinstance(item, (list, tuple)):
@@ -615,17 +637,87 @@ class ObservabilityManager(Typed):
     # ------------------------------------------------------------------
     # Helper: generate AGENTS.md for run debugging
     # ------------------------------------------------------------------
-    def _write_agents_md(self, config: Dict[str, Any]) -> None:
+    def _write_agents_md(self, config: Dict[str, Any], sources: Optional[Dict[str, str]] = None) -> None:
         """Create a deterministic AGENTS.md file describing the run.
 
-        The content is derived from the provided run configuration and the
-        known output layout. No network or LLM calls are made. The file is
-        written atomically to avoid partial files.
+        The content is derived from the provided run configuration, the source
+        config paths recorded by the CLI and the known output layout. No
+        network or LLM calls are made.
         """
-        content = """# Optimization Run Debugging Guide
+        sources = sources or {}
+        run_dir: str = os.path.abspath(self.output_dir)
+        main_cfg: str = sources.get("main", "<main.yaml>")
 
+        def quoted(path: str) -> str:
+            return f'"{path}"'
+
+        config_lines: List[str] = [f"- Run directory: `{run_dir}`"]
+        for role, title in (("main", "Main (algorithm/run) config"), ("dataset", "Dataset config"),
+                            ("prompt", "Prompt config")):
+            config_lines.append(f"- {title}: `{sources.get(role, 'not recorded (run started outside the CLI)')}`")
+        if len(sources) == 0:
+            config_lines.append("- Replace `<main.yaml>` below with the main YAML that produced this run.")
+        command_block: str = "\n".join([
+            "# Evaluate the final selection (`best`) and/or saved IDs on the test split.",
+            f"promptmoo eval {quoted(main_cfg)} --run.output-dir {quoted(run_dir)} --eval.prompts-to-eval best",
+            f"promptmoo eval {quoted(main_cfg)} --run.output-dir {quoted(run_dir)} --eval.prompts-to-eval '[\"best\",\"<id>\"]' --eval.eval-metrics '[\"accuracy\",\"f1\"]'",
+            "",
+            "# Predict with one saved prompt (no ground truths or metrics).",
+            f"promptmoo infer --path {quoted(main_cfg)} --id <id> --run.output-dir {quoted(run_dir)}",
+            f"promptmoo infer --path {quoted(main_cfg)} --id <id> --run.output-dir {quoted(run_dir)} --data <inputs.csv|inputs.parquet>",
+            "",
+            "# Export saved prompts as a reusable prompt YAML (reads run.output_dir from the main YAML).",
+            f"promptmoo export-prompt --cfg-path {quoted(main_cfg)} --ids best --location <exported_prompts.yaml>",
+        ])
+        help_block: str = "\n".join(
+            ["promptmoo --help"]
+            + [f"promptmoo {name} --help" for name in ("train", "eval", "infer", "export-prompt",
+                                                        "gen-dataset-cfg", "gen-prompt-cfg", "gen-algo-cfg")]
+            + [f"promptmoo train {quoted(main_cfg)} --help   # algorithm-specific --train.* fields",
+               f"promptmoo eval {quoted(main_cfg)} --help"]
+        )
+        header = f"""# Optimization Run Debugging Guide
+
+## Configuration files
+{chr(10).join(config_lines)}
+
+The main YAML references the dataset and prompt YAMLs relative to itself;
+`run_summary.json` (`config`, `source_configs`) is the authoritative record of
+what this run used.
+
+## Post-training commands
+Saved prompt IDs are the six-character keys in `run_summary.json` (`prompts`,
+`final_prompt_ids`) or `best_prompt.json`; replace `<id>` with one of them.
+`best` expands to the final selection (every Pareto-front member for EmoPrompt).
+These commands make real task-LLM calls (except export); the API key is read
+from the environment variable named by `api_key_name`.
+
+```powershell
+{command_block}
+```
+
+`export-prompt` has no `--run.output-dir` flag: if this run used a CLI output
+override, set `run.output_dir` in the main YAML to `{run_dir}` first.
+`python -m prompt_moo <command> ...` is equivalent to `promptmoo <command> ...`.
+
+## When something goes wrong
+Every command documents its arguments, defaults and examples offline (no model
+pools, downloads or file writes):
+
+```powershell
+{help_block}
+```
+
+Then check `steps_summary.jsonl` and `run_summary.json` (`error`, `error_step`,
+`error_at`) for the failing step, and `run_logs/step_NNNN.parquet` for its
+evidence. Prompt YAMLs accept only the structured instruction schema
+`{{task: {{instructions: <text>, criteria: {{<label>: <description or null>}}}}}}`;
+plain-string instructions fail at parse time.
+"""
+        content = header + """
 ## Artifact map
-- `prompts/prompt_<YYYYMMDDHHMMSS>_id_<id>.json`: complete portable prompt schema,
+- `prompts/prompt_<YYYYMMDDHHMMSS>_id_<id>.json`: complete portable prompt schema
+  (`artifact_version: 2`, structured `{instructions, criteria}` per task),
   six-character lowercase SHA256 ID, local first-save timestamp,
   generation step, static prefix, input labels, output mappings and compiled
   instructions without sample input. The summary identifies the initial prompt;

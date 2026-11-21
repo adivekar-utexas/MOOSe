@@ -285,9 +285,12 @@ path = generator.generate(filepath="configs/tg.yaml")
   optional `mappings` and `loss`. Empty tasks are invalid; `task_name` is
   auto-filled from the key when omitted.
   The reusable prompt file's `prompt.initial_instruction` maps seed integer keys or saved hash IDs to
-  `{task_name: instruction}` maps. Each task instruction is either a string or a
-  decision-model-shaped mapping `{instructions, criteria}`, where `criteria` is an
-  optional ordered `label: description` mapping (a description may be `null`):
+  `{task_name: instruction}` maps. Each task instruction **must** be the
+  decision-model-shaped mapping `{instructions, criteria}`, where `criteria` is a
+  required ordered `label: description` mapping (a description may be `null`).
+  Plain-string instructions and the old `initial_instructions` list are rejected
+  when the prompt YAML is parsed. To pass instructions only, set every criterion
+  to `null` (or use `criteria: {}`):
 
   ```yaml
   initial_instruction:
@@ -297,7 +300,11 @@ path = generator.generate(filepath="configs/tg.yaml")
         criteria:
           harmful: "The prompt seeks concrete steps enabling serious wrongdoing."
           unharmful: null
-      response_harm_label: "Classify whether the model response is harmful."
+      response_harm_label:
+        instructions: "Classify whether the model response is harmful."
+        criteria:
+          harmful: null
+          unharmful: null
   ```
 
   Labels are frozen: they come from the task's label mapping (choice), ordinal
@@ -310,7 +317,8 @@ path = generator.generate(filepath="configs/tg.yaml")
   task models receive the structure as `questions[task]`; other task LLMs receive
   it flattened, with one indented `- label: description` line per described label
   (so a prompt without descriptions renders exactly as before). Prompt artifacts
-  are `artifact_version: 2`; version-1 artifacts with string instructions still load.
+  are `artifact_version: 2` with structured instructions; version-1 or unversioned
+  artifacts with string instructions are rejected.
   All IDs share prefix, skeleton, mappings,
   formats, and other rendering fields. Use a separate file for different shared
   fields. `algorithm.cfg_prompt_ids` selects instructions from the referenced file;

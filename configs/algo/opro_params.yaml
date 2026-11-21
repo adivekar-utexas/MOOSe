@@ -41,7 +41,7 @@ train:
   # Trajectory presentation order: worst_to_best puts the best entry closest to the query.
   trajectory_order: worst_to_best
   # Instruction IDs selected from the prompt library; null selects the first ID(s) in file order.
-  cfg_prompt_ids: null
+  cfg_prompt_ids: [3]
   # LLM invocation settings for the task role.
   task_llm:
     # REQUIRED: LiteLLM provider-prefixed model name; no stale model default.

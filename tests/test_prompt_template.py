@@ -11,7 +11,7 @@ Validates:
 
 import pytest
 
-from prompt_moo.data_structures import Task, TaskInstruction
+from prompt_moo.data_structures import Task
 from prompt_moo.prompt_template import PromptTemplate
 from prompt_moo.prompt_presets import prompt_preset
 from prompt_moo.task_output_spec import TaskOutputSpec
@@ -435,9 +435,16 @@ class TestStructuredInstructionRendering:
         assert "- coherence: Rate coherence.\n    - 1: Incoherent.\n" in template.render_instructions()
         assert "    - 2:" not in template.render_instructions()
 
-    def test_version_1_artifact_loads_with_string_instructions(self):
-        payload: dict = {**_make_single_template().model_dump(mode="json"), "artifact_version": 1,
-                         "instruction": {"coherence": COHERENCE_TASK.task_instruction}}
-        loaded: PromptTemplate = PromptTemplate.from_artifact(payload)
-        assert loaded.instruction["coherence"] == TaskInstruction(instructions=COHERENCE_TASK.task_instruction)
-        assert PromptTemplate.from_artifact(loaded.artifact()) == loaded
+    def test_old_artifacts_are_rejected(self):
+        template: PromptTemplate = _make_single_template()
+        legacy: dict = {**template.model_dump(mode="json"), "artifact_version": 1,
+                        "instruction": {"coherence": COHERENCE_TASK.task_instruction}}
+        with pytest.raises(ValueError, match="artifact version 1"):
+            PromptTemplate.from_artifact(legacy)
+        unversioned: dict = template.model_dump(mode="json")
+        with pytest.raises(ValueError, match="artifact version None"):
+            PromptTemplate.from_artifact(unversioned)
+        plain: dict = {**template.artifact(), "instruction": {"coherence": COHERENCE_TASK.task_instruction}}
+        with pytest.raises(ValueError, match="exactly the keys"):
+            PromptTemplate.from_artifact(plain)
+        assert PromptTemplate.from_artifact(template.artifact()) == template

@@ -323,7 +323,7 @@ def test_actual_cli_train_then_eval_with_fake_pools(tmp_path, monkeypatch):
         "prefix", "skeleton", "evaluation_directive", "task_output_formats",
         "task_output_mappings", "input_col_labels",
     )}
-    portable["initial_instruction"] = {"a00000": prompt.instruction}
+    portable["initial_instruction"] = {"a00000": {name: value.model_dump() for name, value in prompt.instruction.items()}}
     write_yaml(prompt_path, {"prompt": portable})
     algo = generator.algo_config(
         dataset_path="dataset.yaml", initial_prompt_path="initial.yaml"
@@ -351,6 +351,16 @@ def test_actual_cli_train_then_eval_with_fake_pools(tmp_path, monkeypatch):
     assert all(pool.stopped for pool in pools)
     assert not list(run.glob("eval*"))
     summary = json.loads((run / "run_summary.json").read_text())
+    sources = {"main": str(Path(algo_path).resolve()), "dataset": str(Path(dataset_path).resolve()),
+               "prompt": str(prompt_path.resolve())}
+    assert summary["source_configs"] == sources
+    guide = (run / "AGENTS.md").read_text()
+    for path in sources.values():
+        assert f"`{path}`" in guide
+    assert f'promptmoo eval "{sources["main"]}" --run.output-dir "{run.resolve()}"' in guide
+    assert f'promptmoo infer --path "{sources["main"]}" --id <id>' in guide
+    assert f'promptmoo export-prompt --cfg-path "{sources["main"]}" --ids best' in guide
+    assert "promptmoo export-prompt --help" in guide
     final_id = summary["final_prompt_ids"][0]
     best = json.loads((run / "best_prompt.json").read_text())["prompt"]
     assert list(best["initial_instruction"]) == [str(final_id)]
@@ -390,7 +400,8 @@ def test_minimal_train_resolves_references_and_ids(training_files, monkeypatch, 
     write_yaml(Path(algo_path), algo)
     prompt = yaml.safe_load(Path(prompt_path).read_text())
     prompt["prompt"]["initial_instruction"] = {
-        0: {"target": "First instruction"}, 7: {"target": "Selected instruction"},
+        0: {"target": {"instructions": "First instruction", "criteria": {}}},
+        7: {"target": {"instructions": "Selected instruction", "criteria": {"1": "Positive."}}},
     }
     write_yaml(Path(prompt_path), prompt)
     algorithm, build, _, _ = install_training_mocks(monkeypatch, generator)
@@ -399,7 +410,9 @@ def test_minimal_train_resolves_references_and_ids(training_files, monkeypatch, 
         args.extend(["--train.cfg-prompt-ids", "7"])
     assert main(args) == 0
     _, context = build.call_args.args
-    assert context.initial_prompt.instruction == {"target": "Selected instruction" if selected else "First instruction"}
+    instruction = context.initial_prompt.instruction["target"]
+    assert instruction.instructions == ("Selected instruction" if selected else "First instruction")
+    assert instruction.criteria == ({"0": None, "1": "Positive."} if selected else {"0": None, "1": None})
     algorithm.train.assert_called_once()
 
 
@@ -410,11 +423,28 @@ def test_minimal_train_defaults_to_first_instruction(training_files, monkeypatch
     algo["train"].pop("cfg_prompt_ids", None)
     write_yaml(Path(algo_path), algo)
     prompt = yaml.safe_load(Path(prompt_path).read_text())
-    prompt["prompt"]["initial_instruction"] = {8: {"target": "First"}, 0: {"target": "Second"}}
+    prompt["prompt"]["initial_instruction"] = {
+        8: {"target": {"instructions": "First", "criteria": {"0": None, "1": None}}},
+        0: {"target": {"instructions": "Second", "criteria": {"0": None, "1": None}}},
+    }
     Path(prompt_path).write_text(yaml.safe_dump(prompt, sort_keys=False))
     _, build, _, _ = install_training_mocks(monkeypatch, generator)
     assert main(["train", algo_path]) == 0
-    assert build.call_args.args[1].initial_prompt.instruction == {"target": "First"}
+    assert build.call_args.args[1].initial_prompt.instruction["target"].instructions == "First"
+
+
+def test_train_rejects_plain_string_instructions_before_pools(training_files, monkeypatch, capsys):
+    generator, _, _, prompt_path, _, algo_path = training_files
+    prompt = yaml.safe_load(Path(prompt_path).read_text())
+    prompt["prompt"]["initial_instruction"] = {0: {"target": "Plain string."}}
+    Path(prompt_path).write_text(yaml.safe_dump(prompt, sort_keys=False))
+    _, build, _, factory = install_training_mocks(monkeypatch, generator)
+    with pytest.raises(SystemExit) as exc:
+        main(["train", algo_path])
+    assert exc.value.code == 2
+    assert "Plain-string instructions are not supported" in capsys.readouterr().err
+    factory.assert_not_called()
+    build.assert_not_called()
 
 @pytest.mark.parametrize("ids", [["true"], ["1.5"], ["[]"], ["0", "0"]])
 def test_invalid_cli_prompt_ids_fail_before_pools(training_files, monkeypatch, ids):
@@ -448,7 +478,7 @@ def test_eval_best_expands_final_selection_and_deduplicates(tmp_path, monkeypatc
         "evaluation_settings": {"dataset": {"name": "offline"}},
     }}))
     (run / "best_prompt.json").write_text(json.dumps({"prompt": {
-        "initial_instruction": {str(i): {"rating": "instruction"} for i in best_ids},
+        "initial_instruction": {str(i): {"rating": {"instructions": "instruction", "criteria": {}}} for i in best_ids},
     }}))
     config = write_yaml(tmp_path / "algo.yaml", {"run": {"output_dir": str(run)}})
     dataset = Mock()

@@ -810,19 +810,7 @@ def _select_instruction_maps(algorithm, task_names, algo_name):
             raise ValueError("algorithm.cfg_prompt_ids requires prompt.initial_instruction")
         return prompt.get("initial_instructions")
     library = prompt["initial_instruction"]
-    label = "algorithm.prompt.initial_instruction"
-    if not isinstance(library, dict) or not library:
-        raise ValueError(f"{label}: expected a nonempty mapping of nonnegative integer IDs to task instruction dictionaries")
-    for instruction_id, instructions in library.items():
-        if not (type(instruction_id) is int and instruction_id >= 0):
-            from .prompt_artifacts import validate_prompt_id
-            try:
-                validate_prompt_id(instruction_id)
-            except ValueError as exc:
-                raise ValueError(f"{label}: {exc}") from exc
-        if not isinstance(instructions, dict):
-            raise ValueError(f"{label}[{instruction_id}]: expected a task instruction dictionary")
-        _validate_instruction_maps(instructions, task_names, f"{label}[{instruction_id}]")
+    validate_instruction_library(library, label="algorithm.prompt.initial_instruction", task_names=task_names)
     count = algorithm.get("seed_population_size", 1) if algo_name == "emoprompt" else 1
     if isinstance(count, bool) or not isinstance(count, int) or count <= 0:
         raise ValueError("algorithm.seed_population_size must be a positive integer")
@@ -843,15 +831,49 @@ def _select_instruction_maps(algorithm, task_names, algo_name):
     return [copy.deepcopy(library[i]) for i in selected]
 
 
+def validate_instruction_library(
+    library: Any, *, label: str, task_names: Optional[List[str]] = None,
+) -> None:
+    """Validate a prompt library: ``{instruction_id: {task_name: {instructions, criteria}}}``.
+
+    IDs are nonnegative integers (seed keys) or saved six-character hash IDs.
+    Every task value must use the structured schema; plain strings are
+    rejected. When ``task_names`` is given, each entry must cover exactly
+    those tasks.
+    """
+    if not isinstance(library, dict) or len(library) == 0:
+        raise ValueError(
+            f"{label}: expected a nonempty mapping of instruction IDs to "
+            f"{{task_name: {{instructions, criteria}}}} dictionaries; got {library!r}"
+        )
+    for instruction_id, instructions in library.items():
+        if not (type(instruction_id) is int and instruction_id >= 0):
+            from .prompt_artifacts import validate_prompt_id
+            try:
+                validate_prompt_id(instruction_id)
+            except ValueError as exc:
+                raise ValueError(f"{label}: {exc}") from exc
+        where: str = f"{label}[{instruction_id}]"
+        if not isinstance(instructions, dict) or len(instructions) == 0:
+            raise ValueError(f"{where}: expected a nonempty task instruction dictionary; got {instructions!r}")
+        if task_names is not None:
+            _validate_instruction_maps(instructions, task_names, where, structured=True)
+            continue
+        for task_name, value in instructions.items():
+            _validate_instruction_value(value=value, where=f"{where}[{task_name}]", structured=True)
+
+
 def _validate_instruction_maps(
-    maps: Any, task_names: List[str], label: str, allow_multiple: bool = False
+    maps: Any, task_names: List[str], label: str, allow_multiple: bool = False,
+    structured: bool = False,
 ) -> None:
     """Require every selected task to have an instruction entry.
 
     ``maps`` is either a single ``{task_name: instruction}`` dict or a list of
     such dicts (one seed each).  ``allow_multiple`` gates lists longer than
-    one; only EmoPrompt passes ``True``.  Errors name the exact
-    missing/unexpected tasks and the seed index for lists.
+    one; only EmoPrompt passes ``True``.  ``structured`` requires every
+    instruction to be ``{instructions, criteria}`` (prompt libraries).  Errors
+    name the exact missing/unexpected tasks and the seed index for lists.
     """
     if isinstance(maps, dict):
         maps = [maps]
@@ -879,34 +901,41 @@ def _validate_instruction_maps(
         if problems:
             raise ValueError(f"{where}: " + "; ".join(problems))
         for task_name, value in instruction_map.items():
-            _validate_instruction_value(value=value, where=f"{where}[{task_name}]")
+            _validate_instruction_value(value=value, where=f"{where}[{task_name}]", structured=structured)
 
 
 _INSTRUCTION_VALUE_KEYS: Tuple[str, ...] = ("instructions", "criteria")
 
 
-def _validate_instruction_value(*, value: Any, where: str) -> None:
-    """Require a task instruction to be a string or ``{instructions, criteria}``.
+def _validate_instruction_value(*, value: Any, where: str, structured: bool = False) -> None:
+    """Require a task instruction to be ``{instructions, criteria}`` (or a string when not ``structured``).
 
-    ``criteria`` is optional and maps label -> description (string or null).
-    Whether the labels belong to the task's frozen label set is checked once
-    the dataset specs are known (``PromptTemplate.with_resolved_criteria``).
+    Prompt libraries (``initial_instruction``) are ``structured``: plain strings
+    are rejected and ``criteria`` is required, mapping label -> description
+    (string or null). Labels may be a subset; missing ones fall back to the
+    output spec, then null. Whether the labels belong to the task's frozen
+    label set is checked once the dataset specs are known
+    (``PromptTemplate.with_resolved_criteria``).
     """
-    if isinstance(value, str):
+    if isinstance(value, str) and not structured:
         return
+    required: str = "" if structured else " ('criteria' optional)"
     if not isinstance(value, dict):
         raise ValueError(
-            f"{where}: expected an instruction string or a mapping with keys "
-            f"{list(_INSTRUCTION_VALUE_KEYS)} ('criteria' optional); got {type(value).__name__}: {value!r}"
+            f"{where}: expected a mapping with keys {list(_INSTRUCTION_VALUE_KEYS)}{required}; "
+            f"got {type(value).__name__}: {value!r}. Plain-string instructions are not supported; "
+            f"use {{instructions: <text>, criteria: {{<label>: <description or null>}}}}"
         )
     unexpected: List[str] = [str(key) for key in value if key not in _INSTRUCTION_VALUE_KEYS]
-    if len(unexpected) > 0 or "instructions" not in value:
+    missing: List[str] = [key for key in _INSTRUCTION_VALUE_KEYS
+                          if key not in value and (structured or key == "instructions")]
+    if len(unexpected) > 0 or len(missing) > 0:
         raise ValueError(
-            f"{where}: expected keys {list(_INSTRUCTION_VALUE_KEYS)} ('criteria' optional); "
+            f"{where}: expected keys {list(_INSTRUCTION_VALUE_KEYS)}{required}; "
             f"got {list(value.keys())}"
         )
-    if not isinstance(value["instructions"], str):
-        raise ValueError(f"{where}.instructions: expected a string; got {value['instructions']!r}")
+    if not isinstance(value["instructions"], str) or len(value["instructions"].strip()) == 0:
+        raise ValueError(f"{where}.instructions: expected a non-empty string; got {value['instructions']!r}")
     if "criteria" not in value:
         return
     criteria: Any = value["criteria"]
@@ -1679,7 +1708,7 @@ class AlgorithmConfigGenerator(Typed, Registry):
             ("algorithm.prompt.evaluation_directive", "str", "Return the requested task outputs as JSON.", "Prompt evaluation directive."),
             ("algorithm.prompt.task_output_formats", "dict", {}, "Per-task output format overrides; stored with the prompt, not the data source."),
             ("algorithm.prompt.input_col_labels", "dict", {}, "Input column display labels; stored in exported prompts."),
-            ("algorithm.prompt.initial_instruction", "dict", None, "Instruction library: seed integer keys or saved six-character hash IDs mapped to task instruction dictionaries."),
+            ("algorithm.prompt.initial_instruction", "dict", None, "Instruction library: seed integer keys or saved six-character hash IDs mapped to {task_name: {instructions, criteria}}."),
             ("algorithm.prompt.initial_instructions", "list[dict]", None, "Legacy internal instruction maps; do not combine with initial_instruction."),
             ("algorithm.cfg_prompt_ids", "any", None, "Instruction IDs selected from the prompt library; null selects the first ID(s) in file order."),
         ]:
@@ -1839,22 +1868,7 @@ class AlgorithmConfigGenerator(Typed, Registry):
         prompt = runtime.prompt.prompt
         names = [entry["task_name"] for entry in runtime.dataset.dataset.task_entries()]
         library = prompt.initial_instruction
-        if library is None:
-            if getattr(runtime.config.train, "cfg_prompt_ids", None) is not None:
-                raise ValueError("train.cfg_prompt_ids requires prompt.initial_instruction")
-            if prompt.initial_instructions is not None:
-                _validate_instruction_maps(prompt.initial_instructions, names, "prompt.initial_instructions",
-                                           allow_multiple=self.algo_name == "emoprompt")
-            return prompt.initial_instructions
-        if prompt.initial_instructions is not None:
-            raise ValueError("Specify only one instruction library")
-        if not isinstance(library, dict) or not library:
-            raise ValueError("prompt.initial_instruction must be a nonempty instruction ID library")
-        for key, instructions in library.items():
-            if not (type(key) is int and key >= 0):
-                from .prompt_artifacts import validate_prompt_id
-                validate_prompt_id(key)
-            _validate_instruction_maps(instructions, names, f"prompt.initial_instruction[{key}]")
+        validate_instruction_library(library, label="prompt.initial_instruction", task_names=names)
         count = runtime.config.train.seed_population_size if self.algo_name == "emoprompt" else 1
         selected = getattr(runtime.config.train, "cfg_prompt_ids", None)
         selected = list(library)[:count] if selected is None else selected
@@ -2364,7 +2378,26 @@ class _CommentingYamlEmitter:
             lines.append(f"{pad}{key}:")
             for instruction_id, instruction_map in value.items():
                 self._comment_block(lines, f"Instruction ID {instruction_id}: one entry per task.", indent + 1)
-                lines.append(f"{pad}  {instruction_id}: {self._line_value(instruction_map)}")
+                # Hash IDs stay quoted so all-digit IDs are not re-read as integers.
+                rendered_id = _yaml_double_quoted(instruction_id) if isinstance(instruction_id, str) else instruction_id
+                lines.append(f"{pad}  {rendered_id}:")
+                for task_name, task_value in instruction_map.items():
+                    self._comment_block(lines, f"Task {task_name}.", indent + 2)
+                    lines.append(f"{pad}    {_yaml_key(str(task_name))}:")
+                    if not isinstance(task_value, dict):
+                        lines[-1] += f" {self._line_value(task_value)}"
+                        continue
+                    self._comment_block(lines, "Task-level instruction text.", indent + 3)
+                    lines.append(f"{pad}      instructions: {self._line_value(task_value.get('instructions'))}")
+                    criteria = task_value.get("criteria") or {}
+                    self._comment_block(lines, "Frozen label -> description; null passes instructions only.", indent + 3)
+                    if not criteria:
+                        lines.append(f"{pad}      criteria: {{}}")
+                        continue
+                    lines.append(f"{pad}      criteria:")
+                    for label, description in criteria.items():
+                        self._comment_block(lines, f"Label {label}.", indent + 4)
+                        lines.append(f"{pad}        {_yaml_double_quoted(str(label))}: {self._line_value(description)}")
             return
 
         if children is not None:
@@ -2479,13 +2512,24 @@ class _CommentingYamlEmitter:
         return _quote_string(str(value))
 
 
+_INSTRUCTION_LIBRARY_COMMENT: str = (
+    "Instruction library: seed integer keys or saved six-character hash IDs mapped to\n"
+    "{task_name: {instructions, criteria}}. Plain-string instructions are rejected.\n"
+    "criteria maps the task's frozen labels to descriptions; use null (or omit a label)\n"
+    "to pass instructions only. Labels come from the task's mappings or output spec."
+)
+
+
 def prompt_config():
     """Build common prompt metadata and a numeric-ID instruction library."""
     return {"prompt": {
         "prefix": "", "skeleton": "", "task_output_mappings": {},
         "evaluation_directive": "Return the requested task outputs as JSON.",
         "task_output_formats": {}, "input_col_labels": {"input": "Input"},
-        "initial_instruction": {0: {"target": "<Enter your instruction here for target>"}},
+        "initial_instruction": {0: {"target": {
+            "instructions": "<Enter your instruction here for target>",
+            "criteria": {"0": None, "1": None},
+        }}},
     }}
 
 
@@ -2499,7 +2543,7 @@ def generate_prompt_config(filepath, overwrite=False, echo=True):
         "evaluation_directive": "Prompt evaluation directive.",
         "task_output_formats": "Per-task output format overrides; stored with the prompt, not the data source.",
         "input_col_labels": "Input column display labels; stored in exported prompts.",
-        "initial_instruction": "Instruction library: seed integer keys or saved six-character hash IDs mapped to task instruction dictionaries.",
+        "initial_instruction": _INSTRUCTION_LIBRARY_COMMENT,
     }
     params = [ConfigParam("prompt", "dict", {}, "Shared prompt configuration.")]
     for key, value in raw_values["prompt"].items():

@@ -8,15 +8,18 @@ def load_training_config(config_path, argv=None):
 
 
 def train(args):
+    from prompt_moo.observability import recorded_run_sources
+
     generator, config, root = args
     context = None
     try:
         algorithm, context = generator.instantiate(config, base_dir=str(root))
-        result = algorithm.train(
-            dataset=context.dataset, initial_prompt=context.initial_prompt,
-            output_dir=config.config.run.output_dir,
-            start_step=config.config.run.start_step,
-        )
+        with recorded_run_sources(**config.source_paths()):
+            result = algorithm.train(
+                dataset=context.dataset, initial_prompt=context.initial_prompt,
+                output_dir=config.config.run.output_dir,
+                start_step=config.config.run.start_step,
+            )
         print(result["output_dir"])
     finally:
         if context is not None:

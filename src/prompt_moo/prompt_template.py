@@ -14,10 +14,9 @@ from pydantic import Field
 from .data_structures import DatasetSample, Task, TaskInstruction
 from .task_output_spec import TaskOutputSpec, resolve_task_criteria
 
-# Version 2 stores each task instruction as {instructions, criteria}; version 1
-# stored a plain string and still loads (strings coerce to TaskInstruction).
+# Artifacts store each task instruction as {instructions, criteria}; this is the
+# only readable version.
 PROMPT_ARTIFACT_VERSION: int = 2
-_READABLE_ARTIFACT_VERSIONS = (1, 2)
 
 
 class PromptTemplate(Typed):
@@ -131,12 +130,21 @@ class PromptTemplate(Typed):
         if "prompt_id" in payload:
             from .prompt_artifacts import validate_prompt_id
             validate_prompt_id(payload["prompt_id"])
-        artifact_version: object = payload.pop("artifact_version", 1)
-        if artifact_version not in _READABLE_ARTIFACT_VERSIONS:
+        artifact_version: object = payload.pop("artifact_version", None)
+        if artifact_version != PROMPT_ARTIFACT_VERSION:
             raise ValueError(
                 f"Unsupported prompt artifact version {artifact_version!r}; "
-                f"readable versions: {list(_READABLE_ARTIFACT_VERSIONS)}."
+                f"only version {PROMPT_ARTIFACT_VERSION} is readable."
             )
+        instructions: object = payload.get("instruction")
+        if not isinstance(instructions, dict):
+            raise ValueError(f"Prompt artifact 'instruction' must be a mapping, got {instructions!r}")
+        for task_name, value in instructions.items():
+            if not isinstance(value, dict) or set(value) != {"instructions", "criteria"}:
+                raise ValueError(
+                    f"Prompt artifact instruction for task {task_name!r} must be a mapping with "
+                    f"exactly the keys ['instructions', 'criteria']; got {value!r}"
+                )
         inputs = payload.pop("required_inputs", None)
         payload.pop("output_types", None)
         for key in ("prompt_id", "generation_step", "compiled_prompt", "is_final", "created_at"):

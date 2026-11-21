@@ -87,7 +87,10 @@ def test_all_selected_algorithm_schemas_hydrate(tmp_path, name):
         (tmp_path / (stem + ".yaml")).write_text(yaml.safe_dump(document))
     if name == "emoprompt":
         prompt = generator.prompt_config()
-        prompt["prompt"]["initial_instruction"] = {i: {"target": f"Instruction {i}"} for i in range(config["train"]["seed_population_size"])}
+        prompt["prompt"]["initial_instruction"] = {
+            i: {"target": {"instructions": f"Instruction {i}", "criteria": {}}}
+            for i in range(config["train"]["seed_population_size"])
+        }
         (tmp_path / "prompt.yaml").write_text(yaml.safe_dump(prompt))
     args = parsed(str(tmp_path / "main.yaml"), ["--train.steps", "2"])
     assert args.config.train.steps == 2
@@ -129,7 +132,8 @@ def test_typed_configuration_reaches_real_algorithm_constructor(tmp_path, name):
     prompt = generator.prompt_config()
     if name == "emoprompt":
         prompt["prompt"]["initial_instruction"] = {
-            i: {"target": f"Instruction {i}"} for i in range(config["train"]["seed_population_size"])
+            i: {"target": {"instructions": f"Instruction {i}", "criteria": {}}}
+            for i in range(config["train"]["seed_population_size"])
         }
     for stem, document in (("main", config), ("dataset", generator.dataset_config()), ("prompt", prompt)):
         (tmp_path / (stem + ".yaml")).write_text(yaml.safe_dump(document))

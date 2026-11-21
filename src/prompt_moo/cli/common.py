@@ -8,7 +8,7 @@ from ._help import show_help, wants_help
 from prompt_moo import config_generator
 
 from morphic import Typed
-from pydantic import Field, create_model, model_validator
+from pydantic import Field, create_model, field_validator, model_validator
 from pydantic_settings import (CliPositionalArg, CliUnknownArgs, SettingsConfigDict,
                                YamlConfigSettingsSource)
 import yaml
@@ -97,8 +97,14 @@ class PromptSettings(Typed):
     evaluation_directive: str = "Return the requested task outputs as JSON."
     task_output_formats: dict = Field(default_factory=dict)
     input_col_labels: dict = Field(default_factory=dict)
-    initial_instruction: Any = None
-    initial_instructions: Any = None
+    initial_instruction: Dict[int | str, Dict[str, Any]] = Field(
+        description="Instruction library: ID -> {task_name: {instructions, criteria}}.")
+
+    @field_validator("initial_instruction", mode="before")
+    @classmethod
+    def check_instruction_library(cls, library: Any) -> Any:
+        config_generator.validate_instruction_library(library, label="prompt.initial_instruction")
+        return library
 
 
 class PromptArgs(Typed):
@@ -111,6 +117,17 @@ class RuntimeArgs(Typed):
     prompt: PromptArgs | None = None
     prompt_artifact: str | None = None
     root: Path
+    main_path: Path | None = None
+
+    def source_paths(self) -> Dict[str, Optional[str]]:
+        """Absolute main/dataset/prompt config paths (``main`` is None when unknown)."""
+        def resolve(reference: str) -> str:
+            return str((self.root / reference).resolve())
+        return {
+            "main": str(self.main_path) if self.main_path is not None else None,
+            "dataset": resolve(self.config.dataset),
+            "prompt": resolve(self.config.prompt),
+        }
 
 
 def yaml_schema(schema, path):
@@ -213,7 +230,7 @@ def load_config_args(config_path, argv=None):
     dataset = dataset.model_copy(update={"dataset": source})
     prompt_path = (path.parent / config.prompt).resolve()
     prompt = yaml_schema(PromptArgs, prompt_path).parse_cli_args([])
-    runtime = RuntimeArgs(config=config, dataset=dataset, prompt=prompt, root=path.parent)
+    runtime = RuntimeArgs(config=config, dataset=dataset, prompt=prompt, root=path.parent, main_path=path)
     generator.validate_typed(runtime)
     return generator, runtime, path.parent
 

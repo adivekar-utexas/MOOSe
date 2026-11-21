@@ -90,6 +90,7 @@ def test_all_algorithms_generate_separate_sections(tmp_path, alias):
     assert a['prompt'] == 'prompt.yaml'
     assert a['name'] == get_config_generator(alias).algo_name
     assert p == get_config_generator(alias).prompt_config()
-    assert p['prompt']['initial_instruction'] == {0: {'target': '<Enter your instruction here for target>'}}
+    assert p['prompt']['initial_instruction'] == {0: {'target': {
+        'instructions': '<Enter your instruction here for target>', 'criteria': {'0': None, '1': None}}}}
     assert a['train']['cfg_prompt_ids'] is None
     assert '# ' in prompt.read_text() and '# ' in algo.read_text()

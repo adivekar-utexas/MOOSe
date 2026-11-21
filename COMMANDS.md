@@ -375,7 +375,10 @@ run:
 
 Fill model names and task metadata before training. The dataset document contains
 `dataset` and nonempty `task_losses` mappings; the prompt document contains a
-`prompt` mapping with the existing integer-keyed `initial_instruction` library.
+`prompt` mapping with the integer-keyed `initial_instruction` library. Every task
+entry must be `{instructions: <text>, criteria: {<label>: <description or null>}}`;
+plain-string instructions fail at parse time. Use `null` criteria to pass
+instructions only.
 Configuration inputs must use `.yaml` or `.yml`, including the main `prompt` reference. Internal saved run artifacts remain unchanged.
 
 ### 3. Train, evaluate, and export
