@@ -450,6 +450,73 @@ def _predict(*, pool: _FakeDecisionPool, template: PromptTemplate, specs: Dict[s
     )
 
 
+class _FakeStandardPool:
+    _prompt_suffix = ""
+
+    def __init__(self, response: str) -> None:
+        self.response = response
+
+    def call_llm_batch(self, *, prompts: List[str], **kwargs: object):
+        response = self.response
+
+        class Future:
+            def result(self, timeout: float = None) -> List[str]:
+                return [response] * len(prompts)
+
+        return Future()
+
+
+@pytest.mark.unit
+class TestStandardResponseConfidence:
+    @pytest.mark.parametrize("raw", ['{"harm": 1}', '{"harm": "UNHARMFUL"}'])
+    def test_choice_mapping_adds_one_hot_probabilities_and_confidence(self, raw: str) -> None:
+        template = _template(tasks=[_HARM], mappings={"harm": {"harmful": 0, "unharmful": 1}})
+        predictions = StandardTaskPredictor().predict(
+            _batch(1), template, _FakeStandardPool(raw), verbosity=0,
+            task_output_specs={"harm": TaskOutputSpec.ordinal_int(min_val=0, max_val=1)},
+        )
+        recorded = json.loads(predictions[0].raw_response)
+        assert recorded["raw_output"] == raw
+        assert recorded["answers"] == [{
+            "name": "harm",
+            "type": "choice",
+            "choice": "unharmful",
+            "confidence": 1.0,
+            "probabilities": [
+                {"value": "harmful", "probability": 0.0},
+                {"value": "unharmful", "probability": 1.0},
+            ],
+        }]
+
+    def test_score_uses_every_level_and_unknown_value_has_no_confidence(self) -> None:
+        task = Task(task_name="rating", task_description="Rating", task_instruction="", gt_col="rating")
+        template = PromptTemplate(
+            tasks=[task], instruction={"rating": "Rate it."},
+            input_col_labels=_LABELS, task_output_formats={"rating": "0|1|2|3"},
+        )
+        spec = TaskOutputSpec.ordinal_int(min_val=0, max_val=3)
+        predicted = StandardTaskPredictor().predict(
+            _batch(1), template, _FakeStandardPool('{"rating": "2"}'), verbosity=0,
+            task_output_specs={"rating": spec},
+        )[0]
+        answer = json.loads(predicted.raw_response)["answers"][0]
+        assert answer["type"] == "score"
+        assert answer["score"] == 2
+        assert answer["confidence"] == 1.0
+        assert answer["probabilities"] == [
+            {"label": str(level), "value": level, "probability": float(level == 2)}
+            for level in range(4)
+        ]
+
+        unknown = StandardTaskPredictor().predict(
+            _batch(1), template, _FakeStandardPool('{"rating": 9}'), verbosity=0,
+            task_output_specs={"rating": spec},
+        )[0]
+        unknown_answer = json.loads(unknown.raw_response)["answers"][0]
+        assert unknown_answer["confidence"] is None
+        assert [entry["probability"] for entry in unknown_answer["probabilities"]] == [0.0] * 4
+
+
 @pytest.mark.unit
 class TestDecisionTaskPredictor:
     def test_registered_under_aliases(self) -> None:

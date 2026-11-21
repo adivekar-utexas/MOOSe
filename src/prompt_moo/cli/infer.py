@@ -132,7 +132,9 @@ def infer(args: InferCommandArgs, overrides: Optional[List[str]] = None) -> str:
     missing: Set[str] = set(dataset.input_cols) - set(data.columns)
     if len(missing) > 0 or data[dataset.input_cols].isna().any().any():
         raise ValueError(f"Inference input requires non-null columns {dataset.input_cols}; missing: {sorted(missing)}")
-    output_columns: List[str] = [f"pred_{task.task_name}" for task in prompt.tasks] + ["llm prompt"]
+    output_columns: List[str] = [f"pred_{task.task_name}" for task in prompt.tasks] + [
+        "llm prompt", "raw_response",
+    ]
     collisions: Set[str] = set(output_columns) & set(data.columns)
     if len(collisions) > 0:
         raise ValueError(f"Inference output columns collide with original input columns: {sorted(collisions)}")
@@ -175,6 +177,7 @@ def infer(args: InferCommandArgs, overrides: Optional[List[str]] = None) -> str:
             values = [labels_by_code[value] for value in values]
         data[f"pred_{task.task_name}"] = values
     data["llm prompt"] = [by_id[sample.sample_id].prompt for sample in samples]
+    data["raw_response"] = [by_id[sample.sample_id].raw_response for sample in samples]
     stamp: str = datetime.now().strftime("%Y%m%d%H%M%S")
     destination: Path = Path(config.run.output_dir) / "infer" / f"infer-{args.id}__{stamp}.parquet"
     metadata_path: Path = destination.with_suffix(".json")

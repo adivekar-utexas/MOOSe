@@ -276,7 +276,11 @@ artifacts. If training used an output override, use that same directory here.
 All selected IDs are evaluated sequentially on the **same** sampled test data.
 The command prints a table with a row per prompt/task and metric value,
 maximize/minimize direction, and saved evaluation artifact path. The table is
-printed even with `--run.verbosity 0`.
+printed even with `--run.verbosity 0`. Per-sample predictions are stored in the
+evaluation parquet under `raw_response`, alongside the rendered prompt, inputs,
+ground truths and parsed predictions. For standard models, `raw_response` keeps
+the exact completion in `raw_output` and adds per-task confidence and one-hot
+probabilities; decision models retain the complete provider response.
 
 ### Examples
 
@@ -510,13 +514,29 @@ Oversized counts, empty inputs, null/missing inputs, invalid responses, and
 output-column collisions fail loudly. Fractional counts round down with a
 minimum of one row. Outputs preserve every original column and add
 `pred_<task_name>` and `llm prompt` (the complete rendered per-row LLM prompt,
-including model suffixes). Predictions with saved label-to-code mappings are
-exported as the original string labels, not internal numeric codes; unmapped
-predictions retain their native values. Mapping codes must be unique for label
-export. No metrics are produced and `eval` is unchanged.
+including model suffixes), plus `raw_response`. For standard models this is a
+JSON record with `raw_output` (the exact model completion) and per-task
+`answers`, including the parsed value, confidence and one-hot probabilities
+over the task's discrete output classes. Continuous outputs have no finite
+class distribution, so their confidence is null and probabilities are empty.
+Decision-model responses remain the complete provider response JSON.
+Predictions with saved label-to-code mappings are exported as the original
+string labels, not internal numeric codes; unmapped predictions retain their
+native values. Mapping codes must be unique for label export. No metrics are
+produced and `eval` is unchanged.
 
 Files are written to
 `<run.output_dir>\infer\infer-<prompt_id>__<YYYYMMDDHHMMSS>.parquet`.
 A same-stem JSON contains resolved safe model settings, seed, size, row count,
 source paths, and input/prompt SHA-256 digests, never API-key values.
 Existing output names are never overwritten.
+
+Training `run_logs/step_NNNN.parquet` files include each task-model response in
+the `predictions` record's `raw_response`; optimizer output is in
+`meta_prompt_response`, and gradient/loss outputs are preserved in their
+`gradients` and `feedbacks` records. For decision models, `raw_response` is the
+complete serialized response object, including all fields returned by the
+provider. Standard-model `raw_response` records preserve the exact completion
+as `raw_output` and add decision-style `answers`; each discrete answer assigns
+probability 1 to the generated class and 0 to the other classes, then computes
+confidence with `(max(probabilities) - 1/n) / (1 - 1/n)`.

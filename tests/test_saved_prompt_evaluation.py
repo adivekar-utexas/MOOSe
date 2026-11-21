@@ -108,6 +108,13 @@ def test_training_never_reads_test_and_preserves_selection(tmp_path, monkeypatch
     assert initial["task_output_mappings"] == prompt.task_output_mappings
     assert "heldout" not in initial["compiled_prompt"]
     assert len(list((run / "prompts").glob("*.json"))) == len(summary["prompts"])
+    step = pd.read_parquet(run / "run_logs" / "step_0001.parquet").iloc[0]
+    predictions = json.loads(step["predictions"])["predictions"]
+    assert len(predictions) == 2
+    raw_responses = [json.loads(prediction["raw_response"]) for prediction in predictions]
+    assert all(response["raw_output"] == '{"rating": 1}' for response in raw_responses)
+    assert all(response["answers"][0]["choice"] == "yes" for response in raw_responses)
+    assert isinstance(step["meta_prompt_response"], str)
 
 
 @pytest.mark.parametrize("print_metrics", [True, False])
@@ -128,6 +135,11 @@ def test_standalone_reconstructs_and_prints_directions(tmp_path, capsys, print_m
     assert set(result["predictions"]["inputs"].apply(lambda d: d["text"])) == {"heldout", "heldout2"}
     assert result["metrics"]["rating"]["accuracy"]["value"] == 1
     assert result["metrics"]["rating"]["mae"]["direction"] == "minimize"
+    raw_responses = [json.loads(response) for response in result["predictions"]["raw_response"]]
+    assert all(response["raw_output"] == '{"rating": 1}' for response in raw_responses)
+    assert all(response["answers"][0]["choice"] == "yes" for response in raw_responses)
+    persisted = pd.read_parquet(result["path"])
+    assert persisted["raw_response"].tolist() == result["predictions"]["raw_response"].tolist()
     assert ("maximize" in capsys.readouterr().out) is print_metrics
     assert Path(result["path"]).name == f"eval_prompt_id_{ident}.parquet"
     assert not pool.stopped

@@ -169,6 +169,112 @@ def _extract_numeric_outputs(parsed: dict, task_output_mappings: Optional[Dict[s
     return result
 
 
+def _normalized_response_value(value: Any) -> tuple[str, Any]:
+    """Normalize scalar numeric strings and labels for output-class matching."""
+    if isinstance(value, bool):
+        return "bool", value
+    if isinstance(value, (int, float)):
+        return "number", float(value)
+    if isinstance(value, str):
+        text = value.strip()
+        try:
+            return "number", float(text)
+        except ValueError:
+            return "string", text.casefold()
+    return "other", value
+
+
+def _choice_confidence(probabilities: List[float]) -> Optional[float]:
+    """Compute normalized top-class confidence from a probability vector."""
+    count: int = len(probabilities)
+    if count <= 1:
+        return None
+    return (max(probabilities) - 1 / count) / (1 - 1 / count)
+
+
+def _standard_response_json(
+    *,
+    raw_response: str,
+    parsed: Dict[str, Any],
+    prompt_template: PromptTemplate,
+    task_output_specs: Optional[Dict[str, TaskOutputSpec]],
+) -> str:
+    """Preserve the model completion and add one-hot class probabilities per task."""
+    mappings = prompt_template.task_output_mappings
+    specs = task_output_specs or {}
+    answers: List[Dict[str, Any]] = []
+    for task in prompt_template.tasks:
+        task_name: str = task.task_name
+        spec: Optional[TaskOutputSpec] = specs.get(task_name)
+        mapping: Optional[Dict[str, int]] = mappings.get(task_name) or None
+        generated: Any = parsed.get(task_name)
+
+        if mapping is not None:
+            question_type: Optional[str] = "choice"
+            class_labels: List[str] = list(mapping)
+            class_values: List[Any] = list(mapping.values())
+        elif spec is not None:
+            label_info: TaskCriteriaLabels = task_criteria_labels(spec=spec, mapping=None)
+            question_type = label_info.question_type
+            class_labels = label_info.labels
+            class_values = (
+                list(range(spec.min_val, spec.max_val + 1))
+                if isinstance(spec, OrdinalIntOutputSpec)
+                else list(class_labels)
+            )
+        else:
+            question_type = None
+            class_labels = []
+            class_values = []
+
+        winner: Optional[int] = None
+        if mapping is not None and isinstance(generated, str):
+            matching_labels = [
+                index for index, label in enumerate(class_labels)
+                if label.casefold() == generated.strip().casefold()
+            ]
+            if len(matching_labels) == 1:
+                winner = matching_labels[0]
+        else:
+            matches = [
+                index for index, value in enumerate(class_values)
+                if _normalized_response_value(generated) == _normalized_response_value(value)
+            ]
+            if len(matches) == 1:
+                winner = matches[0]
+
+        probabilities: List[float] = [
+            1.0 if index == winner else 0.0 for index in range(len(class_labels))
+        ]
+        answer_type: str = question_type or "value"
+        answer: Dict[str, Any] = {"name": task_name, "type": answer_type}
+        if answer_type == "choice":
+            answer["choice"] = class_labels[winner] if winner is not None else generated
+            answer["probabilities"] = [
+                {"value": label, "probability": probabilities[index]}
+                for index, label in enumerate(class_labels)
+            ]
+        elif answer_type == "score":
+            answer["score"] = class_values[winner] if winner is not None else generated
+            answer["probabilities"] = [
+                {"label": label, "value": class_values[index],
+                 "probability": probabilities[index]}
+                for index, label in enumerate(class_labels)
+            ]
+        else:
+            answer["value"] = generated
+            answer["probabilities"] = []
+        answer["confidence"] = (
+            _choice_confidence(probabilities) if winner is not None else None
+        )
+        answers.append(answer)
+
+    return json.dumps(
+        {"raw_output": raw_response, "answers": answers},
+        sort_keys=True, ensure_ascii=False, default=str,
+    )
+
+
 class TaskPredictor(Typed, Registry, ABC):
     """Transforms dataset samples into predictions.
 
@@ -214,6 +320,7 @@ class StandardTaskPredictor(TaskPredictor):
         llm_pool: Any,  # LLMPool protocol; see types.py
         verbosity: int = 1,
         failure_tolerance: float = 0.05,
+        task_output_specs: Optional[Dict[str, TaskOutputSpec]] = None,
         **kwargs,
     ) -> List[PredictionResult]:
         """Generate predictions for batch using standard prompt formatting.
@@ -271,7 +378,12 @@ class StandardTaskPredictor(TaskPredictor):
                         outputs,
                         task_output_mappings=getattr(prompt_template, "task_output_mappings", None),
                     ),
-                    raw_response=response,
+                    raw_response=_standard_response_json(
+                        raw_response=response if isinstance(response, str) else str(response),
+                        parsed=outputs,
+                        prompt_template=prompt_template,
+                        task_output_specs=task_output_specs,
+                    ),
                 )
             )
         if num_failed_parsing >= len(batch.samples) * failure_tolerance:
@@ -399,7 +511,7 @@ class DecisionTaskPredictor(TaskPredictor):
                     ),
                     task_outputs=task_outputs,
                     raw_response=json.dumps(
-                        response.model_dump(mode="json", include={"model", "answers", "usage"}),
+                        response.model_dump(mode="json"),
                         sort_keys=True, ensure_ascii=False,
                     ),
                     parser_error=parser_error,

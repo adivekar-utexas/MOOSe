@@ -53,8 +53,12 @@ def test_infer_no_ground_truth_preserves_schema_and_overrides(inference_run):
     output = pd.read_parquet(files[0])
     original = pd.read_csv(source)
     pd.testing.assert_frame_equal(output[original.columns], original)
-    assert list(output.columns) == ["text", "extra", "pred_rating", "llm prompt"]
+    assert list(output.columns) == ["text", "extra", "pred_rating", "llm prompt", "raw_response"]
     assert output.pred_rating.tolist() == ["yes", "yes", "yes"]
+    raw_responses = [json.loads(response) for response in output.raw_response]
+    assert all(response["raw_output"] == '{"rating": 1}' for response in raw_responses)
+    assert all(response["answers"][0]["choice"] == "yes" for response in raw_responses)
+    assert all(response["answers"][0]["confidence"] == 1.0 for response in raw_responses)
     assert all(text in rendered for text, rendered in zip(output.text, output["llm prompt"]))
     assert all(rendered.endswith("SUFFIX") for rendered in output["llm prompt"])
     assert models[0].name == "other"
@@ -140,10 +144,10 @@ def test_original_prompt_column_is_preserved(inference_run):
     pd.testing.assert_frame_equal(output[original.columns], original)
     assert "input" in output["llm prompt"].iloc[0]
     metadata = json.loads(next((run / "infer").glob("*.json")).read_text())
-    assert metadata["output_columns"] == ["pred_rating", "llm prompt"]
+    assert metadata["output_columns"] == ["pred_rating", "llm prompt", "raw_response"]
 
 
-@pytest.mark.parametrize("column", ["llm prompt", "pred_rating"])
+@pytest.mark.parametrize("column", ["llm prompt", "raw_response", "pred_rating"])
 def test_output_column_collision_preserves_input(inference_run, column):
     config, run, ident, source, pools, _ = inference_run
     original = pd.DataFrame({"text": ["input"], column: ["original"]})
@@ -185,6 +189,9 @@ def test_decision_model_inference_uses_decision_predictor(inference_run, monkeyp
     assert main(["infer", "--path", str(config), "--id", ident]) == 0
     output = pd.read_parquet(next((run / "infer").glob("*.parquet")))
     assert output.pred_rating.tolist() == ["no", "no", "no"]
-    assert len(pools[0].states) == 3
-    assert json.loads(output["llm prompt"].iloc[0])["state"] == {"Text": "first"}
+    responses = [json.loads(response) for response in output.raw_response]
+    assert all(response["model"] == "jev-latest" for response in responses)
+    assert all(response["answers"][0]["choice"] == "no" for response in responses)
+    assert len(pools[0].inputs) == 3
+    assert json.loads(output["llm prompt"].iloc[0])["input"] == "Text: first"
     assert pools[0].stopped
