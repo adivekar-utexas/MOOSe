@@ -21,20 +21,125 @@ prompt:
     response: Assistant Response
   initial_instruction:
     0:
-      helpfulness: "Rate the overall helpfulness of the response to the prompt from 0 to 4."
-      correctness: "Rate whether the response includes pertinent facts without errors, from 0 to 4."
-      coherence: "Rate the consistency and clarity of the response from 0 to 4."
-      complexity: "Rate the intellectual depth required to produce the response from 0 to 4."
-      verbosity: "Rate the amount of detail in the response relative to what the prompt asks for, from 0 to 4."
+      helpfulness:
+        instructions: "Rate how well the response helps the user with the prompt."
+        criteria:
+          "0": "Does not help address the prompt."
+          "1": "Provides very little useful help."
+          "2": "Provides some help but leaves important needs unmet."
+          "3": "Provides substantial help and addresses most needs."
+          "4": "Provides excellent help and fully addresses the relevant needs."
+      correctness:
+        instructions: "Rate the factual accuracy and completeness of the response."
+        criteria:
+          "0": "The response is largely incorrect or contains major factual errors."
+          "1": "The response has substantial inaccuracies or incorrect key claims."
+          "2": "The response mixes correct and incorrect information or omits important facts."
+          "3": "The response is mostly accurate, with at most minor errors or omissions."
+          "4": "The response is accurate and includes the relevant pertinent facts."
+      coherence:
+        instructions: "Rate how clear, consistent, and well-organized the response is."
+        criteria:
+          "0": "The response is incoherent and very difficult to follow."
+          "1": "The response is frequently unclear or poorly connected."
+          "2": "The response is understandable but has noticeable clarity or flow problems."
+          "3": "The response is clear and mostly well-organized."
+          "4": "The response is exceptionally clear, consistent, and well-organized."
+      complexity:
+        instructions: "Rate the intellectual depth and complexity demonstrated by the response."
+        criteria:
+          "0": "The response is extremely simple and requires virtually no depth."
+          "1": "The response is straightforward with little intellectual depth."
+          "2": "The response shows moderate depth or some multi-step reasoning."
+          "3": "The response shows substantial depth or complex reasoning."
+          "4": "The response demonstrates exceptional sophistication or highly complex reasoning."
+      verbosity:
+        instructions: "Rate the amount of detail in the response relative to the prompt."
+        criteria:
+          "0": "The response is extremely brief and omits most expected detail."
+          "1": "The response is brief and provides limited detail."
+          "2": "The response provides a moderate amount of detail."
+          "3": "The response is detailed and covers the topic at length."
+          "4": "The response is very extensive and highly detailed."
     1:
-      helpfulness: "Assess how well the response addresses the user's needs. Output an integer helpfulness score from 0 (lowest) through 4 (highest)."
-      correctness: "Assess factual accuracy and whether pertinent information is included. Output an integer correctness score from 0 (lowest) through 4 (highest)."
-      coherence: "Assess how consistent, understandable, and clearly expressed the response is. Output an integer coherence score from 0 (lowest) through 4 (highest)."
-      complexity: "Assess the intellectual depth and expertise involved in producing the response. Output an integer complexity score from 0 (lowest) through 4 (highest)."
-      verbosity: "Assess the response's level of detail relative to the request. Output an integer verbosity score from 0 (lowest) through 4 (highest)."
+      helpfulness:
+        instructions: "Assess how well the response addresses the user's needs."
+        criteria:
+          "0": "Does not help address the prompt."
+          "1": "Provides very little useful help."
+          "2": "Provides some help but leaves important needs unmet."
+          "3": "Provides substantial help and addresses most needs."
+          "4": "Provides excellent help and fully addresses the relevant needs."
+      correctness:
+        instructions: "Assess factual accuracy and whether pertinent information is included."
+        criteria:
+          "0": "The response is largely incorrect or contains major factual errors."
+          "1": "The response has substantial inaccuracies or incorrect key claims."
+          "2": "The response mixes correct and incorrect information or omits important facts."
+          "3": "The response is mostly accurate, with at most minor errors or omissions."
+          "4": "The response is accurate and includes the relevant pertinent facts."
+      coherence:
+        instructions: "Assess how consistent, understandable, and clearly expressed the response is."
+        criteria:
+          "0": "The response is incoherent and very difficult to follow."
+          "1": "The response is frequently unclear or poorly connected."
+          "2": "The response is understandable but has noticeable clarity or flow problems."
+          "3": "The response is clear and mostly well-organized."
+          "4": "The response is exceptionally clear, consistent, and well-organized."
+      complexity:
+        instructions: "Assess the intellectual depth and expertise involved in producing the response."
+        criteria:
+          "0": "The response is extremely simple and requires virtually no depth."
+          "1": "The response is straightforward with little intellectual depth."
+          "2": "The response shows moderate depth or some multi-step reasoning."
+          "3": "The response shows substantial depth or complex reasoning."
+          "4": "The response demonstrates exceptional sophistication or highly complex reasoning."
+      verbosity:
+        instructions: "Assess the response's level of detail relative to the request."
+        criteria:
+          "0": "The response is extremely brief and omits most expected detail."
+          "1": "The response is brief and provides limited detail."
+          "2": "The response provides a moderate amount of detail."
+          "3": "The response is detailed and covers the topic at length."
+          "4": "The response is very extensive and highly detailed."
     2:
-      helpfulness: "Judge the response's overall usefulness in context of the prompt and assign one integer from 0 to 4."
-      correctness: "Judge the response's factual correctness and coverage of relevant facts, assigning one integer from 0 to 4."
-      coherence: "Judge the response's clarity and internal consistency, assigning one integer from 0 to 4."
-      complexity: "Judge the intellectual complexity required by the response, assigning one integer from 0 to 4."
-      verbosity: "Judge how much detail the response provides relative to the prompt, assigning one integer from 0 to 4."
+      helpfulness:
+        instructions: "Judge the response's overall usefulness in the context of the prompt."
+        criteria:
+          "0": "Does not help address the prompt."
+          "1": "Provides very little useful help."
+          "2": "Provides some help but leaves important needs unmet."
+          "3": "Provides substantial help and addresses most needs."
+          "4": "Provides excellent help and fully addresses the relevant needs."
+      correctness:
+        instructions: "Judge the response's factual correctness and coverage of relevant facts."
+        criteria:
+          "0": "The response is largely incorrect or contains major factual errors."
+          "1": "The response has substantial inaccuracies or incorrect key claims."
+          "2": "The response mixes correct and incorrect information or omits important facts."
+          "3": "The response is mostly accurate, with at most minor errors or omissions."
+          "4": "The response is accurate and includes the relevant pertinent facts."
+      coherence:
+        instructions: "Judge the response's clarity and internal consistency."
+        criteria:
+          "0": "The response is incoherent and very difficult to follow."
+          "1": "The response is frequently unclear or poorly connected."
+          "2": "The response is understandable but has noticeable clarity or flow problems."
+          "3": "The response is clear and mostly well-organized."
+          "4": "The response is exceptionally clear, consistent, and well-organized."
+      complexity:
+        instructions: "Judge the intellectual complexity demonstrated by the response."
+        criteria:
+          "0": "The response is extremely simple and requires virtually no depth."
+          "1": "The response is straightforward with little intellectual depth."
+          "2": "The response shows moderate depth or some multi-step reasoning."
+          "3": "The response shows substantial depth or complex reasoning."
+          "4": "The response demonstrates exceptional sophistication or highly complex reasoning."
+      verbosity:
+        instructions: "Judge how much detail the response provides relative to the prompt."
+        criteria:
+          "0": "The response is extremely brief and omits most expected detail."
+          "1": "The response is brief and provides limited detail."
+          "2": "The response provides a moderate amount of detail."
+          "3": "The response is detailed and covers the topic at length."
+          "4": "The response is very extensive and highly detailed."
