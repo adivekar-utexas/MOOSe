@@ -89,7 +89,7 @@ def test_all_selected_algorithm_schemas_hydrate(tmp_path, name):
         prompt = generator.prompt_config()
         prompt["prompt"]["initial_instruction"] = {
             i: {"target": {"instructions": f"Instruction {i}", "criteria": {}}}
-            for i in range(config["train"]["seed_population_size"])
+            for i in range(config["train"]["seed_population_size"] or config["train"]["population_size"])
         }
         (tmp_path / "prompt.yaml").write_text(yaml.safe_dump(prompt))
     args = parsed(str(tmp_path / "main.yaml"), ["--train.steps", "2"])
@@ -133,7 +133,7 @@ def test_typed_configuration_reaches_real_algorithm_constructor(tmp_path, name):
     if name == "emoprompt":
         prompt["prompt"]["initial_instruction"] = {
             i: {"target": {"instructions": f"Instruction {i}", "criteria": {}}}
-            for i in range(config["train"]["seed_population_size"])
+            for i in range(config["train"]["seed_population_size"] or config["train"]["population_size"])
         }
     for stem, document in (("main", config), ("dataset", generator.dataset_config()), ("prompt", prompt)):
         (tmp_path / (stem + ".yaml")).write_text(yaml.safe_dump(document))
@@ -146,6 +146,39 @@ def test_typed_configuration_reaches_real_algorithm_constructor(tmp_path, name):
     assert algorithm.steps == runtime.config.train.steps
     assert context.llms is pools
     assert context.dataset.source is runtime.dataset.dataset
+
+
+def test_emoprompt_sampler_reference_and_seed_defaults(tmp_path):
+    from unittest.mock import Mock
+    generator = get_config_generator("emoprompt")()
+    config = generator.algo_config(dataset_path="dataset.yaml", initial_prompt_path="prompt.yaml").model_dump(mode="json")
+    assert "num_steps" not in config["train"] and config["train"]["seed_population_size"] is None
+    for role in generator.llm_roles:
+        config["train"][role + "_llm"]["name"] = "offline"
+    prompt = generator.prompt_config()
+    prompt["prompt"]["initial_instruction"] = {
+        i: {"target": {"instructions": f"Instruction {i}", "criteria": {}}} for i in range(4)}
+    for stem, document in (("main", config), ("dataset", generator.dataset_config()), ("prompt", prompt)):
+        (tmp_path / (stem + ".yaml")).write_text(yaml.safe_dump(document))
+    pools = {role + "_model": Mock() for role in generator.llm_roles}
+    _, runtime, _ = load_config_args(tmp_path / "main.yaml", [
+        "--train.population-size", "4", "--train.steps", "2", "--train.p-mutate", "0.8"])
+    algorithm, context = generator.instantiate(runtime, llms=pools)
+    assert algorithm.steps == 2 and algorithm.sampler.p_mutate == 0.8
+    assert len(context.initial_prompts) == 4 and algorithm.reference_point is None
+    _, runtime, _ = load_config_args(tmp_path / "main.yaml", [
+        "--train.population-size", "4", "--train.seed-population-size", "2",
+        "--train.cfg-prompt-ids", "[0,1]", "--train.reference-point", "[0.1]"])
+    algorithm, context = generator.instantiate(runtime, llms=pools)
+    assert len(context.initial_prompts) == 2 and algorithm.reference_point == [0.1]
+    with pytest.raises((SystemExit, ValueError), match="p_mutate"):
+        load_config_args(tmp_path / "main.yaml", ["--train.p-mutate", "1.5"])
+
+
+def test_emoprompt_default_reference_point_is_origin():
+    import numpy as np
+    from prompt_moo.algorithm.emoprompt import EmoPromptState
+    assert EmoPromptState()._resolve_reference_point(np.array([[0.4, 0.7]])).tolist() == [0.0, 0.0]
 
 
 @pytest.mark.parametrize("section", ["algo", "dataset", "prompt"])

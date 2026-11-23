@@ -83,7 +83,7 @@ def _config_model(*, params: Sequence[ConfigParam], values: Dict[str, Any], name
     """Construct a nested Typed schema from the declared parameter descriptors."""
     field_types: Dict[str, Any] = {
         "int": int, "float": float, "bool": bool, "str": str, "path": str,
-        "list[str]": List[str], "list[int]": List[int],
+        "list[str]": List[str], "list[int]": List[int], "list[float]": List[float],
         "list[dict]": List[Dict[str, Any]], "dict": Dict[str, Any],
         "enum": str, "any": Any,
     }
@@ -156,6 +156,7 @@ VALID_TYPES = (
     "str",
     "list[str]",
     "list[int]",
+    "list[float]",
     "list[dict]",
     "dict",
     "path",
@@ -370,7 +371,7 @@ def _build_common_params() -> List[ConfigParam]:
                 type="bool",
                 default=False,
                 comment="Reuse one fixed training batch across all steps "
-                "(cross-step comparability; OPRO/GPO/EmoPrompt force true).",
+                "(cross-step comparability; OPRO/GPO/EmoPrompt default true).",
             ),
             ConfigParam(
                 key="run.start_step",
@@ -800,6 +801,13 @@ def _flatten(mapping: dict, prefix: str = "") -> Dict[str, Any]:
     return flat
 
 
+def _seed_count(algorithm) -> Any:
+    """EmoPrompt seed count: explicit seed_population_size, else population_size."""
+    get = algorithm.get if isinstance(algorithm, dict) else lambda key, default=None: getattr(algorithm, key, default)
+    count = get("seed_population_size", None)
+    return get("population_size", 1) if count is None else count
+
+
 def _select_instruction_maps(algorithm, task_names, algo_name):
     """Validate the library and persist selection without replacing its source."""
     prompt = algorithm.get("prompt", {})
@@ -811,7 +819,7 @@ def _select_instruction_maps(algorithm, task_names, algo_name):
         return prompt.get("initial_instructions")
     library = prompt["initial_instruction"]
     validate_instruction_library(library, label="algorithm.prompt.initial_instruction", task_names=task_names)
-    count = algorithm.get("seed_population_size", 1) if algo_name == "emoprompt" else 1
+    count = _seed_count(algorithm) if algo_name == "emoprompt" else 1
     if isinstance(count, bool) or not isinstance(count, int) or count <= 0:
         raise ValueError("algorithm.seed_population_size must be a positive integer")
     selected = algorithm.get("cfg_prompt_ids")
@@ -1138,8 +1146,7 @@ class AlgorithmConfigGenerator(Typed, Registry):
     def _finalize_defaults(cls, config: Union[GeneratedConfig, RuntimeArgs]) -> GeneratedConfig:
         """Post-processing hook for the generated defaults.
 
-        The base implementation is a no-op; subclasses may override (e.g.
-        EmoPrompt syncs ``algorithm.num_steps`` with ``run.steps``).
+        The base implementation is a no-op; subclasses may override.
         """
         if isinstance(config, RuntimeArgs):
             raise TypeError("Default finalization requires GeneratedConfig")
@@ -1215,7 +1222,7 @@ class AlgorithmConfigGenerator(Typed, Registry):
                 return text
             if param.type == "list[str]":
                 return [piece.strip() for piece in text.split(",") if piece.strip()]
-            if param.type in ("dict", "list[dict]", "list[int]"):
+            if param.type in ("dict", "list[dict]", "list[int]", "list[float]"):
                 try:
                     parsed = json.loads(raw)
                 except json.JSONDecodeError:
@@ -1289,6 +1296,10 @@ class AlgorithmConfigGenerator(Typed, Registry):
             if not isinstance(value, list) or any(isinstance(v, bool) or not isinstance(v, int) for v in value):
                 raise ValueError(f"Invalid value for {param.key!r}: {value!r}; expected list[int].")
             return value
+        if param.type == "list[float]":
+            if not isinstance(value, list) or any(isinstance(v, bool) or not isinstance(v, Real) for v in value):
+                raise ValueError(f"Invalid value for {param.key!r}: {value!r}; expected list[float].")
+            return [float(v) for v in value]
         if param.type == "list[dict]":
             if isinstance(value, dict):
                 value = [value]
@@ -1517,6 +1528,7 @@ class AlgorithmConfigGenerator(Typed, Registry):
             "str": str,
             "list[str]": List[str],
             "list[int]": List[int],
+            "list[float]": List[float],
             "list[dict]": List[Dict[str, Any]],
             "dict": Dict[str, Any],
             "path": str,
@@ -1675,7 +1687,7 @@ class AlgorithmConfigGenerator(Typed, Registry):
         result = []
         for param in cls.params:
             key = param.key
-            if key.startswith("llm.") or key in ("prompt.initial_prompts", "prompt.initial_prompt", "prompt.seed_population_size", "algorithm.num_steps", "algorithm.dataset_name", "algorithm.seed_population", "dataset.tasks"):
+            if key.startswith("llm.") or key in ("prompt.initial_prompts", "prompt.initial_prompt", "prompt.seed_population_size", "algorithm.dataset_name", "algorithm.seed_population", "dataset.tasks"):
                 continue
             if key == "algo_name":
                 key = "algorithm.name"
@@ -1849,6 +1861,8 @@ class AlgorithmConfigGenerator(Typed, Registry):
         command = runtime.config
         if command.name not in (self.algo_name, *self.aliases):
             raise ValueError("name does not match generator")
+        if self.algo_name == "emoprompt" and command.train.seed_population_size is None:
+            object.__setattr__(command.train, "seed_population_size", command.train.population_size)
         for param in self.runtime_params():
             if not param.key.startswith("algorithm."):
                 continue
@@ -1977,14 +1991,14 @@ class AlgorithmConfigGenerator(Typed, Registry):
         elif self.algo_name == "emoprompt" and isinstance(instruction_maps, list):
             if len(instruction_maps) == 1 and "initial_instruction" not in prompt_settings:
                 # Legacy direct callers may seed the whole population with one map.
-                instruction_maps = instruction_maps * algorithm.seed_population_size
+                instruction_maps = instruction_maps * _seed_count(algorithm)
             seeds = [resolve(v) for v in instruction_maps]
         else:
             seeds = None
         if seeds and self.algo_name != "emoprompt":
             raise ValueError("Only population algorithms accept a list of initial prompts")
         if self.algo_name == "emoprompt" and not seeds:
-            seeds = [resolve(initial) for _ in range(algorithm.seed_population_size)]
+            seeds = [resolve(initial) for _ in range(_seed_count(algorithm))]
         prompt = seeds[0] if seeds else resolve(initial)
         single_map = instruction_maps
         if isinstance(instruction_maps, list) and len(instruction_maps) == 1:
@@ -2013,7 +2027,6 @@ class AlgorithmConfigGenerator(Typed, Registry):
             legacy["run"].update({k: v for k, v in config.run.model_dump().items() if k in legacy["run"]})
             legacy["algorithm"].update({k: v for k, v in algorithm.model_dump().items() if k in legacy["algorithm"]})
             if self.algo_name == "emoprompt":
-                legacy["algorithm"]["num_steps"] = algorithm.steps
                 legacy["algorithm"]["dataset_name"] = ds_config.name
             legacy["task_losses"] = config.task_losses
             for role in self.llm_roles:
@@ -2107,8 +2120,8 @@ class AlgorithmConfigGenerator(Typed, Registry):
 
         Subclasses own the quirks (CLI_DESIGN.md sec. 3.3): TextGrad forces
         ``loss_batch_size = gradient_batch_size = 1`` and requires
-        ``validation_metric``; EmoPrompt requires ``num_steps`` and forces
-        ``use_fixed_training_batch=True``; OPRO/GPO pass only the task and
+        ``validation_metric``; EmoPrompt defaults
+        ``use_fixed_training_batch=True`` (overridable); OPRO/GPO pass only the task and
         optimizer LLMs.
         """
 

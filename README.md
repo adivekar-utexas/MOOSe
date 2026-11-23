@@ -55,14 +55,32 @@ Invalid/missing predictions remain in parquet but are excluded from metric pairs
 the initial prompt, generation step, prefix/input labels/output mappings and
 `compiled_prompt` without sample inputs. Identical prompts reuse IDs. Final
 selections are indexed by `final_prompt_ids` and marked `is_final`. Completed
-runs also save `best_prompt.json` as a reusable prompt-config-shaped library:
+single-prompt runs save `best_prompt.json` as a reusable prompt-config-shaped library:
 shared rendering fields plus `initial_instruction` keyed by final run-local IDs.
+EmoPrompt instead saves `Pareto-Front.json`: the ordered final rank-0 members,
+member/hash IDs, full reloadable prompt artifacts, task training metrics, lineage,
+and aggregation policy. Training returns its path as `pareto_front_artifact`;
+no scalar best prompt is selected.
 `promptmoo eval configs/algorithm.yaml --eval.prompts-to-eval best a5defc bd5ace` evaluates
-that final selection alongside hash IDs, deduplicating overlaps. EmoPrompt's
-`best` includes its whole final Pareto front, evaluated individually. Older runs
-without `best_prompt.json` must use hash IDs. No prediction caching is added.
-EmoPrompt
-exports each final Pareto member, not an ensemble. `run_logs/` stays step-based;
+that final selection alongside explicit hash IDs. For EmoPrompt, `best` reloads
+and evaluates the entire saved final front as an ensemble: discrete outputs use
+majority vote (ties follow front order), continuous outputs use arithmetic mean,
+and parse failures are excluded from sample votes. The saved aggregation mode
+is preserved. Individual evidence is written to
+`pareto_front_evals/eval_step_<step>_prompt_<index>.parquet` (zero-based indices),
+and ensemble evidence to `eval_step_<step>.parquet`. Both contain requested
+per-task metric columns; the library result also returns `member_metrics`.
+Library callers can use
+`EmoPromptSingleRunContext.evaluate_final_front(["mae"])` after reopening a run.
+Explicit hash IDs still evaluate individually; no prediction caching is added.
+`export-prompt --ids best` exports every final Pareto member, not an ensemble.
+Child ledgers preserve the optimizer's full `meta_prompt` and `raw_response`,
+including generated prompts whose training evaluation failed. Training records
+retain the original task prediction input and raw response (including suffixes),
+not a reconstructed input. Algorithm context includes resolved per-task loss
+settings; demonstrations are unused by EmoPrompt. As in the common OPRO/GPO/TextGrad
+pipeline, generation failures remain warnings/skips rather than a new persistent
+attempt ledger; terminal training errors retain the existing run error record. `run_logs/` stays step-based;
 `steps_summary.jsonl` is the crash-safe index, merged into the `steps_summary`
 array in `run_summary.json` (no `steps_summary.json` file).
 
@@ -324,7 +342,7 @@ path = generator.generate(filepath="configs/tg.yaml")
   fields. `algorithm.cfg_prompt_ids` selects instructions from the referenced file;
   `--train.cfg-prompt-ids` overrides that selection. OPRO/GPO/TextGrad require one ID
   (default: first entry). EmoPrompt defaults to the first available entries up to
-  `seed_population_size`, and requires exactly that many selected prompts; no
+  `seed_population_size` (null = `population_size`), and requires exactly that many selected prompts; no
   automatic repetition occurs. Unknown/duplicate IDs and task mismatches fail
   before model pools are created.
 - The algorithm YAML's `algorithm.initial_prompt` and `algorithm.dataset` are

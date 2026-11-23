@@ -15,6 +15,14 @@ def resolve_prompt_ids(run_dir, selections) -> list[str]:
     ids = []
     for selected in selections:
         if selected == "best":
+            front_path = Path(run_dir) / "Pareto-Front.json"
+            if front_path.is_file():
+                with front_path.open(encoding="utf-8") as stream:
+                    members = json.load(stream)["members"]
+                if len(members) == 0:
+                    raise ValueError("Pareto-Front.json must contain a nonempty final front")
+                ids.extend(validate_prompt_id(member["prompt_id"]) for member in members)
+                continue
             path = Path(run_dir) / "best_prompt.json"
             if not path.is_file():
                 raise ValueError("Run has no best_prompt.json; best requires a completed training run with a saved final selection")

@@ -27,6 +27,11 @@ def make_run(tmp_path):
          "old_prompt_artifact": references[old], "new_prompt_artifact": references[new]}
         for step, accepted, old, new in rows
     ]).to_parquet(run / "run_logs" / "step_0001.parquet", index=False)
+    eval_dir = run / "evals"
+    eval_dir.mkdir()
+    for ident in ["bbbbbb", "cccccc"]:
+        pd.DataFrame({"prompt_id": [ident]}).to_parquet(
+            eval_dir / f"eval_prompt_id_{ident}.parquet", index=False)
     return run
 
 
@@ -37,28 +42,49 @@ def test_timeline_uses_acceptance_and_step_order(tmp_path):
     ]
 
 
-@pytest.mark.parametrize("dry_run", [False, True])
-def test_eval_dispatch_deduplicates_and_overrides_sampling(tmp_path, monkeypatch, dry_run):
+def test_eval_dispatch_deduplicates_and_overrides_sampling(tmp_path, monkeypatch):
     run = make_run(tmp_path)
     config = tmp_path / "main.yaml"
     config.write_text("name: opro\n", encoding="utf-8")
     evaluate = Mock(return_value=0)
     monkeypatch.setattr(script, "promptmoo_main", evaluate)
-    argv = [str(run), "--config", str(config)]
-    if dry_run:
-        argv.append("--dry-run")
-    assert script.main(argv) == 0
+    assert script.main([str(run), "--config", str(config)]) == 0
     report = json.loads((run / "carried_forward_prompts.json").read_text())
     assert report["prompt_ids"] == ["bbbbbb", "cccccc"]
+    assert report["evaluated_prompt_ids"] == ["bbbbbb", "cccccc"]
+    assert all(row["evaluated"] for row in report["timeline"])
     assert len(report["timeline"]) == 3
-    if dry_run:
-        evaluate.assert_not_called()
-    else:
-        evaluate.assert_called_once_with([
-            "eval", str(config.resolve()), "--run.output-dir", str(run.resolve()),
-            "--eval.prompts-to-eval", '["bbbbbb", "cccccc"]',
-            "--eval.eval-size", "250", "--eval.seed", "42",
-        ])
+    evaluate.assert_called_once_with([
+        "eval", str(config.resolve()), "--run.output-dir", str(run.resolve()),
+        "--eval.prompts-to-eval", '["bbbbbb", "cccccc"]',
+        "--eval.eval-size", "250", "--eval.seed", "42",
+    ])
+
+
+@pytest.mark.parametrize("flag", ["--map-only", "--dry-run"])
+def test_map_only_writes_mapping_without_evaluation(tmp_path, monkeypatch, flag):
+    run = make_run(tmp_path)
+    evaluate = Mock(return_value=0)
+    monkeypatch.setattr(script, "promptmoo_main", evaluate)
+    assert script.main([str(run), flag]) == 0
+    report = json.loads((run / "carried_forward_prompts.json").read_text())
+    assert report["prompt_ids"] == ["bbbbbb", "cccccc"]
+    assert report["evaluated_prompt_ids"] == ["bbbbbb", "cccccc"]
+    assert [row["prompt_id"] for row in report["timeline"]] == ["bbbbbb", "bbbbbb", "cccccc"]
+    assert all(row["evaluated"] for row in report["timeline"])
+    evaluate.assert_not_called()
+
+
+def test_eval_requires_evidence_before_json_prompt_is_accepted(tmp_path, monkeypatch):
+    run = make_run(tmp_path)
+    for path in (run / "evals").glob("*.parquet"):
+        path.unlink()
+    config = tmp_path / "main.yaml"
+    config.write_text("name: opro\n", encoding="utf-8")
+    monkeypatch.setattr(script, "promptmoo_main", Mock(return_value=0))
+    with pytest.raises(SystemExit) as exc:
+        script.main([str(run), "--config", str(config)])
+    assert exc.value.code == 2
 
 
 def test_population_ledger_rejected(tmp_path, monkeypatch):

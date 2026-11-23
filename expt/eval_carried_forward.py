@@ -1,4 +1,4 @@
-"""Find GPO/OPRO carried-forward prompt IDs and evaluate each unique prompt."""
+"""Map GPO/OPRO carried-forward prompts to steps and optionally evaluate them."""
 import argparse
 import json
 from pathlib import Path
@@ -47,39 +47,102 @@ def carried_forward_prompts(output_dir):
     return timeline
 
 
+def evaluated_prompt_ids(output_dir):
+    """Return saved prompt IDs that have standalone evaluation parquet evidence."""
+    output_dir = Path(output_dir).resolve()
+    eval_dir = output_dir / "evals"
+    prefix = "eval_prompt_id_"
+    suffix = ".parquet"
+    ids = []
+    for path in sorted(eval_dir.glob(f"{prefix}*{suffix}")):
+        ident = path.name[len(prefix):-len(suffix)]
+        try:
+            validate_prompt_id(ident)
+        except ValueError:
+            continue
+        ids.append(ident)
+    return list(dict.fromkeys(ids))
+
+
+def evaluated_timeline(timeline, evaluated_ids):
+    """Filter a step timeline to prompts with standalone evaluation evidence."""
+    allowed = set(evaluated_ids)
+    filtered = [dict(row, evaluated=True) for row in timeline if row["prompt_id"] in allowed]
+    prompt_ids = list(dict.fromkeys(row["prompt_id"] for row in filtered))
+    return filtered, prompt_ids
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output_dir", type=Path, help="Existing GPO/OPRO run output directory")
-    parser.add_argument("--config", required=True, type=Path, help="Main algorithm YAML used by promptmoo eval")
-    parser.add_argument("--dry-run", action="store_true", help="Save and display selection without calling the LLM")
+    parser.add_argument("--config", type=Path, help="Main algorithm YAML used by promptmoo eval")
+    parser.add_argument("--map-only", action="store_true", help="Generate JSON only; do not call the eval command")
+    parser.add_argument("--dry-run", action="store_true", help="Alias for --map-only")
     args = parser.parse_args(argv)
     try:
-        if not args.config.is_file():
-            raise ValueError(f"Configuration file does not exist: {args.config}")
         output_dir = args.output_dir.resolve()
         timeline = carried_forward_prompts(output_dir)
-        ids = list(dict.fromkeys(row["prompt_id"] for row in timeline))
         report_path = output_dir / "carried_forward_prompts.json"
-        report_path.write_text(json.dumps({
-            "timeline": timeline,
-            "prompt_ids": ids,
-            "config": str(args.config.resolve()),
-            "eval_size": 250,
-            "seed": 42,
-        }, indent=2), encoding="utf-8")
-        for row in timeline:
-            print(f"Step {row['step']}: {row['prompt_id']} (accepted={row['prompt_accepted']})")
-        print(f"Selection saved to: {report_path}")
-        print(f"Evaluating {len(ids)} unique prompts with eval_size=250, seed=42")
-        if args.dry_run:
+        map_only = args.map_only or args.dry_run
+
+        if map_only:
+            existing_ids = evaluated_prompt_ids(output_dir)
+            filtered_timeline, ids = evaluated_timeline(timeline, existing_ids)
+            if set(ids) != set(existing_ids).intersection(row["prompt_id"] for row in timeline):
+                raise AssertionError("The JSON mapping contains a prompt without carried-step evidence")
+            report = {
+                "timeline": filtered_timeline,
+                "prompt_ids": ids,
+                "evaluated_prompt_ids": ids,
+                "config": str(args.config.resolve()) if args.config is not None else None,
+                "eval_size": None,
+                "seed": None,
+                "map_only": True,
+            }
+            report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
+            for row in filtered_timeline:
+                print(f"Step {row['step']}: {row['prompt_id']} "
+                      f"(accepted={row['prompt_accepted']}, evaluated=true)")
+            print(f"Selection saved to: {report_path}")
+            print(f"Mapped {len(ids)} prompts with existing evaluation evidence")
             return 0
-        return promptmoo_main([
+
+        if args.config is None:
+            raise ValueError("--config is required unless --map-only or --dry-run is supplied")
+        if not args.config.is_file():
+            raise ValueError(f"Configuration file does not exist: {args.config}")
+
+        ids = list(dict.fromkeys(row["prompt_id"] for row in timeline))
+        print(f"Evaluating {len(ids)} unique prompts with eval_size=250, seed=42")
+        result = promptmoo_main([
             "eval", str(args.config.resolve()),
             "--run.output-dir", str(output_dir),
             "--eval.prompts-to-eval", json.dumps(ids),
             "--eval.eval-size", "250", "--eval.seed", "42",
         ])
-    except (OSError, ValueError, KeyError) as exc:
+        actual_ids = evaluated_prompt_ids(output_dir)
+        missing_ids = [prompt_id for prompt_id in ids if prompt_id not in actual_ids]
+        if missing_ids:
+            raise AssertionError(
+                "Evaluation completed, but no evaluation parquet exists for prompt ID(s): "
+                + ", ".join(missing_ids)
+            )
+        report = {
+            "timeline": [dict(row, evaluated=row["prompt_id"] in actual_ids) for row in timeline],
+            "prompt_ids": ids,
+            "evaluated_prompt_ids": [prompt_id for prompt_id in ids if prompt_id in actual_ids],
+            "config": str(args.config.resolve()),
+            "eval_size": 250,
+            "seed": 42,
+            "map_only": False,
+        }
+        report_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
+        for row in timeline:
+            print(f"Step {row['step']}: {row['prompt_id']} "
+                  f"(accepted={row['prompt_accepted']}, evaluated=true)")
+        print(f"Selection saved to: {report_path}")
+        return result
+    except (OSError, ValueError, KeyError, AssertionError) as exc:
         parser.error(str(exc))
 
 

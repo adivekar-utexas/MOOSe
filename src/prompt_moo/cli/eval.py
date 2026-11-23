@@ -1,8 +1,11 @@
 """Evaluate saved content-hash prompt IDs using typed configuration."""
-from pathlib import Path
 import json
-from .common import load_command_args
 import sys
+from pathlib import Path
+
+from prompt_moo.algorithm.emoprompt import EmoPromptSingleRunContext
+
+from .common import load_command_args
 
 
 def _print_evaluation_table(results, metrics):
@@ -56,6 +59,12 @@ def evaluate(args):
     data = data.sample(n=min(count, len(data)), random_state=args.eval.seed)
     context = SingleRunContext.of(algo_name, run_dir=run_dir)
     results = []
+    if "best" in args.eval.prompts_to_eval and isinstance(context, EmoPromptSingleRunContext):
+        result = context.evaluate_final_front(
+            metrics, dataset=dataset, evaluation_data=data, verbosity=args.run.verbosity,
+        )
+        results.append({key: result[key] for key in ("prompt_id", "metrics", "path")})
+        prompt_ids = resolve_prompt_ids(run_dir, [value for value in args.eval.prompts_to_eval if value != "best"])
     for prompt_id in prompt_ids:
         result = context.evaluate_prompt(
             prompt_id, metrics, split="test", dataset=dataset,

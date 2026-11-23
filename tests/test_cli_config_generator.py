@@ -193,7 +193,7 @@ def test_default_emission_traces_default_config_tree(algo):
             "emoprompt",
             [
                 "population_size: 5",
-                "num_steps: 8",
+                "p_mutate: 0.5",
                 "num_candidates: 3",
                 "aggregation_mode: auto",
                 "dataset_name: BRIGHTER",

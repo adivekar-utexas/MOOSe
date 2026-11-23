@@ -455,5 +455,5 @@ def test_emoprompt_single_map_seeds_population():
     config = g.apply_runtime_overrides(g.from_values(config), {'algorithm.prompt.initial_instructions': [single]})
     config = config.model_dump()
     _, ctx = g.instantiate(g.from_values(config), llms={r + '_model': Mock() for r in g.llm_roles})
-    assert len(ctx.initial_prompts) == config['algorithm']['seed_population_size']
+    assert len(ctx.initial_prompts) == (config['algorithm']['seed_population_size'] or config['algorithm']['population_size'])
     assert all(_instruction_texts(s) == single for s in ctx.initial_prompts)

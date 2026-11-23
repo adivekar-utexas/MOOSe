@@ -607,7 +607,7 @@ class ObservabilityManager(Typed):
                             steps_summary.append(entry)
 
         final_ids = summary.get("final_prompt_ids", [])
-        if final_ids:
+        if final_ids and "pareto_front_artifact" not in summary:
             shared = None
             instructions = {}
             for prompt_id in final_ids:

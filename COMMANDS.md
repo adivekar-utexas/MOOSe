@@ -85,6 +85,17 @@ YAML (the config path is explicit because run logs do not retain its source path
 python expt\eval_carried_forward.py "D:\outputs\run" --config "D:\configs\main.yaml"
 ```
 
+To regenerate only the step-to-prompt JSON mapping from an existing run, without
+making evaluation-model calls:
+
+```powershell
+python expt\eval_carried_forward.py "D:\outputs\run" --map-only
+```
+
+`--dry-run` is retained as an alias for `--map-only`. Mapping-only mode does not
+require `--config`; it includes only prompts that already have standalone
+evaluation evidence at `<run>\evals\eval_prompt_id_<id>.parquet`.
+
 The helper resolves the accepted prompt artifact at each step (or the old artifact
 when rejected), writes `carried_forward_prompts.json` in the run directory, and
 invokes the existing `promptmoo eval` implementation once with all unique IDs,
@@ -93,7 +104,8 @@ if fewer than 250 test records exist, all available records are used. Evaluation
 metrics come from the main YAML; dataset/model reconstruction and evaluation
 outputs follow the existing eval command. This makes real model calls.
 
-Add `--dry-run` to save/display the step-to-ID mapping without evaluating. Repeated
+Add `--map-only` to save/display only prompts with existing evaluation evidence
+without evaluating. `--dry-run` is an alias. Repeated
 IDs remain in the timeline but are evaluated only once. This helper expects
 GPO/OPRO acceptance logs, not EmoPrompt population ledgers.
 

@@ -6,6 +6,7 @@ only needs evaluated members plus an ObservabilityManager in a tmp dir.
 
 import json
 import os
+from types import SimpleNamespace
 from typing import Any, ClassVar, Dict, List
 
 import pandas as pd
@@ -15,8 +16,9 @@ from prompt_moo.algorithm.emoprompt import (
     EmoPrompt,
     EmoPromptPopulationMember,
 )
+from prompt_moo.cli.eval import evaluate as evaluate_cli
 from prompt_moo.data_input import Dataset
-from prompt_moo.data_structures import Task
+from prompt_moo.data_structures import Batch, DatasetSample, OptimizerResult, PredictionResult, Task
 from prompt_moo.metrics import Accuracy
 from prompt_moo.observability import ObservabilityManager
 from prompt_moo.prompt_template import PromptTemplate
@@ -56,7 +58,7 @@ def _make_algo(**overrides: Any) -> EmoPrompt:
         optimizer_llm=None,
         batch_size=4,
         tasks=TASKS,
-        num_steps=3,
+        steps=3,
     )
     kwargs.update(overrides)
     algo = EmoPrompt(**kwargs)
@@ -150,7 +152,7 @@ class TestMemberIds:
                     "decision": "mutate",
                     "parent_ids": [1],
                 },
-                template,
+                OptimizerResult(new_prompt=template, meta_prompt="optimizer request", raw_response="optimizer response"),
             ),
             (
                 {
@@ -158,7 +160,7 @@ class TestMemberIds:
                     "decision": "combine",
                     "parent_ids": [2, 4],
                 },
-                template,
+                OptimizerResult(new_prompt=template, meta_prompt="optimizer request", raw_response="optimizer response"),
             ),
         ]
         children = algo._evaluate_children(
@@ -414,6 +416,8 @@ class TestParetoFrontSnapshot:
             predictions=[
                 {
                     "sample_id": sample.sample_id,
+                    "prompt": f"Original input including suffix: {sample.inputs['text']}",
+                    "raw_response": "Original raw response",
                     "task_outputs": dict(
                         text_to_values[sample.inputs["text"]],
                     ),
@@ -449,8 +453,8 @@ class TestParetoFrontSnapshot:
             assert _as_dict(record["prediction"]) == expected
             assert record["parser_error"] is None
             # The full LLM input for the sample: instruction + sample.
-            assert "i1" in record["prompt"] and "i2" in record["prompt"]
-            assert "## Sample:" in record["prompt"]
+            assert record["prompt"] == f"Original input including suffix: {text}"
+            assert record["raw_response"] == "Original raw response"
             assert text in record["prompt"]
 
         # Without train_data, records degrade to predictions-only.
@@ -463,7 +467,8 @@ class TestParetoFrontSnapshot:
             assert record["sample_id"] == sample.sample_id
             assert _as_dict(record["prediction"]) == expected
             assert record["inputs"] is None
-            assert record["prompt"] is None
+            assert record["prompt"] == f"Original input including suffix: {sample.inputs['text']}"
+            assert record["raw_response"] == "Original raw response"
             assert record["ground_truths"] is None
 
     def test_load_child_data_reads_row_from_step_parquet(self, tmp_path):
@@ -528,3 +533,121 @@ class TestStructuredMetaPrompts:
         assert FROZEN_LABELS_NOTE in meta
         assert '"2": "one-line description of label 2"' in meta
         assert '"flu": {\n      "instructions": "improved instruction for flu",\n      "criteria": {}' in meta
+
+def test_optimizer_evidence_survives_failed_child_evaluation(tmp_path, monkeypatch):
+    algo = _make_algo()
+    template = PromptTemplate(skeleton="SKEL", instruction={"coh": "i1", "flu": "i2"}, tasks=TASKS)
+    result = OptimizerResult(new_prompt=template, meta_prompt="complete optimizer request", raw_response="complete optimizer response")
+    class Optimizer:
+        def optimize_child(self, **kwargs):
+            return result
+    generated = algo._generate_children(child_specs=[{"prompts": [template], "decision": "mutate", "parent_ids": [4]}], optimizer=Optimizer())
+    assert generated[0][1] == result
+
+    def fail_evaluation(self, **kwargs):
+        raise ValueError("offline evaluation failure")
+
+    monkeypatch.setattr(EmoPrompt, "_evaluate_prompt_on_batch", fail_evaluation)
+    algo._last_children = algo._evaluate_children(
+        generated=generated, batch=Batch(step=1, samples=[]), predictor=None,
+        loss_comp=None, step=1,
+    )
+    assert algo._last_children == []
+    observer = ObservabilityManager(output_dir=str(tmp_path), verbosity=0)
+    observer.log_config({})
+    observer.log_step_start(1)
+    algo._record_child_ledgers(observer=observer, step=1, generated=generated)
+    row = pd.read_parquet(tmp_path / "run_logs" / "step_0001.parquet").iloc[0]
+    assert row["meta_prompt"] == result.meta_prompt
+    assert row["raw_response"] == result.raw_response
+    assert not row["evaluated"]
+
+
+def test_prediction_conversion_and_resolved_loss_context():
+    prediction = PredictionResult(sample_id="s", prompt="exact suffixed input", raw_response="unparsed response", task_outputs={}, parser_error="invalid")
+    entry = EmoPromptPopulationMember.predictions_from_results([prediction])[0]
+    assert entry["prompt"] == prediction.prompt
+    assert entry["raw_response"] == prediction.raw_response
+    assert entry["parser_error"] == "invalid"
+    algo = _make_algo(task_losses={"coh": "accuracy", "flu": "mae"}, fitness_metric_overrides={"coh": "f1"})
+    context = algo._serialize_algorithm_context(step=2)
+    assert context["loss_functions"]["coh"] == {"metric": "f1", "use_textual": False, "num_classes": 5}
+    assert context["loss_functions"]["flu"] == {"metric": "mae", "use_textual": False}
+    assert "task_demonstrations" not in context
+
+
+@pytest.mark.parametrize("aggregation_mode", ["auto", "majority_vote"])
+def test_final_front_manifest_reopened_evaluation(tmp_path, monkeypatch, aggregation_mode):
+    from prompt_moo.algorithm.emoprompt import EmoPromptSingleRunContext
+    from prompt_moo.cli._prompt_selection import resolve_prompt_ids
+    from prompt_moo.runtime_config import DatasetConfig, LLMConfig
+    from prompt_moo.task_predictor import TaskPredictor
+
+    dataset_config = DatasetConfig(name="front", path={"train": str(tmp_path / "train.csv"), "test": str(tmp_path / "test.csv")},
+        format="csv", val_fraction=0, tasks={
+            "coh": {"task_name": "coh", "task_description": "Coherence", "gt_col": "coh", "output_spec": {"type": "ordinal_int", "min_val": 1, "max_val": 5}},
+            "flu": {"task_name": "flu", "task_description": "Fluency", "gt_col": "flu", "output_spec": {"type": "float_range", "min_val": 0, "max_val": 1}}})
+    for split in ("train", "test"):
+        pd.DataFrame({"text": ["alpha"], "coh": [2], "flu": [0.5]}).to_csv(tmp_path / f"{split}.csv", index=False)
+    algo = _make_algo(aggregation_mode=aggregation_mode)
+    algo.population[:] = [EmoPromptPopulationMember(member_id=index + 10,
+        prompt_template=PromptTemplate(skeleton=f"System {index}", instruction={"coh": f"coh {index}", "flu": "flu"}, tasks=TASKS, input_col_labels={"text": "Text"}),
+        performance_list=[Accuracy(value=1 - index / 2), Accuracy(value=index / 2)], metadata={"source": "seed"}) for index in range(3)]
+    observer = ObservabilityManager(output_dir=str(tmp_path / "run"), verbosity=0)
+    observer.log_config({"algo_name": "EmoPrompt", "evaluation_settings": {"dataset": dataset_config.model_dump(mode="json"), "task_model": {"name": "offline"}, "task_predictor": {"name": "standard"}}})
+    path, paths = algo._save_final_front(observer=observer, step=3)
+    observer.finalize()
+    manifest = json.loads(open(path, encoding="utf-8").read())
+    assert len(paths) == len(manifest["members"]) == 3
+    assert manifest["members"][0]["training_metrics"]["coh"]["direction"] == "maximize"
+    assert not (tmp_path / "run" / "best_prompt.json").exists()
+    assert resolve_prompt_ids(observer.output_dir, ["best"]) == [entry["prompt_id"] for entry in manifest["members"]]
+    calls = []
+    def predict(self, batch, prompt, pool, **kwargs):
+        index = int(prompt.skeleton[-1])
+        calls.append(index)
+        return [PredictionResult(sample_id=sample.sample_id, prompt=f"actual {index}", raw_response=f"response {index}", task_outputs={"coh": [2, 3, 2][index], "flu": [0.2, 0.5, 0.8][index]}) for sample in batch.samples]
+    class Pool:
+        stopped = False
+        def stop(self):
+            self.stopped = True
+    pool = Pool()
+    monkeypatch.setattr(LLMConfig, "build", lambda self: pool)
+    monkeypatch.setattr(TaskPredictor.get_subclass("standard"), "predict", predict)
+    reopened = EmoPromptSingleRunContext(run_dir=observer.output_dir)
+    result = reopened.evaluate_final_front(["mae"], verbosity=0)
+    assert calls == [0, 1, 2]
+    assert pool.stopped
+    assert result["predictions"]["pred_coh"].tolist() == [2]
+    expected_flu = 0.5 if aggregation_mode == "auto" else 0.2
+    assert result["predictions"]["pred_flu"].tolist() == [expected_flu]
+    assert result["metrics"]["flu"]["mae"]["value"] == pytest.approx(abs(expected_flu - 0.5))
+    assert pd.read_parquet(result["path"])["flu_mae"].tolist() == pytest.approx([abs(expected_flu - 0.5)])
+    assert len(result["member_paths"]) == 3
+    for index, member_path in enumerate(result["member_paths"]):
+        frame = pd.read_parquet(member_path)
+        assert frame["member_id"].tolist() == [index + 10]
+        assert frame["raw_response"].tolist() == [f"response {index}"]
+        assert frame["flu_mae"].tolist() == pytest.approx([abs([0.2, 0.5, 0.8][index] - 0.5)])
+        assert result["member_metrics"][index]["flu"]["mae"]["valid_pairs"] == 1
+    calls.clear()
+    assert evaluate_cli(SimpleNamespace(
+        run=SimpleNamespace(output_dir=observer.output_dir, verbosity=0),
+        eval=SimpleNamespace(prompts_to_eval=["best", manifest["members"][0]["prompt_id"]],
+                             eval_metrics=["mae"], eval_size=None, seed=42),
+    )) == 0
+    assert calls == [0, 1, 2, 0]
+
+    def failed_predict(self, batch, prompt, pool, **kwargs):
+        return [PredictionResult(sample_id=sample.sample_id, prompt="invalid input",
+                                 raw_response="invalid response", parser_error="invalid",
+                                 task_outputs={"coh": 5, "flu": 1}) for sample in batch.samples]
+
+    monkeypatch.setattr(TaskPredictor.get_subclass("standard"), "predict", failed_predict)
+    caller_pool = Pool()
+    failed = reopened.evaluate_final_front(["mae"], task_llm=caller_pool, verbosity=0)
+    assert not caller_pool.stopped
+    assert failed["metrics"]["flu"]["mae"]["value"] is None
+    assert failed["metrics"]["flu"]["mae"]["valid_pairs"] == 0
+    assert all(member["flu"]["mae"]["valid_pairs"] == 0 for member in failed["member_metrics"])
+    assert pd.read_parquet(failed["member_paths"][0])["raw_response"].tolist() == ["invalid response"]

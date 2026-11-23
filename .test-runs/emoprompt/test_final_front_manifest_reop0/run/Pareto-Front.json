@@ -1,0 +1,238 @@
+{
+  "algorithm": "EmoPrompt",
+  "step": 3,
+  "selection": "final_rank_0_front",
+  "members": [
+    {
+      "member_id": 10,
+      "prompt_id": "26af52",
+      "prompt_artifact": "prompts\\prompt_20261123214554_id_26af52.json",
+      "prompt": {
+        "artifact_version": 2,
+        "prefix": "",
+        "evaluation_directive": "",
+        "skeleton": "System 0",
+        "tasks": [
+          {
+            "task_name": "coh",
+            "task_description": "coherence",
+            "task_instruction": "Rate coherence",
+            "gt_col": "coh"
+          },
+          {
+            "task_name": "flu",
+            "task_description": "fluency",
+            "task_instruction": "Rate fluency",
+            "gt_col": "flu"
+          }
+        ],
+        "instruction": {
+          "coh": {
+            "instructions": "coh 0",
+            "criteria": {}
+          },
+          "flu": {
+            "instructions": "flu",
+            "criteria": {}
+          }
+        },
+        "input_col_labels": {
+          "text": "Text"
+        },
+        "task_output_formats": {},
+        "task_output_mappings": {},
+        "required_inputs": [
+          "text"
+        ],
+        "output_types": {
+          "coh": {
+            "type": "unspecified",
+            "format": null,
+            "mapping": null
+          },
+          "flu": {
+            "type": "unspecified",
+            "format": null,
+            "mapping": null
+          }
+        },
+        "prompt_id": "26af52",
+        "created_at": "2026-11-23T21:45:54.467755",
+        "generation_step": 3,
+        "compiled_prompt": "System 0\n\n## Instructions:\n- coh: coh 0\n- flu: flu\n",
+        "is_final": true
+      },
+      "training_metrics": {
+        "coh": {
+          "metric": "accuracy",
+          "value": 1.0,
+          "direction": "maximize"
+        },
+        "flu": {
+          "metric": "accuracy",
+          "value": 0.0,
+          "direction": "maximize"
+        }
+      },
+      "metadata": {
+        "source": "seed"
+      }
+    },
+    {
+      "member_id": 11,
+      "prompt_id": "629f60",
+      "prompt_artifact": "prompts\\prompt_20261123214554_id_629f60.json",
+      "prompt": {
+        "artifact_version": 2,
+        "prefix": "",
+        "evaluation_directive": "",
+        "skeleton": "System 1",
+        "tasks": [
+          {
+            "task_name": "coh",
+            "task_description": "coherence",
+            "task_instruction": "Rate coherence",
+            "gt_col": "coh"
+          },
+          {
+            "task_name": "flu",
+            "task_description": "fluency",
+            "task_instruction": "Rate fluency",
+            "gt_col": "flu"
+          }
+        ],
+        "instruction": {
+          "coh": {
+            "instructions": "coh 1",
+            "criteria": {}
+          },
+          "flu": {
+            "instructions": "flu",
+            "criteria": {}
+          }
+        },
+        "input_col_labels": {
+          "text": "Text"
+        },
+        "task_output_formats": {},
+        "task_output_mappings": {},
+        "required_inputs": [
+          "text"
+        ],
+        "output_types": {
+          "coh": {
+            "type": "unspecified",
+            "format": null,
+            "mapping": null
+          },
+          "flu": {
+            "type": "unspecified",
+            "format": null,
+            "mapping": null
+          }
+        },
+        "prompt_id": "629f60",
+        "created_at": "2026-11-23T21:45:54.495070",
+        "generation_step": 3,
+        "compiled_prompt": "System 1\n\n## Instructions:\n- coh: coh 1\n- flu: flu\n",
+        "is_final": true
+      },
+      "training_metrics": {
+        "coh": {
+          "metric": "accuracy",
+          "value": 0.5,
+          "direction": "maximize"
+        },
+        "flu": {
+          "metric": "accuracy",
+          "value": 0.5,
+          "direction": "maximize"
+        }
+      },
+      "metadata": {
+        "source": "seed"
+      }
+    },
+    {
+      "member_id": 12,
+      "prompt_id": "82a5b8",
+      "prompt_artifact": "prompts\\prompt_20261123214554_id_82a5b8.json",
+      "prompt": {
+        "artifact_version": 2,
+        "prefix": "",
+        "evaluation_directive": "",
+        "skeleton": "System 2",
+        "tasks": [
+          {
+            "task_name": "coh",
+            "task_description": "coherence",
+            "task_instruction": "Rate coherence",
+            "gt_col": "coh"
+          },
+          {
+            "task_name": "flu",
+            "task_description": "fluency",
+            "task_instruction": "Rate fluency",
+            "gt_col": "flu"
+          }
+        ],
+        "instruction": {
+          "coh": {
+            "instructions": "coh 2",
+            "criteria": {}
+          },
+          "flu": {
+            "instructions": "flu",
+            "criteria": {}
+          }
+        },
+        "input_col_labels": {
+          "text": "Text"
+        },
+        "task_output_formats": {},
+        "task_output_mappings": {},
+        "required_inputs": [
+          "text"
+        ],
+        "output_types": {
+          "coh": {
+            "type": "unspecified",
+            "format": null,
+            "mapping": null
+          },
+          "flu": {
+            "type": "unspecified",
+            "format": null,
+            "mapping": null
+          }
+        },
+        "prompt_id": "82a5b8",
+        "created_at": "2026-11-23T21:45:54.517375",
+        "generation_step": 3,
+        "compiled_prompt": "System 2\n\n## Instructions:\n- coh: coh 2\n- flu: flu\n",
+        "is_final": true
+      },
+      "training_metrics": {
+        "coh": {
+          "metric": "accuracy",
+          "value": 0.0,
+          "direction": "maximize"
+        },
+        "flu": {
+          "metric": "accuracy",
+          "value": 1.0,
+          "direction": "maximize"
+        }
+      },
+      "metadata": {
+        "source": "seed"
+      }
+    }
+  ],
+  "aggregation_policy": {
+    "mode": "auto",
+    "auto": "majority_vote_discrete_mean_continuous",
+    "tie_break": "first_seen_in_front_order",
+    "parse_failures": "exclude_from_sample_votes"
+  }
+}

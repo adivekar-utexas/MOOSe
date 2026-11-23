@@ -87,6 +87,8 @@ from ..prompt_optimizer import PromptOptimizer
 from ..types import AggregationMode, EmoChildDecision, EmoSamplerStrategy
 from ..prompt_template import PromptTemplate
 from ..prompt_trajectory import PromptTrajectory
+from ..prompt_artifacts import prompt_artifact_path
+from ..runtime_config import DatasetConfig, LLMConfig
 from ..task_predictor import TaskPredictor
 
 __all__ = [
@@ -304,6 +306,8 @@ class EmoPromptPopulationMember(Typed):
             entry: Dict[str, Any] = {
                 "sample_id": result.sample_id,
                 "task_outputs": dict(result.task_outputs),
+                "prompt": result.prompt,
+                "raw_response": result.raw_response,
             }
             if result.parser_error is not None:
                 entry["parser_error"] = result.parser_error
@@ -765,9 +769,8 @@ class EmoPromptState(Typed):
             pop_size).
         sampler: EmoPromptSampler used to sample the 2 parent prompts
             and the mutate/combine decision for each child.
-        reference_point: Optional fixed reference point (max orientation,
-            one value per task) for :meth:`hypervolume`.  Defaults to the
-            population-relative nadir.
+        reference_point: Fixed reference point (max orientation, one
+            value per task) for :meth:`hypervolume`.  None = zeros.
     """
 
     # ------------------------------------------------------------------
@@ -1053,7 +1056,7 @@ class EmoPromptState(Typed):
                     f"{len(ref)}, expected {X.shape[1]} (one value per task)."
                 )
             return ref
-        return X.min(axis=0) - 1e-6
+        return np.zeros(X.shape[1], dtype=float)
 
     @staticmethod
     def _hv(X: np.ndarray, ref: np.ndarray) -> float:
@@ -1076,7 +1079,7 @@ class EmoPromptState(Typed):
 
         All objectives are maximized (Metric.normalized_score); the
         reference point is :attr:`reference_point` when set, otherwise the
-        population nadir minus a small margin.  Returns 0.0 when the
+        origin (zeros per task).  Returns 0.0 when the
         population is empty or no member has cached metrics.
         """
         _, X = _objective_matrix(population)
@@ -1489,9 +1492,11 @@ class EmoPrompt(PromptAlgorithm):
         initial_prompts: Seed prompts provided by the user.
         population_size: Target population size after each selection
             (default: 5).
-        num_steps: Number of evolution steps the train loop runs
+        steps: Number of evolution steps the train loop runs
             (required, no default).
         num_candidates: Number of children generated per step (base field).
+        sampler.p_mutate: Mutation-path probability per child (default 0.5).
+        reference_point: Hypervolume reference point (default: zeros).
 
     Aliases: "emo_prompt", "emoprompt".
     """
@@ -1510,21 +1515,13 @@ class EmoPrompt(PromptAlgorithm):
     population_size: int = Field(default=5, ge=2)
 
     # Number of evolution steps the train() loop runs.  Required (no
-    # default): the user decides how long the population evolves.
-    num_steps: int
-
-    # Base-class loop length; EmoPrompt's own loop iterates num_steps.
-    # NOTE: deliberately declared with NO default (mirroring the base
-    # class).  morphic applies field defaults to the raw data BEFORE
-    # pre_initialize runs, so a default here would shadow the
-    # steps <- num_steps sync (setdefault would be a no-op).
-    # With no default, _set_default_values skips the field and
-    # pre_initialize fills it from num_steps.
+    # default); 0 is allowed for evaluation-only instances.
     steps: int = Field(ge=0)
 
-    # Same training batch across all steps: parent and child metrics are
-    # comparable inside the NSGA-II pool (otherwise dominance would mix
-    # scores computed on different samples).
+    # Default: same training batch across all steps so parent and child
+    # metrics are comparable inside the NSGA-II pool.  Overridable via
+    # train.use_fixed_training_batch; when False, parents keep the metrics
+    # from their birth batch (they are not re-scored on later batches).
     use_fixed_training_batch: bool = True
 
     # How the Pareto-front ensemble aggregates the per-member predictions
@@ -1570,9 +1567,8 @@ class EmoPrompt(PromptAlgorithm):
     # _state (see reference_point below).
     sampler: EmoPromptSampler = Field(default_factory=EmoPromptSampler)
 
-    # Optional fixed hypervolume reference point (max orientation, one
-    # value per task), forwarded to the NSGA-II state each step.  None
-    # = population-relative nadir.
+    # Fixed hypervolume reference point (max orientation, one value per
+    # task), forwarded to the NSGA-II state.  None = zeros per task.
     reference_point: Optional[List[float]] = None
 
     # ------------------------------------------------------------------
@@ -1606,13 +1602,10 @@ class EmoPrompt(PromptAlgorithm):
     def pre_initialize(cls, data: dict) -> None:
         """Sync base-class fields with EmoPrompt's evolutionary config.
 
-        steps follows num_steps when not given explicitly, and the
-        loss/gradient batch sizes default to batch_size (fitness is
+        The loss/gradient batch sizes default to batch_size (fitness is
         computed on the whole batch as one unit).  The unused loss and
         gradient LLMs are forced to None.
         """
-        if "num_steps" in data:
-            data.setdefault("steps", data["num_steps"])
         batch_size = data.get("batch_size")
         if batch_size is not None:
             if data.get("loss_batch_size") is None:
@@ -1764,7 +1757,7 @@ class EmoPrompt(PromptAlgorithm):
         *,
         child_specs: List[EmoPromptChildSpec],
         optimizer: EmoPromptOptimizer,
-    ) -> List[Tuple[EmoPromptChildSpec, PromptTemplate]]:
+    ) -> List[Tuple[EmoPromptChildSpec, OptimizerResult]]:
         """Generate one new prompt per child spec via the optimizer LLM.
 
         Generation failures warn and are skipped (the child is dropped,
@@ -1779,12 +1772,12 @@ class EmoPrompt(PromptAlgorithm):
             optimizer: The EmoPromptOptimizer (mutate/combine).
 
         Returns:
-            (child_spec, new_prompt) pairs, in spec order, for every
+            (child_spec, optimizer_result) pairs, in spec order, for every
             successfully generated child.  The spec is kept so the
             caller can trace each generated prompt back to its parents
             and the mutate/combine decision.
         """
-        generated: List[Tuple[EmoPromptChildSpec, PromptTemplate]] = []
+        generated: List[Tuple[EmoPromptChildSpec, OptimizerResult]] = []
         for ci, spec in enumerate(child_specs):
             try:
                 result: OptimizerResult = optimizer.optimize_child(
@@ -1801,13 +1794,13 @@ class EmoPrompt(PromptAlgorithm):
                         stacklevel=2,
                     )
                 continue
-            generated.append((spec, result.new_prompt))
+            generated.append((spec, result))
         return generated
 
     def _evaluate_children(
         self,
         *,
-        generated: List[Tuple[EmoPromptChildSpec, PromptTemplate]],
+        generated: List[Tuple[EmoPromptChildSpec, OptimizerResult]],
         batch: Batch,
         predictor: TaskPredictor,
         loss_comp: LossComputer,
@@ -1815,13 +1808,13 @@ class EmoPrompt(PromptAlgorithm):
     ) -> List[EmoPromptPopulationMember]:
         """Evaluate every generated child on the training batch.
 
-        Each (child_spec, prompt) pair from :meth:`_generate_children`
+        Each (child_spec, optimizer_result) pair from :meth:`_generate_children`
         is evaluated via :meth:`_evaluate_prompt_on_batch` and wrapped as
         an :class:`EmoPromptPopulationMember`; evaluation failures warn
         and are skipped.
 
         Args:
-            generated: (child_spec, new_prompt) pairs to evaluate.
+            generated: (child_spec, optimizer_result) pairs to evaluate.
             batch: The (fixed) training batch to evaluate on.
             predictor: Task predictor used for per-sample predictions.
             loss_comp: Loss computer producing the per-task fitness.
@@ -1831,7 +1824,8 @@ class EmoPrompt(PromptAlgorithm):
             The evaluated children, in the order they were generated.
         """
         children: List[EmoPromptPopulationMember] = []
-        for ci, (spec, child_prompt) in enumerate(generated):
+        for ci, (spec, result) in enumerate(generated):
+            child_prompt: PromptTemplate = result.new_prompt
             decision: str = spec["decision"]
             try:
                 predictions, performance = self._evaluate_prompt_on_batch(
@@ -1864,6 +1858,8 @@ class EmoPrompt(PromptAlgorithm):
                     "source": "child",
                     "child_index": ci + 1,
                     "parent_ids": list(spec.get("parent_ids", [])),
+                    "meta_prompt": result.meta_prompt,
+                    "raw_response": result.raw_response,
                 },
             )
             children.append(member)
@@ -2118,19 +2114,19 @@ class EmoPrompt(PromptAlgorithm):
 
         # Held-out scoring is performed only through the standalone API.
 
-        # --- Optimization loop: Steps 1..num_steps ---
+        # --- Optimization loop: Steps 1..steps ---
         current_step: int = start_step
         try:
             for step in ProgressBar(
-                list(range(start_step, self.num_steps + 1)),
+                list(range(start_step, self.steps + 1)),
                 desc="EmoPrompt Progress",
                 disable=self.verbosity == 0,
                 style="notebook",
             ):
                 current_step = step
-                step_prefix: str = f"[Step {step}/{self.num_steps}]"
+                step_prefix: str = f"[Step {step}/{self.steps}]"
                 if self.verbosity >= 2:
-                    print(f"\n===== Step {step}/{self.num_steps} =====")
+                    print(f"\n===== Step {step}/{self.steps} =====")
                 observer.log_step_start(step)
 
                 # Parent sampling needs at least 2 members.
@@ -2168,7 +2164,7 @@ class EmoPrompt(PromptAlgorithm):
                 )
 
                 # ---- 2. Generate each child via the optimizer LLM ----
-                generated: List[Tuple[str, PromptTemplate]] = (
+                generated: List[Tuple[EmoPromptChildSpec, OptimizerResult]] = (
                     self._generate_children(
                         child_specs=child_specs,
                         optimizer=optimizer,
@@ -2235,7 +2231,7 @@ class EmoPrompt(PromptAlgorithm):
                 # page.
                 observer.log_step_end(step, write_step_parquet=False)
 
-            final_paths = [observer.save_prompt(member.prompt_template, step=self.num_steps, final=True) for member in self.pareto_front]
+            manifest_path, final_paths = self._save_final_front(observer=observer, step=current_step)
             observer.finalize()
             if self.verbosity >= 1:
                 print(f"\nTraining complete! Results saved to: {output_dir}")
@@ -2255,12 +2251,61 @@ class EmoPrompt(PromptAlgorithm):
                 "run_config": run_config,
                 "output_dir": output_dir,
                 "pareto_front": self.pareto_front,
+                "pareto_front_artifact": manifest_path,
                 "final_prompt_artifacts": final_paths,
                 "run_logs": run_logs,
             }
         except Exception as e:
             observer.log_error(current_step, format_exception_msg(e))
             raise
+
+    def _save_final_front(
+        self, *, observer: ObservabilityManager, step: int,
+    ) -> Tuple[str, List[str]]:
+        """Persist the ordered final front, without scalar selection."""
+        members: List[Dict[str, Any]] = []
+        paths: List[str] = []
+        for member in self.pareto_front:
+            relative_path: str = observer.save_prompt(member.prompt_template, step=step, final=True)
+            artifact_path: str = os.path.join(observer.output_dir, relative_path)
+            with open(artifact_path, encoding="utf-8") as stream:
+                artifact: Dict[str, Any] = json.load(stream)
+            paths.append(artifact_path)
+            members.append({
+                "member_id": member.member_id,
+                "prompt_id": artifact["prompt_id"],
+                "prompt_artifact": relative_path,
+                "prompt": artifact,
+                "training_metrics": {
+                    task.task_name: {
+                        "metric": metric.name, "value": metric.value,
+                        "direction": metric.optimization_direction,
+                    }
+                    for task, metric in zip(self.tasks, member.performance_list)
+                },
+                "metadata": member.metadata,
+            })
+        if len(members) == 0:
+            raise ValueError("Cannot persist an empty EmoPrompt final front")
+        manifest: Dict[str, Any] = {
+            "algorithm": "EmoPrompt", "step": step,
+            "selection": "final_rank_0_front", "members": members,
+            "aggregation_policy": {
+                "mode": self.aggregation_mode.value,
+                "auto": "majority_vote_discrete_mean_continuous",
+                "tie_break": "first_seen_in_front_order",
+                "parse_failures": "exclude_from_sample_votes",
+            },
+        }
+        path: str = os.path.join(observer.output_dir, "Pareto-Front.json")
+        with open(path, "w", encoding="utf-8") as stream:
+            json.dump(manifest, stream, indent=2, ensure_ascii=False)
+        with open(observer.summary_path, encoding="utf-8") as stream:
+            summary: Dict[str, Any] = json.load(stream)
+        summary["pareto_front_artifact"] = "Pareto-Front.json"
+        with open(observer.summary_path, "w", encoding="utf-8") as stream:
+            json.dump(summary, stream, indent=2, ensure_ascii=False)
+        return path, paths
 
     # ------------------------------------------------------------------
     # Pareto-front ensemble evaluation
@@ -2817,7 +2862,8 @@ class EmoPrompt(PromptAlgorithm):
                 {
                     "sample_id": pred.get("sample_id"),
                     "inputs": None,
-                    "prompt": None,
+                    "prompt": pred.get("prompt"),
+                    "raw_response": pred.get("raw_response"),
                     "prediction": dict(pred.get("task_outputs") or {}),
                     "parser_error": pred.get("parser_error"),
                     "ground_truths": None,
@@ -2844,9 +2890,8 @@ class EmoPrompt(PromptAlgorithm):
                 {
                     "sample_id": sample.sample_id,
                     "inputs": dict(sample.inputs),
-                    "prompt": member.prompt_template.render_task_prompt(
-                        sample=sample,
-                    ),
+                    "prompt": pred.get("prompt") if pred is not None else None,
+                    "raw_response": pred.get("raw_response") if pred is not None else None,
                     "prediction": (
                         dict(pred.get("task_outputs") or {}) if pred else None
                     ),
@@ -2863,7 +2908,7 @@ class EmoPrompt(PromptAlgorithm):
         *,
         observer: ObservabilityManager,
         step: int,
-        generated: List[Tuple[EmoPromptChildSpec, PromptTemplate]],
+        generated: List[Tuple[EmoPromptChildSpec, OptimizerResult]],
     ) -> None:
         """Write run_logs/step_NNNN.parquet: one row per generated prompt.
 
@@ -2893,7 +2938,8 @@ class EmoPrompt(PromptAlgorithm):
         }
         survived_ids = {m.member_id for m in self.population}
         child_rows: List[Dict[str, Any]] = []
-        for child_i, (spec, child_prompt) in enumerate(generated, start=1):
+        for child_i, (spec, result) in enumerate(generated, start=1):
+            child_prompt: PromptTemplate = result.new_prompt
             member: Optional[EmoPromptPopulationMember] = (
                 evaluated_by_index.get(child_i)
             )
@@ -2916,6 +2962,8 @@ class EmoPrompt(PromptAlgorithm):
                         parent.render_instructions()
                         for parent in spec["prompts"]
                     ],
+                    "meta_prompt": result.meta_prompt,
+                    "raw_response": result.raw_response,
                     "child_prompt": child_prompt.render_instructions(),
                     "child_prompt_artifact": observer.save_prompt(child_prompt, step=step),
                     "member_id": (
@@ -3028,7 +3076,6 @@ class EmoPrompt(PromptAlgorithm):
         return {
             "population": self.population,
             "loss_functions": loss_functions,
-            "task_demonstrations": self._require_task_demonstrations(),
         }
 
     def _update_state(self, *args: Any, **kwargs: Any) -> None:
@@ -3039,6 +3086,7 @@ class EmoPrompt(PromptAlgorithm):
         """Serialize algorithm context for observability logging."""
         return {
             "step": step,
+            "loss_functions": self._get_algorithm_context(step)["loss_functions"],
             "population_size": len(self.population),
             "target_population_size": self.population_size,
             "population_fitness": [m.fitness_score for m in self.population],
@@ -3114,6 +3162,129 @@ class EmoPromptSingleRunContext(SingleRunContext):
             "pareto_front_evals_dir",
             os.path.join(data["run_dir"], "pareto_front_evals"),
         )
+
+    @validate
+    def evaluate_final_front(
+        self, metrics: List[str], *, dataset: Optional[Dataset] = None,
+        task_llm: Any = None, evaluation_data: Optional[pd.DataFrame] = None,
+        verbosity: int = 1,
+    ) -> Dict[str, Any]:
+        """Reload and evaluate the complete persisted final front.
+
+        Args:
+            metrics: Metric registry names to report for the ensemble.
+            dataset: Optional dataset override; otherwise reconstruct the saved dataset.
+            task_llm: Caller-owned pool, or None to construct and stop a saved model.
+            evaluation_data: Shared, already sampled evaluation rows.
+            verbosity: Prediction logging level.
+
+        Returns:
+            Ensemble and per-member metrics, plus their persisted evidence paths.
+
+        Raises:
+            ValueError: If the saved front or evaluation data is empty.
+        """
+        with open(os.path.join(self.run_dir, "Pareto-Front.json"), encoding="utf-8") as stream:
+            manifest: Dict[str, Any] = json.load(stream)
+        with open(self.summary_path, encoding="utf-8") as stream:
+            settings: Dict[str, Any] = json.load(stream)["config"]["evaluation_settings"]
+        entries: List[Dict[str, Any]] = manifest["members"]
+        if len(entries) == 0 or len(metrics) == 0:
+            raise ValueError("Final front and evaluation metrics must be nonempty")
+        metric_classes: Dict[str, type] = {name: Metric.get_subclass(name) for name in metrics}
+        front: List[EmoPromptPopulationMember] = [
+            EmoPromptPopulationMember(
+                member_id=entry["member_id"],
+                prompt_template=PromptTemplate.load_artifact(str(prompt_artifact_path(self.run_dir, entry["prompt_id"]))),
+            )
+            for entry in entries
+        ]
+        if dataset is None:
+            dataset = DatasetConfig(**settings["dataset"]).build()
+        data: pd.DataFrame = dataset.test() if evaluation_data is None else evaluation_data
+        if data.empty:
+            raise ValueError("Evaluation test split is empty")
+        for member in front:
+            if set(dataset.input_cols) != set(member.prompt_template.input_col_labels):
+                raise ValueError("Saved front prompt inputs differ from evaluation dataset")
+        samples: List[DatasetSample] = [
+            DatasetSample(sample_id=str(index), inputs={col: row[col] for col in dataset.input_cols},
+                          ground_truths={task.task_name: row[task.gt_col] for task in front[0].prompt_template.tasks})
+            for index, row in data.reset_index(drop=True).iterrows()
+        ]
+        owned: bool = task_llm is None
+        if owned:
+            task_llm = LLMConfig(**settings["task_model"]).build()
+        try:
+            algorithm: EmoPrompt = EmoPrompt(
+                name="saved-front", tasks=front[0].prompt_template.tasks,
+                task_llm=task_llm, optimizer_llm=None, batch_size=len(samples), steps=0,
+                task_predictor=settings["task_predictor"],
+                aggregation_mode=manifest["aggregation_policy"]["mode"], verbosity=verbosity,
+            )
+            algorithm._task_output_specs = dataset.task_output_specs
+            predictor: TaskPredictor = TaskPredictor.of(settings["task_predictor"]["name"])
+            batch: Batch = Batch(step=manifest["step"], samples=samples)
+            predictions: List[List[PredictionResult]] = [
+                predictor.predict(batch, member.prompt_template, task_llm, verbosity=verbosity,
+                                  **algorithm._predictor_kwargs(prompt=member.prompt_template, dataset=dataset))
+                for member in front
+            ]
+        finally:
+            if owned:
+                task_llm.stop()
+        aggregated: List[PredictionResult] = algorithm._aggregate_front_predictions(
+            samples=samples, front=front, front_predictions=predictions,
+        )
+        observer: ObservabilityManager = ObservabilityManager(output_dir=self.run_dir, verbosity=verbosity)
+        algorithm._record_evaluation(observer=observer, step=manifest["step"], results={
+            "prompt_predictions": aggregated, "dataset_inputs": samples,
+            "front": front, "front_predictions": predictions,
+        })
+        path: str = os.path.join(self.run_dir, f"eval_step_{manifest['step']}.parquet")
+        frame: pd.DataFrame = pd.read_parquet(path)
+        member_paths: List[str] = [
+            self.pareto_front_member_eval_path(manifest["step"], index)
+            for index in range(len(front))
+        ]
+        scores: Dict[str, Dict[str, Any]] = self._score_front_evidence(
+            frame=frame, path=path, tasks=algorithm.tasks,
+            metric_classes=metric_classes, dataset=dataset,
+        )
+        member_metrics: List[Dict[str, Dict[str, Any]]] = [
+            self._score_front_evidence(
+                frame=pd.read_parquet(member_path), path=member_path,
+                tasks=algorithm.tasks, metric_classes=metric_classes, dataset=dataset,
+            )
+            for member_path in member_paths
+        ]
+        return {"prompt_id": "best", "metrics": scores, "path": path, "predictions": frame,
+                "member_paths": member_paths, "member_metrics": member_metrics}
+
+    def _score_front_evidence(
+        self, *, frame: pd.DataFrame, path: str, tasks: List[Task],
+        metric_classes: Dict[str, type], dataset: Dataset,
+    ) -> Dict[str, Dict[str, Any]]:
+        """Persist requested scores beside predictions, excluding parser failures."""
+        scores: Dict[str, Dict[str, Any]] = {}
+        valid_frame: pd.DataFrame = frame.loc[frame["parser_error"].isna()]
+        for task in tasks:
+            pairs: pd.DataFrame = valid_frame.reindex(
+                columns=[f"gt_{task.task_name}", f"pred_{task.task_name}"]
+            ).dropna()
+            scores[task.task_name] = {}
+            for name, metric in metric_classes.items():
+                value: Optional[float] = metric.compute(
+                    y_true=pairs.iloc[:, 0].tolist(), y_pred=pairs.iloc[:, 1].tolist(),
+                    num_classes=dataset.task_output_specs[task.task_name].num_classes,
+                ) if len(pairs) > 0 else None
+                scores[task.task_name][name] = {
+                    "value": value, "direction": metric.optimization_direction,
+                    "valid_pairs": len(pairs),
+                }
+                frame[f"{task.task_name}_{name}"] = value
+        frame.to_parquet(path, engine="pyarrow", index=False)
+        return scores
 
     # ---------------------------------------------------------
     # EmoPrompt-specific artifact loading
@@ -3235,13 +3406,6 @@ class EmoPromptConfigGenerator(AlgorithmConfigGenerator):
             "environmental selection (>= 2).",
         ),
         ConfigParam(
-            key="algorithm.num_steps",
-            type="int",
-            default=8,
-            comment="Evolution steps the custom train() loop runs; "
-            "defaults to run.steps at generation time.",
-        ),
-        ConfigParam(
             key="algorithm.num_candidates",
             type="int",
             default=3,
@@ -3258,9 +3422,23 @@ class EmoPromptConfigGenerator(AlgorithmConfigGenerator):
         ConfigParam(
             key="algorithm.seed_population_size",
             type="int",
-            default=5,
-            comment="Seed prompts evaluated before step 1; defaults to "
-            "population_size at generation time.",
+            default=None,
+            comment="Seed prompts evaluated before step 1; null = "
+            "population_size.",
+        ),
+        ConfigParam(
+            key="algorithm.p_mutate",
+            type="float",
+            default=0.5,
+            comment="Per-child probability of the mutation path "
+            "(1 - p_mutate = combine two parents).",
+        ),
+        ConfigParam(
+            key="algorithm.reference_point",
+            type="list[float]",
+            default=None,
+            comment="Hypervolume reference point, one value per task in "
+            "task order (normalized, higher-is-better); null = zeros.",
         ),
         ConfigParam(
             key="algorithm.seed_population",
@@ -3286,17 +3464,6 @@ class EmoPromptConfigGenerator(AlgorithmConfigGenerator):
         ),
     ]
 
-    @classmethod
-    def _finalize_defaults(cls, config: Union[GeneratedConfig, RuntimeArgs]) -> GeneratedConfig:
-        """Sync EmoPrompt's evolutionary config with the run block."""
-        config = super()._finalize_defaults(config)
-        algorithm = type(config.algorithm)(**{
-            **config.algorithm.model_dump(),
-            "num_steps": config.run.steps,
-            "seed_population_size": config.algorithm.population_size,
-        })
-        return type(config)(**{**config.model_dump(), "algorithm": algorithm})
-
     def build_algorithm(
         self, config: Union[GeneratedConfig, RuntimeArgs], ctx: RunContext
     ) -> EmoPrompt:
@@ -3317,14 +3484,14 @@ class EmoPromptConfigGenerator(AlgorithmConfigGenerator):
             "optimizer_llm": ctx.role("optimizer"),
             "task_losses": self._resolve_task_losses(config, ctx).losses,
             "population_size": self.training_value(algorithm, "population_size"),
-            "num_steps": (algorithm.steps if hasattr(algorithm, "steps") else self.training_value(algorithm, "num_steps")),
             "num_candidates": self.training_value(algorithm, "num_candidates"),
+            "sampler": EmoPromptSampler(p_mutate=self.training_value(algorithm, "p_mutate")),
+            "reference_point": self.training_value(algorithm, "reference_point"),
             "aggregation_mode": self.training_value(algorithm, "aggregation_mode"),
             "dataset_name": (config.dataset.dataset.name if hasattr(config, "config") else self.training_value(algorithm, "dataset_name")),
             "fitness_metric_overrides": dict(
                 self.training_value(algorithm, "fitness_metric_overrides")
             ),
-            "use_fixed_training_batch": True,
         }
         if ctx.initial_prompts:
             kwargs["initial_prompts"] = list(ctx.initial_prompts)

@@ -1,0 +1,51 @@
+{
+  "artifact_version": 2,
+  "prefix": "",
+  "evaluation_directive": "",
+  "skeleton": "SKEL",
+  "tasks": [
+    {
+      "task_name": "coh",
+      "task_description": "coherence",
+      "task_instruction": "Rate coherence",
+      "gt_col": "coh"
+    },
+    {
+      "task_name": "flu",
+      "task_description": "fluency",
+      "task_instruction": "Rate fluency",
+      "gt_col": "flu"
+    }
+  ],
+  "instruction": {
+    "coh": {
+      "instructions": "i1",
+      "criteria": {}
+    },
+    "flu": {
+      "instructions": "i2",
+      "criteria": {}
+    }
+  },
+  "input_col_labels": {},
+  "task_output_formats": {},
+  "task_output_mappings": {},
+  "required_inputs": [],
+  "output_types": {
+    "coh": {
+      "type": "unspecified",
+      "format": null,
+      "mapping": null
+    },
+    "flu": {
+      "type": "unspecified",
+      "format": null,
+      "mapping": null
+    }
+  },
+  "prompt_id": "d2d635",
+  "created_at": "2026-11-23T21:45:45.878768",
+  "generation_step": 0,
+  "compiled_prompt": "SKEL\n\n## Instructions:\n- coh: i1\n- flu: i2\n",
+  "is_final": false
+}
