@@ -78,7 +78,7 @@ train:
     # REQUIRED: single environment-variable name holding the API key; never store secrets here.
     api_key_name: AG0
     # Optional API base; null uses LiteLLM provider routing.
-    api_base: https://adivekar-server.tailfcaae5.ts.net/1c32-018b-e83f/v1
+    api_base: http://localhost:20128/v1 # https://adivekar-server.tailfcaae5.ts.net/1c32-018b-e83f/v1
     # Reasoning effort: none, low, medium, high, xhigh or max.
     reasoning: high
     # Per-role temperature; null disables optional limits/pricing.

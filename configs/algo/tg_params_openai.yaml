@@ -37,9 +37,9 @@ train:
   # Candidate prompts generated per step (algorithm-dependent; OPRO/GPO paper: 8).
   num_candidates: 1
   # How the loss stage processes tasks: per-task loss instructions, or one combined critique.
-  loss_task_strategy: separate_tasks
+  loss_task_strategy: combine_all_tasks
   # How the gradient stage processes tasks: per-task gradients, or one combined edit instruction.
-  gradient_task_strategy: separate_tasks
+  gradient_task_strategy: combine_all_tasks
   # How the optimizer stage processes tasks: rewrite prompts per task, or update all tasks together.
   optimizer_task_strategy: combine_all_tasks
   # Metric registry name used by the validation gate (e.g. "accuracy", "f1", "mae"); see TextGrad paper Section 3.3.
@@ -85,7 +85,7 @@ train:
     # REQUIRED: single environment-variable name holding the API key; never store secrets here.
     api_key_name: AG0
     # Optional API base; null uses LiteLLM provider routing.
-    api_base: https://adivekar-server.tailfcaae5.ts.net/1c32-018b-e83f/v1
+    api_base: http://localhost:20128/v1 # https://adivekar-server.tailfcaae5.ts.net/1c32-018b-e83f/v1
     # Reasoning effort: none, low, medium, high, xhigh or max.
     reasoning: high
     # Per-role temperature; null disables optional limits/pricing.
@@ -115,7 +115,7 @@ train:
     # REQUIRED: single environment-variable name holding the API key; never store secrets here.
     api_key_name: AG0
     # Optional API base; null uses LiteLLM provider routing.
-    api_base: https://adivekar-server.tailfcaae5.ts.net/1c32-018b-e83f/v1
+    api_base: http://localhost:20128/v1 # https://adivekar-server.tailfcaae5.ts.net/1c32-018b-e83f/v1
     # Reasoning effort: none, low, medium, high, xhigh or max.
     reasoning: high
     # Per-role temperature; null disables optional limits/pricing.
@@ -145,7 +145,7 @@ train:
     # REQUIRED: single environment-variable name holding the API key; never store secrets here.
     api_key_name: AG0
     # Optional API base; null uses LiteLLM provider routing.
-    api_base: https://adivekar-server.tailfcaae5.ts.net/1c32-018b-e83f/v1
+    api_base: http://localhost:20128/v1 # https://adivekar-server.tailfcaae5.ts.net/1c32-018b-e83f/v1
     # Reasoning effort: none, low, medium, high, xhigh or max.
     reasoning: high
     # Per-role temperature; null disables optional limits/pricing.
