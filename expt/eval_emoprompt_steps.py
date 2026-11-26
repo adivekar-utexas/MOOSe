@@ -144,7 +144,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                          "--eval.eval-metrics", "accuracy"]
     for selection in (prompt_ids, ["best"]):
         selection: List[str]
-        result: int = promptmoo_main(["eval", *common, "--eval.prompts-to-eval", *selection])
+        result: int = promptmoo_main(["eval", *common, "--eval.prompts-to-eval", json.dumps(selection)])
         if result != 0:
             raise ValueError(f"promptmoo eval failed with exit code {result}")
     _write_summary(output_dir, timeline)

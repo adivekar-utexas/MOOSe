@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Usage: bash expt/run_deepseek_family.sh
+# Requires exported AG0. Uses .venv/bin/promptmoo, then PATH;
+# set PROMPTMOO_BIN to override the executable.
+# Runs OPRO, GPO and EmoPrompt back-to-back, then TextGrad with a five-hour
+# pause only between consecutive TextGrad runs. Failures are collected at the end.
+set -euo pipefail
+
+family=deepseek-decisions
+key_envs=(AG0)
+root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+cd -- "$root"
+
+promptmoo="${PROMPTMOO_BIN:-}"
+if [[ -z "$promptmoo" ]]; then
+    if [[ -x "$root/.venv/bin/promptmoo" ]]; then
+        promptmoo="$root/.venv/bin/promptmoo"
+    else
+        promptmoo=promptmoo
+    fi
+fi
+if ! command -v -- "$promptmoo" >/dev/null 2>&1; then
+    printf 'Missing executable: %s\n' "$promptmoo" >&2
+    exit 1
+fi
+for name in "${key_envs[@]}"; do
+    if [[ -z "${!name:-}" ]]; then
+        printf 'Environment variable %s is not set.\n' "$name" >&2
+        exit 1
+    fi
+done
+
+datasets=(brighter help2steer wildguard)
+algorithms=(opro gpo textgrad)
+textgrad_sleep_seconds=$((3600 * 5))
+failures=()
+
+for algorithm in "${algorithms[@]}"; do
+    config_stem="$algorithm"
+    if [[ "$algorithm" == textgrad ]]; then
+        config_stem=tg
+    fi
+    config="$root/configs/algo/${config_stem}_params_${family}.yaml"
+    for i in "${!datasets[@]}"; do
+        dataset="${datasets[$i]}"
+        if [[ "$algorithm" == textgrad && "$i" -gt 0 ]]; then
+            printf 'Sleeping %s s before next TextGrad run.\n' "$textgrad_sleep_seconds"
+            sleep "$textgrad_sleep_seconds"
+        fi
+        output_dir="./outputs/$family/$algorithm/$dataset"
+        printf '=== [%s] %s | %s | %s -> %s ===\n' \
+            "$(date '+%Y-%m-%d %H:%M:%S')" "$family" "$algorithm" "$dataset" "$output_dir"
+        if "$promptmoo" train "$config" \
+            --train.steps 6 \
+            --run.output-dir "$output_dir" \
+            --prompt "../prompts/${dataset}_prompts.yaml" \
+            --dataset "../data/${dataset}_dataset.yaml" \
+            --run.verbosity 2; then
+            :
+        else
+            status=$?
+            printf '%s / %s failed (exit %s)\n' "$algorithm" "$dataset" "$status" >&2
+            failures+=("$algorithm/$dataset")
+        fi
+    done
+done
+
+if (( ${#failures[@]} > 0 )); then
+    printf 'Failed runs: %s\n' "${failures[*]}" >&2
+    exit 1
+fi
+printf 'All %s runs completed.\n' "$family"
