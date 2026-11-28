@@ -125,9 +125,9 @@ dataset:
     # Path.
     path:
       # Train.
-      train: "../expt/BRIGHTER/BRIGHTER-train.parquet"
+      train: "../../expt/BRIGHTER/BRIGHTER-train.parquet"
       # Test.
-      test: "../expt/BRIGHTER/BRIGHTER-test.parquet"
+      test: "../../expt/BRIGHTER/BRIGHTER-test.parquet"
       # Optional inference file; null uses test. --data overrides this path.
       infer: null
     # File format must match the prepared Parquet splits above.
