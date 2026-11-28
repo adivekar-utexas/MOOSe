@@ -34,7 +34,7 @@ done
 
 datasets=(brighter help2steer wildguard)
 algorithms=(opro gpo textgrad)
-textgrad_sleep_seconds=$((3600 * 3)
+textgrad_sleep_seconds=$((3600 * 3))
 failures=()
 
 for algorithm in "${algorithms[@]}"; do
