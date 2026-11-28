@@ -20,6 +20,22 @@ def canonical_prompt_content(prompt) -> str:
                       separators=(",", ":"), allow_nan=False)
 
 
+def list_prompt_ids(run_dir) -> list[str]:
+    """Every saved prompt ID in the run, in artifact (timestamp) order."""
+    directory = Path(run_dir) / "prompts"
+    if any(directory.glob("prompt_id_*.json")):
+        raise ValueError("Legacy integer-ID prompt files are unsupported; create a new run")
+    ids = []
+    for path in sorted(directory.glob("prompt_*_id_*.json")):
+        match = _FILENAME.fullmatch(path.name)
+        if match is not None:
+            ids.append(match.group(1))
+    ids = list(dict.fromkeys(ids))
+    for ident in ids:
+        prompt_artifact_path(run_dir, ident)
+    return ids
+
+
 def prompt_artifact_path(run_dir, prompt_id: str) -> Path:
     """Resolve a unique saved ID and verify its persisted identity."""
     validate_prompt_id(prompt_id)

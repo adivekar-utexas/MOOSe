@@ -43,11 +43,37 @@ class TrainArgs(Typed):
     """Base for algorithm-specific training settings, never a whole command."""
 
 
+class ParetoArgs(Typed):
+    pareto_size: int | None = Field(None, gt=0, description=(
+        "Maximum Pareto-front size: prompts per sampled group. Null disables group "
+        "sampling; set it to evaluate every saved prompt and score sampled groups by hypervolume."))
+    max_sampled_combinations: int = Field(1000, gt=0, description=(
+        "Maximum number of distinct sampled groups of pareto_size prompts."))
+    loss: list[str] = Field(default_factory=lambda: ["accuracy"], min_length=1, description=(
+        "Registered metrics (e.g. accuracy, mae) forming one hypervolume objective per task."))
+    reference_point: list[float] | None = Field(None, description=(
+        "Maximize-oriented reference point, one value per task x loss objective "
+        "(minimize losses are negated); null uses zeros."))
+
+    @model_validator(mode="after")
+    def check_pareto(self):
+        from prompt_moo.metrics import Metric
+
+        unknown = [name for name in self.loss if Metric.get_subclass(name, raise_error=False) is None]
+        if unknown:
+            raise ValueError(f"eval.pareto.loss contains unknown metrics: {', '.join(unknown)}")
+        return self
+
+
 class EvalArgs(Typed):
     eval_metrics: list[str] = Field(default_factory=lambda: ["accuracy"], min_length=1)
-    prompts_to_eval: list[str] = Field(default_factory=lambda: ["best"], min_length=1)
+    prompts_to_eval: list[str] | None = Field(None, min_length=1, description=(
+        "Saved prompt IDs and/or best. Explicit IDs evaluate only those prompts and disable "
+        "eval.pareto; null runs Pareto sampling when eval.pareto.pareto_size is set, else best."))
     eval_size: float | None = Field(None, gt=0, allow_inf_nan=False)
     seed: int = Field(42, ge=0)
+    pareto: ParetoArgs = Field(default_factory=ParetoArgs,
+                               description="Sampled prompt-group hypervolume; null pareto_size disables it.")
 
     @model_validator(mode="after")
     def check_evaluation(self):
@@ -73,7 +99,7 @@ class ConfigArgs(Typed):
     dataset: str = Field(description="Dataset YAML reference, relative to the main YAML.")
     prompt: str = Field(description="Prompt YAML reference, relative to the main YAML.")
     run: RunArgs = Field(default_factory=RunArgs, description="Execution and output settings; optional overrides.")
-    eval: EvalArgs = Field(default_factory=EvalArgs, description="Saved-prompt evaluation selection, metrics and sampling.")
+    eval: EvalArgs = Field(default_factory=EvalArgs, description="Saved-prompt evaluation selection, metrics and sampling.")
     infer: InferenceArgs = Field(default_factory=InferenceArgs, description="Inference model and input sampling settings.")
 
     @model_validator(mode="before")

@@ -310,6 +310,32 @@ promptmoo eval expt\configs\main.yaml --run.output-dir outputs\other --eval.eval
 Replace `a5defc` with a saved prompt ID from the selected run. Choose metrics
 appropriate for the task; an `eval_size` greater than 1 is an integral row count.
 
+### Pareto-group hypervolume sampling
+
+| Option | Meaning / default |
+|--------|-------------------|
+| `--eval.pareto.pareto-size int\|null` | Pareto-front max size (prompts per sampled group); default `null` (disabled). Clamped to the number of evaluated prompts |
+| `--eval.pareto.max-sampled-combinations int` | Maximum number of distinct sampled groups; default `1000` (all groups when fewer exist) |
+| `--eval.pareto.loss list[str]` | Registered metrics (`accuracy`, `mae`, ...) forming one objective per task; default `["accuracy"]` |
+| `--eval.pareto.reference-point list[float]\|null` | Maximize-oriented reference, one value per task × loss (minimize losses negated); default zeros |
+
+Setting `eval.pareto.pareto_size` ignores `eval.prompts_to_eval` and evaluates
+**every** saved prompt in `prompts/` on the shared test sample (eval size/seed
+as above). Scores are cached in `evals/prompts-eval.jsonl`, keyed by prompt ID
+and the evaluation-sample fingerprint (dataset, model, predictor, size, seed,
+sampled rows); cached prompts are not re-evaluated. Groups are then sampled
+with `eval.seed`, and each group's hypervolume is written to
+`evals/pareto/pareto_size_<k>_samples_<n>.parquet` with columns `sample_id`
+(1..n), `prompt_ids` (`{"prompts": [{"id", "eval-path"}, ...]}`), `hv`,
+`objectives` and `reference_point`. A sibling `.json` records the best group.
+The command prints the best group's `sample_id` (the Pareto-front ID), its
+prompts with objective values, and its hypervolume.
+
+```powershell
+promptmoo eval expt\configs\main.yaml --eval.pareto.pareto-size 5 --eval.pareto.max-sampled-combinations 1000
+promptmoo eval expt\configs\main.yaml --eval.pareto.pareto-size 3 --eval.pareto.loss '["accuracy","mae"]' --eval.pareto.reference-point '[0,-1]'
+```
+
 ---
 
 ## `export-prompt`

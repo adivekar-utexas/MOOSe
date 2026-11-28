@@ -1,5 +1,7 @@
 """Evaluate saved content-hash prompt IDs using typed configuration."""
+import hashlib
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -33,6 +35,119 @@ def _print_evaluation_table(results, metrics):
         print(" | ".join(text.ljust(width) for text, width in zip(row, widths)))
 
 
+CACHE_NAME = "prompts-eval.jsonl"
+
+
+def _evaluation_fingerprint(settings, args, data):
+    """Identity of the shared evaluation sample; cached scores are reused only on a match."""
+    identity = {"dataset": settings.get("dataset"), "task_model": settings.get("task_model"),
+                "task_predictor": settings.get("task_predictor"), "split": "test",
+                "eval_size": args.eval.eval_size, "seed": args.eval.seed,
+                "rows": [str(index) for index in data.index]}
+    text = json.dumps(identity, sort_keys=True, default=str)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _file_stamp(path):
+    stat = os.stat(path)
+    return {"eval_size_bytes": stat.st_size, "eval_mtime_ns": stat.st_mtime_ns}
+
+
+def _load_cache(path):
+    entries = {}
+    if not path.is_file():
+        return entries
+    with path.open(encoding="utf-8") as stream:
+        for line in stream:
+            if line.strip():
+                entry = json.loads(line)
+                entries[(entry["prompt_id"], entry["fingerprint"])] = entry
+    return entries
+
+
+def _cached_result(entry, metrics):
+    if entry is None or not os.path.isfile(entry["path"]) or _file_stamp(entry["path"]) != entry["stamp"]:
+        return None
+    if any(name not in scores for scores in entry["metrics"].values() for name in metrics):
+        return None
+    return {key: entry[key] for key in ("prompt_id", "metrics", "path")}
+
+
+def _evaluate_pareto(args, *, context, run_dir, settings, dataset, data, metrics):
+    """Evaluate every saved prompt (through the cache), then score sampled groups."""
+    from prompt_moo.pareto_sampling import sample_pareto_groups
+    from prompt_moo.prompt_artifacts import list_prompt_ids
+
+    pareto = args.eval.pareto
+    needed = list(dict.fromkeys([*metrics, *pareto.loss]))
+    prompt_ids = list_prompt_ids(run_dir)
+    if len(prompt_ids) == 0:
+        raise ValueError("Run has no saved prompts for Pareto sampling")
+    evals_dir = Path(run_dir) / "evals"
+    cache_path = evals_dir / CACHE_NAME
+    fingerprint = _evaluation_fingerprint(settings, args, data)
+    cache = _load_cache(cache_path)
+    results = []
+    for prompt_id in prompt_ids:
+        result = _cached_result(cache.get((prompt_id, fingerprint)), needed)
+        if result is None:
+            result = context.evaluate_prompt(
+                prompt_id, needed, split="test", dataset=dataset,
+                evaluation_data=data, verbosity=args.run.verbosity, print_metrics=False,
+            )
+            result = {key: result[key] for key in ("prompt_id", "metrics", "path")}
+            evals_dir.mkdir(parents=True, exist_ok=True)
+            with cache_path.open("a", encoding="utf-8") as stream:
+                stream.write(json.dumps({
+                    **result, "fingerprint": fingerprint, "stamp": _file_stamp(result["path"]),
+                    "split": "test", "eval_size": args.eval.eval_size, "seed": args.eval.seed,
+                    "num_samples": len(data),
+                }, default=str) + "\n")
+        results.append(result)
+    _print_evaluation_table(results, needed)
+    frame, info = sample_pareto_groups(
+        [{"prompt_id": r["prompt_id"], "eval_path": str(Path(r["path"]).resolve()), "metrics": r["metrics"]}
+         for r in results],
+        pareto_size=pareto.pareto_size, max_sampled_combinations=pareto.max_sampled_combinations,
+        losses=pareto.loss, reference_point=pareto.reference_point, seed=args.eval.seed,
+    )
+    pareto_dir = evals_dir / "pareto"
+    pareto_dir.mkdir(parents=True, exist_ok=True)
+    stem = f"pareto_size_{info['pareto_size']}_samples_{pareto.max_sampled_combinations}"
+    samples_path = pareto_dir / f"{stem}.parquet"
+    frame.to_parquet(samples_path, engine="pyarrow", index=False)
+    best = frame.loc[frame["hv"].idxmax()]
+    summary = {
+        "best_sample_id": int(best["sample_id"]), "hv": float(best["hv"]),
+        "prompts": best["prompt_ids"]["prompts"], "num_samples": len(frame),
+        "max_sampled_combinations": pareto.max_sampled_combinations,
+        "requested_pareto_size": pareto.pareto_size, "loss": list(pareto.loss),
+        "eval_cache": str(cache_path.resolve()), "samples_path": str(samples_path.resolve()),
+        "fingerprint": fingerprint, "seed": args.eval.seed, **info,
+    }
+    summary_path = pareto_dir / f"{stem}.json"
+    with summary_path.open("w", encoding="utf-8") as stream:
+        json.dump(summary, stream, indent=2)
+    print()
+    if info["skipped"]:
+        print(f"Skipped prompts without every objective value: {', '.join(info['skipped'])}")
+    print(f"Pareto front ID (sample_id): {summary['best_sample_id']} "
+          f"of {len(frame)} sampled groups (size {info['pareto_size']}, pool {info['pool_size']})")
+    print(f"Hypervolume: {summary['hv']:.6g}")
+    print(f"Objectives: {', '.join(info['objectives'])}; reference point: {info['reference_point']}")
+    headers = ["ID", *info["objectives"], "EvalPath"]
+    rows = [[p["id"], *(f"{v:.6g}" for v in info["prompt_objectives"][p["id"]]), p["eval-path"]]
+            for p in summary["prompts"]]
+    widths = [max(len(row[i]) for row in [headers, *rows]) for i in range(len(headers))]
+    print(" | ".join(text.ljust(width) for text, width in zip(headers, widths)))
+    print("-+-".join("-" * width for width in widths))
+    for row in rows:
+        print(" | ".join(text.ljust(width) for text, width in zip(row, widths)))
+    print(f"Samples: {samples_path}")
+    print(f"Summary: {summary_path}")
+    return 0
+
+
 def evaluate(args):
     from prompt_moo.context_manager import SingleRunContext
 
@@ -43,8 +158,19 @@ def evaluate(args):
     algo_name = config.get("algo_name") or config.get("algorithm")
     if not isinstance(algo_name, str) or not algo_name:
         raise ValueError("Run summary must specify an algorithm name for evaluation")
+    pareto = getattr(args.eval, "pareto", None)
+    pareto_requested = pareto is not None and pareto.pareto_size is not None
+    selected = args.eval.prompts_to_eval
+    # Explicit prompt IDs always win: only those prompts are evaluated.
+    pareto_mode = selected is None and pareto_requested
+    if selected is None:
+        selected = ["best"]
+    elif pareto_requested:
+        print("promptmoo eval: eval.prompts_to_eval is set; eval.pareto is disabled "
+              "and only the selected prompts are evaluated.", file=sys.stderr)
     from ._prompt_selection import parse_prompt_ids, resolve_prompt_ids
-    prompt_ids = resolve_prompt_ids(run_dir, parse_prompt_ids(args.eval.prompts_to_eval))
+    if not pareto_mode:
+        prompt_ids = resolve_prompt_ids(run_dir, parse_prompt_ids(selected))
     from prompt_moo.runtime_config import DatasetConfig
 
     settings = config.get("evaluation_settings") or {}
@@ -58,13 +184,16 @@ def evaluate(args):
     count = len(data) if size is None else (max(1, int(len(data) * size)) if size <= 1 else int(size))
     data = data.sample(n=min(count, len(data)), random_state=args.eval.seed)
     context = SingleRunContext.of(algo_name, run_dir=run_dir)
+    if pareto_mode:
+        return _evaluate_pareto(args, context=context, run_dir=run_dir, settings=settings,
+                                dataset=dataset, data=data, metrics=metrics)
     results = []
-    if "best" in args.eval.prompts_to_eval and isinstance(context, EmoPromptSingleRunContext):
+    if "best" in selected and isinstance(context, EmoPromptSingleRunContext):
         result = context.evaluate_final_front(
             metrics, dataset=dataset, evaluation_data=data, verbosity=args.run.verbosity,
         )
         results.append({key: result[key] for key in ("prompt_id", "metrics", "path")})
-        prompt_ids = resolve_prompt_ids(run_dir, [value for value in args.eval.prompts_to_eval if value != "best"])
+        prompt_ids = resolve_prompt_ids(run_dir, [value for value in selected if value != "best"])
     for prompt_id in prompt_ids:
         result = context.evaluate_prompt(
             prompt_id, metrics, split="test", dataset=dataset,

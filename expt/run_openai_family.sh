@@ -6,7 +6,9 @@
 # pause only between consecutive TextGrad runs. Failures are collected at the end.
 set -euo pipefail
 
-family=gpt-decisions
+family=gpt-decision-deepseek-optim
+# Output labels are independent of the existing algorithm config suffix.
+config_family=openai
 key_envs=(OPENROUTER_API_KEY AG0)
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd -- "$root"
@@ -40,7 +42,11 @@ for algorithm in "${algorithms[@]}"; do
     if [[ "$algorithm" == textgrad ]]; then
         config_stem=tg
     fi
-    config="$root/configs/algo/${config_stem}_params_${family}.yaml"
+    config="$root/configs/algo/${config_stem}_params_${config_family}.yaml"
+    if [[ ! -s "$config" ]]; then
+        printf 'Missing or empty algorithm config: %s\n' "$config" >&2
+        exit 1
+    fi
     for i in "${!datasets[@]}"; do
         dataset="${datasets[$i]}"
         if [[ "$algorithm" == textgrad && "$i" -gt 0 ]]; then

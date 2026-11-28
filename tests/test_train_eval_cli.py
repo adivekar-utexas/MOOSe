@@ -262,6 +262,130 @@ def test_eval_explicit_options(tmp_path, monkeypatch, capsys, size, count):
     ]
 
 
+def _pareto_run(tmp_path, monkeypatch, scores):
+    import pandas as pd
+    import prompt_moo.context_manager as module
+
+    stub_artifacts(tmp_path, list(scores))
+    (tmp_path / "run_summary.json").write_text(json.dumps({"config": {
+        "algo_name": "OPRO", "evaluation_settings": {"dataset": {"name": "offline"}},
+    }}))
+    dataset = Mock()
+    dataset.test.return_value = pd.DataFrame({"text": list("abcd")})
+    monkeypatch.setattr(DatasetConfig, "build", Mock(return_value=dataset))
+    context = Mock()
+
+    def evaluate_prompt(ident, metrics, **kwargs):
+        path = tmp_path / "evals" / f"eval_prompt_id_{ident}.parquet"
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(b"evidence")
+        return {"prompt_id": ident, "path": str(path), "metrics": {
+            task: {name: {"value": value[name], "direction": "maximize" if name == "accuracy" else "minimize"}
+                   for name in metrics}
+            for task, value in scores[ident].items()}}
+    context.evaluate_prompt.side_effect = evaluate_prompt
+    monkeypatch.setattr(module, "SingleRunContext", Mock(of=Mock(return_value=context)))
+    return context, write_yaml(tmp_path / "algo.yaml", {"run": {"output_dir": str(tmp_path)}})
+
+
+def test_eval_pareto_samples_groups_and_caches_evaluations(tmp_path, monkeypatch, capsys):
+    import pandas as pd
+
+    scores = {
+        "a00001": {"first": {"accuracy": 0.9, "mae": 0.1}, "second": {"accuracy": 0.1, "mae": 0.9}},
+        "a00002": {"first": {"accuracy": 0.1, "mae": 0.9}, "second": {"accuracy": 0.9, "mae": 0.1}},
+        "a00003": {"first": {"accuracy": 0.5, "mae": 0.5}, "second": {"accuracy": 0.5, "mae": 0.5}},
+        "a00004": {"first": {"accuracy": 0.2, "mae": 0.8}, "second": {"accuracy": 0.2, "mae": 0.8}},
+    }
+    context, algo_path = _pareto_run(tmp_path, monkeypatch, scores)
+    argv = ["eval", algo_path, "--eval.pareto.pareto-size", "2", "--eval.pareto.max-sampled-combinations", "1000",
+            "--run.verbosity", "0"]
+    assert main(argv) == 0
+    assert sorted(c.args[0] for c in context.evaluate_prompt.call_args_list) == sorted(scores)
+    frame = pd.read_parquet(tmp_path / "evals" / "pareto" / "pareto_size_2_samples_1000.parquet")
+    assert frame["sample_id"].tolist() == list(range(1, 7))
+    groups = [tuple(p["id"] for p in value["prompts"]) for value in frame["prompt_ids"]]
+    assert len(set(groups)) == 6
+    by_group = dict(zip(groups, frame["hv"]))
+    assert by_group[("a00001", "a00002")] == pytest.approx(0.9 * 0.1 * 2 - 0.1 * 0.1)
+    assert by_group[("a00003", "a00004")] == pytest.approx(0.25)
+    assert all(p["eval-path"].endswith(f"eval_prompt_id_{p['id']}.parquet")
+               for value in frame["prompt_ids"] for p in value["prompts"])
+    summary = json.loads((tmp_path / "evals" / "pareto" / "pareto_size_2_samples_1000.json").read_text())
+    assert summary["hv"] == pytest.approx(0.29)
+    assert [p["id"] for p in summary["prompts"]] in (["a00001", "a00003"], ["a00002", "a00003"])
+    output = capsys.readouterr().out
+    assert f"Pareto front ID (sample_id): {summary['best_sample_id']}" in output
+    assert "Hypervolume: 0.29" in output
+    cache = (tmp_path / "evals" / "prompts-eval.jsonl").read_text().splitlines()
+    assert len(cache) == 4
+    context.evaluate_prompt.reset_mock()
+    assert main([*argv[:-2], "--eval.pareto.max-sampled-combinations", "3", "--run.verbosity", "0"]) == 0
+    context.evaluate_prompt.assert_not_called()
+    frame = pd.read_parquet(tmp_path / "evals" / "pareto" / "pareto_size_2_samples_3.parquet")
+    assert frame["sample_id"].tolist() == [1, 2, 3]
+    assert main([*argv[:-2], "--eval.seed", "7", "--run.verbosity", "0"]) == 0
+    assert context.evaluate_prompt.call_count == 4
+
+
+def test_eval_explicit_prompt_ids_disable_pareto(tmp_path, monkeypatch, capsys):
+    scores = {ident: {"first": {"accuracy": 0.5}} for ident in ("a00001", "a00002", "a00003")}
+    context, algo_path = _pareto_run(tmp_path, monkeypatch, scores)
+    assert main(["eval", algo_path, "--eval.prompts-to-eval", "a00002", "--eval.pareto.pareto-size", "2",
+                 "--run.verbosity", "0"]) == 0
+    assert [c.args[0] for c in context.evaluate_prompt.call_args_list] == ["a00002"]
+    assert not (tmp_path / "evals" / "pareto").exists()
+    assert not (tmp_path / "evals" / "prompts-eval.jsonl").exists()
+    assert "eval.pareto is disabled" in capsys.readouterr().err
+
+
+def test_eval_without_ids_or_pareto_defaults_to_best(tmp_path, monkeypatch):
+    from prompt_moo.cli.common import load_config_args
+
+    context, algo_path = _pareto_run(tmp_path, monkeypatch, {"a00001": {"first": {"accuracy": 1.0}}})
+    args = load_config_args(algo_path, [])[1].config
+    assert args.eval.prompts_to_eval is None and args.eval.pareto.pareto_size is None
+    (tmp_path / "best_prompt.json").write_text(json.dumps({"prompt": {"initial_instruction": {
+        "a00001": {"first": {"instructions": "instruction", "criteria": {}}}}}}))
+    assert main(["eval", algo_path, "--run.verbosity", "0"]) == 0
+    assert [c.args[0] for c in context.evaluate_prompt.call_args_list] == ["a00001"]
+
+
+def test_eval_pareto_minimize_loss_reference_and_clamp(tmp_path, monkeypatch, capsys):
+    import pandas as pd
+
+    scores = {"a00001": {"first": {"accuracy": 1.0, "mae": 0.25}},
+              "a00002": {"first": {"accuracy": 1.0, "mae": 0.5}}}
+    _, algo_path = _pareto_run(tmp_path, monkeypatch, scores)
+    assert main(["eval", algo_path, "--eval.pareto.pareto-size", "5", "--eval.pareto.loss", "mae",
+                 "--eval.pareto.reference-point", "[-1]", "--run.verbosity", "0"]) == 0
+    frame = pd.read_parquet(tmp_path / "evals" / "pareto" / "pareto_size_2_samples_1000.parquet")
+    assert frame["hv"].tolist() == [pytest.approx(0.75)]
+    assert frame["objectives"].iloc[0].tolist() == ["first:mae"]
+    with pytest.raises(SystemExit) as exc:
+        main(["eval", algo_path, "--eval.pareto.pareto-size", "2", "--eval.pareto.reference-point", "[0,0]"])
+    assert exc.value.code == 2
+    assert "expected 1" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("override", [["--eval.pareto.loss", "nonsense"], ["--eval.pareto.pareto-size", "0"],
+                                      ["--eval.pareto.max-sampled-combinations", "0"]])
+def test_eval_pareto_invalid_options(tmp_path, override):
+    algo_path = write_yaml(tmp_path / "algo.yaml", {"run": {"output_dir": str(tmp_path)}})
+    with pytest.raises((SystemExit, ValueError)):
+        main(["eval", algo_path, *override])
+
+
+def test_sample_combinations_distinct_and_deterministic():
+    from prompt_moo.pareto_sampling import sample_combinations
+
+    first = sample_combinations(30, 5, 200, seed=3)
+    assert len(set(first)) == 200
+    assert all(len(set(c)) == 5 and list(c) == sorted(c) and max(c) < 30 for c in first)
+    assert first == sample_combinations(30, 5, 200, seed=3)
+    assert len(sample_combinations(5, 2, 1000, seed=0)) == 10
+
+
 @pytest.mark.parametrize("run", [None, {}, {"output_dir": ""}, {"output_dir": None}, {"output_dir": 123}])
 def test_eval_requires_output_dir(tmp_path, run):
     algo_path = write_yaml(tmp_path / "algo.yaml", {"run": run})

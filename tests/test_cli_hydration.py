@@ -60,6 +60,18 @@ def test_eval_defaults_and_native_lists(config_path):
     assert args.config.eval.eval_metrics == ["accuracy", "mae"]
 
 
+def test_eval_pareto_is_nested_under_eval(config_path):
+    args = parsed(config_path, ["--eval.pareto.pareto-size", "3",
+                                "--eval.pareto.max-sampled-combinations", "1500",
+                                "--eval.pareto.reference-point", "[0,0]"])
+    assert args.config.eval.pareto.pareto_size == 3
+    assert args.config.eval.pareto.max_sampled_combinations == 1500
+    assert args.config.eval.pareto.reference_point == [0.0, 0.0]
+    assert args.config.eval.seed == 42
+    with pytest.raises(SystemExit):
+        parsed(config_path, ["--pareto.pareto-size", "3"])
+
+
 @pytest.mark.parametrize("override", [["--train.steps", "oops"], ["--train.typo", "3"],
                                       ["--run.start-step", "0"], ["--eval.eval-metrics", "[]"]])
 def test_invalid_overrides(config_path, override):

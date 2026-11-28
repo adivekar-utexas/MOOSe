@@ -23,7 +23,7 @@ infer:
 # Train.
 train:
   # Number of optimization steps after the step-0 baseline evaluation.
-  steps: 3
+  steps: 4
   # Training samples drawn per step for loss/fitness computation.
   batch_size: 32
   # Samples per loss computation; null = batch_size. TextGrad forces 1 (per-instance SGD).
@@ -41,7 +41,7 @@ train:
   # Trajectory presentation order: worst_to_best puts the best entry closest to the query.
   trajectory_order: worst_to_best
   # Instruction IDs selected from the prompt library; null selects the first ID(s) in file order.
-  cfg_prompt_ids: [3]
+  cfg_prompt_ids: null
   # LLM invocation settings for the task role.
   task_llm:
     # REQUIRED: LiteLLM provider-prefixed model name; no stale model default.
@@ -106,12 +106,24 @@ train:
 eval:
   # Eval metrics.
   eval_metrics: [accuracy]
-  # Prompts to eval.
-  prompts_to_eval: [best]
-  # Eval size.
-  eval_size: null
-  # Seed.
+  # Saved prompt IDs or best; explicit IDs evaluate only those and disable eval.pareto.
+  # Null = Pareto sampling over every saved prompt when pareto_size is set, else best.
+  prompts_to_eval: null
+  # Test rows per prompt (shared across all prompts).
+  eval_size: 75
+  # Seed for both test-row sampling and Pareto-group sampling.
   seed: 42
+  # Evaluate every saved prompt and select the sampled group with the highest HV.
+  # Evaluation reconstructs the task model saved by training above.
+  pareto:
+    # Pareto-front max size (prompts per sampled group); null disables group sampling.
+    pareto_size: 3
+    # Maximum number of distinct sampled groups of pareto_size prompts.
+    max_sampled_combinations: 1500
+    # Registered metrics (accuracy, mae, ...) forming one objective per task.
+    loss: [accuracy]
+    # One maximize-oriented reference coordinate per WildGuard task x loss.
+    reference_point: [0, 0, 0]
 
 # ---- dataset: data source and split sizes ----
 
@@ -130,7 +142,7 @@ run:
   # Run label; used in the output directory name and run_summary.json.  Set via -run_name at generation time.
   name: opro_run
   # Run directory (run_summary.json, run_logs/, prompts/, AGENTS.md).  Defaults to outputs/<run.name> at generation time.
-  output_dir: 'outputs\decisions\opro\wilguard\'
+  output_dir: 'outputs\decisions\opro\wildguard'
   # Resume a run from this step (crash recovery); 1 = fresh run.
   start_step: 1
   # Seconds to pause between pipeline substeps (API rate smoothing).

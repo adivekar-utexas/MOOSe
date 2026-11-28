@@ -41,7 +41,10 @@ Examples:
   promptmoo eval main.yaml --eval.prompts-to-eval '["best","a00000"]'
   promptmoo eval main.yaml --eval.eval-size 0.5 --eval.seed 13
   promptmoo eval main.yaml --eval.eval-metrics '["accuracy","mae"]'
-  promptmoo eval main.yaml --run.output-dir outputs/custom""",
+  promptmoo eval main.yaml --run.output-dir outputs/custom
+  promptmoo eval main.yaml --eval.pareto.pareto-size 5 --eval.pareto.max-sampled-combinations 1000
+    evaluates every saved prompt (scores cached under evals/), samples up to
+    1000 groups of 5 and saves their hypervolumes under evals/pareto/.""",
     "infer": """Arguments:
   --path and --id are required; --data and dotted overrides are optional.
   ID is one saved six-character hash, not best. No ground truths or metrics.

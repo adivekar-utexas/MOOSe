@@ -87,7 +87,7 @@ train:
   # LLM invocation settings for the optimizer role.
   optimizer_llm:
     # REQUIRED: LiteLLM provider-prefixed model name; no stale model default.
-    name: openai/gpt6.1-sol-high
+    name: openai/deepseek-v4.1-flash-max
     # REQUIRED: single environment-variable name holding the API key; never store secrets here.
     api_key_name: AG0
     # Optional API base; null uses LiteLLM provider routing.
@@ -124,6 +124,16 @@ eval:
   eval_size: null
   # Seed.
   seed: 42
+  # Sampled prompt-group hypervolume; null pareto_size disables it (eval only).
+  pareto:
+    # Pareto-front max size (prompts per sampled group); set to evaluate every saved prompt.
+    pareto_size: null
+    # Maximum number of distinct sampled groups of pareto_size prompts.
+    max_sampled_combinations: 1000
+    # Registered metrics (accuracy, mae, ...) forming one objective per task.
+    loss: [accuracy]
+    # Maximize-oriented reference, one value per task x loss (minimize negated); null = zeros.
+    reference_point: null
 
 # ---- dataset: data source and split sizes ----
 
