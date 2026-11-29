@@ -280,7 +280,9 @@ def load_command_args(argv=None, *, command: str = "train"):
             schema = _config_schema(config_generator.get_config_generator(mapping["name"])())
         show_help(
             schema=cli_aliases(schema), command=command, description=COMMANDS[command][1],
-            usage=f"promptmoo {command} CONFIG [--FIELD VALUE ...]\n       promptmoo {command} [CONFIG] --help",
+            usage=(f"promptmoo {command} CONFIG [--FIELD VALUE ...]"
+                   f"{' [--resume]' if command == 'train' else ''}\n"
+                   f"       promptmoo {command} [CONFIG] --help"),
         )
     file = ConfigFileArgs.parse_cli_args(arguments)
     return load_config_args(file.config_path, file.overrides)

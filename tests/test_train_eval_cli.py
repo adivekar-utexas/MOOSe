@@ -123,7 +123,7 @@ def test_train_separated_yaml_and_json_prompt(training_files, monkeypatch, tmp_p
     assert context.dataset.source.path["train"] == str(tmp_path / "data" / "train.csv")
     assert isinstance(context.initial_prompt, PromptTemplate)
     algorithm.train.assert_called_once_with(dataset=context.dataset, initial_prompt=context.initial_prompt,
-                                            output_dir="outputs/custom", start_step=2)
+                                            output_dir="outputs/custom", start_step=2, resume=False)
     assert capsys.readouterr().out.strip() == "outputs/offline-run"
     for pool in pools:
         pool.stop.assert_called_once_with()
@@ -165,6 +165,29 @@ def test_train_pool_cleanup_on_constructor_failure(training_files, monkeypatch):
     assert exc.value.code == 2
     for pool in pools:
         pool.stop.assert_called_once_with()
+
+
+@pytest.mark.parametrize("flag", ["--resume", "-resume"])
+def test_train_resume_flag_and_previous_result_guard(training_files, monkeypatch, tmp_path, capsys, flag):
+    generator, _, _, _, _, algo_path = training_files
+    algorithm, _, _, factory = install_training_mocks(monkeypatch, generator)
+    run = tmp_path / "run"
+    run.mkdir()
+    (run / "run_summary.json").write_text(json.dumps({"config": {"algo_name": "OPRO"}}))
+    with pytest.raises(SystemExit) as exc:
+        main(["train", algo_path, "--run.output-dir", str(run)])
+    assert exc.value.code == 2
+    assert "DirectoryContainsPreviousResultException" in capsys.readouterr().err
+    factory.assert_not_called()
+
+    assert main(["train", algo_path, flag, "--run.output-dir", str(run)]) == 0
+    assert algorithm.train.call_args.kwargs["resume"] is True
+
+    algorithm.train.reset_mock()
+    (run / "run_summary.json").write_text(json.dumps({"completed_at": "2026-11-29T00:00:00"}))
+    assert main(["train", algo_path, flag, "--run.output-dir", str(run)]) == 0
+    assert "completed run" in capsys.readouterr().err
+    algorithm.train.assert_not_called()
 
 
 def test_train_invalid_input_never_builds_pools(training_files, monkeypatch):

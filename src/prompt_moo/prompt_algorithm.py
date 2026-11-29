@@ -9,7 +9,7 @@ import time
 import warnings
 from abc import ABC, abstractmethod
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Set, Tuple, Union
+from typing import Any, ClassVar, Dict, List, Optional, Set, Tuple, Union
 
 import pandas as pd
 from concurry import ProgressBar
@@ -33,6 +33,7 @@ from .loss_computer import LossComputer
 from .observability import ObservabilityManager, suppress_litellm_logging_noise
 from .prompt_optimizer import PromptOptimizer
 from .prompt_template import PromptTemplate
+from .resume import ResumePoint, check_output_dir, find_resume_point
 from .task_predictor import (
     TaskPredictor,
     check_task_predictor_matches_model,
@@ -150,6 +151,9 @@ class PromptAlgorithm(Typed, Registry, ABC):
     _fixed_batch: Optional[Batch] = PrivateAttr(default=None)
     _output_dir: Optional[str] = PrivateAttr(default=None)
 
+    #: Whether ``train(resume=True)`` can restart this algorithm mid-run.
+    supports_resume: ClassVar[bool] = False
+
     @classmethod
     def pre_initialize(cls, data: dict) -> None:
         """Derive ``task_predictor`` from the task model, or check an explicit one.
@@ -165,6 +169,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
         initial_prompt: PromptTemplate,
         output_dir: Optional[str] = None,
         start_step: int = 1,
+        resume: bool = False,
     ) -> Dict[str, Any]:
         """Main training loop. Subclasses customize via hooks, never by overriding.
 
@@ -178,11 +183,21 @@ class PromptAlgorithm(Typed, Registry, ABC):
             output_dir: Optional output directory (auto-generated if None)
             start_step: Optimization step to start/resume from (default: 1).
                 Step 0 registers the initial prompt regardless of ``start_step``.
+                Ignored when ``resume`` finds a previous run.
+            resume: Restart an interrupted run in ``output_dir`` at its first
+                unfinished (failed) step, from the prompt and algorithm state
+                logged by the last completed step. Starts fresh when
+                ``output_dir`` holds no previous run.
 
         Returns:
             Dict with final_prompt, output_dir, and run_id
         """
         run_id: str = datetime.now().strftime("%Y%m%d_%H%M%S")
+        resume_point: Optional[ResumePoint] = self._resume_point(
+            output_dir=output_dir, resume=resume,
+        )
+        if resume_point is not None:
+            start_step = resume_point.start_step
 
         if self.loss_batch_size is None:
             raise ValueError(
@@ -221,8 +236,9 @@ class PromptAlgorithm(Typed, Registry, ABC):
             output_dir=output_dir, verbosity=self.verbosity
         )
         run_config["evaluation_settings"] = self._evaluation_settings(dataset)
-        observer.log_config(run_config)
-        observer.save_prompt(initial_prompt, step=0)
+        observer.log_config(run_config, resume=self._resume_record(resume_point))
+        if resume_point is None or resume_point.initial_prompt_artifact is None:
+            observer.save_prompt(initial_prompt, step=0)
 
         predictor: TaskPredictor = TaskPredictor.of(self.task_predictor["name"])
         loss_comp: LossComputer = LossComputer.of(self.loss_computer["name"])
@@ -241,6 +257,12 @@ class PromptAlgorithm(Typed, Registry, ABC):
         }
 
         self._before_train(dataset=dataset, initial_prompt=initial_prompt)
+        if resume_point is not None:
+            current_prompt = resume_point.prompt_before(start_step, default=initial_prompt)
+            if start_step > 1:
+                self._restore_state(
+                    resume_point=resume_point, step=start_step - 1, current_prompt=current_prompt,
+                )
 
         # The initial prompt has no task demonstrations.
         # The per-step loop re-samples demonstrations at each step.
@@ -460,6 +482,51 @@ class PromptAlgorithm(Typed, Registry, ABC):
                 f"train(); pass dataset= when predicting outside train()."
             )
         return {"task_output_specs": specs, "input_col_labels": prompt.input_col_labels}
+
+    def _resume_point(
+        self, *, output_dir: Optional[str], resume: bool,
+    ) -> Optional[ResumePoint]:
+        """Locate the restart point when ``resume`` is set (None starts a fresh run).
+
+        Raises:
+            DirectoryContainsPreviousResultException: ``output_dir`` already holds
+                a ``run_summary.json`` and ``resume`` is False.
+        """
+        if output_dir is not None:
+            check_output_dir(output_dir, resume=resume)
+        if not resume:
+            return None
+        if not self.supports_resume:
+            raise ValueError(f"{self.__class__.__name__} does not support resuming a run.")
+        if output_dir is None:
+            raise ValueError("Resuming a run requires an explicit output_dir.")
+        point: Optional[ResumePoint] = find_resume_point(
+            output_dir, algo_name=self.__class__.__name__,
+        )
+        if point is not None and self.verbosity >= 1:
+            print(point.describe())
+        return point
+
+    @staticmethod
+    def _resume_record(point: Optional[ResumePoint]) -> Optional[Dict[str, Any]]:
+        if point is None:
+            return None
+        return {"start_step": point.start_step, "error_step": point.error_step, "error": point.error}
+
+    def _restore_state(
+        self,
+        *,
+        resume_point: ResumePoint,
+        step: int,
+        current_prompt: PromptTemplate,
+    ) -> None:
+        """Hook: restore algorithm state logged at the end of completed ``step``.
+
+        Called after ``_before_train`` when resuming at ``step + 1``.
+        Algorithms with cross-step state override it (OPRO/GPO trajectory,
+        TextGrad previous instructions and validation score).
+        """
+        pass
 
     def _evaluation_settings(self, dataset: Dataset) -> Dict[str, Any]:
         from .context_manager import SingleRunContext

@@ -35,6 +35,7 @@ from ..prompt_algorithm import PromptAlgorithm
 from ..prompt_optimizer import PromptOptimizer
 from ..prompt_template import PromptTemplate
 from ..prompt_trajectory import PromptTrajectory
+from ..resume import ResumePoint
 from ..types import (
     COMBINE_ALL_TASKS,
     SEPARATE_TASKS,
@@ -154,6 +155,15 @@ class TextGrad(PromptAlgorithm):
     _previous_instructions: Optional[Dict[str, TaskInstruction]] = PrivateAttr(default=None)
     _last_predictions: Optional[List[PredictionResult]] = PrivateAttr(default=None)
     _last_ground_truths: Optional[List[DatasetSample]] = PrivateAttr(default=None)
+
+    supports_resume: ClassVar[bool] = True
+
+    def _restore_state(self, *, resume_point: ResumePoint, step: int, current_prompt: PromptTemplate) -> None:
+        """Restore the previous instructions and cached validation-gate score of ``step``."""
+        self._previous_instructions = current_prompt.instruction
+        gate: Dict[str, Any] = resume_point.algorithm_state_after(step).get("validation_gate") or {}
+        if self.validation_gate_enabled:
+            self._current_validation_score = gate.get("current_validation_score")
 
     @property
     def validation_gate_enabled(self) -> bool:

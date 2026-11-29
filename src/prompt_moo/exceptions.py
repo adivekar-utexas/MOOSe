@@ -19,3 +19,7 @@ class InvalidBatchSizeError(PromptMOOError):
 
 class InvalidAlgorithmContextError(PromptMOOError):
     """Raised when required keys are missing from the algorithm context."""
+
+
+class DirectoryContainsPreviousResultException(PromptMOOError):
+    """Raised when training without resume targets a directory holding a previous run_summary.json."""

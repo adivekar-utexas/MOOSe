@@ -12,6 +12,14 @@ GUIDES: Dict[str, str] = {
   All dotted overrides are optional. Without CONFIG, only common fields appear;
   use promptmoo train CONFIG --help for the selected algorithm's complete fields.
 
+Resume (--resume or -resume, optional flag):
+  Without it, a run.output_dir that already holds run_summary.json is refused
+  with DirectoryContainsPreviousResultException. With it, an interrupted run
+  restarts at its first unfinished (failed) step from the prompt and algorithm
+  state logged by the last completed step; a completed run is skipped (exit 0)
+  and a directory without run_summary.json starts fresh. Supported by OPRO,
+  GPO, TextGrad and EmoPrompt; run.start_step is ignored when resuming.
+
 Configuration precedence:
   Explicit CLI values > main YAML values > schema defaults. Nested overrides
   replace only the selected field, preserving siblings. No environment source.
@@ -25,6 +33,7 @@ Examples:
     (with the default run.start_step of 1).
   promptmoo train main.yaml --train.task-llm.max-tokens 2048
   promptmoo train main.yaml --run.output-dir outputs/custom
+  promptmoo train main.yaml --run.output-dir outputs/custom --resume
   promptmoo train main.yaml --help""",
     "eval": """Arguments:
   CONFIG is required for execution: main algorithm YAML; no default file.

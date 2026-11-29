@@ -37,6 +37,7 @@ from ..prompt_trajectory import (
     TrajectoryElement,
     _instructions_to_text,
 )
+from ..resume import ResumePoint, trajectory_elements
 from ..types import (
     TrajectoryOrder,
     TrajectoryStrategy,
@@ -161,6 +162,25 @@ class GPO(PromptAlgorithm):
     _trajectory: Optional[PromptTrajectory] = PrivateAttr(default=None)
     # Lazy-loaded sentence-transformer model (only for trajectory_strategy="relevance").
     _embedding_model: Optional[Any] = PrivateAttr(default=None)
+
+    supports_resume: ClassVar[bool] = True
+
+    def _restore_state(self, *, resume_point: ResumePoint, step: int, current_prompt: PromptTemplate) -> None:
+        """Rebuild the full trajectory logged at the end of completed ``step``.
+
+        Embeddings are not logged; with ``trajectory_strategy="relevance"`` each
+        element is re-embedded (deterministic, local model, no LLM calls).
+        """
+        self._trajectory = None
+        use_embeddings: bool = self.trajectory_strategy.value == "relevance"
+        state: Dict[str, Any] = resume_point.algorithm_state_after(step)
+        for element in trajectory_elements(state["trajectory"], GPOTrajectoryElement):
+            embedding = (
+                self._embed_instructions(instructions=element.instructions)
+                if use_embeddings
+                else None
+            )
+            self.trajectory.push(element, embedding=embedding)
 
     @property
     def trajectory(self) -> PromptTrajectory:

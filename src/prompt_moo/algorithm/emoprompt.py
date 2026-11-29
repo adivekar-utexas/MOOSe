@@ -88,6 +88,7 @@ from ..types import AggregationMode, EmoChildDecision, EmoSamplerStrategy
 from ..prompt_template import PromptTemplate
 from ..prompt_trajectory import PromptTrajectory
 from ..prompt_artifacts import prompt_artifact_path
+from ..resume import ResumePoint, plain
 from ..runtime_config import DatasetConfig, LLMConfig
 from ..task_predictor import TaskPredictor
 
@@ -1594,6 +1595,8 @@ class EmoPrompt(PromptAlgorithm):
     # for the whole run and is never recycled across steps.
     _next_member_id: int = PrivateAttr(default=0)
 
+    supports_resume: ClassVar[bool] = True
+
     # ------------------------------------------------------------------
     # Pre/post initialization
     # ------------------------------------------------------------------
@@ -1989,6 +1992,7 @@ class EmoPrompt(PromptAlgorithm):
         initial_prompt: PromptTemplate,
         output_dir: Optional[str] = None,
         start_step: int = 1,
+        resume: bool = False,
     ) -> Dict[str, Any]:
         """EmoPrompt training loop — NSGA-II over prompt candidates.
 
@@ -2040,6 +2044,12 @@ class EmoPrompt(PromptAlgorithm):
                 fallback seed.
             output_dir: Optional output directory (auto-generated if None).
             start_step: Optimization step to start/resume from (default: 1).
+                Ignored when ``resume`` finds a previous run.
+            resume: Restart an interrupted run in ``output_dir`` at its first
+                unfinished (failed) step. The surviving population of the last
+                completed step is restored from its
+                ``pareto_fronts/pareto_front_<step>.parquet`` snapshot without
+                re-scoring; a failure in step 1 re-seeds the population.
 
         Returns:
             Dict with run_id, run_config, output_dir,
@@ -2048,6 +2058,11 @@ class EmoPrompt(PromptAlgorithm):
             Pareto front of the final population is the result.
         """
         run_id: str = datetime.now().strftime("%Y%m%d_%H%M%S")
+        resume_point: Optional[ResumePoint] = self._resume_point(
+            output_dir=output_dir, resume=resume,
+        )
+        if resume_point is not None:
+            start_step = resume_point.start_step
 
         if self.loss_batch_size is None:
             raise ValueError(
@@ -2082,8 +2097,9 @@ class EmoPrompt(PromptAlgorithm):
             output_dir=output_dir, verbosity=self.verbosity,
         )
         run_config["evaluation_settings"] = self._evaluation_settings(dataset)
-        observer.log_config(run_config)
-        observer.save_prompt(initial_prompt, step=0)
+        observer.log_config(run_config, resume=self._resume_record(resume_point))
+        if resume_point is None or resume_point.initial_prompt_artifact is None:
+            observer.save_prompt(initial_prompt, step=0)
 
         predictor: TaskPredictor = TaskPredictor.of(self.task_predictor["name"])
         loss_comp: LossComputer = LossComputer.of(self.loss_computer["name"])
@@ -2099,18 +2115,21 @@ class EmoPrompt(PromptAlgorithm):
             if task.task_name in dataset.task_output_specs
         }
 
-        # --- Seed & evaluate the initial population once ---
         self._task_demonstrations = []
-        self._before_train(dataset=dataset, initial_prompt=initial_prompt)
+        if resume_point is not None and start_step > 1:
+            self._restore_population(resume_point=resume_point, step=start_step - 1)
+        else:
+            # --- Seed & evaluate the initial population once ---
+            self._before_train(dataset=dataset, initial_prompt=initial_prompt)
 
-        # Baseline population-state snapshot (before the evolution
-        # loop starts): the seeded population, all fronts.
-        self._record_pareto_front_snapshot(
-            observer=observer,
-            step=0,
-            train_data=train_data,
-            dataset=dataset,
-        )
+            # Baseline population-state snapshot (before the evolution
+            # loop starts): the seeded population, all fronts.
+            self._record_pareto_front_snapshot(
+                observer=observer,
+                step=0,
+                train_data=train_data,
+                dataset=dataset,
+            )
 
         # Held-out scoring is performed only through the standalone API.
 
@@ -2258,6 +2277,82 @@ class EmoPrompt(PromptAlgorithm):
         except Exception as e:
             observer.log_error(current_step, format_exception_msg(e))
             raise
+
+    def _restore_population(self, *, resume_point: ResumePoint, step: int) -> None:
+        """Rebuild the post-selection population of completed ``step`` from its snapshot.
+
+        Surviving members keep their ids, cached train-set predictions,
+        task-wise fitness and lineage, so no member is re-scored. The member
+        id counter continues after the largest id recorded in the snapshot.
+        """
+        path: str = os.path.join(
+            resume_point.output_dir, "pareto_fronts", f"pareto_front_{step}.parquet",
+        )
+        if not os.path.isfile(path):
+            raise ValueError(
+                f"Cannot resume {resume_point.output_dir}: population snapshot {path} is missing"
+            )
+        snapshot: pd.DataFrame = pd.read_parquet(path, engine="pyarrow")
+        members: List[EmoPromptPopulationMember] = []
+        for row in snapshot.to_dict(orient="records"):
+            if not bool(row["survived"]):
+                continue
+            performance: Dict[str, Any] = plain(row["performance"])
+            metadata: Dict[str, Any] = {
+                key: int(value) if isinstance(value, float) and value.is_integer() else value
+                for key, value in (plain(row["metadata"]) or {}).items()
+                # Parquet structs fill keys missing from a row with nulls.
+                if value is not None
+            }
+            members.append(EmoPromptPopulationMember(
+                member_id=int(row["member_id"]),
+                prompt_template=self._snapshot_prompt(resume_point=resume_point, row=row),
+                predictions=[
+                    {key: value for key, value in {
+                        "sample_id": record.get("sample_id"),
+                        "task_outputs": dict(record.get("prediction") or {}),
+                        "prompt": record.get("prompt"),
+                        "raw_response": record.get("raw_response"),
+                        "parser_error": record.get("parser_error"),
+                    }.items() if key != "parser_error" or value is not None}
+                    for record in plain(row["train_records"]) or []
+                ],
+                performance_list=[
+                    Metric.get_subclass(performance[task.task_name]["metric"])(
+                        value=float(performance[task.task_name]["value"]),
+                    )
+                    for task in self.tasks
+                ],
+                metadata=metadata,
+            ))
+        if len(members) == 0:
+            raise ValueError(f"Cannot resume {resume_point.output_dir}: {path} has no surviving members")
+        self._next_member_id = int(snapshot["member_id"].max()) + 1
+        self._last_children = []
+        self._state = EmoPromptState(
+            pop_size=self.population_size,
+            num_children=self.num_candidates,
+            sampler=self.sampler,
+            reference_point=self.reference_point,
+        )
+        self._state.initialize_population(members)
+        self._state._iteration = step
+        self.population[:] = self._state.population
+        if self.verbosity >= 1:
+            print(
+                f"[EmoPrompt] Restored {len(self.population)} population "
+                f"member(s) from step {step}"
+            )
+
+    def _snapshot_prompt(self, *, resume_point: ResumePoint, row: Dict[str, Any]) -> PromptTemplate:
+        """A snapshot row's prompt: its saved artifact, else rebuilt from system + instructions."""
+        artifact: Any = row.get("prompt_artifact")
+        if isinstance(artifact, str) and len(artifact) > 0:
+            return resume_point.load_prompt(artifact)
+        system: Dict[str, Any] = json.loads(row["system"]) if isinstance(row["system"], str) else plain(row["system"])
+        instructions: Any = row["instructions"]
+        instructions = json.loads(instructions) if isinstance(instructions, str) else plain(instructions)
+        return PromptTemplate(**system, tasks=self.tasks, instruction=instructions)
 
     def _save_final_front(
         self, *, observer: ObservabilityManager, step: int,

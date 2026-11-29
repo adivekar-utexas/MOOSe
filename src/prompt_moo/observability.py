@@ -311,18 +311,23 @@ class ObservabilityManager(Typed):
     # Primitive: config logging
     # ------------------------------------------------------------------
     @validate
-    def log_config(self, config: Dict[str, Any]) -> None:
+    def log_config(self, config: Dict[str, Any], resume: Optional[Dict[str, Any]] = None) -> None:
         """Log run configuration to run_summary.json.
 
         Args:
             config: Configuration dictionary with all hyperparameters.
+            resume: Restart details when resuming an interrupted run. The existing
+                summary (prompt index, initial prompt, start time) is kept, its
+                error fields are cleared and the details are appended to ``resumes``.
         """
         run_id = datetime.now().strftime("%Y%m%d_%H%M%S")
 
         if os.path.exists(self.steps_jsonl_path):
             try:
-                with open(self.steps_jsonl_path, "r") as f:
-                    self._total_steps_logged = sum(1 for line in f if line.strip())
+                from .resume import completed_steps
+                self._total_steps_logged = len(
+                    completed_steps(self.output_dir, path=self.steps_jsonl_path)
+                )
             except (IOError, OSError, json.JSONDecodeError) as e:
                 raise IOError(
                     f"Could not read steps_summary.jsonl:\n{format_exception_msg(e)}"
@@ -334,6 +339,21 @@ class ObservabilityManager(Typed):
             "started_at": datetime.now().isoformat(),
             "config": config,
         }
+        if resume is not None and os.path.isfile(self.summary_path):
+            with open(self.summary_path, encoding="utf-8") as f:
+                previous: Dict[str, Any] = json.load(f)
+            previous_config: Dict[str, Any] = previous.get("config") or {}
+            config = {**config, **{
+                key: previous_config[key]
+                for key in ("initial_prompt", "initial_prompt_artifact")
+                if key in previous_config
+            }}
+            summary = {**previous, "config": config}
+            for key in ("error", "error_step", "error_at"):
+                summary.pop(key, None)
+            summary.setdefault("resumes", []).append(
+                {**resume, "resumed_at": datetime.now().isoformat()}
+            )
         if len(sources) > 0:
             summary["source_configs"] = sources
         with open(self.summary_path, "w") as f:
@@ -710,7 +730,9 @@ pools, downloads or file writes):
 
 Then check `steps_summary.jsonl` and `run_summary.json` (`error`, `error_step`,
 `error_at`) for the failing step, and `run_logs/step_NNNN.parquet` for its
-evidence. Prompt YAMLs accept only the structured instruction schema
+evidence. Rerun the same train command with `--resume` to restart at the failed
+step from the last completed step's prompt and state (OPRO, GPO, TextGrad,
+EmoPrompt); each restart is appended to `run_summary.json` `resumes`. Prompt YAMLs accept only the structured instruction schema
 `{{task: {{instructions: <text>, criteria: {{<label>: <description or null>}}}}}}`;
 plain-string instructions fail at parse time.
 """

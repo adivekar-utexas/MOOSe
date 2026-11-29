@@ -31,6 +31,7 @@ from ..prompt_trajectory import (
     PromptTrajectory,
     TrajectoryElement,
 )
+from ..resume import ResumePoint, trajectory_elements
 from ..types import TrajectoryOrder
 
 
@@ -156,6 +157,15 @@ class OPRO(PromptAlgorithm):
             )
 
     _trajectory: Optional[PromptTrajectory] = PrivateAttr(default=None)
+
+    supports_resume: ClassVar[bool] = True
+
+    def _restore_state(self, *, resume_point: ResumePoint, step: int, current_prompt: PromptTemplate) -> None:
+        """Rebuild the top-k trajectory logged at the end of completed ``step``."""
+        self._trajectory = None
+        state: Dict[str, Any] = resume_point.algorithm_state_after(step)
+        for element in trajectory_elements(state["trajectory"], OPROTrajectoryElement):
+            self.trajectory.push(element)
 
     @property
     def trajectory(self) -> PromptTrajectory:

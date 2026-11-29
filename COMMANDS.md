@@ -220,7 +220,7 @@ Optimize prompts using the main YAML and its referenced dataset/prompt files.
 usage: promptmoo train main.yaml [--train.steps int]
            [--train.cfg-prompt-ids list] [--train.task-llm.max-tokens int]
            [--dataset str] [--prompt str] [--run.output-dir str]
-           [--run.start-step int] [--run.verbosity int]
+           [--run.start-step int] [--run.verbosity int] [--resume]
 ```
 
 | Argument / option | Meaning / default |
@@ -234,6 +234,22 @@ usage: promptmoo train main.yaml [--train.steps int]
 | `--run.output-dir str` | Override run location; schema default: `outputs/run` |
 | `--run.start-step int` | Positive start step; schema default: `1` (fresh run) |
 | `--run.verbosity int` | Nonnegative logging detail; schema default: `1` |
+| `--resume` / `-resume` | Resume an interrupted run in `run.output_dir`; default: off |
+
+Without `--resume`, training refuses a `run.output_dir` that already contains
+`run_summary.json` and raises `DirectoryContainsPreviousResultException` before
+building datasets or model pools. With `--resume`, an interrupted run restarts at
+its first unfinished step (the recorded `error_step`) from the prompt and algorithm
+state logged by the last completed step: the OPRO/GPO trajectory, the TextGrad
+previous instructions and validation score, or the surviving EmoPrompt population
+(restored from `pareto_fronts/` without re-scoring). `run.start_step` is ignored,
+a completed run is skipped (exit 0), and a directory without `run_summary.json`
+starts fresh. Resume is supported by OPRO, GPO, TextGrad and EmoPrompt.
+
+A keyboard interrupt (Ctrl+C) may leave no `error_step`. Resume still reads
+`steps_summary.jsonl` and retries the step after its last completed entry,
+restoring that completed step's prompt/state. If no step completed, it restarts
+at step 1. Prompts generated during an unfinished step are not used as checkpoints.
 
 Without overrides, configured YAML values and defaults for omitted fields are
 retained. Training fields depend on the selected algorithm. Dataset/prompt
@@ -258,6 +274,9 @@ promptmoo train expt\configs\main.yaml --dataset other_dataset.yaml --prompt oth
 
 # Variation: start at step 4 in the configured run directory with quieter logging.
 promptmoo train expt\configs\main.yaml --run.start-step 4 --run.verbosity 0
+
+# Variation: resume an interrupted run from its failed step.
+promptmoo train expt\configs\main.yaml --run.output-dir outputs\custom_run --resume
 ```
 
 ---
