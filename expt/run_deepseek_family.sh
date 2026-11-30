@@ -2,8 +2,8 @@
 # Usage: bash expt/run_deepseek_family.sh
 # Requires exported AG0. Uses .venv/bin/promptmoo, then PATH;
 # set PROMPTMOO_BIN to override the executable.
-# Runs OPRO, GPO and EmoPrompt back-to-back, then TextGrad with a five-hour
-# pause only between consecutive TextGrad runs. Failures are collected at the end.
+# Runs only EmoPrompt on BRIGHTER and HelpSteer2, resuming unfinished runs.
+# Completed runs are skipped; failures are collected at the end.
 set -euo pipefail
 
 family=deepseek-decisions
@@ -32,27 +32,17 @@ for name in "${key_envs[@]}"; do
     fi
 done
 
-datasets=(brighter help2steer wildguard)
-algorithms=(opro gpo textgrad)
-textgrad_sleep_seconds=$((3600 * 5))
+datasets=(brighter help2steer)
+algorithms=(emoprompt)
 failures=()
 
 for algorithm in "${algorithms[@]}"; do
-    config_stem="$algorithm"
-    if [[ "$algorithm" == textgrad ]]; then
-        config_stem=tg
-    fi
-    config="$root/configs/algo/${config_stem}_params_${config_family}.yaml"
+    config="$root/configs/algo/${algorithm}_params_${config_family}.yaml"
     if [[ ! -s "$config" ]]; then
         printf 'Missing or empty algorithm config: %s\n' "$config" >&2
         exit 1
     fi
-    for i in "${!datasets[@]}"; do
-        dataset="${datasets[$i]}"
-        if [[ "$algorithm" == textgrad && "$i" -gt 0 ]]; then
-            printf 'Sleeping %s s before next TextGrad run.\n' "$textgrad_sleep_seconds"
-            sleep "$textgrad_sleep_seconds"
-        fi
+    for dataset in "${datasets[@]}"; do
         output_dir="./outputs/$family/$algorithm/$dataset"
         printf '=== [%s] %s | %s | %s -> %s ===\n' \
             "$(date '+%Y-%m-%d %H:%M:%S')" "$family" "$algorithm" "$dataset" "$output_dir"
@@ -61,7 +51,8 @@ for algorithm in "${algorithms[@]}"; do
             --run.output-dir "$output_dir" \
             --prompt "../prompts/${dataset}_prompts.yaml" \
             --dataset "../data/${dataset}_dataset.yaml" \
-            --run.verbosity 2; then
+            --run.verbosity 2 \
+            --resume; then
             :
         else
             status=$?

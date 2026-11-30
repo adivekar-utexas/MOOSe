@@ -256,6 +256,22 @@ HelpSteer2 with OPRO, GPO and TextGrad. Completed runs are skipped and unfinishe
 runs are resumed. WildGuard is excluded. There are no TextGrad delays or automatic
 seed-changing retries; the shared dataset configurations are used unchanged.
 
+EmoPrompt-only runners (BRIGHTER and HelpSteer2, no WildGuard):
+
+- `bash expt/run_deepseek_family.sh` uses `emoprompt_params_deepseek.yaml`
+  (DeepSeek task and optimizer, `AG0`) and writes under
+  `./outputs/deepseek-decisions/emoprompt/<dataset>/`.
+- `bash expt/run_decisions_family.sh` uses `emoprompt_params_decisions.yaml`
+  (task: `openrouter/~typesafe/jev-latest` with `OPENROUTER_API_KEY`;
+  optimizer: `openai/deepseek-v4.1-flash-max` with `AG0` at
+  `http://localhost:20128/v1`) and writes under
+  `./outputs/decisions/emoprompt/<dataset>/`.
+
+Both use `p_mutate: 0.5`, `num_candidates: 3`, `population_size: 5`, six
+optimization steps, and `--resume` to resume unfinished runs or skip completed
+ones. Neither runner sleeps between runs. Set `PROMPTMOO_BIN` to override the
+training executable.
+
 Without overrides, configured YAML values and defaults for omitted fields are
 retained. Training fields depend on the selected algorithm. Dataset/prompt
 references, including CLI overrides, resolve relative to the main YAML; dataset

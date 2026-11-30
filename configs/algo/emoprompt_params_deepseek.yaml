@@ -147,7 +147,7 @@ run:
   # Run label; used in the output directory name and run_summary.json.  Set via -run_name at generation time.
   name: emoprompt_deepseek_run
   # Run directory (run_summary.json, run_logs/, prompts/, AGENTS.md).  Defaults to outputs/<run.name> at generation time.
-  output_dir: "outputs/deepseek/emoprompt"
+  output_dir: "./outputs/deepseek-decisions/emoprompt/"
   # Resume a run from this step (crash recovery); 1 = fresh run.
   start_step: 1
   # Seconds to pause between pipeline substeps (API rate smoothing).
