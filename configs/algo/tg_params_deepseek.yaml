@@ -91,9 +91,9 @@ train:
     # Per-role temperature; null disables optional limits/pricing.
     temperature: 0.7
     # Per-role timeout; null disables optional limits/pricing.
-    timeout: 300
+    timeout: 900
     # Per-role max tokens; null disables optional limits/pricing.
-    max_tokens: 16000
+    max_tokens: 64000
     # Per-role max concurrent; null disables optional limits/pricing.
     max_concurrent: 10
     # Per-role num retries; null disables optional limits/pricing.
@@ -121,9 +121,9 @@ train:
     # Per-role temperature; null disables optional limits/pricing.
     temperature: 0.7
     # Per-role timeout; null disables optional limits/pricing.
-    timeout: 300
+    timeout: 900
     # Per-role max tokens; null disables optional limits/pricing.
-    max_tokens: 16000
+    max_tokens: 64000
     # Per-role max concurrent; null disables optional limits/pricing.
     max_concurrent: 10
     # Per-role num retries; null disables optional limits/pricing.
@@ -151,9 +151,9 @@ train:
     # Per-role temperature; null disables optional limits/pricing.
     temperature: 0.7
     # Per-role timeout; null disables optional limits/pricing.
-    timeout: 300
+    timeout: 900
     # Per-role max tokens; null disables optional limits/pricing.
-    max_tokens: 16000
+    max_tokens: 64000
     # Per-role max concurrent; null disables optional limits/pricing.
     max_concurrent: 10
     # Per-role num retries; null disables optional limits/pricing.
