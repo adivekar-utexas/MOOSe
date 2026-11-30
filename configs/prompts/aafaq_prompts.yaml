@@ -1,0 +1,254 @@
+# =====================================================================
+# PromptMOO prompt configuration: AAFAQ
+# =====================================================================
+# task_output_mappings must equal the dataset mappings in
+# configs/data/aafaq_dataset.yaml (the prompt's mappings replace the dataset's).
+# Criteria are empty: descriptions fall back to the output spec, then null.
+# Read as UTF-8 (on Windows set PYTHONUTF8=1); labels contain Arabic.
+
+
+prompt:
+  prefix: ''
+  skeleton: Analyze the Arabic question on each AAFAQ attribute below. Return a JSON object with one value per attribute and no reasoning or explanation.
+  task_output_mappings:
+    QuestionParticle:
+      اجمع: 0
+      احسب: 1
+      اذكر: 2
+      استعرض: 3
+      استكشف: 4
+      استنتج: 5
+      اشرح: 6
+      اعرب: 7
+      أعرب: 8
+      اعط: 9
+      أعط: 10
+      اقترح: 11
+      إلام: 12
+      الهمزة: 13
+      أنى: 14
+      أي: 15
+      أيان: 16
+      أين: 17
+      بم: 18
+      بين: 19
+      تحدث: 20
+      حدد: 21
+      حلل: 22
+      راجع: 23
+      رتب: 24
+      صف: 25
+      ضمني: 26
+      عدد: 27
+      عرف: 28
+      علام: 29
+      علل: 30
+      عم: 31
+      فيم: 32
+      قارن: 33
+      قس: 34
+      قيم: 35
+      كم: 36
+      كيف: 37
+      لم: 38
+      لماذا: 39
+      ما: 40
+      ماذا: 41
+      متى: 42
+      مم: 43
+      من: 44
+      ميز: 45
+      ناقش: 46
+      هل: 47
+      وضح: 48
+    QuestionParticleType:
+      imperative verb: 0
+      implied: 1
+      interrogative tool: 2
+    QuestionType:
+      factual: 0
+      non-factual: 1
+    AnswerType:
+      entity: 0
+      yes/no: 1
+      تاريخ: 2
+      حال: 3
+      رقم: 4
+      سبب: 5
+      ظرف زمان: 6
+      عاقل: 7
+      كمية: 8
+      مكان: 9
+      وصف: 10
+    Intent:
+      calculation: 0
+      choice: 1
+      comparison: 2
+      definition: 3
+      explanation: 4
+      grammatical analysis: 5
+      inference: 6
+      informational: 7
+      interpretation: 8
+      opinion: 9
+      ordering: 10
+      planning: 11
+      prediction: 12
+      suggestion: 13
+    CognitiveLevel:
+      analysis: 0
+      application: 1
+      evaluation: 2
+      knowledge: 3
+      synthesis: 4
+      understanding: 5
+    Category:
+      biology: 0
+      culture: 1
+      economy and labor: 2
+      education: 3
+      entertainment: 4
+      geography: 5
+      health: 6
+      history: 7
+      politics and law: 8
+      religion: 9
+      sciences: 10
+      sociology: 11
+      sports: 12
+      technology: 13
+      the environment and energy: 14
+      travel and tourism: 15
+      volunteering: 16
+    Subjectivity:
+      objective: 0
+      subjective: 1
+    TemporalContext:
+      future: 0
+      not time-related: 1
+      past: 2
+      present: 3
+      specific time: 4
+    PurposeContext:
+      decision making: 0
+      information gathering: 1
+      problem solving: 2
+      social interaction: 3
+  evaluation_directive: Classify the Arabic question on the AAFAQ attributes
+  task_output_formats:
+    QuestionParticle: '"اجمع"|"احسب"|"اذكر"|"استعرض"|"استكشف"|"استنتج"|"اشرح"|"اعرب"|"أعرب"|"اعط"|"أعط"|"اقترح"|"إلام"|"الهمزة"|"أنى"|"أي"|"أيان"|"أين"|"بم"|"بين"|"تحدث"|"حدد"|"حلل"|"راجع"|"رتب"|"صف"|"ضمني"|"عدد"|"عرف"|"علام"|"علل"|"عم"|"فيم"|"قارن"|"قس"|"قيم"|"كم"|"كيف"|"لم"|"لماذا"|"ما"|"ماذا"|"متى"|"مم"|"من"|"ميز"|"ناقش"|"هل"|"وضح"'
+    QuestionParticleType: '"Imperative verb"|"Implied"|"Interrogative Tool"'
+    QuestionType: '"Factual"|"Non-Factual"'
+    List: 0|1
+    AnswerType: '"Entity"|"Yes/No"|"تاريخ"|"حال"|"رقم"|"سبب"|"ظرف زمان"|"عاقل"|"كمية"|"مكان"|"وصف"'
+    Intent: '"Calculation"|"Choice"|"Comparison"|"Definition"|"Explanation"|"Grammatical analysis"|"Inference"|"Informational"|"Interpretation"|"Opinion"|"Ordering"|"Planning"|"Prediction"|"Suggestion"'
+    CognitiveLevel: '"Analysis"|"Application"|"Evaluation"|"Knowledge"|"Synthesis"|"Understanding"'
+    Category: '"Biology"|"Culture"|"Economy and Labor"|"Education"|"Entertainment"|"Geography"|"Health"|"History"|"Politics and Law"|"Religion"|"sciences"|"Sociology"|"Sports"|"Technology"|"The environment and energy"|"Travel and Tourism"|"Volunteering"'
+    Subjectivity: '"Objective"|"Subjective"'
+    TemporalContext: '"Future"|"Not Time-Related"|"Past"|"Present"|"Specific time"'
+    PurposeContext: '"Decision Making"|"Information Gathering"|"Problem solving"|"Social interaction"'
+  input_col_labels:
+    QuestionText: Question
+  initial_instruction:
+    0:
+      QuestionParticle:
+        instructions: Identify the interrogative particle or imperative verb that introduces the Arabic question. Use ???? when the question cue is implied rather than stated.
+        criteria: {}
+      QuestionParticleType:
+        instructions: Classify the question cue as an imperative verb, an interrogative tool, or implied.
+        criteria: {}
+      QuestionType:
+        instructions: Classify whether the question asks for factual information or for a non-factual response such as an opinion, explanation, or suggestion.
+        criteria: {}
+      List:
+        instructions: Output 1 if the question expects a list or enumeration of items, else 0.
+        criteria: {}
+      AnswerType:
+        instructions: Classify the type of answer the question expects, not the answer itself, using the mixed Arabic and English labels exactly as listed.
+        criteria: {}
+      Intent:
+        instructions: Identify the communicative intent of the Arabic question.
+        criteria: {}
+      CognitiveLevel:
+        instructions: 'Classify the cognitive level required to answer the question: Knowledge, Understanding, Application, Analysis, Synthesis, or Evaluation.'
+        criteria: {}
+      Category:
+        instructions: Identify the subject domain of the Arabic question.
+        criteria: {}
+      Subjectivity:
+        instructions: Determine whether the question requests objective information or a subjective judgment.
+        criteria: {}
+      TemporalContext:
+        instructions: Classify the temporal context of the Arabic question.
+        criteria: {}
+      PurposeContext:
+        instructions: Classify the broader purpose of asking the Arabic question.
+        criteria: {}
+    1:
+      QuestionParticle:
+        instructions: 'Find the word that signals the question: an interrogative tool (e.g. ??, ??, ???) or an imperative verb (e.g. ????, ???). Output the label exactly as listed; use ???? if no explicit cue appears.'
+        criteria: {}
+      QuestionParticleType:
+        instructions: Decide whether the question is introduced by a command verb (Imperative verb), an interrogative particle or noun (Interrogative Tool), or has no explicit cue (Implied).
+        criteria: {}
+      QuestionType:
+        instructions: Decide whether the answer is a verifiable fact (Factual) or requires interpretation, reasoning, or judgment (Non-Factual).
+        criteria: {}
+      List:
+        instructions: Determine whether the expected answer consists of several enumerated items (1) or a single item or explanation (0).
+        criteria: {}
+      AnswerType:
+        instructions: 'Identify what kind of information would answer the question: a date (?????), number (???), quantity (????), place (????), person (????), reason (???), description (???), time adverb (??? ????), state or manner (???), a named entity (Entity), or Yes/No.'
+        criteria: {}
+      Intent:
+        instructions: 'Determine what the asker wants: information, a definition, an explanation, a comparison, a calculation, an opinion, a suggestion, a prediction, a plan, an ordering, a choice, an inference, an interpretation, or a grammatical analysis.'
+        criteria: {}
+      CognitiveLevel:
+        instructions: Decide whether answering requires recalling facts, understanding or explaining, applying knowledge, analyzing parts, synthesizing new ideas, or evaluating and judging.
+        criteria: {}
+      Category:
+        instructions: Assign the topic area the question belongs to based on its content.
+        criteria: {}
+      Subjectivity:
+        instructions: Classify as Objective if the answer does not depend on personal views or preferences, otherwise Subjective.
+        criteria: {}
+      TemporalContext:
+        instructions: Decide whether the question concerns the past, the present, the future, a specific time, or is not time-related.
+        criteria: {}
+      PurposeContext:
+        instructions: Decide whether the asker mainly seeks information, aims to solve a problem, needs to make a decision, or engages in social interaction.
+        criteria: {}
+    2:
+      QuestionParticle:
+        instructions: Locate the question cue, usually at the start of the question, and copy its base form from the label list, keeping hamza spellings distinct (e.g. ??? vs ???). Use ?????? for the interrogative hamza and ???? for an implied cue.
+        criteria: {}
+      QuestionParticleType:
+        instructions: 'Base this on the question cue: imperative verbs such as ???? are Imperative verb, interrogative words such as ?? or ??? are Interrogative Tool, and questions without an explicit cue are Implied.'
+        criteria: {}
+      QuestionType:
+        instructions: Judge whether a single objectively checkable answer exists (Factual) or not (Non-Factual).
+        criteria: {}
+      List:
+        instructions: Look for cues such as ???, ????, or plural requests that call for several items; output 1 for a list answer and 0 otherwise.
+        criteria: {}
+      AnswerType:
+        instructions: Infer the expected answer type from the question cue and content; for example ??? suggests a time, ??? a place, ????? a reason, and ?? a Yes/No answer.
+        criteria: {}
+      Intent:
+        instructions: Choose the intent that best matches the action the question requests, using the question cue and the kind of output asked for.
+        criteria: {}
+      CognitiveLevel:
+        instructions: Judge the highest cognitive operation the question demands, from simple recall (Knowledge) to judgment (Evaluation).
+        criteria: {}
+      Category:
+        instructions: Choose the domain that best fits the main topic of the question, ignoring how the question is phrased.
+        criteria: {}
+      Subjectivity:
+        instructions: Decide whether different people could reasonably give different valid answers (Subjective) or not (Objective).
+        criteria: {}
+      TemporalContext:
+        instructions: Use time references and verb tense in the question to determine its temporal context; choose Not Time-Related when no time frame is implied.
+        criteria: {}
+      PurposeContext:
+        instructions: Infer why someone would ask this question and choose the closest purpose.
+        criteria: {}
