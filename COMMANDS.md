@@ -251,17 +251,10 @@ A keyboard interrupt (Ctrl+C) may leave no `error_step`. Resume still reads
 restoring that completed step's prompt/state. If no step completed, it restarts
 at step 1. Prompts generated during an unfinished step are not used as checkpoints.
 
-The OpenAI family runner (`expt/run_openai_family.sh`) retries explicit provider
-errors containing `OpenAI refused to answer question` with up to three dataset
-seed increments per run per invocation (normally 42 → 43 → 44 → 45), resuming
-at the unfinished step each time. Other errors are not retried; exit codes 130
-and 143 stop the runner. Seed changes are saved in each output directory's
-`resume_dataset.yaml` and reused on subsequent invocations; shared dataset YAMLs
-are unchanged. Source paths in this copy are made absolute before relocation.
-Use `PROMPTMOO_PYTHON` to select the Python environment containing PyYAML if
-needed. Changing seeds changes the sampled data, including validation splits;
-previous OPRO/GPO trajectory scores are retained and may no longer be directly
-comparable to scores from the new samples.
+The OpenAI family runner (`expt/run_openai_family.sh`) runs only BRIGHTER and
+HelpSteer2 with OPRO, GPO and TextGrad. Completed runs are skipped and unfinished
+runs are resumed. WildGuard is excluded. There are no TextGrad delays or automatic
+seed-changing retries; the shared dataset configurations are used unchanged.
 
 Without overrides, configured YAML values and defaults for omitted fields are
 retained. Training fields depend on the selected algorithm. Dataset/prompt
