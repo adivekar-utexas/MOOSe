@@ -1,0 +1,1003 @@
+QuestionText,QuestionParticle,QuestionParticleType,QuestionType,List,AnswerType,Intent,CognitiveLevel,Category,Subjectivity,TemporalContext,PurposeContext
+أتعرف البكتيريا بأنها كائنات حية دقيقة؟,الهمزة,Interrogative Tool,Factual,False,Yes/No,Choice,Knowledge,Education,Objective,Not Time-Related,Information Gathering
+أيتكون الهواء أساساً من النيتروجين؟,الهمزة,Interrogative Tool,Factual,False,Yes/No,Choice,Knowledge,Education,Objective,Not Time-Related,Information Gathering
+أيفرز البنكرياس الأنسولين؟,الهمزة,Interrogative Tool,Factual,False,Yes/No,Choice,Knowledge,Health,Objective,Not Time-Related,Information Gathering
+أيمكن للنباتات أن تقوم بعملية البناء الضوئي؟,الهمزة,Interrogative Tool,Factual,False,Yes/No,Choice,Knowledge,Education,Objective,Not Time-Related,Information Gathering
+أيمكن للحشرات أن تطير؟,الهمزة,Interrogative Tool,Factual,False,Yes/No,Choice,Knowledge,Education,Objective,Not Time-Related,Information Gathering
+أيتكون الزجاج من رمل السيليكا؟,الهمزة,Interrogative Tool,Factual,False,Yes/No,Choice,Knowledge,Education,Objective,Not Time-Related,Information Gathering
+أيوجد الماء في حالات صلبة وسائلة وغازية؟,الهمزة,Interrogative Tool,Factual,False,Yes/No,Choice,Knowledge,Education,Objective,Not Time-Related,Information Gathering
+هل الماء يتجمد عند درجة حرارة صفر مئوية؟,هل,Interrogative Tool,Factual,False,Yes/No,Choice,Knowledge,Education,Objective,Not Time-Related,Information Gathering
+هل الشمس هي أقرب نجم إلى الأرض؟,هل,Interrogative Tool,Factual,False,Yes/No,Choice,Knowledge,Education,Objective,Not Time-Related,Information Gathering
+هل يمكن للبكتيريا أن تعيش في ظروف خالية من الأكسجين؟,هل,Interrogative Tool,Factual,False,Yes/No,Choice,Knowledge,Health,Objective,Not Time-Related,Information Gathering
+هل تُعد الدلافين من الثدييات؟,هل,Interrogative Tool,Factual,False,Yes/No,Choice,Knowledge,Education,Objective,Not Time-Related,Information Gathering
+هل يُعتبر الفحم من الموارد المتجددة؟,هل,Interrogative Tool,Factual,False,Yes/No,Choice,Knowledge,Economy and Labor,Objective,Not Time-Related,Information Gathering
+هل تُعتبر الماس من الأحجار الكريمة؟,هل,Interrogative Tool,Factual,False,Yes/No,Choice,Knowledge,Culture,Objective,Not Time-Related,Information Gathering
+هل تُعتبر النباتات مصدر غذاء رئيسي للحيوانات العاشبة؟,هل,Interrogative Tool,Factual,False,Yes/No,Choice,Knowledge,The environment and energy,Objective,Not Time-Related,Information Gathering
+هل يعتبر الأوكسجين ضرورياً لعملية التنفس؟,هل,Interrogative Tool,Factual,False,Yes/No,Choice,Knowledge,Health,Objective,Not Time-Related,Information Gathering
+هل يمكن لأي شخص أن يأتي بمثل القرآن وفقًا للمعتقد الإسلامي؟,هل,Interrogative Tool,Factual,False,Yes/No,Choice,Understanding,Religion,Objective,Not Time-Related,Information Gathering
+هل يمكن للمواد المسرطنة أن تؤدي إلى موت الخلايا؟,هل,Interrogative Tool,Factual,False,Yes/No,Choice,Knowledge,Health,Objective,Not Time-Related,Information Gathering
+هل ارتفعت قيمة الصادرات الزراعية في عام 2006؟,هل,Interrogative Tool,Factual,False,Yes/No,Choice,Knowledge,Politics and Law,Objective,Specific time,Information Gathering
+هل تعرض التاريخ الإسلامي لغزو فكري؟,هل,Interrogative Tool,Factual,False,Yes/No,Choice,Knowledge,History,Objective,Not Time-Related,Information Gathering
+هل جمع زيد بن ثابت القرآن في عهد أبي بكر؟,هل,Interrogative Tool,Factual,False,Yes/No,Choice,Knowledge,History,Objective,Past,Information Gathering
+هل تمت توسعة المسجد النبوي في عهد عثمان؟,هل,Interrogative Tool,Factual,False,Yes/No,Choice,Knowledge,History,Objective,Past,Information Gathering
+هل قاتل المسلمون ضد المرتدين في عهد أبي بكر؟,هل,Interrogative Tool,Factual,False,Yes/No,Choice,Knowledge,History,Objective,Past,Information Gathering
+هل استطاع المسلمون فتح القدس؟,هل,Interrogative Tool,Factual,False,Yes/No,Choice,Knowledge,History,Objective,Past,Information Gathering
+هل البوسنة والهرسك عضوا في منظمة المؤتمر الإسلامي؟,هل,Interrogative Tool,Factual,False,Yes/No,Choice,Knowledge,Politics and Law,Objective,Present,Information Gathering
+هل يمكن أن تؤدي الطاقة المتجددة إلى استبدال الوقود الأحفوري بالكامل؟,هل,Interrogative Tool,Non-Factual,False,Yes/No,Choice,Analysis,The environment and energy,Objective,Future,Problem solving
+هل يمكن أن يحسن استخدام التكنولوجيا الإنتاجية في العمل؟,هل,Interrogative Tool,Non-Factual,False,Yes/No,Choice,Evaluation,Technology,Objective,Present,Decision Making
+هل يمكن للذكاء الاصطناعي أن يحل محل البشر في جميع الوظائف؟,هل,Interrogative Tool,Non-Factual,False,Yes/No,Choice,Analysis,Technology,Objective,Future,Problem solving
+هل يمكن للبشرية التعايش مع الذكاء الاصطناعي بدون مشاكل؟,هل,Interrogative Tool,Non-Factual,False,Yes/No,Choice,Analysis,Technology,Subjective,Future,Problem solving
+ما الذي يتجمد أسرع الماء الساخن أم البارد؟,ما,Interrogative Tool,Factual,False,وصف,Choice,Knowledge,sciences,Objective,Not Time-Related,Information Gathering
+استنتج الأهمية الاقتصادية لفتح بلاد فارس.,استنتج,Imperative verb,Non-Factual,False,وصف,Inference,Understanding,History,Objective,Past,Problem solving
+استنتج لماذا رفض أبو الحسن الرماني فكرة الصرفة.,استنتج,Imperative verb,Non-Factual,False,وصف,Inference,Understanding,Religion,Objective,Not Time-Related,Problem solving
+"اعربْ الجملةَ التاليةَ: ""القلمُ جديدٌ.""",اعرب,Imperative verb,Factual,False,وصف,Grammatical analysis,Application,Education,Objective,Not Time-Related,Problem solving
+"اعربْ الجملةَ التاليةَ: ""المعلمُ يشرحُ الدرسَ.""",اعرب,Imperative verb,Factual,False,وصف,Grammatical analysis,Application,Education,Objective,Not Time-Related,Problem solving
+"اعربْ الجملةَ التاليةَ: ""الطيورُ تغني في الصباحِ.""",اعرب,Imperative verb,Factual,False,وصف,Grammatical analysis,Application,Education,Objective,Not Time-Related,Problem solving
+"اعربْ الجملةَ التاليةَ: ""العصفورُ يطيرُ في السماءِ.""",اعرب,Imperative verb,Factual,False,وصف,Grammatical analysis,Application,Education,Objective,Not Time-Related,Problem solving
+"اعربْ الجملةَ التاليةَ: ""الوردةُ حمراءٌ.""",اعرب,Imperative verb,Factual,False,وصف,Grammatical analysis,Application,Education,Objective,Not Time-Related,Problem solving
+"اعربْ الجملةَ التاليةَ: ""الماءُ باردٌ.""",اعرب,Imperative verb,Factual,False,وصف,Grammatical analysis,Application,Education,Objective,Not Time-Related,Problem solving
+"اعربْ الجملةَ التاليةَ: ""الأشجارُ خضراءٌ.""",اعرب,Imperative verb,Factual,False,وصف,Grammatical analysis,Application,Education,Objective,Not Time-Related,Problem solving
+"اعربْ الجملة التالية: ""أكلَ الولدُ التفاحةَ.""",اعرب,Imperative verb,Factual,False,وصف,Grammatical analysis,Application,Education,Objective,Not Time-Related,Problem solving
+"اعرب جملة ""الكتاب مفيد.""",اعرب,Imperative verb,Non-Factual,False,وصف,Grammatical analysis,Understanding,Culture,Objective,Present,Information Gathering
+"اعرب جملة ""العلم نور.""",اعرب,Imperative verb,Non-Factual,False,وصف,Grammatical analysis,Understanding,Culture,Objective,Present,Information Gathering
+ما هي الأوقات المثلى لبدء مشروع تجاري صغير؟,ما,Interrogative Tool,Non-Factual,False,ظرف زمان,Suggestion,Application,Economy and Labor,Objective,Present,Decision Making
+أي من التطبيقات التالية هو الأكثر أمانًا لحماية البيانات الشخصية: Signal، ProtonMail، LastPass؟,أي,Interrogative Tool,Non-Factual,False,Entity,Suggestion,Analysis,Technology,Objective,Present,Decision Making
+أنى يمكن للطلاب الوصول إلى مواد الفلسفة الحديثة؟,أنى,Interrogative Tool,Factual,False,مكان,Suggestion,Knowledge,Culture,Objective,Present,Information Gathering
+اقترحْ طريقةً لتحسينِ التعليم.,اقترح,Imperative verb,Non-Factual,False,وصف,Suggestion,Synthesis,Education,Objective,Not Time-Related,Social interaction
+اقترحْ نشاطًا لوقتِ الفراغ.,اقترح,Imperative verb,Non-Factual,False,وصف,Suggestion,Synthesis,Culture,Objective,Not Time-Related,Social interaction
+اقترحْ نشاطًا لتنميةِ المهاراتِ اليدوية.,اقترح,Imperative verb,Non-Factual,False,وصف,Suggestion,Synthesis,Culture,Objective,Not Time-Related,Social interaction
+اقترحْ كتابًا للأطفال.,اقترح,Imperative verb,Non-Factual,False,وصف,Suggestion,Synthesis,Culture,Objective,Not Time-Related,Social interaction
+اقترحْ فيلمًا للعرض.,اقترح,Imperative verb,Non-Factual,False,وصف,Suggestion,Synthesis,Entertainment,Objective,Not Time-Related,Social interaction
+اقترحْ مكانًا للاسترخاءِ النفسي.,اقترح,Imperative verb,Non-Factual,False,وصف,Suggestion,Synthesis,Health,Objective,Not Time-Related,Social interaction
+اقترحْ مشروعًا للتطوع.,اقترح,Imperative verb,Non-Factual,False,وصف,Suggestion,Synthesis,Volunteering,Objective,Not Time-Related,Social interaction
+اقترحْ موضوعًا للكتابة.,اقترح,Imperative verb,Non-Factual,False,وصف,Suggestion,Synthesis,Culture,Objective,Not Time-Related,Social interaction
+اقترحْ أفكارًا لمشروع بيئي.,اقترح,Imperative verb,Factual,True,وصف,Suggestion,Synthesis,The environment and energy,Objective,Not Time-Related,Social interaction
+اقترحْ استراتيجيات لتحسين الاقتصاد.,اقترح,Imperative verb,Factual,True,وصف,Suggestion,Synthesis,Economy and Labor,Objective,Not Time-Related,Social interaction
+اقترحْ أفكارًا لتعزيز التعاون الدولي.,اقترح,Imperative verb,Non-Factual,True,وصف,Suggestion,Synthesis,Politics and Law,Objective,Present,Social interaction
+اقترحْ برامج لتشجيع الابتكار في العمل.,اقترح,Imperative verb,Non-Factual,True,وصف,Suggestion,Synthesis,Technology,Objective,Not Time-Related,Social interaction
+اقترحْ استراتيجيات لتحسين الأمن الغذائي.,اقترح,Imperative verb,Non-Factual,True,وصف,Suggestion,Synthesis,The environment and energy,Objective,Not Time-Related,Social interaction
+أنى يمكن للأشخاص الحفاظ على صحة الجهاز الهضمي؟,أنى,Interrogative Tool,Factual,False,وصف,Suggestion,Understanding,Health,Objective,Not Time-Related,Information Gathering
+كيف يمكن للشركات الصغيرة المنافسة في السوق العالمية؟,كيف,Interrogative Tool,Factual,False,وصف,Suggestion,Application,Technology,Objective,Present,Decision Making
+كيف يمكن لتقنيات الذكاء الاصطناعي تحسين التشخيص الطبي؟,كيف,Interrogative Tool,Factual,False,وصف,Suggestion,Application,Health,Objective,Present,Problem solving
+كيف يمكن تحسين إدارة الوقت في بيئة العمل؟,كيف,Interrogative Tool,Non-Factual,False,وصف,Suggestion,Application,Economy and Labor,Objective,Present,Problem solving
+كيف يمكن تحسين جودة الهواء في المدن الصناعية؟,كيف,Interrogative Tool,Non-Factual,False,وصف,Suggestion,Application,The environment and energy,Objective,Present,Problem solving
+كيف يمكن تعزيز دور المرأة في القيادة؟,كيف,Interrogative Tool,Non-Factual,False,وصف,Suggestion,Application,Economy and Labor,Objective,Present,Problem solving
+كيف يمكن تطوير مهارات التفكير النقدي لدى الطلاب؟,كيف,Interrogative Tool,Non-Factual,False,وصف,Suggestion,Application,Education,Objective,Present,Problem solving
+بم يمكن علاج فقر الدم؟,بم,Interrogative Tool,Non-Factual,False,وصف,Suggestion,Application,Health,Objective,Present,Problem solving
+فيم تكمن أهمية الابتكار في مجال التكنولوجيا؟,فيم,Interrogative Tool,Non-Factual,False,وصف,Suggestion,Analysis,Technology,Objective,Present,Information Gathering
+كيف يمكن تحسين كفاءة الطاقة في المباني؟,كيف,Interrogative Tool,Non-Factual,False,وصف,Suggestion,Application,The environment and energy,Objective,Present,Problem solving
+كيف يمكن تقليل الفقر في المناطق الريفية؟,كيف,Interrogative Tool,Non-Factual,False,وصف,Suggestion,Application,Economy and Labor,Objective,Present,Problem solving
+بم يُعالج تلوث الهواء في المدن الكبرى؟,بم,Interrogative Tool,Non-Factual,False,وصف,Suggestion,Application,The environment and energy,Objective,Present,Problem solving
+بم يمكن تحسين الأداء الرياضي؟,بم,Interrogative Tool,Non-Factual,False,وصف,Suggestion,Application,Sports,Objective,Present,Problem solving
+بم تُحسن الذاكرة؟,بم,Interrogative Tool,Non-Factual,False,وصف,Suggestion,Application,sciences,Objective,Present,Problem solving
+كيف يمكن تعزيز الابتكار في الشركات؟,كيف,Interrogative Tool,Non-Factual,False,وصف,Suggestion,Application,Economy and Labor,Objective,Present,Problem solving
+كيف يمكن تقليل الاعتماد على الوقود الأحفوري؟,كيف,Interrogative Tool,Non-Factual,False,وصف,Suggestion,Application,The environment and energy,Objective,Present,Problem solving
+فيم تكمن أهمية التعليم في تنمية المجتمعات؟,فيم,Interrogative Tool,Non-Factual,False,وصف,Suggestion,Analysis,Education,Objective,Present,Information Gathering
+بم يمكن تحسين التعليم في المناطق النائية؟,بم,Interrogative Tool,Non-Factual,False,وصف,Suggestion,Application,Education,Objective,Present,Problem solving
+كيف يمكن تحسين جودة التعليم الجامعي؟,كيف,Interrogative Tool,Non-Factual,False,وصف,Suggestion,Application,Education,Objective,Present,Problem solving
+كيف يمكن تحسين التفاعل بين الطلاب والمعلمين في الفصول الدراسية؟,كيف,Interrogative Tool,Non-Factual,False,وصف,Suggestion,Application,Education,Objective,Present,Problem solving
+كيف يمكن تعزيز التوعية بأهمية الحفاظ على المياه؟,كيف,Interrogative Tool,Non-Factual,False,وصف,Suggestion,Application,The environment and energy,Objective,Present,Problem solving
+فيم تكمن أهمية الشفافية في الإدارة الحكومية؟,فيم,Interrogative Tool,Non-Factual,False,وصف,Suggestion,Analysis,Politics and Law,Objective,Present,Information Gathering
+كيف يمكن تقليل التلوث البيئي في المناطق الصناعية؟,كيف,Interrogative Tool,Non-Factual,False,وصف,Suggestion,Application,The environment and energy,Objective,Present,Problem solving
+كيف يمكن تعزيز الوعي المالي لدى الشباب؟,كيف,Interrogative Tool,Non-Factual,False,وصف,Suggestion,Application,Economy and Labor,Objective,Present,Problem solving
+بم يمكن تحسين التواصل بين الأجيال المختلفة؟,بم,Interrogative Tool,Non-Factual,False,وصف,Suggestion,Application,Culture,Objective,Present,Problem solving
+بم يمكن تحسين إدارة المشاريع في الشركات الصغيرة؟,بم,Interrogative Tool,Non-Factual,False,وصف,Suggestion,Application,Economy and Labor,Objective,Present,Problem solving
+كيف يمكن تعزيز التعلم الإلكتروني في الجامعات؟,كيف,Interrogative Tool,Non-Factual,False,وصف,Suggestion,Application,Education,Objective,Present,Problem solving
+بم يمكن تحسين جودة الهواء في المدن الكبرى؟,بم,Interrogative Tool,Non-Factual,False,وصف,Suggestion,Application,The environment and energy,Objective,Present,Problem solving
+فيم تكمن أهمية التعليم الرقمي في العصر الحديث؟,فيم,Interrogative Tool,Non-Factual,False,وصف,Suggestion,Analysis,Education,Objective,Present,Information Gathering
+فيم تكمن أهمية الشفافية في العمل الحكومي؟,فيم,Interrogative Tool,Non-Factual,False,وصف,Suggestion,Analysis,Politics and Law,Objective,Present,Information Gathering
+بم يمكن تعزيز السلام في المجتمع؟,بم,Interrogative Tool,Non-Factual,False,وصف,Suggestion,Application,Politics and Law,Objective,Present,Problem solving
+بم تتأثر البيئة البحرية بشكل رئيسي؟,بم,Interrogative Tool,Non-Factual,False,وصف,Suggestion,Analysis,The environment and energy,Objective,Present,Information Gathering
+كيف يمكن تقليل التلوث البيئي في المدن؟,كيف,Interrogative Tool,Non-Factual,False,وصف,Suggestion,Application,The environment and energy,Objective,Present,Problem solving
+كيف يمكن تحسين كفاءة استخدام الطاقة في المباني؟,كيف,Interrogative Tool,Non-Factual,False,وصف,Suggestion,Analysis,The environment and energy,Objective,Present,Problem solving
+كيف يمكن تقليل استهلاك الطاقة في المنازل؟,كيف,Interrogative Tool,Non-Factual,False,وصف,Suggestion,Analysis,The environment and energy,Objective,Present,Problem solving
+كيف يمكن تحسين جودة التعليم في المدارس؟,كيف,Interrogative Tool,Non-Factual,False,وصف,Suggestion,Analysis,Education,Objective,Present,Problem solving
+كيف يمكن تحسين جودة الهواء داخل المباني؟,كيف,Interrogative Tool,Non-Factual,False,وصف,Suggestion,Analysis,Health,Objective,Present,Problem solving
+كيف يمكن الحفاظ على المياه؟,كيف,Interrogative Tool,Non-Factual,False,وصف,Suggestion,Analysis,The environment and energy,Objective,Present,Problem solving
+كيف يمكن تحسين كفاءة الطاقة في المباني؟,كيف,Interrogative Tool,Non-Factual,False,وصف,Suggestion,Analysis,The environment and energy,Objective,Present,Problem solving
+إلامَ تهدفُ في تطويرِ نفسِك؟,إلام,Interrogative Tool,Non-Factual,False,وصف,Planning,Understanding,Education,Subjective,Not Time-Related,Social interaction
+إلامَ تسعى في حياتِك المهنية؟,إلام,Interrogative Tool,Non-Factual,False,وصف,Planning,Understanding,Economy and Labor,Subjective,Not Time-Related,Social interaction
+إلامَ تتطلعُ في السفر؟,إلام,Interrogative Tool,Non-Factual,False,وصف,Planning,Understanding,Entertainment,Subjective,Not Time-Related,Social interaction
+إلامَ تهدفُ في الحفاظِ على صحتِك؟,إلام,Interrogative Tool,Non-Factual,False,وصف,Planning,Understanding,Health,Subjective,Not Time-Related,Social interaction
+إلامَ تتجهُ في تحسينِ مهاراتِك؟,إلام,Interrogative Tool,Non-Factual,False,وصف,Planning,Understanding,Education,Subjective,Not Time-Related,Social interaction
+إلامَ تتجهُ في تعلمِ أشياءٍ جديدة؟,إلام,Interrogative Tool,Non-Factual,False,وصف,Planning,Understanding,Education,Subjective,Not Time-Related,Social interaction
+إلامَ تتطلعُ في المستقبلِ المهني؟,إلام,Interrogative Tool,Non-Factual,False,وصف,Planning,Understanding,Economy and Labor,Subjective,Not Time-Related,Social interaction
+إلامَ تهدفُ في تطويرِ نفسِك؟,إلام,Interrogative Tool,Non-Factual,False,وصف,Planning,Understanding,Education,Subjective,Not Time-Related,Social interaction
+إلامَ تهدفُ في تحسينِ علاقاتِك؟,إلام,Interrogative Tool,Non-Factual,False,وصف,Planning,Understanding,Culture,Subjective,Not Time-Related,Social interaction
+إلامَ تهدفُ في تطويرِ مهاراتِك؟,إلام,Interrogative Tool,Non-Factual,False,وصف,Planning,Understanding,Education,Subjective,Not Time-Related,Social interaction
+إلامَ تؤول الأوضاع الاقتصادية في الدول النامية؟,إلام,Interrogative Tool,Non-Factual,False,وصف,Planning,Analysis,Economy and Labor,Objective,Future,Information Gathering
+إلامَ تؤول الأوضاع الاقتصادية؟,إلام,Interrogative Tool,Factual,False,وصف,Planning,Understanding,Economy and Labor,Objective,Present,Information Gathering
+إلامَ يسعى الباحثون في مجال الطب؟,إلام,Interrogative Tool,Factual,False,وصف,Planning,Understanding,Health,Objective,Not Time-Related,Information Gathering
+إلامَ يسعى النظام الصحي؟,إلام,Interrogative Tool,Factual,False,وصف,Planning,Understanding,Health,Objective,Not Time-Related,Information Gathering
+إلامَ تسعى الدول النامية؟,إلام,Interrogative Tool,Factual,False,وصف,Planning,Understanding,Economy and Labor,Objective,Present,Information Gathering
+إلامَ تهدف المبادرات التعليمية؟,إلام,Interrogative Tool,Factual,False,وصف,Planning,Understanding,Education,Objective,Not Time-Related,Information Gathering
+إلامَ تؤول الأوضاع البيئية؟,إلام,Interrogative Tool,Factual,False,وصف,Planning,Understanding,The environment and energy,Objective,Present,Information Gathering
+إلامَ يسعى التقدم التكنولوجي؟,إلام,Interrogative Tool,Factual,False,وصف,Planning,Understanding,Technology,Objective,Not Time-Related,Information Gathering
+إلامَ تهدف السياسة التعليمية الجديدة؟,إلام,Interrogative Tool,Factual,False,وصف,Planning,Analysis,Education,Objective,Not Time-Related,Information Gathering
+رتبْ الأرقامَ الآتيةَ تصاعدياً: 5، 8، 20، 10، 60، 53، 9، 1، 6,رتب,Imperative verb,Factual,False,رقم,Ordering,Knowledge,Education,Objective,Not Time-Related,Problem solving
+رتبْ الأرقامَ الآتيةَ تنازلياً: 50، 68، 20، 90، 40، 53، 69، 41، 16,رتب,Imperative verb,Factual,False,رقم,Ordering,Knowledge,Education,Objective,Not Time-Related,Problem solving
+"رتب الأعداد التالية من الأصغر إلى الأكبر: 3, 5, 6, 1, 9, 4",رتب,Imperative verb,Factual,True,Entity,Ordering,Application,Education,Objective,Not Time-Related,Problem solving
+"رتبْ الكلماتَ التاليةَ: ""سريعةٌ السيارةُ.""",رتب,Imperative verb,Factual,False,وصف,Ordering,Knowledge,Education,Objective,Not Time-Related,Problem solving
+"رتبْ الكلماتَ التاليةَ: ""العصفورُ يطيرُ.""",رتب,Imperative verb,Factual,False,وصف,Ordering,Knowledge,Education,Objective,Not Time-Related,Problem solving
+"رتبْ الكلماتَ الآتية: ""المعلمُ الدرسَ يشرحُ.""",رتب,Imperative verb,Factual,False,وصف,Ordering,Knowledge,Education,Objective,Not Time-Related,Problem solving
+"رتِّبْ الكلمات في الجملة التالية: ""الطبيعية، في، تحدث، الظواهر.""",رتب,Imperative verb,Factual,True,وصف,Ordering,Analysis,Culture,Objective,Not Time-Related,Problem solving
+عرّفْ التعليمَ.,عرف,Imperative verb,Non-Factual,False,وصف,Definition,Knowledge,Education,Objective,Not Time-Related,Information Gathering
+عرّفْ التكنولوجيا.,عرف,Imperative verb,Non-Factual,False,وصف,Definition,Knowledge,Technology,Objective,Not Time-Related,Information Gathering
+عرّفْ الموسيقى.,عرف,Imperative verb,Non-Factual,False,وصف,Definition,Knowledge,Culture,Objective,Not Time-Related,Information Gathering
+عرّفْ العائلةَ.,عرف,Imperative verb,Non-Factual,False,وصف,Definition,Knowledge,Culture,Objective,Not Time-Related,Information Gathering
+عرّفْ السعادةَ.,عرف,Imperative verb,Non-Factual,False,وصف,Definition,Knowledge,Culture,Objective,Not Time-Related,Information Gathering
+عرّفْ الأمانَ.,عرف,Imperative verb,Non-Factual,False,وصف,Definition,Knowledge,Culture,Objective,Not Time-Related,Information Gathering
+عرِّفْ مصطلح الثورة الصناعية.,عرف,Imperative verb,Factual,False,وصف,Definition,Knowledge,History,Objective,Past,Information Gathering
+عرف ماهية الديمقراطية.,عرف,Imperative verb,Factual,False,وصف,Definition,Knowledge,Politics and Law,Objective,Not Time-Related,Information Gathering
+ما هو الثابت في الرياضيات؟,ما,Interrogative Tool,Factual,False,وصف,Definition,Knowledge,sciences,Objective,Not Time-Related,Information Gathering
+ما هي العلامات التجارية؟,ما,Interrogative Tool,Factual,False,وصف,Definition,Knowledge,Economy and Labor,Objective,Not Time-Related,Information Gathering
+ما هو مرض تصلب الشرايين؟,ما,Interrogative Tool,Factual,False,وصف,Definition,Knowledge,Health,Objective,Not Time-Related,Information Gathering
+ما هو الذكاء العاطفي العالي؟,ما,Interrogative Tool,Factual,False,وصف,Definition,Knowledge,sciences,Objective,Not Time-Related,Information Gathering
+ماذا يعني أنا مسطح القدمين؟,ماذا,Interrogative Tool,Factual,False,وصف,Definition,Knowledge,Health,Objective,Not Time-Related,Information Gathering
+ماذا تعني كلمة مبارك؟,ماذا,Interrogative Tool,Factual,False,وصف,Definition,Knowledge,Culture,Objective,Not Time-Related,Information Gathering
+"عرف مفهوم ""الديمقراطية"".",عرف,Imperative verb,Factual,False,وصف,Definition,Knowledge,Politics and Law,Objective,Present,Information Gathering
+"عرف مفهوم ""الطاقة المتجددة"".",عرف,Imperative verb,Factual,False,وصف,Definition,Knowledge,The environment and energy,Objective,Present,Information Gathering
+"عرف مفهوم ""التضخم الاقتصادي"".",عرف,Imperative verb,Factual,False,وصف,Definition,Knowledge,Economy and Labor,Objective,Present,Information Gathering
+"عرف مصطلح ""الاستدامة البيئية"".",عرف,Imperative verb,Factual,False,وصف,Definition,Knowledge,The environment and energy,Objective,Present,Information Gathering
+"عرف مفهوم ""التغير المناخي"".",عرف,Imperative verb,Factual,False,وصف,Definition,Knowledge,The environment and energy,Objective,Present,Information Gathering
+"ماذا تعني كلمة ""بيولوجيا""؟",ماذا,Interrogative Tool,Factual,False,وصف,Definition,Knowledge,Biology,Objective,Present,Information Gathering
+"ماذا تعني كلمة ""الاستدامة""؟",ماذا,Interrogative Tool,Factual,False,وصف,Definition,Knowledge,The environment and energy,Objective,Present,Information Gathering
+"ماذا تعني كلمة ""الديمقراطية""؟",ماذا,Interrogative Tool,Factual,False,وصف,Definition,Knowledge,Politics and Law,Objective,Present,Information Gathering
+"ماذا يعني مصطلح ""الناتج المحلي الإجمالي""؟",ماذا,Interrogative Tool,Factual,False,وصف,Definition,Knowledge,Economy and Labor,Objective,Present,Information Gathering
+ماذا تتوقع أن يحدث في المستقبل القريب فيما يتعلق بتكنولوجيا الذكاء الاصطناعي؟,ماذا,Interrogative Tool,Non-Factual,False,وصف,Prediction,Evaluation,Technology,Objective,Future,Problem solving
+إلام يمكن أن تؤدي زيادة الاعتماد على الذكاء الاصطناعي؟,إلام,Interrogative Tool,Non-Factual,False,وصف,Prediction,Analysis,Technology,Objective,Future,Information Gathering
+احسب القيمة المجهولة في المعادلة التالية: 2x + 5 = 15,احسب,Imperative verb,Factual,False,رقم,Calculation,Application,Education,Objective,Not Time-Related,Problem solving
+احسبْ مجموعَ درجاتِكَ في الاختبار.,احسب,Imperative verb,Factual,False,رقم,Calculation,Application,Education,Objective,Not Time-Related,Problem solving
+احسبْ الزمنَ المستغرقَ في القراءة.,احسب,Imperative verb,Factual,False,رقم,Calculation,Application,Education,Objective,Not Time-Related,Problem solving
+احسبْ تكلفةَ الرحلة.,احسب,Imperative verb,Factual,False,رقم,Calculation,Application,Travel and Tourism,Objective,Not Time-Related,Problem solving
+احسبْ عددَ الأهدافِ التي حققتَها.,احسب,Imperative verb,Factual,False,رقم,Calculation,Application,Economy and Labor,Objective,Not Time-Related,Problem solving
+احسبْ عددَ الساعاتِ التي قضيتَها في النوم.,احسب,Imperative verb,Factual,False,رقم,Calculation,Application,Health,Objective,Not Time-Related,Problem solving
+احسبْ الزمنَ المستغرقَ في المشي.,احسب,Imperative verb,Factual,False,رقم,Calculation,Application,Health,Objective,Not Time-Related,Problem solving
+احسبْ تكلفةَ السفرِ للخارج.,احسب,Imperative verb,Factual,False,رقم,Calculation,Application,Travel and Tourism,Objective,Not Time-Related,Problem solving
+احسبْ عددَ الساعاتِ التي قضيتَها في التطوع.,احسب,Imperative verb,Factual,False,رقم,Calculation,Application,Volunteering,Objective,Not Time-Related,Problem solving
+احسبْ تكلفةَ شراءِ الأدواتِ المدرسية.,احسب,Imperative verb,Factual,False,رقم,Calculation,Application,Education,Objective,Not Time-Related,Problem solving
+احسبْ عددَ الفصولِ الدراسية.,احسب,Imperative verb,Factual,False,رقم,Calculation,Application,Education,Objective,Not Time-Related,Problem solving
+احسبْ عددَ الأنشطةِ التي مارستَها.,احسب,Imperative verb,Factual,False,رقم,Calculation,Application,Culture,Objective,Not Time-Related,Problem solving
+احسبْ عددَ الأيامِ التي درستَ فيها.,احسب,Imperative verb,Factual,False,رقم,Calculation,Application,Education,Objective,Not Time-Related,Problem solving
+احسبْ الزمن اللازم لقطع مسافة 100 كم بسرعة 50 كم/ساعة.,احسب,Imperative verb,Factual,False,رقم,Calculation,Knowledge,Education,Objective,Not Time-Related,Problem solving
+احسبْ متوسط درجات الحرارة خلال أسبوع.,احسب,Imperative verb,Factual,False,رقم,Calculation,Application,sciences,Objective,Not Time-Related,Problem solving
+احسبْ كمية الماء اللازمة لملء خزان سعته 1000 لتر.,احسب,Imperative verb,Factual,False,رقم,Calculation,Application,Education,Objective,Not Time-Related,Problem solving
+احسبْ الزمن اللازم لقطع مسافة 200 كم بسرعة 80 كم/ساعة.,احسب,Imperative verb,Factual,False,رقم,Calculation,Application,sciences,Objective,Not Time-Related,Problem solving
+احسبْ الكتلة اللازمة لرفع درجة حرارة 1 لتر من الماء من 25 درجة مئوية إلى 75 درجة مئوية.,احسب,Imperative verb,Factual,False,رقم,Calculation,Application,sciences,Objective,Not Time-Related,Problem solving
+احسبْ المسافة التي يقطعها جسم يسير بسرعة 15 متر/ثانية خلال 30 ثانية.,احسب,Imperative verb,Factual,False,رقم,Calculation,Application,sciences,Objective,Not Time-Related,Problem solving
+احسبْ الكتلة النوعية لمادة حجمها 1.5 متر مكعب وكتلتها 4.5 كيلوغرام.,احسب,Imperative verb,Factual,False,رقم,Calculation,Application,sciences,Objective,Not Time-Related,Problem solving
+احسبْ الزمن اللازم لقطع مسافة 180 كم بسرعة 90 كم/ساعة.,احسب,Imperative verb,Factual,False,رقم,Calculation,Application,sciences,Objective,Not Time-Related,Problem solving
+احسبْ الكتلة اللازمة لتبريد 2.5 لتر من الزيت من 70 درجة مئوية إلى 20 درجة مئوية.,احسب,Imperative verb,Factual,False,رقم,Calculation,Application,sciences,Objective,Not Time-Related,Problem solving
+احسبْ الكتلة النوعية لمادة حجمها 1 متر مكعب وكتلتها 3 كيلوغرام.,احسب,Imperative verb,Factual,False,رقم,Calculation,Application,sciences,Objective,Not Time-Related,Problem solving
+احسبْ الطاقة الكهربائية المستخدمة لتشغيل جهاز كهربائي قدرته 1500 واط لمدة 4 ساعات.,احسب,Imperative verb,Factual,False,رقم,Calculation,Application,Technology,Objective,Not Time-Related,Problem solving
+احسبْ الكثافة لمادة كتلتها 350 غرام وحجمها 0.7 متر مكعب.,احسب,Imperative verb,Factual,False,رقم,Calculation,Application,sciences,Objective,Not Time-Related,Problem solving
+احسب الكتلة المولية لجزيء الماء.,احسب,Imperative verb,Factual,False,رقم,Calculation,Analysis,sciences,Objective,Present,Information Gathering
+كيفَ تُخططُ لمستقبلِك؟,كيف,Interrogative Tool,Non-Factual,False,حال,Opinion,Evaluation,Education,Subjective,Future,Social interaction
+كيفَ تُنظمُ وقتَك؟,كيف,Interrogative Tool,Non-Factual,False,حال,Opinion,Evaluation,Culture,Subjective,Not Time-Related,Social interaction
+كيفَ تُخططُ لمستقبلِك المهني؟,كيف,Interrogative Tool,Non-Factual,False,حال,Opinion,Knowledge,Economy and Labor,Subjective,Future,Social interaction
+كيفَ تُنظمُ مالَك؟,كيف,Interrogative Tool,Non-Factual,False,حال,Opinion,Application,Economy and Labor,Subjective,Not Time-Related,Social interaction
+ماذا لو اختفت جميع الألوان من العالم، كيف ستبدو الحياة؟,كيف,Interrogative Tool,Non-Factual,False,حال,Opinion,Analysis,Culture,Subjective,Not Time-Related,Problem solving
+ماذا لو كان البشر يعيشون في الماء بدلاً من اليابسة، كيف ستتغير الحضارات؟,كيف,Interrogative Tool,Non-Factual,False,حال,Opinion,Analysis,Culture,Subjective,Not Time-Related,Problem solving
+ماذا لو كانت جميع الأجهزة الإلكترونية تعمل بالعقل البشري، كيف ستتغير التكنولوجيا؟,كيف,Interrogative Tool,Non-Factual,False,حال,Opinion,Analysis,Technology,Subjective,Not Time-Related,Problem solving
+إذا كان بإمكانك التواصل مع النباتات، كيف ستستفيد من ذلك؟,كيف,Interrogative Tool,Non-Factual,False,حال,Opinion,Understanding,Education,Subjective,Not Time-Related,Problem solving
+إذا كان بإمكانك العيش في أعماق المحيط، كيف ستبدو حياتك؟,كيف,Interrogative Tool,Non-Factual,False,حال,Opinion,Understanding,Culture,Subjective,Not Time-Related,Problem solving
+إذا كان بإمكانك التحكم في الزمن، كيف ستستفيد من هذه القدرة؟,كيف,Interrogative Tool,Non-Factual,False,حال,Opinion,Understanding,Technology,Subjective,Not Time-Related,Problem solving
+ماذا لو كانت هناك مخلوقات تحت الأرض؟,كيف,Interrogative Tool,Non-Factual,False,حال,Opinion,Analysis,The environment and energy,Subjective,Not Time-Related,Problem solving
+ماذا لو كانت هناك أنهار تجري في السماء؟,كيف,Interrogative Tool,Non-Factual,False,حال,Opinion,Analysis,The environment and energy,Subjective,Not Time-Related,Problem solving
+ماذا لو كانت هناك مدن عائمة على الماء؟,كيف,Interrogative Tool,Non-Factual,False,حال,Opinion,Analysis,Culture,Subjective,Not Time-Related,Problem solving
+ماذا لو كانت هناك نباتات تستطيع الغناء؟,كيف,Interrogative Tool,Non-Factual,False,حال,Opinion,Analysis,The environment and energy,Subjective,Not Time-Related,Problem solving
+ماذا لو كانت هناك كائنات تستطيع تغيير الطقس؟,كيف,Interrogative Tool,Non-Factual,False,حال,Opinion,Analysis,Technology,Subjective,Not Time-Related,Problem solving
+ماذا لو كانت هناك نباتات تستطيع الطيران؟,كيف,Interrogative Tool,Non-Factual,False,حال,Opinion,Analysis,The environment and energy,Subjective,Not Time-Related,Problem solving
+ماذا لو كانت هناك نباتات تستطيع التحرك بحرية؟,كيف,Interrogative Tool,Non-Factual,False,حال,Opinion,Analysis,The environment and energy,Subjective,Not Time-Related,Problem solving
+ماذا لو كانت هناك كائنات تعيش في النجوم؟,كيف,Interrogative Tool,Non-Factual,False,حال,Opinion,Analysis,sciences,Subjective,Not Time-Related,Problem solving
+كيف ستتغير طبيعة العمل إذا كان الجميع يعمل أربع ساعات فقط في الأسبوع؟,كيف,Interrogative Tool,Non-Factual,False,حال,Opinion,Analysis,Economy and Labor,Subjective,Not Time-Related,Problem solving
+من سيكون البطل في عالم حيث يمكن للحيوانات التحدث والعمل جنبًا إلى جنب مع البشر؟,من,Interrogative Tool,Non-Factual,False,عاقل,Opinion,Analysis,Culture,Subjective,Not Time-Related,Problem solving
+من سيصبح الرئيس في دولة حيث يكون التفاعل الافتراضي هو الوسيلة الوحيدة للتواصل؟,من,Interrogative Tool,Non-Factual,False,عاقل,Opinion,Analysis,Politics and Law,Subjective,Not Time-Related,Problem solving
+من سيكون المبدع الأول في عالم حيث تكون الأفكار الجديدة ملكًا للجميع بمجرد التفكير فيها؟,من,Interrogative Tool,Non-Factual,False,عاقل,Opinion,Analysis,Culture,Subjective,Not Time-Related,Problem solving
+أينَ تُحبُّ الاسترخاء؟,أين,Interrogative Tool,Non-Factual,False,مكان,Opinion,Knowledge,Culture,Subjective,Not Time-Related,Social interaction
+أعرب عن رأيك في تطوير المهارات.,أعرب,Imperative verb,Non-Factual,False,وصف,Opinion,Evaluation,Education,Subjective,Not Time-Related,Social interaction
+أعرب عن رأيك في العمل المكتبي.,أعرب,Imperative verb,Non-Factual,False,وصف,Opinion,Evaluation,Economy and Labor,Subjective,Not Time-Related,Social interaction
+أعرب عن مشاعرك تجاه التطوع في المجتمع.,أعرب,Imperative verb,Non-Factual,False,وصف,Opinion,Evaluation,Volunteering,Subjective,Not Time-Related,Social interaction
+أعرب عن مشاعرك تجاه القراءة.,أعرب,Imperative verb,Non-Factual,False,وصف,Opinion,Evaluation,Culture,Subjective,Not Time-Related,Social interaction
+أعرب عن مشاعرك تجاه الفنون الجميلة.,أعرب,Imperative verb,Non-Factual,False,وصف,Opinion,Evaluation,Culture,Subjective,Not Time-Related,Social interaction
+أعرب عن مشاعرك تجاه تعلم اللغات.,أعرب,Imperative verb,Non-Factual,False,وصف,Opinion,Evaluation,Culture,Subjective,Not Time-Related,Social interaction
+أعرب عن رأيك في الموسيقى الكلاسيكية.,أعرب,Imperative verb,Non-Factual,False,وصف,Opinion,Evaluation,Culture,Subjective,Not Time-Related,Social interaction
+أعرب عن رأيك في الحفاظ على البيئة.,أعرب,Imperative verb,Non-Factual,False,وصف,Opinion,Evaluation,Culture,Subjective,Not Time-Related,Social interaction
+أعرب عن اهتمامك بالبيئة.,أعرب,Imperative verb,Non-Factual,False,وصف,Opinion,Evaluation,Culture,Subjective,Not Time-Related,Social interaction
+أعرب عن رأيك في قضية التغير المناخي.,أعرب,Imperative verb,Non-Factual,False,وصف,Opinion,Evaluation,The environment and energy,Subjective,Present,Social interaction
+أعرب عن مشاعرك نحو الأدب الكلاسيكي.,أعرب,Imperative verb,Non-Factual,False,وصف,Opinion,Evaluation,Culture,Subjective,Past,Social interaction
+أعرب عن رأيك في التعليم الإلكتروني.,أعرب,Imperative verb,Non-Factual,False,وصف,Opinion,Evaluation,Education,Subjective,Not Time-Related,Social interaction
+أعرب عن مشاعرك نحو الفن الكلاسيكي.,أعرب,Imperative verb,Non-Factual,False,وصف,Opinion,Evaluation,Culture,Subjective,Not Time-Related,Social interaction
+أعرب عن رأيك في تأثير الإعلام على الشباب.,أعرب,Imperative verb,Non-Factual,False,وصف,Opinion,Evaluation,Culture,Subjective,Present,Social interaction
+أعرب عن مشاعرك نحو التراث الثقافي.,أعرب,Imperative verb,Non-Factual,False,وصف,Opinion,Evaluation,Culture,Subjective,Not Time-Related,Social interaction
+أعرب عن رأيك في فوائد التعلم المستمر.,أعرب,Imperative verb,Non-Factual,False,وصف,Opinion,Evaluation,Education,Subjective,Not Time-Related,Social interaction
+أعرب عن رأيك في دور التعليم العالي.,أعرب,Imperative verb,Non-Factual,False,وصف,Opinion,Evaluation,Education,Subjective,Not Time-Related,Social interaction
+إذا كان بإمكانك السفر إلى العوالم الخيالية، أي عالم ستختار؟,أي,Interrogative Tool,Non-Factual,False,وصف,Opinion,Understanding,Culture,Subjective,Not Time-Related,Information Gathering
+إذا كان بإمكانك السفر عبر الزمن إلى المستقبل، إلى أي زمن ستذهب؟,أي,Interrogative Tool,Non-Factual,False,وصف,Opinion,Analysis,Technology,Subjective,Past,Information Gathering
+إذا كان بإمكانك العيش في أي عصر جيولوجي، أي عصر ستختار؟,أي,Interrogative Tool,Non-Factual,False,وصف,Opinion,Analysis,Education,Subjective,Not Time-Related,Information Gathering
+إذا كان بإمكانك العيش في أي فترة زمنية، أي فترة ستختار؟,أي,Interrogative Tool,Non-Factual,False,وصف,Opinion,Analysis,Education,Subjective,Past,Information Gathering
+إذا كان بإمكانك الطيران بدون أجنحة، إلى أين ستذهب أولاً؟,أين,Interrogative Tool,Non-Factual,False,وصف,Opinion,Analysis,Culture,Subjective,Not Time-Related,Social interaction
+إذا كانت الحيوانات تعيش في منازل بشرية، أين سيعيش البشر؟,أين,Interrogative Tool,Non-Factual,False,وصف,Opinion,Analysis,Culture,Subjective,Not Time-Related,Social interaction
+إذا كان بإمكانك العيش في أي مكان في الفضاء، أين ستذهب؟,أين,Interrogative Tool,Non-Factual,False,وصف,Opinion,Analysis,sciences,Subjective,Not Time-Related,Social interaction
+بمَ تفضِّلُ الكتابة؟,بم,Interrogative Tool,Non-Factual,False,وصف,Opinion,Understanding,Culture,Subjective,Not Time-Related,Social interaction
+بمَ تُحبُّ القراءة؟,بم,Interrogative Tool,Non-Factual,False,وصف,Opinion,Understanding,Culture,Subjective,Not Time-Related,Social interaction
+بمَ تُحبُّ الطهي؟,بم,Interrogative Tool,Non-Factual,False,وصف,Opinion,Understanding,Culture,Subjective,Not Time-Related,Social interaction
+بمَ تُفضلُ الاستماعَ للموسيقى؟,بم,Interrogative Tool,Non-Factual,False,وصف,Opinion,Understanding,Culture,Subjective,Not Time-Related,Social interaction
+بمَ تفضِّلُ العملَ الحر؟,بم,Interrogative Tool,Non-Factual,False,وصف,Opinion,Understanding,Economy and Labor,Subjective,Not Time-Related,Social interaction
+بمَ تُحبُّ مشاهدةَ الأفلام؟,بم,Interrogative Tool,Non-Factual,False,وصف,Opinion,Understanding,Entertainment,Subjective,Not Time-Related,Social interaction
+بمَ تُفضلُ الرسمَ في الطبيعة؟,بم,Interrogative Tool,Non-Factual,False,وصف,Opinion,Understanding,Culture,Subjective,Not Time-Related,Social interaction
+بمَ تجدُ نفسَك مبدعًا؟,بم,Interrogative Tool,Non-Factual,False,وصف,Opinion,Understanding,Culture,Subjective,Not Time-Related,Social interaction
+بمَ تستندُ في اتخاذِ القرارات؟,بم,Interrogative Tool,Non-Factual,False,وصف,Opinion,Understanding,Culture,Subjective,Not Time-Related,Social interaction
+بمَ تستندُ في اختيارِ الأطعمة؟,بم,Interrogative Tool,Non-Factual,False,وصف,Opinion,Understanding,Health,Subjective,Not Time-Related,Social interaction
+بمَ تجدُ الإلهامَ في السفر؟,بم,Interrogative Tool,Non-Factual,False,وصف,Opinion,Understanding,Entertainment,Subjective,Not Time-Related,Social interaction
+ما هو أفضلُ كتابٍ قرأتَه؟,ما,Interrogative Tool,Non-Factual,False,وصف,Opinion,Application,Culture,Subjective,Not Time-Related,Social interaction
+ماذا تُحبُّ من الأنشطة؟,ماذا,Interrogative Tool,Non-Factual,False,وصف,Opinion,Understanding,Culture,Subjective,Not Time-Related,Social interaction
+ماذا لو كانت الأشجار تتحدث، ماذا تعتقد أنها ستقول؟,ماذا,Interrogative Tool,Non-Factual,False,وصف,Opinion,Analysis,Culture,Subjective,Not Time-Related,Problem solving
+إذا كنت تملك قوة خارقة واحدة، ماذا ستكون؟,ماذا,Interrogative Tool,Non-Factual,False,وصف,Opinion,Analysis,Culture,Subjective,Not Time-Related,Problem solving
+إذا كان بإمكانك التحدث مع الرياح، ماذا ستقول لها؟,ماذا,Interrogative Tool,Non-Factual,False,وصف,Opinion,Analysis,The environment and energy,Subjective,Not Time-Related,Problem solving
+ماذا تُفضلُ من الرياضات؟,ماذا,Interrogative Tool,Non-Factual,False,وصف,Opinion,Knowledge,Sports,Subjective,Not Time-Related,Social interaction
+ماذا تُحبُّ أن تُسافرَ؟,ماذا,Interrogative Tool,Non-Factual,False,وصف,Opinion,Knowledge,Entertainment,Subjective,Not Time-Related,Social interaction
+ماذا تُحبُّ أن تتعلمَ؟,ماذا,Interrogative Tool,Non-Factual,False,وصف,Opinion,Knowledge,Education,Subjective,Not Time-Related,Social interaction
+ماذا تُفضلُ من الملابس؟,ماذا,Interrogative Tool,Non-Factual,False,وصف,Opinion,Understanding,Culture,Subjective,Not Time-Related,Social interaction
+ماذا تعني لكَ الصداقة؟,ماذا,Interrogative Tool,Non-Factual,False,وصف,Opinion,Understanding,Culture,Subjective,Not Time-Related,Social interaction
+ماذا يعني لكَ النجاحُ المهني؟,ماذا,Interrogative Tool,Non-Factual,False,وصف,Opinion,Knowledge,Education,Subjective,Not Time-Related,Social interaction
+ما هو رأيك في أهمية الحفاظ على التراث الثقافي؟,ما,Interrogative Tool,Non-Factual,False,وصف,Opinion,Analysis,Culture,Subjective,Present,Information Gathering
+ما هو تأثير الأدب على المجتمع من وجهة نظرك؟,ما,Interrogative Tool,Non-Factual,False,وصف,Opinion,Analysis,Culture,Subjective,Present,Social interaction
+كيف يمكن للفنون أن تعزز الحوار الاجتماعي؟,كيف,Interrogative Tool,Non-Factual,False,وصف,Opinion,Analysis,Culture,Subjective,Present,Social interaction
+علِّلْ أهميةَ الرياضة.,علل,Imperative verb,Non-Factual,False,سبب,Interpretation,Analysis,Health,Objective,Not Time-Related,Information Gathering
+علِّلْ رغبتَكَ في السفرِ للترفيه.,علل,Imperative verb,Non-Factual,False,سبب,Interpretation,Analysis,Travel and Tourism,Subjective,Not Time-Related,Social interaction
+علِّلْ قرارَكَ بالتطوع.,علل,Imperative verb,Non-Factual,False,سبب,Interpretation,Analysis,Volunteering,Subjective,Not Time-Related,Social interaction
+علِّلْ سببَ حبِّكَ للفنِّ الحديث.,علل,Imperative verb,Non-Factual,False,سبب,Interpretation,Analysis,Culture,Subjective,Not Time-Related,Social interaction
+علِّلْ سببَ حبِّكَ للموسيقى.,علل,Imperative verb,Non-Factual,False,سبب,Interpretation,Analysis,Culture,Subjective,Not Time-Related,Social interaction
+علِّلْ سببَ حبِّكَ للرياضةِ الجماعية.,علل,Imperative verb,Non-Factual,False,سبب,Interpretation,Analysis,Sports,Subjective,Not Time-Related,Social interaction
+علِّلْ لماذا يُعتبر التعلم المستمر ضرورياً.,علل,Imperative verb,Factual,False,سبب,Interpretation,Application,Education,Objective,Not Time-Related,Information Gathering
+علِّلْ لماذا تفضل الفصول الأربعة.,علل,Imperative verb,Non-Factual,False,سبب,Interpretation,Application,Culture,Objective,Not Time-Related,Social interaction
+لمَ تظنُّ أنَ الرياضةَ تقوي الجسمَ والعقلَ؟,لم,Interrogative Tool,Non-Factual,False,سبب,Interpretation,Understanding,Sports,Subjective,Not Time-Related,Social interaction
+لمَ تُحبُّ الرياضيات؟,لم,Interrogative Tool,Non-Factual,False,سبب,Interpretation,Understanding,Education,Subjective,Not Time-Related,Social interaction
+لمَ تُفضلُ العطلات الصيفية؟,لم,Interrogative Tool,Non-Factual,False,سبب,Interpretation,Understanding,Entertainment,Subjective,Not Time-Related,Social interaction
+لمَ تحبُّ السفرَ إلى الخارج؟,لم,Interrogative Tool,Non-Factual,False,سبب,Interpretation,Understanding,Entertainment,Subjective,Not Time-Related,Social interaction
+لمَ تهتمُّ بالتكنولوجيا؟,لم,Interrogative Tool,Non-Factual,False,سبب,Interpretation,Understanding,Technology,Subjective,Not Time-Related,Social interaction
+لمَ تحبُّ التطوعَ في المجتمع؟,لم,Interrogative Tool,Non-Factual,False,سبب,Interpretation,Understanding,Volunteering,Subjective,Not Time-Related,Social interaction
+لمَ تحبُّ الأطفالَ؟,لم,Interrogative Tool,Non-Factual,False,سبب,Interpretation,Understanding,Culture,Subjective,Not Time-Related,Social interaction
+لمَ تهتمُّ بالتاريخ؟,لم,Interrogative Tool,Non-Factual,False,سبب,Interpretation,Understanding,Culture,Subjective,Not Time-Related,Social interaction
+لمَ تحبُّ التصويرَ الفوتوغرافي؟,لم,Interrogative Tool,Non-Factual,False,سبب,Interpretation,Understanding,Culture,Subjective,Not Time-Related,Social interaction
+لمَ تحبُّ الأكلَ الحار؟,لم,Interrogative Tool,Non-Factual,False,سبب,Interpretation,Understanding,Culture,Subjective,Not Time-Related,Social interaction
+لمَ تعتبر الفصول الأربعة مهمة للبيئة؟,لم,Interrogative Tool,Factual,False,سبب,Interpretation,Understanding,sciences,Objective,Not Time-Related,Information Gathering
+لمَ يُستخدم الذهب في صناعة المجوهرات؟,لم,Interrogative Tool,Factual,False,سبب,Interpretation,Understanding,Technology,Objective,Not Time-Related,Information Gathering
+لمَ يحتاج الإنسان إلى النوم؟,لم,Interrogative Tool,Factual,False,سبب,Interpretation,Knowledge,Health,Objective,Not Time-Related,Information Gathering
+لمَ يفضل البعض العمل في الصباح؟,لم,Interrogative Tool,Factual,False,سبب,Interpretation,Knowledge,Culture,Objective,Not Time-Related,Information Gathering
+لمَ يختلف الناس في ثقافاتهم؟,لم,Interrogative Tool,Factual,False,سبب,Interpretation,Knowledge,Culture,Objective,Not Time-Related,Information Gathering
+لمَ يعتمد الاقتصاد على السوق؟,لم,Interrogative Tool,Factual,False,سبب,Interpretation,Knowledge,Economy and Labor,Objective,Not Time-Related,Information Gathering
+لماذا ستنقلب موازين القوى إذا تمكن الناس من التنقل عبر الأبعاد الموازية؟,لماذا,Interrogative Tool,Non-Factual,False,سبب,Interpretation,Understanding,sciences,Subjective,Not Time-Related,Problem solving
+لماذا تواجه الزراعة في الأردن مشاكل وتحديات؟,لماذا,Interrogative Tool,Non-Factual,False,سبب,Interpretation,Knowledge,Politics and Law,Objective,Not Time-Related,Problem solving
+لماذا كانت خطبة أبو بكر مهمة بعد البيعة؟,لماذا,Interrogative Tool,Non-Factual,False,سبب,Interpretation,Knowledge,History,Objective,Past,Problem solving
+لماذا يشرع للمتعجل المبيت ليلتين فقط في منى؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Knowledge,Religion,Objective,Present,Information Gathering
+لماذا شرع الله الحج؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Religion,Objective,Not Time-Related,Information Gathering
+لماذا تسعى السعودية الغنية بالنفط لامتلاك طاقة نووية؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Politics and Law,Objective,Present,Information Gathering
+لماذا اقتحمت الشرطة الإسبانية الطائرة الخاصة بـ بيب غوارديولا؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Politics and Law,Objective,Present,Information Gathering
+لماذا لا نفقد الوزن رغم اتباع الحمية؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Health,Objective,Not Time-Related,Information Gathering
+لماذا يقودنا الملل إلى النعاس؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,sciences,Objective,Not Time-Related,Information Gathering
+لماذا ترك أردوغان عالم الساحرة المستديرة؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,History,Objective,Past,Information Gathering
+لماذا توقف تصنيع القطار النووي الروسي؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Technology,Objective,Past,Information Gathering
+لماذا تظلم السماء ليلاً رغم وجود مليارات النجوم؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,The environment and energy,Objective,Not Time-Related,Information Gathering
+لماذا تكثر نزلات البرد والإنفلونزا في الشتاء؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Health,Objective,Not Time-Related,Information Gathering
+لماذا يسمّي العلماء السّكر العدو رقم 1 للإنسان؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Health,Objective,Not Time-Related,Information Gathering
+لماذا نصاب بالفواق ؟ ( الحازوقة ),لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Health,Objective,Not Time-Related,Information Gathering
+لماذا يستخدم السيليكون دون غيره في دارات الحاسوب؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Technology,Objective,Not Time-Related,Information Gathering
+لماذا يلتصق جلدك بالجليد إذا لمسته؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,sciences,Objective,Not Time-Related,Information Gathering
+لماذا نعطس عندما نستنشق الفلفل؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Health,Objective,Not Time-Related,Information Gathering
+لماذا يظهر حب الشباب عند بعض الأشخاص دون غيرهم؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Health,Objective,Not Time-Related,Information Gathering
+لماذا لا يستيقظ الناس على صوت شخيرهم؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,sciences,Objective,Not Time-Related,Information Gathering
+لماذا يتخذ المراهقون قرارات خاطئة؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,sciences,Objective,Not Time-Related,Information Gathering
+لماذا نبكي عند تقطيع البصل؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,sciences,Objective,Not Time-Related,Information Gathering
+لماذا لا يمكننا الشعور بدوران الأرض؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,sciences,Objective,Not Time-Related,Information Gathering
+لماذا تشكل تأثير التكنولوجيا خطرًا على المجتمعات؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Technology,Objective,Present,Information Gathering
+لماذا يشدد الأطباء على أهمية الثوم صحيًا؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Health,Objective,Not Time-Related,Information Gathering
+لماذا إعداد فيلم أفاتار Avatar اتسم بالغرابة؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Culture,Objective,Not Time-Related,Information Gathering
+لماذا لم يُخلق كل البشر بلون بشرة واحد؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,sciences,Objective,Not Time-Related,Information Gathering
+لماذا كان الرسول الأمي من ألقاب النبي محمد (ص)؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Religion,Objective,Past,Information Gathering
+لماذا من الصعب كثيرًا التغلب على إدمان الهواتف المحمولة؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,sciences,Objective,Present,Information Gathering
+لماذا تعد السورية غادة السمان قامة أدبية عربية كبيرة؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Culture,Subjective,Not Time-Related,Information Gathering
+لماذا دراسة علم المنطق ضرورية؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Culture,Objective,Not Time-Related,Information Gathering
+لماذا يعد علم النفس من أهم العلوم الاجتماعية وأكثرها فائدة؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,sciences,Objective,Not Time-Related,Information Gathering
+لماذا اعتزل الممثل جاك نيكلسون عالم التمثيل نهائيًا؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Culture,Objective,Present,Information Gathering
+لماذا غرائب الصرصور تجعل منه حشرة خارقة؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,The environment and energy,Objective,Not Time-Related,Information Gathering
+لماذا تحوز الشخصية القوية على الإعجاب والتقدير؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,sciences,Subjective,Not Time-Related,Information Gathering
+لماذا نصاب بالتهاب الحلق؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Health,Objective,Not Time-Related,Information Gathering
+لماذا توجد فروق التوقيت؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Geography,Objective,Not Time-Related,Information Gathering
+لماذا تم تأسيس صندوق النقد الدولي؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Economy and Labor,Objective,Past,Information Gathering
+لماذا يُستخدم الزجاج في العديد من المجالات الصناعية؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Technology,Objective,Not Time-Related,Information Gathering
+لماذا يعتبر ليونيل ميسي أفضل لاعب في العالم حاليًا؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Sports,Objective,Present,Information Gathering
+لماذا نواجه الصعاب والمشكلات والعقبات والعراقيل في الحياة؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,sciences,Subjective,Not Time-Related,Information Gathering
+لماذا يكره الناس الشخص المنافق؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,sciences,Subjective,Not Time-Related,Information Gathering
+لماذا يخاف الناس الأماكن المرتفعة؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,sciences,Subjective,Not Time-Related,Information Gathering
+لماذا يجب أن يكون لديك إرادة قوية؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,sciences,Subjective,Not Time-Related,Information Gathering
+لماذا جمال الغيطاني من أهم الأدباء العرب؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Culture,Subjective,Not Time-Related,Information Gathering
+لماذا يزداد الوزن بعد الزواج؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Health,Objective,Not Time-Related,Information Gathering
+لماذا سمي كوكب المشترى بحامي المجموعة الشمسية؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,sciences,Objective,Not Time-Related,Information Gathering
+لماذا اللون الأزرق هو لون السماء بدل الألوان الأخرى؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,sciences,Objective,Not Time-Related,Information Gathering
+لماذا سميت اللغة العربية بلغة الضاد؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Culture,Objective,Not Time-Related,Information Gathering
+لماذا يجب أن تكون المنازل ذات تهوية داخلية جيدة؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Health,Objective,Not Time-Related,Information Gathering
+لماذا يرتدي الإنسان الأحذية؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Culture,Objective,Not Time-Related,Information Gathering
+لماذا يفضل كثيرون بلاي ستيشن عن اكس بوكس؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Culture,Subjective,Not Time-Related,Information Gathering
+لماذا يستخدم الورق في الكتابة وكيف تتم صناعته؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Technology,Objective,Not Time-Related,Information Gathering
+لماذا يتغذى البعوض على دم الإنسان؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,The environment and energy,Objective,Not Time-Related,Information Gathering
+لماذا تساهم الأفوكادو في تحسين الصحة العامة للإنسان؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Health,Objective,Not Time-Related,Information Gathering
+لماذا يساعد تناول التفاح على الوقاية من الأمراض؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Health,Objective,Not Time-Related,Information Gathering
+لماذا نستخدم الهاتف الخلوي؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Understanding,Technology,Objective,Present,Information Gathering
+لماذا تنبح الكلاب؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Understanding,The environment and energy,Objective,Not Time-Related,Information Gathering
+لماذا تهاجر السلاحف عند وضع البيض؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Understanding,The environment and energy,Objective,Not Time-Related,Information Gathering
+لماذا يحظى الرئيس البرازيلي لولا دا سيلفا بكل هذه الشعبية؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Understanding,Politics and Law,Objective,Present,Information Gathering
+لماذا طب الطبيعة من أفضل أنماط العلاج؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Understanding,Health,Objective,Not Time-Related,Information Gathering
+لماذا فوائد المكسرات توصف بالسحرية؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Understanding,Health,Objective,Not Time-Related,Information Gathering
+لماذا سمي الجمل بسفينة الصحراء؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Understanding,The environment and energy,Objective,Not Time-Related,Information Gathering
+لماذا ألوان النمور تتميز بالتعدد والاختلاف؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Understanding,The environment and energy,Objective,Not Time-Related,Information Gathering
+لماذا يجب التخلص من العصبية؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Understanding,Health,Subjective,Not Time-Related,Information Gathering
+لماذا يُطلق على المانجو اسم ملكة الفواكه؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Understanding,Health,Objective,Not Time-Related,Information Gathering
+لماذا ستيف جوبز من رموز النجاح؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Understanding,Technology,Subjective,Past,Information Gathering
+لماذا معرفة وزن الطفل أمر هام؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Understanding,Health,Objective,Not Time-Related,Information Gathering
+لماذا ينصح بتناول الزيتون أثناء فترة الحمل؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Understanding,Health,Objective,Not Time-Related,Information Gathering
+لماذا النوم المبكر ضروري لصحة الإنسان؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Understanding,Health,Objective,Not Time-Related,Information Gathering
+لماذا ينصح الأطباء بإجراء جلسات التدليك؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Understanding,Health,Objective,Not Time-Related,Information Gathering
+لماذا تحيط سحابة أورط بالمجموعة الشمسية؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Understanding,sciences,Objective,Not Time-Related,Information Gathering
+لماذا تحدث الأعاصير القمعية؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,sciences,Objective,Not Time-Related,Information Gathering
+لماذا يعتبر غاز الميثان العدو الأخطر لكوكب الأرض؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Understanding,The environment and energy,Objective,Not Time-Related,Information Gathering
+لماذا يؤدي ارتفاع الكولسترول في الدم للموت المفاجئ؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Understanding,Health,Objective,Not Time-Related,Information Gathering
+لماذا باتت المضادات الحيوية خطر داهم على الجنس البشري؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Health,Objective,Present,Information Gathering
+لماذا حرم الإسلام السرقة؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Religion,Objective,Not Time-Related,Information Gathering
+لماذا أصبح مترو الأنفاق أهم وسائل المواصلات الحالية؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Technology,Objective,Present,Information Gathering
+لماذا التعليم مهم؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Understanding,Education,Objective,Not Time-Related,Information Gathering
+لماذا يُصيب مرض عمى الألوان بعض الناس؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Understanding,Health,Objective,Not Time-Related,Information Gathering
+لماذا لا يتم تضخيم العضلات رغم التمرين المستمر؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Understanding,Health,Objective,Not Time-Related,Information Gathering
+لماذا يربط البعض ظهور سوبر مان بالحرب العالمية؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Understanding,Culture,Objective,Past,Information Gathering
+لماذا تحدث هجرة الطيور الموسمية بكل عام؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Understanding,The environment and energy,Objective,Not Time-Related,Information Gathering
+لماذا يشيع حدوث الإجهاض في شهور الحمل الأولى؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Understanding,Health,Objective,Not Time-Related,Information Gathering
+لماذا أوصى نبي الإسلام باستخدام السواك لتنظيف الأسنان؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Understanding,Religion,Objective,Past,Information Gathering
+لماذا تُعد بناء السدود أحد الاهتمامات الرئيسية للدول؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Understanding,sciences,Objective,Present,Information Gathering
+لماذا مجال الدعاية والإعلان بالغ الأهمية؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Understanding,Economy and Labor,Objective,Present,Information Gathering
+لماذا لحم الماعز صحي أكثر من اللحوم الأخرى؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Understanding,Health,Objective,Not Time-Related,Information Gathering
+لماذا يُعد بيليه اللاعب الأبرز في تاريخ كرة القدم؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Understanding,Sports,Objective,Past,Information Gathering
+لماذا يظل مارادونا اللاعب الأكثر شعبية في الكرة؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Understanding,Sports,Subjective,Past,Information Gathering
+لماذا معركة السوم هي الأكثر دموية والأكثر فشلاً؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,History,Objective,Past,Information Gathering
+لماذا يحذر الأطباء من خطورة حبوب التخسيس دومًا؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Understanding,Health,Objective,Present,Information Gathering
+لماذا بدأ اهتمام عربي بتصفيح السيارات؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Understanding,Technology,Objective,Present,Information Gathering
+لماذا تعد المراهقة هي المرحلة الأخطر في حياة الإنسان؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Understanding,sciences,Objective,Not Time-Related,Information Gathering
+لماذا ينصح الأطباء برياضة المشي؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Understanding,Health,Objective,Not Time-Related,Information Gathering
+لماذا سميت البورصة بهذا الاسم؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Understanding,History,Objective,Past,Information Gathering
+ما أسباب انتشار ظاهرة الانحراف الأخلاقي؟,ما,Interrogative Tool,Factual,True,وصف,Informational,Understanding,Sociology,Objective,Not Time-Related,Information Gathering
+ما الذي تسببه التهجّمات على المدرّسين؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Understanding,Health,Objective,Not Time-Related,Information Gathering
+ما هو السبب الرئيسي لعمل الصيادلة الاستشاريين بشكل مباشر مع المرضى؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Health,Objective,Present,Information Gathering
+لماذا يعتبر الابتكار مفتاح النجاح في الشركات الناشئة؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Economy and Labor,Objective,Present,Decision Making
+لماذا يعد التعليم المستمر مهمًا للمهنيين؟,لماذا,Interrogative Tool,Non-Factual,False,سبب,Interpretation,Application,Education,Objective,Present,Decision Making
+لماذا يعتبر النوم الجيد مهمًا لصحة الإنسان؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Application,Health,Objective,Present,Information Gathering
+لماذا تعتبر حماية حقوق الإنسان أمرًا مهمًا في المجتمع؟,لماذا,Interrogative Tool,Non-Factual,False,سبب,Interpretation,Analysis,Politics and Law,Objective,Present,Information Gathering
+لماذا يعتبر الحفاظ على التراث الثقافي مهمًا؟,لماذا,Interrogative Tool,Non-Factual,False,سبب,Interpretation,Analysis,Culture,Objective,Present,Information Gathering
+لماذا يُعد الحفاظ على التنوع الثقافي مهمًا؟,لماذا,Interrogative Tool,Non-Factual,False,سبب,Interpretation,Analysis,Culture,Objective,Present,Information Gathering
+لماذا تُعتبر الطاقة المتجددة مهمة لمستقبل الأرض؟,لماذا,Interrogative Tool,Non-Factual,False,سبب,Interpretation,Analysis,The environment and energy,Objective,Present,Information Gathering
+لماذا يُعتبر التعليم مفتاحًا لتحقيق التنمية المستدامة؟,لماذا,Interrogative Tool,Non-Factual,False,سبب,Interpretation,Analysis,Education,Objective,Present,Information Gathering
+لماذا تُعتبر حماية التنوع الثقافي أمرًا مهمًا في العالم الحديث؟,لماذا,Interrogative Tool,Non-Factual,False,سبب,Interpretation,Analysis,Culture,Objective,Present,Information Gathering
+لماذا يُعد التوازن بين العمل والحياة الشخصية مهمًا؟,لماذا,Interrogative Tool,Non-Factual,False,سبب,Interpretation,Analysis,Economy and Labor,Objective,Present,Information Gathering
+لماذا يُعتبر الحفاظ على التنوع البيولوجي مهمًا؟,لماذا,Interrogative Tool,Non-Factual,False,سبب,Interpretation,Analysis,The environment and energy,Objective,Present,Information Gathering
+لماذا يُعتبر التعليم حقًا أساسيًا لكل إنسان؟,لماذا,Interrogative Tool,Non-Factual,False,سبب,Interpretation,Analysis,Education,Objective,Present,Information Gathering
+لماذا تُعتبر الديمقراطية أفضل شكل من أشكال الحكم؟,لماذا,Interrogative Tool,Non-Factual,False,سبب,Interpretation,Analysis,Politics and Law,Objective,Present,Information Gathering
+لماذا يُعتبر التعليم المستمر ضروريًا في عصر التكنولوجيا؟,لماذا,Interrogative Tool,Non-Factual,False,سبب,Interpretation,Analysis,Technology,Objective,Present,Information Gathering
+لماذا تُعتبر الصحة النفسية مهمة في بيئة العمل؟,لماذا,Interrogative Tool,Non-Factual,False,سبب,Interpretation,Analysis,Health,Objective,Present,Information Gathering
+لماذا تُعتبر الطاقة المتجددة أساسية لمستقبل البيئة؟,لماذا,Interrogative Tool,Non-Factual,False,سبب,Interpretation,Analysis,The environment and energy,Objective,Present,Information Gathering
+لماذا يُعتبر الذكاء العاطفي مهمًا في القيادة؟,لماذا,Interrogative Tool,Non-Factual,False,سبب,Interpretation,Analysis,Economy and Labor,Objective,Present,Information Gathering
+لماذا يُعتبر التعليم الأساسي مهمًا لتنمية المجتمعات؟,لماذا,Interrogative Tool,Non-Factual,False,سبب,Interpretation,Analysis,Education,Objective,Present,Information Gathering
+لماذا تعتبر الطاقة المتجددة مهمة للمستقبل؟,لماذا,Interrogative Tool,Non-Factual,False,سبب,Interpretation,Analysis,The environment and energy,Objective,Present,Information Gathering
+لماذا يعتبر المحيط الحيوي مهمًا للأرض؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,The environment and energy,Objective,Present,Information Gathering
+لماذا تعتبر الاستدامة البيئية مهمة؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Understanding,The environment and energy,Objective,Present,Information Gathering
+لماذا يعتبر التواصل الفعال مهمًا في بيئة العمل؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Economy and Labor,Objective,Present,Information Gathering
+لماذا يُعد التعليم المستمر ضروريًا في العصر الرقمي؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Education,Objective,Present,Information Gathering
+لماذا يُعتبر الذكاء الاصطناعي مهمًا في تحليل البيانات الكبيرة؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Technology,Objective,Present,Information Gathering
+لماذا يُعد التنوع في مكان العمل مهمًا؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Economy and Labor,Objective,Present,Information Gathering
+لماذا يُعتبر التنوع في مكان العمل مهمًا للشركات؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Economy and Labor,Objective,Present,Information Gathering
+لماذا يجب دعم الأبحاث العلمية في مجال الصحة؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Health,Objective,Present,Information Gathering
+لماذا يعتبر التنوع الثقافي مهمًا في بيئة العمل؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Economy and Labor,Objective,Present,Information Gathering
+لماذا تعد الزراعة المستدامة ضرورية؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,The environment and energy,Objective,Present,Information Gathering
+لماذا يعتبر التعليم مهمًا لتحقيق التنمية المستدامة؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Education,Objective,Present,Information Gathering
+علل ضرورة استخدام مصادر الطاقة المتجددة.,علل,Imperative verb,Non-Factual,False,سبب,Interpretation,Analysis,The environment and energy,Objective,Present,Information Gathering
+لماذا يُعتبر التعليم من أهم أدوات التنمية الاقتصادية؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Education,Objective,Present,Information Gathering
+لماذا يُعد التنوع البيولوجي مهمًا للنظم البيئية؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,The environment and energy,Objective,Present,Information Gathering
+علل أهمية الابتكار في مجال الطاقة المتجددة.,علل,Imperative verb,Non-Factual,False,سبب,Interpretation,Analysis,The environment and energy,Objective,Present,Information Gathering
+لماذا يُعتبر التعليم مفتاح التنمية؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Education,Objective,Present,Information Gathering
+علل ضرورة حماية التنوع البيولوجي.,علل,Imperative verb,Non-Factual,False,سبب,Interpretation,Analysis,The environment and energy,Objective,Present,Information Gathering
+علل أهمية حماية التنوع البيولوجي في الغابات.,علل,Imperative verb,Non-Factual,False,سبب,Interpretation,Analysis,The environment and energy,Objective,Present,Information Gathering
+علل أهمية الحفاظ على الموارد الطبيعية.,علل,Imperative verb,Non-Factual,False,سبب,Interpretation,Analysis,The environment and energy,Objective,Present,Information Gathering
+علل أهمية التعليم في التنمية الاقتصادية.,علل,Imperative verb,Non-Factual,False,سبب,Interpretation,Analysis,Education,Objective,Present,Information Gathering
+لماذا يُعتبر التعليم حقًا أساسيًا لكل فرد؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,Education,Objective,Present,Information Gathering
+علل أهمية استخدام الطاقة النظيفة.,علل,Imperative verb,Non-Factual,False,سبب,Interpretation,Analysis,The environment and energy,Objective,Present,Information Gathering
+لماذا ترى أن العمل الجماعي أفضل من العمل الفردي؟,لماذا,Interrogative Tool,Non-Factual,False,سبب,Interpretation,Analysis,Education,Subjective,Present,Social interaction
+كيف أثرت طريقة تلقي العرب للقرآن في النقاشات اللاحقة؟,كيف,Interrogative Tool,Non-Factual,False,حال,Explanation,Understanding,Religion,Objective,Not Time-Related,Information Gathering
+كيف يمكن تقليل تشكيل المواد المسرطنة عند طهي اللحوم؟,كيف,Interrogative Tool,Non-Factual,False,حال,Explanation,Understanding,Health,Objective,Not Time-Related,Information Gathering
+"كيف تناول الإمام محمد عبده مسألة إعجاز القرآن في كتابه ""رسالة التوحيد""؟",كيف,Interrogative Tool,Non-Factual,False,حال,Explanation,Knowledge,Religion,Objective,Not Time-Related,Information Gathering
+كيف تناول سيد قطب النواحي الجمالية في إعجاز القرآن؟,كيف,Interrogative Tool,Non-Factual,False,حال,Explanation,Knowledge,Religion,Objective,Not Time-Related,Information Gathering
+كيف تزيد المواد المسرطنة من خطر الإصابة بالسرطان؟,كيف,Interrogative Tool,Non-Factual,False,حال,Explanation,Understanding,Health,Objective,Not Time-Related,Information Gathering
+كيف يمكن اعتبار البوسنة والهرسك دولة إسلامية؟,كيف,Interrogative Tool,Non-Factual,False,حال,Explanation,Understanding,Politics and Law,Objective,Present,Information Gathering
+كيف استطاع صلاح الدين الأيوبي إنهاء الخلافة الفاطمية؟,كيف,Interrogative Tool,Factual,False,حال,Explanation,Understanding,History,Objective,Past,Information Gathering
+كيف خضعت مصر لحكم محمد علي باشا؟,كيف,Interrogative Tool,Factual,False,حال,Explanation,Knowledge,History,Objective,Past,Information Gathering
+كيف انتهى عهد السلطان عبد الحميد؟,كيف,Interrogative Tool,Factual,False,حال,Explanation,Knowledge,History,Objective,Past,Information Gathering
+كيف يمكن الحفاظ على التراث الثقافي؟,كيف,Interrogative Tool,Non-Factual,False,حال,Explanation,Analysis,Culture,Objective,Not Time-Related,Problem solving
+كيف يمكن دعم الابتكار في الشركات؟,كيف,Interrogative Tool,Non-Factual,False,حال,Explanation,Understanding,Economy and Labor,Objective,Not Time-Related,Problem solving
+كيف يمكن للأشخاص الوقاية من الإصابة بأمراض العين؟,كيف,Interrogative Tool,Factual,False,حال,Explanation,Understanding,Health,Objective,Not Time-Related,Information Gathering
+كيف تعمل مضخة الماء؟,كيف,Interrogative Tool,Factual,False,حال,Explanation,Knowledge,Technology,Objective,Not Time-Related,Information Gathering
+كيف يتم نقل الكوليرا؟,كيف,Interrogative Tool,Factual,False,حال,Explanation,Knowledge,Health,Objective,Not Time-Related,Information Gathering
+كيف يتم تمييز السعال الديكي عن أمراض مشابهة؟,كيف,Interrogative Tool,Factual,False,حال,Explanation,Understanding,Health,Objective,Not Time-Related,Information Gathering
+كيف يعمل محرك أقراص الحالة الصلبة؟,كيف,Interrogative Tool,Factual,False,حال,Explanation,Understanding,Technology,Objective,Not Time-Related,Information Gathering
+كيف يتم إنشاء السياسة العامة؟,كيف,Interrogative Tool,Factual,False,حال,Explanation,Understanding,Politics and Law,Objective,Not Time-Related,Information Gathering
+كيف تعمل محاقن الانسولين؟,كيف,Interrogative Tool,Factual,False,حال,Explanation,Understanding,Health,Objective,Not Time-Related,Information Gathering
+كيف تتكون السحابة؟,كيف,Interrogative Tool,Factual,False,حال,Explanation,Understanding,The environment and energy,Objective,Not Time-Related,Information Gathering
+كيف يدعم أمناء المكتبات في المدارس الطلاب ذوي الإعاقة في أوروبا؟,كيف,Interrogative Tool,Factual,False,حال,Explanation,Understanding,Education,Objective,Not Time-Related,Information Gathering
+كيف يُعالج التواء الأسنان؟,كيف,Interrogative Tool,Factual,False,حال,Explanation,Understanding,Health,Objective,Not Time-Related,Information Gathering
+كيف يمكن عادة إعادة صياغة مسائل الدوال؟,كيف,Interrogative Tool,Factual,False,حال,Explanation,Understanding,Education,Objective,Not Time-Related,Information Gathering
+كيف ماتت فريدا كاهلو؟,كيف,Interrogative Tool,Factual,False,حال,Explanation,Knowledge,History,Objective,Past,Information Gathering
+كيف تعامل النبي محمد مع يهود المدينة؟,كيف,Interrogative Tool,Factual,False,حال,Explanation,Knowledge,History,Objective,Past,Information Gathering
+كيف ينهي الحاج أعمال الحج؟,كيف,Interrogative Tool,Factual,False,حال,Explanation,Knowledge,Religion,Objective,Present,Information Gathering
+الحيتان هي أكبر الثدييات البحرية.,ضمني,Implied,Factual,False,Yes/No,Explanation,Knowledge,Education,Objective,Not Time-Related,Information Gathering
+الفيروسات تعتبر كائنات حية.,ضمني,Implied,Factual,False,Yes/No,Explanation,Knowledge,Education,Objective,Not Time-Related,Information Gathering
+الفحم يستخدم كمصدر للطاقة.,ضمني,Implied,Factual,False,Yes/No,Explanation,Knowledge,The environment and energy,Objective,Not Time-Related,Information Gathering
+الإنسان يحتاج إلى الفيتامينات والمعادن للنمو.,ضمني,Implied,Factual,False,Yes/No,Explanation,Knowledge,Health,Objective,Not Time-Related,Information Gathering
+الفراشات تمر بمراحل حياة مختلفة.,ضمني,Implied,Factual,False,Yes/No,Explanation,Knowledge,Education,Objective,Not Time-Related,Information Gathering
+العسل يُصنع من رحيق الأزهار.,ضمني,Implied,Factual,False,Yes/No,Explanation,Knowledge,Education,Objective,Not Time-Related,Information Gathering
+الأشعة فوق البنفسجية ضارة للبشرة.,ضمني,Implied,Factual,False,Yes/No,Explanation,Knowledge,Health,Objective,Not Time-Related,Information Gathering
+البراكين يمكن أن تؤثر على المناخ.,ضمني,Implied,Factual,False,Yes/No,Explanation,Knowledge,Geography,Objective,Not Time-Related,Information Gathering
+اشرح دور الفن في المجتمع.,اشرح,Imperative verb,Non-Factual,False,وصف,Explanation,Analysis,Culture,Objective,Not Time-Related,Information Gathering
+اشرح أهمية التعليم العالي.,اشرح,Imperative verb,Non-Factual,False,وصف,Explanation,Analysis,Education,Objective,Not Time-Related,Information Gathering
+اشرح كيفية التعامل مع الضغط.,اشرح,Imperative verb,Non-Factual,False,وصف,Explanation,Application,Health,Objective,Not Time-Related,Information Gathering
+اشرح كيفية تحقيق النجاح.,اشرح,Imperative verb,Non-Factual,False,وصف,Explanation,Analysis,Education,Objective,Not Time-Related,Information Gathering
+اشرح كيفية الحفاظ على العلاقات.,اشرح,Imperative verb,Non-Factual,False,وصف,Explanation,Analysis,Culture,Objective,Not Time-Related,Information Gathering
+اشرح فوائد العمل التطوعي.,اشرح,Imperative verb,Non-Factual,False,وصف,Explanation,Analysis,Volunteering,Objective,Not Time-Related,Information Gathering
+اشرح كيفية تطوير التفكير النقدي.,اشرح,Imperative verb,Non-Factual,False,وصف,Explanation,Analysis,Education,Objective,Not Time-Related,Information Gathering
+اشرحْ كيفية عمل المحرك البخاري.,اشرح,Imperative verb,Factual,False,وصف,Explanation,Understanding,Technology,Objective,Not Time-Related,Information Gathering
+اشرحْ عملية البناء الضوئي في النباتات.,اشرح,Imperative verb,Factual,False,وصف,Explanation,Application,sciences,Objective,Not Time-Related,Information Gathering
+اشرحْ مفهوم الثورة الصناعية.,اشرح,Imperative verb,Factual,False,وصف,Explanation,Understanding,History,Objective,Not Time-Related,Information Gathering
+اشرحْ تأثير التغير المناخي على البيئة.,اشرح,Imperative verb,Factual,False,وصف,Explanation,Understanding,The environment and energy,Objective,Present,Information Gathering
+اشرحْ كيفية حدوث البرق والرعد.,اشرح,Imperative verb,Factual,False,وصف,Explanation,Understanding,sciences,Objective,Not Time-Related,Information Gathering
+اشرحْ أهمية النوم للصحة.,اشرح,Imperative verb,Factual,False,وصف,Explanation,Understanding,Health,Objective,Not Time-Related,Information Gathering
+اشرحْ كيفية عمل السيارة.,اشرح,Imperative verb,Factual,False,وصف,Explanation,Understanding,Technology,Objective,Not Time-Related,Information Gathering
+اشرحْ فوائد التكنولوجيا الحديثة.,اشرح,Imperative verb,Factual,False,وصف,Explanation,Understanding,Technology,Objective,Not Time-Related,Information Gathering
+اشرحْ أهمية الصحة النفسية.,اشرح,Imperative verb,Factual,False,وصف,Explanation,Understanding,Health,Objective,Not Time-Related,Information Gathering
+اشرحْ كيفية عمل التلفاز.,اشرح,Imperative verb,Factual,False,وصف,Explanation,Understanding,Technology,Objective,Not Time-Related,Information Gathering
+اشرحْ أهمية الابتكار في العمل.,اشرح,Imperative verb,Factual,False,وصف,Explanation,Understanding,Economy and Labor,Objective,Not Time-Related,Information Gathering
+علامَ تعتمد الطاقة النووية؟,علام,Interrogative Tool,Factual,False,وصف,Explanation,Analysis,sciences,Objective,Not Time-Related,Information Gathering
+علامَ يعتمد النظام الصحي؟,علام,Interrogative Tool,Factual,False,وصف,Explanation,Analysis,Health,Objective,Not Time-Related,Information Gathering
+علامَ يعتمد التنبؤ بالطقس؟,علام,Interrogative Tool,Factual,False,وصف,Explanation,Understanding,sciences,Objective,Present,Information Gathering
+علامَ يعتمد التعليم العالي؟,علام,Interrogative Tool,Factual,False,وصف,Explanation,Understanding,Education,Objective,Not Time-Related,Information Gathering
+علامَ تستند القوانين الفيزيائية؟,علام,Interrogative Tool,Factual,False,وصف,Explanation,Understanding,sciences,Objective,Not Time-Related,Information Gathering
+علامَ يعتمد تحليل البيانات؟,علام,Interrogative Tool,Factual,False,وصف,Explanation,Analysis,Technology,Objective,Not Time-Related,Information Gathering
+علامَ ترتكز النظرية النسبية؟,علام,Interrogative Tool,Factual,False,وصف,Explanation,Understanding,sciences,Objective,Not Time-Related,Information Gathering
+علامَ يعتمد البحث العلمي؟,علام,Interrogative Tool,Factual,False,وصف,Explanation,Understanding,Education,Objective,Not Time-Related,Information Gathering
+علامَ تعتمدُ في طهيِ الطعام؟,علام,Interrogative Tool,Non-Factual,False,وصف,Explanation,Understanding,Culture,Subjective,Not Time-Related,Information Gathering
+علامَ تعتمدُ في تحقيقِ أهدافِك؟,علام,Interrogative Tool,Non-Factual,False,وصف,Explanation,Understanding,Culture,Subjective,Not Time-Related,Information Gathering
+علامَ تعتمدُ في اختيارِ النشاطاتِ في العطلات؟,علام,Interrogative Tool,Non-Factual,False,وصف,Explanation,Understanding,Entertainment,Subjective,Not Time-Related,Information Gathering
+علامَ تعتمدُ في حلِ المشكلاتِ المعقدة؟,علام,Interrogative Tool,Non-Factual,False,وصف,Explanation,Understanding,Education,Subjective,Not Time-Related,Information Gathering
+علامَ تعتمدُ في تقييمِ الأشخاص؟,علام,Interrogative Tool,Non-Factual,False,وصف,Explanation,Understanding,Culture,Subjective,Not Time-Related,Information Gathering
+علامَ تعتمدُ في اختيارِ الهدايا؟,علام,Interrogative Tool,Non-Factual,False,وصف,Explanation,Understanding,Culture,Subjective,Not Time-Related,Information Gathering
+علامَ تعتمدُ في اختيارِ الأفلامِ للمشاهدة؟,علام,Interrogative Tool,Non-Factual,False,وصف,Explanation,Understanding,Entertainment,Subjective,Not Time-Related,Information Gathering
+علامَ تعتمدُ في اختيارِ التخصصِ الجامعي؟,علام,Interrogative Tool,Non-Factual,False,وصف,Explanation,Understanding,Education,Subjective,Not Time-Related,Information Gathering
+"ماذا يعني مفهوم ""الثقافة""؟",ماذا,Interrogative Tool,Factual,False,وصف,Explanation,Knowledge,Culture,Objective,Not Time-Related,Information Gathering
+ماذا نعني بالثورة الصناعية؟,ماذا,Interrogative Tool,Factual,False,وصف,Explanation,Knowledge,History,Objective,Past,Information Gathering
+ماذا يُقصد بالاقتصاد الرقمي؟,ماذا,Interrogative Tool,Factual,False,وصف,Explanation,Knowledge,Technology,Objective,Present,Information Gathering
+"ماذا نعني بمفهوم ""العدالة الاجتماعية""؟",ماذا,Interrogative Tool,Factual,False,وصف,Explanation,Analysis,Culture,Objective,Not Time-Related,Information Gathering
+ماذا يعني اللون الأخضر على العلم المكسيكي؟,ماذا,Interrogative Tool,Factual,False,وصف,Explanation,Knowledge,Culture,Objective,Not Time-Related,Information Gathering
+ماذا تأكل الخنازير؟,ماذا,Interrogative Tool,Factual,False,وصف,Explanation,Knowledge,sciences,Objective,Not Time-Related,Information Gathering
+ماذا يحدث عند تكثيف البخار؟,ماذا,Interrogative Tool,Factual,False,وصف,Explanation,Analysis,sciences,Objective,Not Time-Related,Information Gathering
+ماذا يحدث في عملية التكاثر؟,ماذا,Interrogative Tool,Factual,False,وصف,Explanation,Knowledge,sciences,Objective,Not Time-Related,Information Gathering
+ماذا يحدث في دورة الحياة؟,ماذا,Interrogative Tool,Factual,False,وصف,Explanation,Knowledge,sciences,Objective,Not Time-Related,Information Gathering
+وضح كيف نشأ الإسلام كدين اجتماعي سياسي.,وضح,Imperative verb,Factual,False,وصف,Explanation,Knowledge,History,Objective,Not Time-Related,Information Gathering
+وضح معنى الإعجاز لغةً واصطلاحاً.,وضح,Imperative verb,Factual,False,وصف,Explanation,Knowledge,Religion,Objective,Not Time-Related,Information Gathering
+وضح مفهوم العدد النسبي.,وضح,Imperative verb,Factual,False,وصف,Explanation,Knowledge,Education,Objective,Not Time-Related,Information Gathering
+وضح كيفية عمل المحرك الكهربائي.,وضح,Imperative verb,Factual,False,وصف,Explanation,Knowledge,sciences,Objective,Not Time-Related,Information Gathering
+كيف يساعد التعلم الآلي في تطوير تقنيات التنبؤ بالطقس؟,كيف,Interrogative Tool,Factual,False,وصف,Explanation,Analysis,Technology,Objective,Present,Information Gathering
+علام تعتمد نجاح الشركات الناشئة؟,علام,Interrogative Tool,Factual,False,وصف,Explanation,Analysis,Economy and Labor,Objective,Present,Information Gathering
+اشرح كيف يؤثر التلوث البلاستيكي على الحياة البحرية.,اشرح,Imperative verb,Non-Factual,False,وصف,Explanation,Analysis,The environment and energy,Objective,Present,Problem solving
+علام يعتمد نجاح ريادة الأعمال؟,علام,Interrogative Tool,Factual,False,وصف,Explanation,Analysis,Economy and Labor,Objective,Present,Information Gathering
+علام يعتمد نجاح الحملات الإعلانية؟,علام,Interrogative Tool,Factual,False,وصف,Explanation,Analysis,Economy and Labor,Objective,Present,Information Gathering
+علام يعتمد نجاح المشاريع الصغيرة؟,علام,Interrogative Tool,Factual,False,وصف,Explanation,Analysis,Economy and Labor,Objective,Present,Information Gathering
+علام يعتمد نجاح البحث العلمي؟,علام,Interrogative Tool,Factual,False,وصف,Explanation,Analysis,sciences,Objective,Present,Information Gathering
+علام يعتمد نجاح التعاون بين المؤسسات؟,علام,Interrogative Tool,Factual,False,وصف,Explanation,Analysis,Economy and Labor,Objective,Present,Information Gathering
+علام يعتمد نجاح برامج التنمية المستدامة؟,علام,Interrogative Tool,Factual,False,وصف,Explanation,Analysis,The environment and energy,Objective,Present,Information Gathering
+علام يعتمد نجاح عملية التحول الرقمي في الشركات؟,علام,Interrogative Tool,Factual,False,وصف,Explanation,Analysis,Technology,Objective,Present,Information Gathering
+علام يعتمد نجاح الشركات الناشئة؟,علام,Interrogative Tool,Factual,False,وصف,Explanation,Analysis,Economy and Labor,Objective,Present,Information Gathering
+علام يعتمد نجاح الشركات في الأسواق العالمية؟,علام,Interrogative Tool,Factual,False,وصف,Explanation,Analysis,Economy and Labor,Objective,Present,Information Gathering
+علام يعتمد نجاح التعليم في المجتمعات الريفية؟,علام,Interrogative Tool,Factual,False,وصف,Explanation,Analysis,Education,Objective,Present,Information Gathering
+علام يعتمد نجاح الشركات الناشئة في الاقتصاد الرقمي؟,علام,Interrogative Tool,Factual,False,وصف,Explanation,Analysis,Economy and Labor,Objective,Present,Information Gathering
+اشرح الفرق بين الطاقات المتجددة وغير المتجددة.,اشرح,Imperative verb,Non-Factual,False,وصف,Explanation,Analysis,The environment and energy,Objective,Present,Information Gathering
+اشرح مفهوم الذكاء الاصطناعي.,اشرح,Imperative verb,Non-Factual,False,وصف,Explanation,Analysis,Technology,Objective,Present,Information Gathering
+تحدث عن أهمية الطاقة المتجددة في الاقتصاد العالمي.,تحدث,Imperative verb,Non-Factual,False,وصف,Explanation,Understanding,Economy and Labor,Objective,Present,Information Gathering
+علام تعتمد فعالية العلاج الطبي؟,علام,Interrogative Tool,Non-Factual,False,وصف,Explanation,Analysis,Health,Objective,Present,Information Gathering
+اشرح كيف يمكن تحسين كفاءة الطاقة في المنازل.,اشرح,Imperative verb,Non-Factual,False,وصف,Explanation,Analysis,The environment and energy,Objective,Present,Problem solving
+اشرح دور الحكومات في مكافحة التغير المناخي.,اشرح,Imperative verb,Non-Factual,False,وصف,Explanation,Analysis,Politics and Law,Objective,Present,Problem solving
+اشرح كيفية عمل الطائرة النفاثة.,اشرح,Imperative verb,Non-Factual,False,وصف,Explanation,Analysis,Technology,Objective,Present,Information Gathering
+كيف تعمل خلايا الوقود الهيدروجيني؟,كيف,Interrogative Tool,Non-Factual,False,وصف,Explanation,Analysis,The environment and energy,Objective,Present,Information Gathering
+اشرح كيفية تكوّن السحب.,اشرح,Imperative verb,Non-Factual,False,وصف,Explanation,Analysis,sciences,Objective,Present,Information Gathering
+كيف تعمل أنظمة الذكاء الاصطناعي؟,كيف,Interrogative Tool,Non-Factual,False,وصف,Explanation,Analysis,Technology,Objective,Present,Information Gathering
+كيف تعمل المضخات الحرارية؟,كيف,Interrogative Tool,Non-Factual,False,وصف,Explanation,Analysis,The environment and energy,Objective,Present,Information Gathering
+كيف تعمل الخلايا الشمسية؟,كيف,Interrogative Tool,Non-Factual,False,وصف,Explanation,Analysis,The environment and energy,Objective,Present,Information Gathering
+كيف تعمل الطاقة الكهرومائية؟,كيف,Interrogative Tool,Non-Factual,False,وصف,Explanation,Analysis,The environment and energy,Objective,Present,Information Gathering
+في أي عام تم تقديم المسيحية لأفريقيا جنوب الصحراء؟,أي,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,Religion,Objective,Past,Information Gathering
+في أي عام حصلت المكسيك على الاستقلال عن إسبانيا؟,أي,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,History,Objective,Past,Information Gathering
+في أي سنة تم التوقيع على معاهدة ماسترخت؟,أي,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,Politics and Law,Objective,Past,Information Gathering
+في أي سنة شهد الأمازون جفافاً يرجّح أنه أشد من جفاف 2005؟,أي,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,The environment and energy,Objective,Past,Information Gathering
+في أي عام نشر جيمس هوتون نسخة مكونة من مجلدين لنظرياته؟,أي,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,History,Objective,Past,Information Gathering
+متى كانت نسبة نمو الصادرات الزراعية 28.2%؟,متى,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,Politics and Law,Objective,Specific time,Information Gathering
+متى تأسست الدولة الإسلامية في المدينة المنورة؟,متى,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,History,Objective,Past,Information Gathering
+متى أسس المسلمون دولة في المدينة المنورة؟,متى,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,History,Objective,Past,Information Gathering
+متى بدأت حروب الردة؟,متى,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,History,Objective,Past,Information Gathering
+متى بدأت معركة اليرموك؟,متى,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,History,Objective,Past,Information Gathering
+متى وقعت حروب الردة؟,متى,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,History,Objective,Past,Information Gathering
+متى توفي أبو بكر؟,متى,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,History,Objective,Past,Information Gathering
+متى تم فتح العراق؟,متى,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,History,Objective,Past,Information Gathering
+متى بدأت حروب الردة؟,متى,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,History,Objective,Past,Information Gathering
+متى أرسل المعز قائده لغزو مصر؟,متى,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,History,Objective,Past,Information Gathering
+متى انتقل الخليفة المعز إلى مصر؟,متى,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,History,Objective,Past,Information Gathering
+متى انتهت الدولة العثمانية؟,متى,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,History,Objective,Past,Information Gathering
+متى تأسست شركة IBM وما هو تأثيرها على صناعة التكنولوجيا؟,متى,Interrogative Tool,Factual,True,تاريخ,Informational,Knowledge,Technology,Objective,Past,Information Gathering
+متى وقعت معركة واترلو؟,متى,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,History,Objective,Past,Information Gathering
+متى حدثت الثورة الصناعية الأولى؟,متى,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,History,Objective,Past,Information Gathering
+متى بدأت الثورة الصناعية الثانية؟,متى,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,History,Objective,Past,Information Gathering
+متى بدأ استخدام الطاقة النووية لتوليد الكهرباء؟,متى,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,The environment and energy,Objective,Past,Information Gathering
+متى تم اختراع الإنترنت؟,متى,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,Technology,Objective,Past,Information Gathering
+متى بدأت الثورة الفرنسية؟,متى,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,History,Objective,Past,Information Gathering
+متى تم بناء الأهرامات المصرية؟,متى,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,History,Objective,Past,Information Gathering
+متى تم اختراع الهاتف؟,متى,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,Technology,Objective,Past,Information Gathering
+متى تم بناء سور الصين العظيم؟,متى,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,History,Objective,Past,Information Gathering
+متى تم تأسيس منظمة الصحة العالمية؟,متى,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,Health,Objective,Past,Information Gathering
+متى تم بناء برج إيفل؟,متى,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,History,Objective,Past,Information Gathering
+متى تم إطلاق أول قمر صناعي إلى الفضاء؟,متى,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,sciences,Objective,Past,Information Gathering
+متى تم افتتاح قناة السويس؟,متى,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,History,Objective,Past,Information Gathering
+متى تم افتتاح برج خليفة في دبي؟,متى,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,Technology,Objective,Past,Information Gathering
+متى تم بناء تاج محل؟,متى,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,History,Objective,Past,Information Gathering
+متى تم تأسيس منظمة الصحة العالمية؟,متى,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,Health,Objective,Past,Information Gathering
+متى تم تأسيس الأمم المتحدة؟,متى,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,History,Objective,Present,Information Gathering
+متى تم بناء سور الصين العظيم؟,متى,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,History,Objective,Past,Information Gathering
+متى بدأ استخدام الإنترنت على نطاق واسع؟,متى,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,Technology,Objective,Past,Information Gathering
+متى تم اختراع الطباعة؟,متى,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,History,Objective,Past,Information Gathering
+متى تم بناء الأهرامات في مصر؟,متى,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,History,Objective,Past,Information Gathering
+متى تم اكتشاف قارة أمريكا؟,متى,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,History,Objective,Past,Information Gathering
+متى تم بناء الأهرامات في مصر؟,متى,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,History,Objective,Past,Information Gathering
+متى تأسست جامعة هارفارد؟,متى,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,Education,Objective,Past,Information Gathering
+متى بدأت الثورة الصناعية؟,متى,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,History,Objective,Past,Information Gathering
+متى تم اكتشاف الكهرباء؟,متى,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,sciences,Objective,Past,Information Gathering
+متى تم اكتشاف البنسلين؟,متى,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,sciences,Objective,Past,Information Gathering
+متى تم استخدام أول تلسكوب؟,متى,Interrogative Tool,Factual,False,تاريخ,Informational,Knowledge,sciences,Objective,Past,Information Gathering
+بمَ يُمكن قياس درجة الحرارة؟,بم,Interrogative Tool,Factual,False,رقم,Informational,Application,sciences,Objective,Not Time-Related,Information Gathering
+بمَ تُقاس الزوايا؟,بم,Interrogative Tool,Factual,False,رقم,Informational,Application,sciences,Objective,Not Time-Related,Information Gathering
+بمَ تُقاس الطاقة؟,بم,Interrogative Tool,Factual,False,رقم,Informational,Application,sciences,Objective,Not Time-Related,Information Gathering
+عدد الدول الأعضاء في الأمم المتحدة.,عدد,Imperative verb,Factual,False,رقم,Informational,Knowledge,Politics and Law,Objective,Not Time-Related,Information Gathering
+عدد الأعضاء في جسم الإنسان.,عدد,Imperative verb,Factual,False,رقم,Informational,Knowledge,Health,Objective,Not Time-Related,Information Gathering
+كم عدد رؤساء الولايات المتحدة؟,كم,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,History,Objective,Not Time-Related,Information Gathering
+كم عدد الكواكب ما بين المشتري و الشمس؟,كم,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,Education,Objective,Not Time-Related,Information Gathering
+كم يوما في السنة الكبيسة؟,كم,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,Education,Objective,Not Time-Related,Information Gathering
+كم عدد من الأعضاء في مجلس النواب المصري؟,كم,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,Politics and Law,Objective,Not Time-Related,Information Gathering
+كم عدد الدول الأعضاء في الاتحاد الأوروبي؟,كم,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,Politics and Law,Objective,Not Time-Related,Information Gathering
+كم عدد الإلكترونات التي يحملها بطارية بقوة 1.5 فولت وسعة 2.2 آمبير عند الشحن الكامل؟,كم,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,Technology,Objective,Not Time-Related,Information Gathering
+كم عدد الجامعات في الولايات المتحدة؟,كم,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,Education,Objective,Not Time-Related,Information Gathering
+كم كان عدد سكان وارسو في 1901؟,كم,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,History,Objective,Past,Information Gathering
+كم دولة تقع داخل حوض الأمازون؟,كم,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,Geography,Objective,Not Time-Related,Information Gathering
+كم مرة تفشى الطاعون في البندقية؟,كم,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,History,Objective,Past,Information Gathering
+كم هلك من الناس على الأكثر من الطاعون في بغداد؟,كم,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,History,Objective,Past,Information Gathering
+من بين سكان وارسو في عام 1901، كم كانت النسبة المئوية للكاثوليك؟,كم,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,History,Objective,Past,Information Gathering
+كم هي حصة الفرد السنوية من موارد المياه المتجددة في الأردن في عام 2025؟,كم,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,Politics and Law,Objective,Specific time,Information Gathering
+كم عدد الأحواض المائية في الأردن؟,كم,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,History,Objective,Not Time-Related,Information Gathering
+كم كان عدد المقاتلين في جيش خالد بن الوليد في العراق؟,كم,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,History,Objective,Past,Information Gathering
+كم كان عدد المقاتلين في جيش خالد بن الوليد في العراق؟,كم,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,History,Objective,Past,Information Gathering
+كم امتد حكم معاوية بن أبي سفيان؟,كم,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,History,Objective,Past,Information Gathering
+كم عدد الخلفاء الذين حكموا مصر في العصر الفاطمي؟,كم,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,History,Objective,Past,Information Gathering
+بناءً على عدد السكان فقط، ما هو ترتيب جاكسونفيل في الولايات المتحدة؟,ما,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,Geography,Objective,Present,Information Gathering
+ما هو عدد سكان مركز تكس؟,ما,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,Geography,Objective,Present,Information Gathering
+ما هو عدد السكان بمنطقة لوس أنجلس الكبرى؟,ما,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,Geography,Objective,Present,Information Gathering
+ما السنوات التي انضمّت فيها كل من إسبانيا والبرتغال إلى الاتحاد الأوروبي؟,ما,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,Politics and Law,Objective,Past,Information Gathering
+ما نسبة الغابات المطرية التي تمثلها غابة الأمازون المطيرة على الأرض؟,ما,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,Geography,Objective,Not Time-Related,Information Gathering
+ما النسبة التقديرية لعدد الأطباء الذين يقدمون الأدوية بمفردهم؟,ما,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,Health,Objective,Present,Information Gathering
+متى تم إلغاء العبودية؟,متى,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,History,Objective,Past,Information Gathering
+متى يُحتفل بيوم الرجال العالمي؟,متى,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,Culture,Objective,Present,Information Gathering
+متى تم إحياء بورصة وارسو؟,متى,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,Economy and Labor,Objective,Past,Information Gathering
+متى تم اعادة براءات اختراع تسلا؟,متى,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,Technology,Objective,Past,Information Gathering
+متى كان آخر اندلاع للطاعون؟,متى,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,History,Objective,Past,Information Gathering
+كم عدد الأقمار التي تدور حول كوكب المشتري؟,كم,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,sciences,Objective,Present,Information Gathering
+كم عدد السكان في أكبر مدينة في العالم؟,كم,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,Geography,Objective,Present,Information Gathering
+كم عدد الدول في قارة أوروبا؟,كم,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,Geography,Objective,Present,Information Gathering
+كم يبلغ عدد حروف اللغة العربية؟,كم,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,Culture,Objective,Present,Information Gathering
+بم يُقاس مستوى الذكاء؟,بم,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,sciences,Objective,Present,Information Gathering
+كم عدد الدول في قارة آسيا؟,كم,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,Geography,Objective,Present,Information Gathering
+كم يبلغ عدد الحروف في اللغة الإنجليزية؟,كم,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,Culture,Objective,Present,Information Gathering
+كم يبلغ عدد أعضاء منظمة الأمم المتحدة؟,كم,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,Politics and Law,Objective,Present,Information Gathering
+كم يبلغ عدد سكان الهند؟,كم,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,Geography,Objective,Present,Information Gathering
+كم عدد المحيطات في العالم؟,كم,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,Geography,Objective,Present,Information Gathering
+كم عدد الدول الأعضاء في الأمم المتحدة؟,كم,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,Politics and Law,Objective,Present,Information Gathering
+كم يبلغ عدد الدول في قارة أمريكا الجنوبية؟,كم,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,Geography,Objective,Present,Information Gathering
+كم عدد العضلات في جسم الإنسان؟,كم,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,sciences,Objective,Present,Information Gathering
+كم يبلغ عدد الدول الأعضاء في الاتحاد الأوروبي؟,كم,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,Politics and Law,Objective,Present,Information Gathering
+كم عدد الأهرامات في مصر؟,كم,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,History,Objective,Present,Information Gathering
+كم يبلغ عدد دول مجلس التعاون الخليجي؟,كم,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,Politics and Law,Objective,Present,Information Gathering
+كم عدد الدول الأعضاء في حلف شمال الأطلسي (الناتو)؟,كم,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,Politics and Law,Objective,Present,Information Gathering
+كم يبلغ عدد الدول في الاتحاد الأوروبي؟,كم,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,Politics and Law,Objective,Present,Information Gathering
+عدد أنواع الطاقة المتجددة المعروفة.,عدد,Imperative verb,Factual,False,رقم,Informational,Knowledge,The environment and energy,Objective,Present,Information Gathering
+عدد الكواكب في النظام الشمسي.,عدد,Imperative verb,Factual,False,رقم,Informational,Knowledge,sciences,Objective,Present,Information Gathering
+عدد الكواكب في النظام الشمسي.,عدد,Imperative verb,Factual,False,رقم,Informational,Knowledge,sciences,Objective,Present,Information Gathering
+كم عدد الدول في قارة أفريقيا؟,كم,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,Geography,Objective,Present,Information Gathering
+كم عدد الكروموسومات في الخلية البشرية؟,كم,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,Biology,Objective,Present,Information Gathering
+كم يبلغ عدد سكان كندا؟,كم,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,Geography,Objective,Present,Information Gathering
+كم يبلغ ارتفاع برج خليفة؟,كم,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,Geography,Objective,Present,Information Gathering
+كم عدد العظام في جسم الإنسان؟,كم,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,Biology,Objective,Present,Information Gathering
+كم عدد اللغات الرسمية في الأمم المتحدة؟,كم,Interrogative Tool,Factual,False,رقم,Informational,Knowledge,Politics and Law,Objective,Present,Information Gathering
+أيان ينبغي على النساء إجراء فحص سرطان الثدي؟,أيان,Interrogative Tool,Factual,False,ظرف زمان,Informational,Application,Health,Objective,Not Time-Related,Information Gathering
+متى ستبدأُ دراستَك؟,متى,Interrogative Tool,Factual,False,ظرف زمان,Informational,Knowledge,Education,Subjective,Future,Social interaction
+متى ستعودُ من السفر؟,متى,Interrogative Tool,Factual,False,ظرف زمان,Informational,Knowledge,Travel and Tourism,Subjective,Future,Social interaction
+متى تبدأُ عملَك؟,متى,Interrogative Tool,Factual,False,ظرف زمان,Informational,Evaluation,Economy and Labor,Subjective,Present,Social interaction
+متى تعودُ من العمل؟,متى,Interrogative Tool,Factual,False,ظرف زمان,Informational,Knowledge,Economy and Labor,Subjective,Present,Social interaction
+متى بدأت حركة حقوق الإنسان الحديثة؟,متى,Interrogative Tool,Factual,False,ظرف زمان,Informational,Knowledge,History,Objective,Past,Information Gathering
+إلى أي رياضة ينتمي فريق لوس أنجلس رامز؟,أي,Interrogative Tool,Factual,False,عاقل,Informational,Knowledge,Sports,Objective,Not Time-Related,Information Gathering
+من هو الذي أكد أن أسلوب القرآن المتميز هو وجه من وجوه إعجازه؟,من,Interrogative Tool,Factual,False,عاقل,Informational,Understanding,Religion,Objective,Not Time-Related,Information Gathering
+من هو الباحث الذي أكد على ضرورة النظر إلى القرآن ككل؟,من,Interrogative Tool,Factual,False,عاقل,Informational,Understanding,Religion,Objective,Not Time-Related,Information Gathering
+من هم السلاجقة؟,من,Interrogative Tool,Factual,False,عاقل,Informational,Knowledge,History,Objective,Not Time-Related,Information Gathering
+من قام بخطبة الناس بعد وفاة الرسول؟,من,Interrogative Tool,Factual,False,عاقل,Informational,Knowledge,History,Objective,Past,Information Gathering
+من قام بتأسيس الدولة الأموية؟,من,Interrogative Tool,Factual,False,عاقل,Informational,Knowledge,History,Objective,Past,Information Gathering
+من قام بإسقاط دولة المماليك في مصر؟,من,Interrogative Tool,Factual,False,عاقل,Informational,Knowledge,History,Objective,Past,Information Gathering
+من هم المؤسسون الأصليون لشركة Google؟,من,Interrogative Tool,Factual,False,عاقل,Informational,Knowledge,Technology,Objective,Past,Information Gathering
+من هو مخترع الطائرة؟,من,Interrogative Tool,Factual,False,عاقل,Informational,Knowledge,Technology,Objective,Past,Information Gathering
+من هو مؤسس علم الجبر؟,من,Interrogative Tool,Factual,False,عاقل,Informational,Knowledge,sciences,Objective,Past,Information Gathering
+من هو مخترع المصباح الكهربائي؟,من,Interrogative Tool,Factual,False,عاقل,Informational,Knowledge,Technology,Objective,Past,Information Gathering
+من هو أول رائد فضاء هبط على القمر؟,من,Interrogative Tool,Factual,False,عاقل,Informational,Knowledge,sciences,Objective,Past,Information Gathering
+من هو مكتشف الكهرباء؟,من,Interrogative Tool,Factual,False,عاقل,Informational,Knowledge,sciences,Objective,Past,Information Gathering
+من هو مخترع الهاتف؟,من,Interrogative Tool,Factual,False,عاقل,Informational,Knowledge,Technology,Objective,Past,Information Gathering
+"من هو مؤلف كتاب ""الجمهورية""؟",من,Interrogative Tool,Factual,False,عاقل,Informational,Knowledge,Culture,Objective,Past,Information Gathering
+من هو مكتشف الدورة الدموية؟,من,Interrogative Tool,Factual,False,عاقل,Informational,Knowledge,sciences,Objective,Past,Information Gathering
+من هو مبتكر نظرية النسبية؟,من,Interrogative Tool,Factual,False,عاقل,Informational,Knowledge,sciences,Objective,Past,Information Gathering
+من هو مبتكر مفهوم الطيران العمودي؟,من,Interrogative Tool,Factual,False,عاقل,Informational,Knowledge,Technology,Objective,Past,Information Gathering
+من هو مؤسس علم الفيزياء النووية؟,من,Interrogative Tool,Factual,False,عاقل,Informational,Knowledge,sciences,Objective,Past,Information Gathering
+من هو مؤسس علم الاجتماع؟,من,Interrogative Tool,Factual,False,عاقل,Informational,Knowledge,Sociology,Objective,Past,Information Gathering
+من هو مكتشف الدورة الدموية؟,من,Interrogative Tool,Factual,False,عاقل,Informational,Knowledge,Biology,Objective,Past,Information Gathering
+من هو مكتشف الكهرباء؟,من,Interrogative Tool,Factual,False,عاقل,Informational,Knowledge,sciences,Objective,Past,Information Gathering
+"من هو مؤلف رواية ""1984""؟",من,Interrogative Tool,Factual,False,عاقل,Informational,Knowledge,Culture,Objective,Past,Information Gathering
+من هو مؤسس علم النفس الحديث؟,من,Interrogative Tool,Factual,False,عاقل,Informational,Knowledge,sciences,Objective,Past,Information Gathering
+من هو أول من اكتشف القارة الأمريكية؟,من,Interrogative Tool,Factual,False,عاقل,Informational,Knowledge,History,Objective,Past,Information Gathering
+"من هو أول من استخدم مصطلح ""البيئة""؟",من,Interrogative Tool,Factual,False,عاقل,Informational,Knowledge,The environment and energy,Objective,Past,Information Gathering
+من هو مؤسس شركة أمازون؟,من,Interrogative Tool,Factual,False,عاقل,Informational,Knowledge,Economy and Labor,Objective,Present,Information Gathering
+من هو مؤسس علم الأحياء؟,من,Interrogative Tool,Factual,False,عاقل,Informational,Knowledge,Biology,Objective,Past,Information Gathering
+من هو مخترع الإنترنت؟,من,Interrogative Tool,Factual,False,عاقل,Informational,Knowledge,Technology,Objective,Past,Information Gathering
+من هو مكتشف الدورة الدموية الصغرى؟,من,Interrogative Tool,Factual,False,عاقل,Informational,Knowledge,sciences,Objective,Past,Information Gathering
+من هو مؤسس علم الفيزياء؟,من,Interrogative Tool,Factual,False,عاقل,Informational,Knowledge,sciences,Objective,Past,Information Gathering
+من هو مؤسس علم النفس الحديث؟,من,Interrogative Tool,Factual,False,عاقل,Informational,Knowledge,sciences,Objective,Past,Information Gathering
+كم المدة التي تعرض فيها كتاب امبرتز للخطر؟,كم,Interrogative Tool,Factual,False,كمية,Informational,Knowledge,Education,Objective,Past,Information Gathering
+بِكَم ميلاً تزايدت نسبة إزالة الغابات ما بين سنتي 2000 و2005؟,كم,Interrogative Tool,Factual,False,كمية,Informational,Understanding,The environment and energy,Objective,Past,Information Gathering
+كم هي المساحة التي لم تتم تنميتها بكاليفورنيا الجنوبية علماً بأنها ذات تركز عمراني هائل؟,كم,Interrogative Tool,Factual,False,كمية,Informational,Knowledge,Geography,Objective,Present,Information Gathering
+كم من الوقت يحتاج الشخص العادي لتعلم أساسيات البرمجة؟,كم,Interrogative Tool,Factual,False,كمية,Informational,Analysis,Technology,Objective,Present,Information Gathering
+كم عدد المراحل التي تمر بها عملية تطوير البرمجيات؟,كم,Interrogative Tool,Factual,False,كمية,Informational,Knowledge,Technology,Objective,Present,Information Gathering
+اذكر بعض المنتجات الزراعية التي حقق الأردن الاكتفاء الذاتي فيها.,اذكر,Imperative verb,Factual,True,Entity,Informational,Understanding,Politics and Law,Objective,Not Time-Related,Information Gathering
+اذكر بعض الفتوحات الإسلامية في عهد أبي بكر.,اذكر,Imperative verb,Factual,True,Entity,Informational,Knowledge,History,Objective,Past,Information Gathering
+اذكر مثالين عن الأدوية القاتلة للخلايا أو المثبطة للمناعة.,اذكر,Imperative verb,Factual,True,Entity,Informational,Knowledge,Health,Objective,Not Time-Related,Information Gathering
+اذكر مثالًا على المواد المسرطنة في دخان السجائر.,اذكر,Imperative verb,Factual,False,Entity,Informational,Knowledge,Health,Objective,Not Time-Related,Information Gathering
+اذكر اسم السيارة الأكبر التي جاءت بها شركة تويوتا حيث تحسر المشترون على السيارات الصغيرة الحجم.,اذكر,Imperative verb,Factual,False,Entity,Informational,Knowledge,Technology,Objective,Not Time-Related,Information Gathering
+اذكر المصطلح الذي يطلق على جهاز المناعة المفرط الذي يهاجم الأنسجة الطبيعية.,اذكر,Imperative verb,Factual,False,Entity,Informational,Knowledge,Health,Objective,Not Time-Related,Information Gathering
+أي المنتجات الغذائية الأساسية يستوردها الأردن من الخارج؟,أي,Interrogative Tool,Factual,True,Entity,Informational,Understanding,Politics and Law,Objective,Not Time-Related,Information Gathering
+أي الصحابة قادوا الجيوش الإسلامية في حروب الردة؟,أي,Interrogative Tool,Factual,True,Entity,Informational,Knowledge,History,Objective,Past,Information Gathering
+أي مادة تُستخدم في صناعة الزجاج؟,أي,Interrogative Tool,Factual,False,Entity,Informational,Knowledge,Education,Objective,Not Time-Related,Information Gathering
+أي البلاد التي تتحدث اللغة الفرنسية؟,أي,Interrogative Tool,Factual,True,Entity,Informational,Knowledge,Culture,Objective,Not Time-Related,Information Gathering
+أي نوع من الشركات هي مايكروسوفت؟,أي,Interrogative Tool,Factual,False,Entity,Informational,Knowledge,Technology,Objective,Not Time-Related,Information Gathering
+أي دولة هي الأكبر من حيث المساحة؟,أي,Interrogative Tool,Factual,False,Entity,Informational,Knowledge,Education,Objective,Not Time-Related,Information Gathering
+أي نهر هو الأطول في العالم؟,أي,Interrogative Tool,Factual,False,Entity,Informational,Knowledge,Education,Objective,Not Time-Related,Information Gathering
+أي لغة تُعتبر الأكثر تحدثاً في العالم؟,أي,Interrogative Tool,Factual,False,Entity,Informational,Knowledge,Culture,Objective,Not Time-Related,Information Gathering
+أي حيوان يُعتبر الأسرع في العالم؟,أي,Interrogative Tool,Factual,False,Entity,Informational,Knowledge,Education,Objective,Not Time-Related,Information Gathering
+أي دولة تشتهر بزهور الساكورا؟,أي,Interrogative Tool,Factual,False,Entity,Informational,Knowledge,Culture,Objective,Not Time-Related,Information Gathering
+أي دولة تُعتبر الموطن الأصلي للبندقية؟,أي,Interrogative Tool,Factual,False,Entity,Informational,Knowledge,Culture,Objective,Not Time-Related,Information Gathering
+أي دولة كانت تعرف سابقاً باسم بورما؟,أي,Interrogative Tool,Factual,False,Entity,Informational,Knowledge,Education,Objective,Not Time-Related,Information Gathering
+أي دولة تُعتبر أكبر منتج للبن في العالم؟,أي,Interrogative Tool,Factual,False,Entity,Informational,Knowledge,Economy and Labor,Objective,Not Time-Related,Information Gathering
+أي حيوان يعتبر رمزاً للوفاء؟,أي,Interrogative Tool,Factual,False,Entity,Informational,Knowledge,Culture,Objective,Not Time-Related,Information Gathering
+عدِّدْ أنواعَ الأدب.,عدد,Imperative verb,Non-Factual,True,Entity,Informational,Knowledge,Culture,Objective,Not Time-Related,Information Gathering
+عدِّدْ أدواتَ الرسم.,عدد,Imperative verb,Non-Factual,True,Entity,Informational,Knowledge,Culture,Objective,Not Time-Related,Information Gathering
+عدِّدْ أنواعَ الأكلِ الصحي.,عدد,Imperative verb,Non-Factual,True,Entity,Informational,Knowledge,Health,Objective,Not Time-Related,Information Gathering
+عدِّدْ أشهرَ الأماكنِ السياحية.,عدد,Imperative verb,Non-Factual,True,Entity,Informational,Knowledge,Travel and Tourism,Objective,Not Time-Related,Information Gathering
+عدِّدْ مجالاتَ العلمِ الحديث.,عدد,Imperative verb,Non-Factual,True,Entity,Informational,Knowledge,Education,Objective,Not Time-Related,Information Gathering
+عدِّدْ مكونات الذرة.,عدد,Imperative verb,Factual,True,Entity,Informational,Knowledge,sciences,Objective,Not Time-Related,Information Gathering
+عدِّدْ الفصول الأربعة.,عدد,Imperative verb,Factual,True,Entity,Informational,Knowledge,sciences,Objective,Not Time-Related,Information Gathering
+عدِّدْ قارات العالم.,عدد,Imperative verb,Factual,True,Entity,Informational,Knowledge,sciences,Objective,Not Time-Related,Information Gathering
+عدِّدْ أنواع الحيوانات.,عدد,Imperative verb,Factual,True,Entity,Informational,Knowledge,sciences,Objective,Not Time-Related,Information Gathering
+عدِّدْ لغات البرمجة.,عدد,Imperative verb,Factual,True,Entity,Informational,Knowledge,Technology,Objective,Not Time-Related,Information Gathering
+عدِّدْ دول الاتحاد الأوروبي.,عدد,Imperative verb,Factual,True,Entity,Informational,Knowledge,Politics and Law,Objective,Not Time-Related,Information Gathering
+عدِّدْ دول الشرق الأوسط.,عدد,Imperative verb,Factual,True,Entity,Informational,Knowledge,Politics and Law,Objective,Not Time-Related,Information Gathering
+ما هي الأراضي التي فتحت في عهد عمر بن الخطاب؟,ما,Interrogative Tool,Factual,True,Entity,Informational,Knowledge,History,Objective,Past,Information Gathering
+ما هي أركان الحج؟,ما,Interrogative Tool,Factual,True,Entity,Informational,Knowledge,Religion,Objective,Present,Information Gathering
+ما هي المواد المسرطنة الموجودة في دخان التبغ؟,ما,Interrogative Tool,Factual,True,Entity,Informational,Knowledge,Health,Objective,Not Time-Related,Information Gathering
+ما هي العناصر الثلاثة اللازمة لعملية البناء؟,ما,Interrogative Tool,Factual,True,Entity,Informational,Knowledge,sciences,Objective,Not Time-Related,Information Gathering
+ما هي المدن في جزر البهاما؟,ما,Interrogative Tool,Factual,True,Entity,Informational,Knowledge,Geography,Objective,Not Time-Related,Information Gathering
+ما هي الدول التي تقوم بتشريع الماريجوانا؟,ما,Interrogative Tool,Factual,True,Entity,Informational,Knowledge,Politics and Law,Objective,Present,Information Gathering
+ما هي المواد الغذائية التي يتغذى عليها الدجاج؟,ما,Interrogative Tool,Factual,True,Entity,Informational,Knowledge,Health,Objective,Not Time-Related,Information Gathering
+ما هو الكتاب الذي ألفه القاضي عبد الجبار؟,ما,Interrogative Tool,Factual,False,Entity,Informational,Knowledge,Religion,Objective,Not Time-Related,Information Gathering
+ماذا تشمل الدورة الدموية في الجسم؟,ماذا,Interrogative Tool,Factual,True,Entity,Informational,Knowledge,Health,Objective,Not Time-Related,Information Gathering
+ماذا يشمل النظام الاقتصادي؟,ماذا,Interrogative Tool,Factual,True,Entity,Informational,Knowledge,Economy and Labor,Objective,Not Time-Related,Information Gathering
+ماذا يشمل النظام الصحي؟,ماذا,Interrogative Tool,Factual,True,Entity,Informational,Analysis,Health,Objective,Not Time-Related,Information Gathering
+ممَ يُصنع الزجاج؟,مم,Interrogative Tool,Factual,False,Entity,Informational,Knowledge,Technology,Objective,Not Time-Related,Information Gathering
+ممَ تستخلص البروتينات؟,مم,Interrogative Tool,Factual,False,Entity,Informational,Understanding,sciences,Objective,Not Time-Related,Information Gathering
+من هي المنظمات التي يعزز الأردن دوره فيها دوليّا في مجال الزراعة؟,من,Interrogative Tool,Factual,True,Entity,Informational,Knowledge,Politics and Law,Objective,Not Time-Related,Information Gathering
+من قام الأردن بإبرام اتفاقيات معه في مجال الزراعة؟,من,Interrogative Tool,Factual,False,Entity,Informational,Knowledge,Politics and Law,Objective,Not Time-Related,Information Gathering
+مم تستمد النباتات طاقتها اللازمة للنمو؟,مم,Interrogative Tool,Factual,False,Entity,Informational,Knowledge,sciences,Objective,Present,Information Gathering
+أي بلد في الشرق الأوسط كانت تحت سيطرة فرنسا بعد الحرب العالمية الأولى؟,أي,Interrogative Tool,Factual,False,مكان,Informational,Knowledge,History,Objective,Past,Information Gathering
+اجتاح الطاعون الأسود أوروبا لمدة ثلاث سنوات، فأي بلد تلتها؟,أي,Interrogative Tool,Factual,False,مكان,Informational,Knowledge,History,Objective,Past,Information Gathering
+أين يقع الفخذ البشري؟,أين,Interrogative Tool,Factual,False,مكان,Informational,Knowledge,Education,Objective,Not Time-Related,Information Gathering
+أين هو باكرز خليج الخضراء؟,أين,Interrogative Tool,Factual,False,مكان,Informational,Knowledge,Geography,Objective,Not Time-Related,Information Gathering
+أين يتواجد أعلى تركيز للحياة اليهودية؟,أين,Interrogative Tool,Factual,False,مكان,Informational,Knowledge,Culture,Objective,Not Time-Related,Information Gathering
+أين عاش تسلا أغلب حياته؟,أين,Interrogative Tool,Factual,False,مكان,Informational,Knowledge,History,Objective,Past,Information Gathering
+أين تعيش الفيلة؟,أين,Interrogative Tool,Factual,False,مكان,Informational,Knowledge,The environment and energy,Objective,Not Time-Related,Information Gathering
+أين وصل المسلمون شرقا وغربا؟,أين,Interrogative Tool,Factual,False,مكان,Informational,Knowledge,History,Objective,Not Time-Related,Information Gathering
+أين نقل معاوية عاصمة الدولة؟,أين,Interrogative Tool,Factual,False,مكان,Informational,Knowledge,History,Objective,Past,Information Gathering
+أين نقل المعز عاصمة الدولة الفاطمية؟,أين,Interrogative Tool,Factual,False,مكان,Informational,Knowledge,History,Objective,Past,Information Gathering
+أين أسس عثمان بن أرطغرل الدولة العثمانية؟,أين,Interrogative Tool,Factual,False,مكان,Informational,Knowledge,History,Objective,Past,Information Gathering
+أين توجد أكبر تجمعات إسلامية خارج العالم الإسلامي؟,أين,Interrogative Tool,Factual,False,مكان,Informational,Knowledge,Geography,Objective,Present,Information Gathering
+أين يقف الحاج في اليوم التاسع من ذي الحجة؟,أين,Interrogative Tool,Factual,False,مكان,Informational,Knowledge,Religion,Objective,Present,Information Gathering
+أين تجد المصادر الأساسية لدراسة الفلسفة الإغريقية؟,أين,Interrogative Tool,Factual,False,مكان,Informational,Knowledge,Culture,Objective,Past,Information Gathering
+أين تقع أطول سلسلة جبال في العالم؟,أين,Interrogative Tool,Factual,False,مكان,Informational,Knowledge,Geography,Objective,Present,Information Gathering
+أين تقع الأهرامات المصرية؟,أين,Interrogative Tool,Factual,False,مكان,Informational,Knowledge,History,Objective,Present,Information Gathering
+أين توجد أعمق نقطة في محيطات العالم؟,أين,Interrogative Tool,Factual,False,مكان,Informational,Knowledge,Geography,Objective,Present,Information Gathering
+أين تقع جبال الألب؟,أين,Interrogative Tool,Factual,False,مكان,Informational,Knowledge,Geography,Objective,Present,Information Gathering
+أين يقع برج خليفة؟,أين,Interrogative Tool,Factual,False,مكان,Informational,Knowledge,Geography,Objective,Present,Information Gathering
+أين تقع جبال الألب؟,أين,Interrogative Tool,Factual,False,مكان,Informational,Knowledge,Geography,Objective,Present,Information Gathering
+أين تقع صحراء الربع الخالي؟,أين,Interrogative Tool,Factual,False,مكان,Informational,Knowledge,Geography,Objective,Present,Information Gathering
+أين يقع مقر منظمة الأمم المتحدة؟,أين,Interrogative Tool,Factual,False,مكان,Informational,Knowledge,Politics and Law,Objective,Present,Information Gathering
+أين يقع المحيط الهندي؟,أين,Interrogative Tool,Factual,False,مكان,Informational,Knowledge,Geography,Objective,Present,Information Gathering
+أين تقع جبال الهيمالايا؟,أين,Interrogative Tool,Factual,False,مكان,Informational,Knowledge,Geography,Objective,Present,Information Gathering
+أين يقع جدار برلين؟,أين,Interrogative Tool,Factual,False,مكان,Informational,Knowledge,History,Objective,Past,Information Gathering
+أين تقع مدينة نيويورك؟,أين,Interrogative Tool,Factual,False,مكان,Informational,Knowledge,Geography,Objective,Present,Information Gathering
+أين تقع سلسلة جبال الأطلس؟,أين,Interrogative Tool,Factual,False,مكان,Informational,Knowledge,Geography,Objective,Present,Information Gathering
+اذكر بعض العوامل التي تفسر التاريخ الإسلامي حسب عبد العزيز الدوري.,اذكر,Imperative verb,Factual,True,وصف,Informational,Understanding,History,Objective,Not Time-Related,Information Gathering
+خلال أي نوع من المناخ يكون الأكسجين 18 في مياه البحر في مستويات أعلى؟,أي,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,The environment and energy,Objective,Not Time-Related,Information Gathering
+أي من موارد المياه يستغل بدرجة متزايدة لأغراض الري في وادي الأردن؟,أي,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Politics and Law,Objective,Not Time-Related,Information Gathering
+بمَ يُعالج الأمراض؟,بم,Interrogative Tool,Factual,False,وصف,Informational,Understanding,Health,Objective,Not Time-Related,Information Gathering
+بمَ تُستخدم الأقمار الصناعية؟,بم,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Technology,Objective,Not Time-Related,Information Gathering
+بمَ تُعتبر القراءة مفيدة؟,بم,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Education,Objective,Not Time-Related,Information Gathering
+بمَ يعتمد التوازن البيئي؟,بم,Interrogative Tool,Factual,False,وصف,Informational,Understanding,The environment and energy,Objective,Not Time-Related,Information Gathering
+بمَ يُستخدم الذكاء الاصطناعي؟,بم,Interrogative Tool,Factual,False,وصف,Informational,Understanding,Technology,Objective,Not Time-Related,Information Gathering
+بمَ تُستخدم الطاقة المتجددة؟,بم,Interrogative Tool,Factual,False,وصف,Informational,Understanding,Technology,Objective,Not Time-Related,Information Gathering
+بمَ تُعتبر النظافة الشخصية مهمة؟,بم,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Health,Objective,Not Time-Related,Information Gathering
+بمَ يُستخدم الضوء في الطب؟,بم,Interrogative Tool,Factual,False,وصف,Informational,Understanding,Health,Objective,Not Time-Related,Information Gathering
+بمَ يُعتبر العمل التطوعي مهماً؟,بم,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Volunteering,Objective,Not Time-Related,Information Gathering
+رتِّبْ خطوات كتابة المقال العلمي.,رتب,Imperative verb,Factual,True,وصف,Informational,Analysis,Education,Objective,Not Time-Related,Information Gathering
+رتِّبْ الفترات الزمنية للحضارات القديمة.,رتب,Imperative verb,Factual,True,وصف,Informational,Analysis,History,Objective,Past,Information Gathering
+"رتِّبْ الأحداث في رواية ""الحرب والسلام.""",رتب,Imperative verb,Factual,True,وصف,Informational,Analysis,Culture,Objective,Past,Information Gathering
+رتِّبْ الأحداث في تاريخ الدولة الأموية.,رتب,Imperative verb,Factual,True,وصف,Informational,Analysis,History,Objective,Past,Information Gathering
+رتِّبْ مراحل تطور الصناعة.,رتب,Imperative verb,Factual,True,وصف,Informational,Knowledge,Economy and Labor,Objective,Not Time-Related,Information Gathering
+رتِّبْ مراحل تطور الزراعة.,رتب,Imperative verb,Factual,True,وصف,Informational,Knowledge,Economy and Labor,Objective,Not Time-Related,Information Gathering
+رتِّبْ الأفعال في الجملة حسب ترتيب حدوثها.,رتب,Imperative verb,Factual,True,وصف,Informational,Knowledge,Culture,Objective,Not Time-Related,Information Gathering
+رتِّبْ خطوات إعداد الكيك.,رتب,Imperative verb,Factual,True,وصف,Informational,Knowledge,Culture,Objective,Not Time-Related,Information Gathering
+رتِّبْ الأفعال في الجملة حسب ترتيب حدوثها.,رتب,Imperative verb,Factual,True,وصف,Informational,Knowledge,Culture,Objective,Not Time-Related,Information Gathering
+رتِّبْ خطوات إعداد البيتزا.,رتب,Imperative verb,Factual,True,وصف,Informational,Knowledge,Culture,Objective,Not Time-Related,Information Gathering
+رتِّبْ الأفعال في الجملة حسب ترتيب حدوثها.,رتب,Imperative verb,Factual,True,وصف,Informational,Knowledge,Culture,Objective,Not Time-Related,Information Gathering
+رتِّبْ الأحداث في تاريخ الدولة الزنكية.,رتب,Imperative verb,Factual,True,وصف,Informational,Knowledge,History,Objective,Past,Information Gathering
+عدِّدْ فوائدَ العلم.,عدد,Imperative verb,Non-Factual,True,وصف,Informational,Knowledge,Education,Objective,Not Time-Related,Information Gathering
+عدِّدْ فوائدَ التطوعِ في المجتمع.,عدد,Imperative verb,Non-Factual,True,وصف,Informational,Knowledge,Volunteering,Objective,Not Time-Related,Information Gathering
+عدِّدْ فوائدَ القراءةِ للأطفال.,عدد,Imperative verb,Non-Factual,True,وصف,Informational,Knowledge,Culture,Objective,Not Time-Related,Information Gathering
+عدِّدْ مكونات الكمبيوتر.,عدد,Imperative verb,Factual,True,وصف,Informational,Knowledge,Technology,Objective,Not Time-Related,Information Gathering
+عدِّدْ أنواع المعادن.,عدد,Imperative verb,Factual,True,وصف,Informational,Knowledge,sciences,Objective,Not Time-Related,Information Gathering
+عمَّ تتحدثُ مع أصدقائك؟,عم,Interrogative Tool,Non-Factual,False,وصف,Informational,Understanding,Culture,Subjective,Not Time-Related,Social interaction
+عمَّ تتحدثُ مع زملائِك؟,عم,Interrogative Tool,Non-Factual,False,وصف,Informational,Knowledge,Economy and Labor,Subjective,Not Time-Related,Social interaction
+عمَّ تدورُ محادثاتُك مع أصدقائك؟,عم,Interrogative Tool,Non-Factual,False,وصف,Informational,Understanding,Culture,Subjective,Not Time-Related,Social interaction
+عمَّ تقرأُ في الصحفِ؟,عم,Interrogative Tool,Non-Factual,False,وصف,Informational,Knowledge,Culture,Subjective,Not Time-Related,Social interaction
+عمَّ تهتمُّ في أوقاتِ الفراغ؟,عم,Interrogative Tool,Non-Factual,False,وصف,Informational,Understanding,Culture,Subjective,Not Time-Related,Social interaction
+عمَّ تقرأُ في المجلاتِ؟,عم,Interrogative Tool,Non-Factual,False,وصف,Informational,Knowledge,Culture,Subjective,Not Time-Related,Social interaction
+عمَّ تعتمدُ في تحسينِ نفسِك؟,عم,Interrogative Tool,Non-Factual,False,وصف,Informational,Understanding,Education,Subjective,Not Time-Related,Social interaction
+عمَّ تفكرُ عندَ الكتابة؟,عم,Interrogative Tool,Non-Factual,False,وصف,Informational,Knowledge,Culture,Subjective,Not Time-Related,Social interaction
+عمَ يتناول بحثك الأكاديمي؟,عم,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Education,Objective,Not Time-Related,Information Gathering
+عمَ يتحدث الكتاب المقدس؟,عم,Interrogative Tool,Factual,False,وصف,Informational,Application,Religion,Objective,Not Time-Related,Information Gathering
+عمَ يتحدث المؤتمر؟,عم,Interrogative Tool,Factual,False,وصف,Informational,Understanding,Politics and Law,Objective,Not Time-Related,Information Gathering
+عمَ يتناول التحقيق الصحفي؟,عم,Interrogative Tool,Factual,False,وصف,Informational,Understanding,Culture,Objective,Not Time-Related,Information Gathering
+عمَ يدور النقاش في الندوة؟,عم,Interrogative Tool,Factual,False,وصف,Informational,Understanding,Education,Objective,Not Time-Related,Information Gathering
+عمَ يتحدث الفيلم الثقافي؟,عم,Interrogative Tool,Factual,False,وصف,Informational,Understanding,Culture,Objective,Not Time-Related,Information Gathering
+عمَ يتناول المقال الفلسفي؟,عم,Interrogative Tool,Factual,False,وصف,Informational,Understanding,Culture,Objective,Not Time-Related,Information Gathering
+عمَ يتحدث الفيلم التربوي؟,عم,Interrogative Tool,Factual,False,وصف,Informational,Understanding,Education,Objective,Not Time-Related,Information Gathering
+فيمَ تُفضلُ القراءةَ في الصباح؟,فيم,Interrogative Tool,Non-Factual,False,وصف,Informational,Understanding,Culture,Subjective,Not Time-Related,Social interaction
+فيمَ تُحبُّ الاستماعَ إلى الموسيقى؟,فيم,Interrogative Tool,Non-Factual,False,وصف,Informational,Understanding,Culture,Subjective,Not Time-Related,Social interaction
+فيمَ تجدُ الراحةَ النفسية؟,فيم,Interrogative Tool,Non-Factual,False,وصف,Informational,Understanding,Culture,Subjective,Not Time-Related,Social interaction
+فيمَ تجدُ الإبداعَ؟,فيم,Interrogative Tool,Non-Factual,False,وصف,Informational,Understanding,Culture,Subjective,Not Time-Related,Social interaction
+فيمَ تجدُ الراحةَ في السفر؟,فيم,Interrogative Tool,Non-Factual,False,وصف,Informational,Understanding,Entertainment,Subjective,Not Time-Related,Social interaction
+فيمَ تظنُّ أنَ التعليمَ مفيد؟,فيم,Interrogative Tool,Non-Factual,False,وصف,Informational,Understanding,Education,Subjective,Not Time-Related,Social interaction
+فيمَ تسهم الرياضة في تحسين الصحة العامة؟,فيم,Interrogative Tool,Factual,False,وصف,Informational,Analysis,Health,Objective,Not Time-Related,Information Gathering
+فيمَ تكمن أهمية الابتكار؟,فيم,Interrogative Tool,Factual,False,وصف,Informational,Analysis,Technology,Objective,Not Time-Related,Information Gathering
+فيمَ تكمن أهمية العمل الجماعي؟,فيم,Interrogative Tool,Factual,False,وصف,Informational,Analysis,Education,Objective,Not Time-Related,Information Gathering
+فيمَ تُستخدم الرموز في اللغة؟,فيم,Interrogative Tool,Factual,False,وصف,Informational,Application,Culture,Objective,Not Time-Related,Information Gathering
+فيمَ تُستخدم التلسكوبات؟,فيم,Interrogative Tool,Factual,False,وصف,Informational,Application,sciences,Objective,Not Time-Related,Information Gathering
+فيمَ تعتمد دورة الكربون؟,فيم,Interrogative Tool,Factual,False,وصف,Informational,Understanding,sciences,Objective,Not Time-Related,Information Gathering
+فيمَ تكمن فوائد القراءة؟,فيم,Interrogative Tool,Factual,False,وصف,Informational,Analysis,Education,Objective,Not Time-Related,Information Gathering
+فيمَ تُستخدم قواعد البيانات؟,فيم,Interrogative Tool,Factual,False,وصف,Informational,Application,Technology,Objective,Not Time-Related,Information Gathering
+فيمَ تعتمد الأنظمة السياسية؟,فيم,Interrogative Tool,Factual,False,وصف,Informational,Understanding,Politics and Law,Objective,Not Time-Related,Information Gathering
+فيمَ تستخدمُ الحاسوب؟,فيم,Interrogative Tool,Non-Factual,False,وصف,Informational,Knowledge,Technology,Subjective,Not Time-Related,Information Gathering
+فيمَ تقضي عطلاتِك؟,فيم,Interrogative Tool,Non-Factual,False,وصف,Informational,Knowledge,Entertainment,Subjective,Not Time-Related,Information Gathering
+ما هي الوسائل الغربية لتشويه التاريخ الإسلامي؟,ما,Interrogative Tool,Factual,True,وصف,Informational,Knowledge,History,Objective,Not Time-Related,Information Gathering
+ما هي محظورات الإحرام؟,ما,Interrogative Tool,Factual,True,وصف,Informational,Understanding,Religion,Objective,Present,Information Gathering
+ما هي الفتنة التي واجهها أبو بكر بعد وفاة الرسول؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,History,Objective,Past,Information Gathering
+ما هي نهايات الدولة الفاطمية؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,History,Objective,Past,Information Gathering
+ما هو العلم المتخصص في دراسة الجهاز المناعي؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,sciences,Objective,Not Time-Related,Information Gathering
+ما هو النوع من العصيان المدني الذي يتم على نطاق واسع؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Understanding,Politics and Law,Objective,Present,Information Gathering
+ما هي مقاطعة غالفستون في تكساس؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Geography,Objective,Not Time-Related,Information Gathering
+ما الذي يتكون منه الحيوانات المنوية؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,sciences,Objective,Not Time-Related,Information Gathering
+ما هي خصائص البريوفيت؟,ما,Interrogative Tool,Factual,True,وصف,Informational,Knowledge,sciences,Objective,Not Time-Related,Information Gathering
+ما هو الاسم البديل لوحدة المعالجة المركزية؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Technology,Objective,Not Time-Related,Information Gathering
+ما هو الاسم الأول الحقيقي لكوكو شانيل؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Culture,Objective,Not Time-Related,Information Gathering
+ما هو اسم العملة الكورية؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Economy and Labor,Objective,Not Time-Related,Information Gathering
+ما هو آخر موسم لمسلسل الطب النفسي؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Culture,Objective,Present,Information Gathering
+ما البلد الذي يحمل علمًا بلون واحد؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Geography,Objective,Not Time-Related,Information Gathering
+ما معنى الحطمة؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Religion,Objective,Not Time-Related,Information Gathering
+ما الفريق الذي فاز في السوبر بول 33؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Sports,Objective,Past,Information Gathering
+في مسألة حاسوبية، ما الذي يمكن وصفه بسلسلة فوق أبجدية؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Technology,Objective,Not Time-Related,Information Gathering
+ما الجمعية الوطنية للمعلمين واتحاد المدرّسات؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Education,Objective,Not Time-Related,Information Gathering
+ما الدرجة الأدنى التي على مدرّس بمدرسة عمومية أن يكون حاملا لها؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Education,Objective,Not Time-Related,Information Gathering
+ما المستوى الذي بلغته مدينة كاليفورنيا الكبرى من حيث تعداد السكان على المستوى على الوطني؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Geography,Objective,Present,Information Gathering
+ما الاسم الذي تسمى به المناطق الثمانية التي تشكل جزءً من كاليفورنيا الجنوبية؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Geography,Objective,Not Time-Related,Information Gathering
+ما المقياس الذي يُستعمل في تحديد نشاط المطارات؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Technology,Objective,Not Time-Related,Information Gathering
+ما اسم فريق الرابطة الوطنية لكرة اليد بخلاف أناهيم داكس، والكائن بكاليفورنيا الجنوبية؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Sports,Objective,Not Time-Related,Information Gathering
+ما اسم الفريق الوحيد الذي ينتمي لدوري النخبة لكرة القدم في كاليفورنيا الجنوبية؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Sports,Objective,Not Time-Related,Information Gathering
+ما المستوى الذي تكون عليه جل المواد ذات الدقة العالية؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Technology,Objective,Not Time-Related,Information Gathering
+ما هي الشركة التي طورت مؤشر المحرك البخاري الأكثر نجاحاً؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Technology,Objective,Past,Information Gathering
+ما هو شكل الأكسجين الذي تحصل عليه الحيوانات البحرية بكميات أكبر خلال الظروف المناخية الباردة؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,sciences,Objective,Not Time-Related,Information Gathering
+ما هو نمط الاستشعار الذي يستخدمه العالم لقياس الإشعاع العالمي؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,sciences,Objective,Not Time-Related,Information Gathering
+ما هي أنواع التسجيلات في مركز جونسون الفضائي التي تم استخدامها للمساعدة في استعادة الأشرطة الأصلية؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,sciences,Objective,Past,Information Gathering
+ما هي الكلمة الألمانية المرادفة لغابة الأمازون؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Culture,Objective,Not Time-Related,Information Gathering
+ما نوع من أنواع الغابات المطيرة هي غابة الأمازون؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Geography,Objective,Not Time-Related,Information Gathering
+ما هي الدولة التي تحوي معظم غابة الأمازون؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Geography,Objective,Not Time-Related,Information Gathering
+ما نوع الأشجار المصَفّفة على جانبي جادة كيرني؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Geography,Objective,Not Time-Related,Information Gathering
+ما نوع المسوحات التي تبين مواقع الوحدات الطبقية في الطبقات السفلية؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,sciences,Objective,Not Time-Related,Information Gathering
+ما هي الأمور التي تفرضها التشريعات الصيدلية؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Health,Objective,Present,Information Gathering
+ما الهيئة التي ذكرت أنه يمكن للأطباء أيضًا الاستغناء عن الأدوية في ظل ظروف محددة؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Health,Objective,Present,Information Gathering
+ما هو الموضوع الذي تناوله مصطفى صادق الرافعي في كتابه؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Religion,Objective,Not Time-Related,Information Gathering
+ما هي الفكرة التي اقترحها الجاحظ عن إعجاز القرآن؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Understanding,Religion,Objective,Not Time-Related,Information Gathering
+ما هو الأثر الذي يحدثه تلف الحمض النووي في الحالات الحادة؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Understanding,Health,Objective,Not Time-Related,Information Gathering
+ما هو تأثير الكازين على السرطان وفقًا لبعض الدراسات؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Health,Objective,Not Time-Related,Information Gathering
+ما هو دور وكالة معايير الأغذية في دراسة المواد المسرطنة؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Health,Objective,Not Time-Related,Information Gathering
+ما هي العلاقة بين الميلاتونين والسرطان؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Health,Objective,Not Time-Related,Information Gathering
+ما هو دور الوراثة في التطور البشري؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,sciences,Objective,Not Time-Related,Information Gathering
+ما هي أسباب تأخر الحمل لدى بعض النساء؟,ما,Interrogative Tool,Factual,True,وصف,Informational,Understanding,Health,Objective,Not Time-Related,Information Gathering
+ما الذي يمكن جمعه مع البيانات الجيوفيزيائية لتحقيق رؤية أفضل للطبقات السفلية؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,sciences,Objective,Not Time-Related,Information Gathering
+ما هي أهمية القراءة للأطفال؟,ما,Interrogative Tool,Factual,True,وصف,Informational,Understanding,Education,Objective,Not Time-Related,Information Gathering
+ما هو تأثير الفنون على المجتمع؟,ما,Interrogative Tool,Non-Factual,True,وصف,Informational,Understanding,Culture,Objective,Not Time-Related,Information Gathering
+ما هي أضرار التدخين على الصحة؟,ما,Interrogative Tool,Factual,True,وصف,Informational,Understanding,Health,Objective,Not Time-Related,Information Gathering
+ما هي العوامل المؤثرة في النمو الاقتصادي؟,ما,Interrogative Tool,Factual,True,وصف,Informational,Understanding,Economy and Labor,Objective,Not Time-Related,Information Gathering
+ما هي فوائد استخدام الطاقة المتجددة؟,ما,Interrogative Tool,Factual,True,وصف,Informational,Understanding,The environment and energy,Objective,Not Time-Related,Information Gathering
+ما هو الوضع الحالي للقب الخلافة الإسلامية؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Understanding,History,Objective,Present,Information Gathering
+ما هو مصير الدول الإسلامية بعد الاستقلال من الاحتلال الأوروبي؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Politics and Law,Objective,Present,Information Gathering
+ما هي المناسك التي يؤديها الحاج يوم التروية؟,ما,Interrogative Tool,Factual,True,وصف,Informational,Knowledge,Religion,Objective,Present,Information Gathering
+اقترح هذا الشخص تفسيراتٍ لأصول الزلازل وتكوّن الجبال، فماذا كان اسمه؟,ماذا,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,History,Objective,Past,Information Gathering
+ماذا تفعلُ للحفاظِ على البيئة؟,ماذا,Interrogative Tool,Non-Factual,False,وصف,Informational,Knowledge,Culture,Subjective,Not Time-Related,Social interaction
+ماذا تفعلُ للحفاظِ على البيئة؟,ماذا,Interrogative Tool,Non-Factual,False,وصف,Informational,Understanding,Culture,Subjective,Not Time-Related,Social interaction
+متى يحدث كسوف الشمس؟,متى,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,sciences,Objective,Not Time-Related,Information Gathering
+متى بدأ الإنترنت؟,متى,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Technology,Objective,Past,Information Gathering
+ممَّ تقرأُ كتبَك؟,مم,Interrogative Tool,Non-Factual,False,وصف,Informational,Understanding,Culture,Subjective,Not Time-Related,Social interaction
+ممَّ تستمدُّ الراحةَ النفسية؟,مم,Interrogative Tool,Non-Factual,False,وصف,Informational,Understanding,Health,Subjective,Not Time-Related,Social interaction
+ممَّ تستمتعُ بالقراءة؟,مم,Interrogative Tool,Non-Factual,False,وصف,Informational,Understanding,Culture,Subjective,Not Time-Related,Social interaction
+ممَّ تشتري الطعام؟,مم,Interrogative Tool,Non-Factual,False,وصف,Informational,Understanding,Culture,Subjective,Not Time-Related,Social interaction
+ممَّ تشتري الهدايا؟,مم,Interrogative Tool,Non-Factual,False,وصف,Informational,Understanding,Culture,Subjective,Not Time-Related,Social interaction
+ممَّ تكتسبُ الثقةَ؟,مم,Interrogative Tool,Non-Factual,False,وصف,Informational,Understanding,Culture,Subjective,Not Time-Related,Social interaction
+ممَّ تعتمدُ في تحسينِ علاقاتِك؟,مم,Interrogative Tool,Non-Factual,False,وصف,Informational,Understanding,Culture,Subjective,Not Time-Related,Social interaction
+ممَّ تستمدُّ الإبداعَ؟,مم,Interrogative Tool,Non-Factual,False,وصف,Informational,Understanding,Culture,Subjective,Not Time-Related,Social interaction
+ممَّ تعتمدُ في تحسينِ صحتِك؟,مم,Interrogative Tool,Non-Factual,False,وصف,Informational,Understanding,Health,Subjective,Not Time-Related,Social interaction
+ممَّ تكتسبُ الطاقةَ؟,مم,Interrogative Tool,Non-Factual,False,وصف,Informational,Understanding,Health,Subjective,Not Time-Related,Social interaction
+ممَّ تشتري الأجهزةَ؟,مم,Interrogative Tool,Non-Factual,False,وصف,Informational,Understanding,Culture,Subjective,Not Time-Related,Social interaction
+ممَّ تستمدُّ الحماسَ؟,مم,Interrogative Tool,Non-Factual,False,وصف,Informational,Understanding,Culture,Subjective,Not Time-Related,Social interaction
+ممَّ تستمتعُ بالأفلام؟,مم,Interrogative Tool,Non-Factual,False,وصف,Informational,Understanding,Entertainment,Subjective,Not Time-Related,Social interaction
+ممَ يُصنع الزجاج؟,مم,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Technology,Objective,Not Time-Related,Information Gathering
+ممَ يُستخرج البترول؟,مم,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,sciences,Objective,Not Time-Related,Information Gathering
+ممَ تُستخرج المعادن؟,مم,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,sciences,Objective,Not Time-Related,Information Gathering
+ممَ تتكون البحيرات؟,مم,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,sciences,Objective,Not Time-Related,Information Gathering
+ممَ يُصنع الذهب؟,مم,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Technology,Objective,Not Time-Related,Information Gathering
+ممَ تتكون التربة؟,مم,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,sciences,Objective,Not Time-Related,Information Gathering
+ممَ تتكون الأودية؟,مم,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,sciences,Objective,Not Time-Related,Information Gathering
+ضد من فُرض الجهاد؟,من,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Religion,Objective,Not Time-Related,Information Gathering
+من الذي رافق الملك لويس السابع من فرنسا في الحملة الصليبية الثانية؟,من,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,History,Objective,Past,Information Gathering
+من سجل الرقم القياسي العالمي للنساء في رياضة الوثب العالي؟,من,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Sports,Objective,Present,Information Gathering
+من أسس النهوض بالتعليم؟,من,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Education,Objective,Past,Information Gathering
+من عند وصوله أعطى المستوطنين الفايكينغ الأصليين هوية مشتركة؟,من,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,History,Objective,Past,Information Gathering
+مع من أقام تسلا شراكة في 1886؟,من,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Technology,Objective,Past,Information Gathering
+من هو الكيميائي الذي تمكن من صنع ما يكفي من الأوكسجين السائل لاستخدامه في الدراسة؟,من,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,sciences,Objective,Past,Information Gathering
+من كانوا الطاقم الرئيسي لأبولو 1، الذين أطلقوا عليها الاسم بأنفسهم؟,من,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,sciences,Objective,Past,Information Gathering
+من قام بتجميع بيانات هبوط أبولو 11 الأصلية المتبقية؟,من,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,sciences,Objective,Past,Information Gathering
+من هم الفلاحين الذين تم من أجلهم تمهيد الطرقات وسط الغابة المطرية الأمازونية؟,من,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,sciences,Objective,Present,Information Gathering
+من هما المجموعتان الرئيسيتان الآسيويتان أمريكيتان اللتان تعيشان بالحي الجنوبي الغربي لمدينة فريسنو؟,من,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Culture,Objective,Present,Information Gathering
+من الشخص الذي سُميت جادة كيرني تيمنا باسمه؟,من,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,History,Objective,Past,Information Gathering
+من الذي يعتبر أول عالم جيولوجي حديث؟,من,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,sciences,Objective,Past,Information Gathering
+من الذي قاد التوسع الأسرع في تاريخ الإمبراطورية المغولية؟,من,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,History,Objective,Past,Information Gathering
+من هو مؤلف كتاب لايبر سيرفيتوريس؟,من,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Culture,Objective,Past,Information Gathering
+من الذي تحدد معظم السلطات القضائية أنه بإمكانه إعطاء الأدوية المجدولة للناس؟,من,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Health,Objective,Present,Information Gathering
+ما هي المصادر الأساسية لدراسة الفلسفة الرواقية؟,ما,Interrogative Tool,Factual,True,وصف,Informational,Knowledge,Culture,Objective,Past,Information Gathering
+ما هو دور إنترنت الأشياء في تحسين العمليات الصناعية؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Analysis,Technology,Objective,Present,Decision Making
+ماذا يجب أن تضع في الاعتبار عند اختيار برامج التدريب؟,ماذا,Interrogative Tool,Non-Factual,True,وصف,Informational,Application,Education,Objective,Present,Decision Making
+رتب الخطوات الأساسية لتطوير استراتيجية تسويقية ناجحة.,رتب,Imperative verb,Non-Factual,True,وصف,Informational,Application,Economy and Labor,Objective,Present,Decision Making
+ما هي أهم التحديات التي تواجهها الشركات في التحول الرقمي؟,ما,Interrogative Tool,Factual,True,وصف,Informational,Analysis,Technology,Objective,Present,Problem solving
+رتب المراحل المختلفة لدورة حياة الفراشة.,رتب,Imperative verb,Factual,True,وصف,Informational,Knowledge,sciences,Objective,Present,Information Gathering
+ما هي العناصر الأساسية التي تتكون منها الذرة؟,ما,Interrogative Tool,Factual,True,وصف,Informational,Knowledge,sciences,Objective,Present,Information Gathering
+"عم تتحدث رواية ""الأبله"" لدستويفسكي؟",عم,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Culture,Objective,Past,Information Gathering
+رتب الأحداث التاريخية التالية وفقًا لتسلسلها الزمني: الثورة الفرنسية، الحرب العالمية الأولى، سقوط جدار برلين.,رتب,Imperative verb,Factual,True,وصف,Informational,Knowledge,History,Objective,Past,Information Gathering
+ما هي الخصائص الرئيسية للشبكات الاجتماعية؟,ما,Interrogative Tool,Non-Factual,True,وصف,Informational,Knowledge,Technology,Objective,Present,Information Gathering
+فيم يُستخدم الليزر في الطب الحديث؟,فيم,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Health,Objective,Present,Information Gathering
+اذكر أهم أهداف التنمية المستدامة.,اذكر,Imperative verb,Non-Factual,True,وصف,Informational,Knowledge,The environment and energy,Objective,Present,Information Gathering
+ما هي المكونات الأساسية لجهاز الحاسوب؟,ما,Interrogative Tool,Non-Factual,True,وصف,Informational,Knowledge,Technology,Objective,Present,Information Gathering
+ما هي العناصر الأساسية للثورة الصناعية؟,ما,Interrogative Tool,Non-Factual,True,وصف,Informational,Knowledge,History,Objective,Past,Information Gathering
+ما هي أنواع الطاقة المتجددة المتاحة حاليًا؟,ما,Interrogative Tool,Non-Factual,True,وصف,Informational,Knowledge,The environment and energy,Objective,Present,Information Gathering
+ما هي العوامل التي تؤثر في أسعار الأسهم؟,ما,Interrogative Tool,Non-Factual,True,وصف,Informational,Analysis,Economy and Labor,Objective,Present,Information Gathering
+ما هي التحديات التي تواجه الزراعة المستدامة؟,ما,Interrogative Tool,Non-Factual,True,وصف,Informational,Analysis,The environment and energy,Objective,Present,Information Gathering
+ما هي الأهداف الرئيسية للتنمية المستدامة؟,ما,Interrogative Tool,Non-Factual,True,وصف,Informational,Analysis,The environment and energy,Objective,Present,Information Gathering
+ما هي المكونات الأساسية للكمبيوتر؟,ما,Interrogative Tool,Non-Factual,True,وصف,Informational,Analysis,Technology,Objective,Present,Information Gathering
+ما هي العوامل التي تؤدي إلى النجاح في ريادة الأعمال؟,ما,Interrogative Tool,Non-Factual,True,وصف,Informational,Analysis,Economy and Labor,Objective,Present,Information Gathering
+ما هي العناصر الأساسية في الهندسة المعمارية الحديثة؟,ما,Interrogative Tool,Non-Factual,True,وصف,Informational,Analysis,Technology,Objective,Present,Information Gathering
+ما هي العوامل التي تؤدي إلى زيادة الإنتاجية؟,ما,Interrogative Tool,Non-Factual,True,وصف,Informational,Analysis,Economy and Labor,Objective,Present,Information Gathering
+ما هي العوامل التي تؤدي إلى تحسن الاقتصاد؟,ما,Interrogative Tool,Non-Factual,True,وصف,Informational,Analysis,Economy and Labor,Objective,Present,Information Gathering
+ما هي الأسباب الرئيسية للتغير المناخي؟,ما,Interrogative Tool,Non-Factual,True,وصف,Informational,Analysis,The environment and energy,Objective,Present,Information Gathering
+ما هي العناصر الأساسية لنظام الرعاية الصحية الناجح؟,ما,Interrogative Tool,Non-Factual,True,وصف,Informational,Analysis,Health,Objective,Present,Information Gathering
+ماذا تعرف عن عملية التمثيل الضوئي؟,ماذا,Interrogative Tool,Non-Factual,False,وصف,Informational,Analysis,The environment and energy,Objective,Present,Information Gathering
+اذكر أهم مكونات النظام الشمسي.,اذكر,Imperative verb,Factual,False,وصف,Informational,Knowledge,sciences,Objective,Present,Information Gathering
+قِس مدى تأثير وسائل التواصل الاجتماعي على المجتمع.,قس,Imperative verb,Non-Factual,False,وصف,Informational,Evaluation,Culture,Objective,Present,Problem solving
+استعرض الأساليب الحديثة في معالجة المياه العادمة.,استعرض,Imperative verb,Non-Factual,False,وصف,Informational,Knowledge,The environment and energy,Objective,Present,Information Gathering
+ما هي فوائد استخدام الطاقة الشمسية؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Analysis,The environment and energy,Objective,Present,Information Gathering
+استعرض تقنيات الشبكات العصبية في التعلم العميق.,استعرض,Imperative verb,Non-Factual,False,وصف,Informational,Knowledge,Technology,Objective,Present,Information Gathering
+حدد العوامل التي تؤثر على جودة الهواء في المدن الكبيرة.,حدد,Imperative verb,Non-Factual,False,وصف,Informational,Knowledge,The environment and energy,Objective,Present,Problem solving
+فيم يتم استخدام تقنيات الذكاء الاصطناعي في الرعاية الصحية؟,فيم,Interrogative Tool,Factual,False,وصف,Informational,Analysis,Health,Objective,Present,Information Gathering
+استعرض الفوائد البيئية لاستخدام وسائل النقل العام بدلاً من السيارات الخاصة.,استعرض,Imperative verb,Non-Factual,False,وصف,Informational,Analysis,The environment and energy,Objective,Present,Information Gathering
+ما هي المكونات الأساسية للخلية البشرية؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Biology,Objective,Present,Information Gathering
+ما هي العوامل التي تؤثر على نمو الاقتصاد في الدول النامية؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Analysis,Economy and Labor,Objective,Present,Information Gathering
+فيم تُستخدم تقنيات الطباعة ثلاثية الأبعاد في الصناعة؟,فيم,Interrogative Tool,Factual,False,وصف,Informational,Analysis,Technology,Objective,Present,Information Gathering
+ما هي الفوائد الصحية للنشاط البدني المنتظم؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Analysis,Health,Objective,Present,Information Gathering
+ما هي أهم العوامل المؤثرة في جودة الهواء؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Analysis,The environment and energy,Objective,Present,Information Gathering
+إلام تهدف اتفاقية باريس للمناخ؟,إلام,Interrogative Tool,Factual,False,وصف,Informational,Analysis,Politics and Law,Objective,Present,Information Gathering
+مم يتكون قلب الإنسان؟,مم,Interrogative Tool,Factual,False,وصف,Informational,Understanding,Biology,Objective,Present,Information Gathering
+ما هي العوامل التي تؤثر على جودة التعليم؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Analysis,Education,Objective,Present,Information Gathering
+بم يتأثر معدل التحصيل الدراسي لدى الطلاب؟,بم,Interrogative Tool,Factual,False,وصف,Informational,Analysis,Education,Objective,Present,Information Gathering
+فيم يُستخدم الذكاء الاصطناعي في تحسين الخدمات اللوجستية؟,فيم,Interrogative Tool,Factual,False,وصف,Informational,Analysis,Technology,Objective,Present,Information Gathering
+مم تتكون خلايا الدم الحمراء؟,مم,Interrogative Tool,Factual,False,وصف,Informational,Understanding,Biology,Objective,Present,Information Gathering
+ما هي التحديات الرئيسية التي تواجه الزراعة المستدامة؟,ما,Interrogative Tool,Factual,True,وصف,Informational,Analysis,The environment and energy,Objective,Present,Information Gathering
+ما هي أهم فوائد الزراعة العضوية؟,ما,Interrogative Tool,Factual,True,وصف,Informational,Analysis,The environment and energy,Objective,Present,Information Gathering
+بم تقاس درجة حرارة جسم الإنسان؟,بم,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Health,Objective,Present,Information Gathering
+بم يُقاس التيار الكهربائي؟,بم,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,sciences,Objective,Present,Information Gathering
+ما هي المبادئ الأساسية لحقوق الإنسان؟,ما,Interrogative Tool,Factual,True,وصف,Informational,Knowledge,Politics and Law,Objective,Present,Information Gathering
+ما هو الدور الذي تلعبه الغابات في النظام البيئي؟,ما,Interrogative Tool,Non-Factual,False,وصف,Informational,Analysis,The environment and energy,Objective,Present,Information Gathering
+ما هي الأسباب الرئيسية لظاهرة الاحتباس الحراري؟,ما,Interrogative Tool,Factual,True,وصف,Informational,Analysis,The environment and energy,Objective,Present,Information Gathering
+ما هي العوامل المؤثرة في توزيع السكان؟,ما,Interrogative Tool,Factual,True,وصف,Informational,Analysis,Geography,Objective,Present,Information Gathering
+بم يُقاس معدل نبضات القلب؟,بم,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Health,Objective,Present,Information Gathering
+بم يُقاس التيار الكهربائي؟,بم,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,sciences,Objective,Present,Information Gathering
+بم يُقاس الزمن؟,بم,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,sciences,Objective,Present,Information Gathering
+بم يُقاس الزمن الفلكي؟,بم,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,sciences,Objective,Present,Information Gathering
+ما هي أهمية الغلاف الجوي للأرض؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Analysis,The environment and energy,Objective,Present,Information Gathering
+ما هي مكونات الخلية الحيوانية؟,ما,Interrogative Tool,Factual,True,وصف,Informational,Knowledge,Biology,Objective,Present,Information Gathering
+بم يُقاس التيار الكهربائي في الدائرة؟,بم,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,sciences,Objective,Present,Information Gathering
+رتب خطوات تحليل البيانات في البحث العلمي.,رتب,Imperative verb,Non-Factual,True,وصف,Informational,Application,Education,Objective,Present,Decision Making
+رتب مراحل معالجة البيانات في الحاسوب.,رتب,Imperative verb,Non-Factual,True,وصف,Informational,Application,Technology,Objective,Present,Decision Making
+بم يُقاس الضغط في السوائل؟,بم,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,sciences,Objective,Present,Information Gathering
+ما هو تأثير التلوث الصناعي على صحة الإنسان؟,ما,Interrogative Tool,Factual,False,وصف,Informational,Analysis,Health,Objective,Present,Information Gathering
+بم يُقاس التوتر السطحي للسائل؟,بم,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,sciences,Objective,Present,Information Gathering
+قارن بين المناخ والطقس.,قارن,Imperative verb,Factual,False,وصف,Comparison,Analysis,sciences,Objective,Not Time-Related,Information Gathering
+قارن بين الأدب النثري والشعري.,قارن,Imperative verb,Factual,False,وصف,Comparison,Analysis,Culture,Objective,Not Time-Related,Information Gathering
+ميِّز بينَ الأدبِ العربي والأدبِ الغربي.,ميز,Imperative verb,Non-Factual,False,وصف,Comparison,Analysis,Culture,Objective,Not Time-Related,Information Gathering
+ميِّز بينَ الرياضةِ الفردية والرياضةِ الجماعية.,ميز,Imperative verb,Non-Factual,False,وصف,Comparison,Analysis,Sports,Objective,Not Time-Related,Information Gathering
+ميِّز بينَ العملِ المكتبي والعملِ الميداني.,ميز,Imperative verb,Non-Factual,False,وصف,Comparison,Analysis,Economy and Labor,Objective,Not Time-Related,Information Gathering
+ميِّز بينَ الفنونِ الجميلة والفنونِ التطبيقية.,ميز,Imperative verb,Non-Factual,False,وصف,Comparison,Analysis,Culture,Objective,Not Time-Related,Information Gathering
+ميِّز بينَ الأصدقاءِ والزملاء.,ميز,Imperative verb,Non-Factual,False,وصف,Comparison,Analysis,Culture,Objective,Not Time-Related,Information Gathering
+ميِّز بينَ القراءةِ والاستماعِ للكتب.,ميز,Imperative verb,Non-Factual,False,وصف,Comparison,Analysis,Culture,Objective,Not Time-Related,Information Gathering
+ميِّزْ بين الدماغ والحاسوب.,ميز,Imperative verb,Factual,False,وصف,Comparison,Analysis,sciences,Objective,Not Time-Related,Information Gathering
+ميِّزْ بين الشعر والنثر.,ميز,Imperative verb,Factual,False,وصف,Comparison,Analysis,Culture,Objective,Not Time-Related,Information Gathering
+ميِّزْ بين المادة والطاقة.,ميز,Imperative verb,Factual,False,وصف,Comparison,Analysis,sciences,Objective,Not Time-Related,Information Gathering
+ميِّزْ بين الحضارة والثقافة.,ميز,Imperative verb,Factual,False,وصف,Comparison,Analysis,Culture,Objective,Not Time-Related,Information Gathering
+ميِّزْ بين البروتينات والكربوهيدرات.,ميز,Imperative verb,Factual,False,وصف,Comparison,Analysis,sciences,Objective,Not Time-Related,Information Gathering
+ميِّزْ بين السياسة الداخلية والسياسة الخارجية.,ميز,Imperative verb,Factual,False,وصف,Comparison,Analysis,Politics and Law,Objective,Not Time-Related,Information Gathering
+ميِّزْ بين الطباعة التقليدية والطباعة ثلاثية الأبعاد.,ميز,Imperative verb,Factual,False,وصف,Comparison,Analysis,Technology,Objective,Not Time-Related,Information Gathering
+ميِّزْ بين النصوص الأدبية والنصوص العلمية.,ميز,Imperative verb,Factual,False,وصف,Comparison,Analysis,Culture,Objective,Not Time-Related,Information Gathering
+ميِّزْ بين الفعل الرباعي والفعل الثلاثي.,ميز,Imperative verb,Factual,False,وصف,Comparison,Analysis,Culture,Objective,Not Time-Related,Information Gathering
+قارن بين النظامين الصحيين في كندا والولايات المتحدة.,قارن,Imperative verb,Non-Factual,True,وصف,Comparison,Analysis,Health,Objective,Present,Information Gathering
+قارن بين نظام الرعاية الصحية في كندا والولايات المتحدة من حيث التغطية الصحية والتكاليف.,قارن,Imperative verb,Non-Factual,True,وصف,Comparison,Analysis,Health,Objective,Present,Information Gathering
+قارن بين الزراعة التقليدية والزراعة العضوية من حيث الإنتاج والتأثير البيئي.,قارن,Imperative verb,Non-Factual,True,وصف,Comparison,Analysis,The environment and energy,Objective,Present,Information Gathering
+بين الفرق بين نظرية النسبية العامة والخاصة.,بين,Imperative verb,Non-Factual,False,وصف,Comparison,Analysis,sciences,Objective,Present,Problem solving
+وضح الفرق بين تكنولوجيا المعلومات وتكنولوجيا الحوسبة.,وضح,Imperative verb,Non-Factual,False,وصف,Comparison,Analysis,Technology,Objective,Present,Problem solving
+وضح الفرق بين التعليم التقليدي والتعليم الإلكتروني.,وضح,Imperative verb,Non-Factual,False,وصف,Comparison,Analysis,Education,Objective,Present,Information Gathering
+فيم يختلف الذكاء الاصطناعي عن التعلم الآلي؟,فيم,Interrogative Tool,Non-Factual,False,وصف,Comparison,Analysis,Technology,Objective,Present,Information Gathering
+فيم يختلف التعليم المهني عن التعليم الأكاديمي؟,فيم,Interrogative Tool,Non-Factual,False,وصف,Comparison,Analysis,Education,Objective,Present,Information Gathering
+فيم يختلف التعليم الإلكتروني عن التعليم التقليدي؟,فيم,Interrogative Tool,Non-Factual,False,وصف,Comparison,Analysis,Education,Objective,Present,Information Gathering
+فيم تختلف الغابات الاستوائية عن الغابات المعتدلة؟,فيم,Interrogative Tool,Non-Factual,False,وصف,Comparison,Analysis,The environment and energy,Objective,Present,Information Gathering
+فيم تختلف الثدييات عن الزواحف؟,فيم,Interrogative Tool,Non-Factual,False,وصف,Comparison,Analysis,Biology,Objective,Present,Information Gathering
+فيم تختلف السحب الركامية عن السحب الطبقية؟,فيم,Interrogative Tool,Non-Factual,False,وصف,Comparison,Analysis,sciences,Objective,Present,Information Gathering
+فيم تختلف البرمجة كائنية التوجه عن البرمجة الإجرائية؟,فيم,Interrogative Tool,Non-Factual,False,وصف,Comparison,Analysis,Technology,Objective,Present,Information Gathering
+فيم تختلف الكواكب الغازية عن الكواكب الصخرية؟,فيم,Interrogative Tool,Non-Factual,False,وصف,Comparison,Analysis,sciences,Objective,Present,Information Gathering
+فيم تختلف الأحماض عن القواعد في الكيمياء؟,فيم,Interrogative Tool,Non-Factual,False,وصف,Comparison,Analysis,sciences,Objective,Present,Information Gathering
+فيم تختلف الطاقة المتجددة عن الطاقة غير المتجددة؟,فيم,Interrogative Tool,Non-Factual,False,وصف,Comparison,Analysis,The environment and energy,Objective,Present,Information Gathering
+لماذا توجد الجبال وتحدث الزلازل والبراكين والتسونامي؟,لماذا,Interrogative Tool,Factual,False,سبب,Interpretation,Analysis,The environment and energy,Objective,Not Time-Related,Information Gathering
+ماذا حدث خلال اختبار المقابس خلال فترة التأخير لرائحة البدلة الفضائية؟,ماذا,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,sciences,Objective,Past,Information Gathering
+ماذا يحدث عندما يكون الجهاز المناعي أقل نشاطًا من المعتاد؟,ماذا,Interrogative Tool,Factual,False,وصف,Informational,Knowledge,Health,Objective,Not Time-Related,Information Gathering
+ماذا يحدث عندما تحترق الورقة؟,ماذا,Interrogative Tool,Factual,False,وصف,Informational,Analysis,sciences,Objective,Not Time-Related,Information Gathering
+ماذا يحدث في عملية التنفس؟,ماذا,Interrogative Tool,Factual,False,وصف,Informational,Analysis,sciences,Objective,Not Time-Related,Information Gathering
+ماذا يحدث عند تسخين الحديد؟,ماذا,Interrogative Tool,Factual,False,وصف,Informational,Analysis,sciences,Objective,Not Time-Related,Information Gathering
