@@ -308,7 +308,8 @@ Evaluate saved prompts from `run.output_dir` using a shared test sample.
 ```text
 usage: promptmoo eval main.yaml [--eval.prompts-to-eval list[str]]
            [--eval.eval-metrics list[str]] [--eval.eval-size float|null]
-           [--eval.seed int] [--run.output-dir str] [--run.verbosity int]
+           [--eval.seed int] [--eval.task-llm.FIELD VALUE ...]
+           [--run.output-dir str] [--run.verbosity int]
 ```
 
 | Argument / option | Meaning / default |
@@ -318,6 +319,7 @@ usage: promptmoo eval main.yaml [--eval.prompts-to-eval list[str]]
 | `--eval.eval-metrics list[str]` | Metrics in requested order; default: `["accuracy"]` |
 | `--eval.eval-size float\|null` | Positive fraction <= 1 or integral row count; default: `null` (full test split) |
 | `--eval.seed int` | Nonnegative deterministic sampling seed; default: `42` |
+| `--eval.task-llm.FIELD VALUE` | Evaluation task model; given fields override `train.task_llm` field by field. Default: `null` (reuse the run's saved task model). The task predictor is derived from this model |
 | `--run.output-dir str` | Saved run location; schema default: `outputs/run` |
 | `--run.verbosity int` | Nonnegative logging detail; schema default: `1` |
 
@@ -344,6 +346,9 @@ promptmoo eval expt\configs\main.yaml --eval.prompts-to-eval '["a5defc","best"]'
 
 # Variation: evaluate a different saved run with an explicit metric list.
 promptmoo eval expt\configs\main.yaml --run.output-dir outputs\other --eval.eval-metrics '["accuracy","mae"]'
+
+# Variation: evaluate with a different task model than training used.
+promptmoo eval expt\configs\main.yaml --eval.task-llm.name openai/other-model --eval.task-llm.temperature 0
 ```
 
 Replace `a5defc` with a saved prompt ID from the selected run. Choose metrics

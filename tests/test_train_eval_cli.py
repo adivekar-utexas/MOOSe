@@ -653,3 +653,19 @@ def test_eval_best_missing_artifact_fails_before_dataset(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="best_prompt.yaml"):
         evaluate(load_config_args(config, ["--eval.prompts-to-eval", "best"])[1].config)
     build.assert_not_called()
+
+
+@pytest.mark.parametrize("override", [None, ["--eval.task-llm.name", "openai/eval-model", "--eval.task-llm.max-tokens", "77"]])
+def test_eval_task_llm_overrides_train_task_llm(tmp_path, monkeypatch, override):
+    from prompt_moo.cli.common import load_config_args
+
+    context, algo_path = _pareto_run(tmp_path, monkeypatch, {"a00001": {"first": {"accuracy": 1.0}}})
+    argv = ["eval", algo_path, "--eval.prompts-to-eval", "a00001", "--run.verbosity", "0", *(override or [])]
+    assert main(argv) == 0
+    config = context.evaluate_prompt.call_args.kwargs["model_config"]
+    if override is None:
+        assert config is None
+        return
+    train = load_config_args(algo_path, [])[1].config.train.task_llm
+    assert config["name"] == "openai/eval-model" and config["max_tokens"] == 77
+    assert config["api_key_name"] == train.api_key_name and config["temperature"] == train.temperature

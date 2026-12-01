@@ -90,7 +90,7 @@ from ..prompt_trajectory import PromptTrajectory
 from ..prompt_artifacts import prompt_artifact_path, read_saved_prompt
 from ..resume import ResumePoint, plain
 from ..runtime_config import DatasetConfig, LLMConfig
-from ..task_predictor import TaskPredictor
+from ..task_predictor import TaskPredictor, resolve_task_predictor_name
 
 __all__ = [
     "EmoPromptPopulationMember",
@@ -3261,7 +3261,7 @@ class EmoPromptSingleRunContext(SingleRunContext):
     def evaluate_final_front(
         self, metrics: List[str], *, dataset: Optional[Dataset] = None,
         task_llm: Any = None, evaluation_data: Optional[pd.DataFrame] = None,
-        verbosity: int = 1,
+        verbosity: int = 1, model_config: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Reload and evaluate the complete persisted final front.
 
@@ -3269,6 +3269,8 @@ class EmoPromptSingleRunContext(SingleRunContext):
             metrics: Metric registry names to report for the ensemble.
             dataset: Optional dataset override; otherwise reconstruct the saved dataset.
             task_llm: Caller-owned pool, or None to construct and stop a saved model.
+            model_config: Task model replacing the saved one when task_llm is None; the
+                predictor is then derived from this model.
             evaluation_data: Shared, already sampled evaluation rows.
             verbosity: Prediction logging level.
 
@@ -3307,17 +3309,20 @@ class EmoPromptSingleRunContext(SingleRunContext):
             for index, row in data.reset_index(drop=True).iterrows()
         ]
         owned: bool = task_llm is None
+        predictor_settings: Dict[str, Any] = settings["task_predictor"]
         if owned:
-            task_llm = LLMConfig(**settings["task_model"]).build()
+            task_llm = LLMConfig(**(model_config or settings["task_model"])).build()
+            if model_config is not None:
+                predictor_settings = {"name": resolve_task_predictor_name(task_llm=task_llm)}
         try:
             algorithm: EmoPrompt = EmoPrompt(
                 name="saved-front", tasks=front[0].prompt_template.tasks,
                 task_llm=task_llm, optimizer_llm=None, batch_size=len(samples), steps=0,
-                task_predictor=settings["task_predictor"],
+                task_predictor=predictor_settings,
                 aggregation_mode=manifest["aggregation_policy"]["mode"], verbosity=verbosity,
             )
             algorithm._task_output_specs = dataset.task_output_specs
-            predictor: TaskPredictor = TaskPredictor.of(settings["task_predictor"]["name"])
+            predictor: TaskPredictor = TaskPredictor.of(predictor_settings["name"])
             batch: Batch = Batch(step=manifest["step"], samples=samples)
             predictions: List[List[PredictionResult]] = [
                 predictor.predict(batch, member.prompt_template, task_llm, verbosity=verbosity,

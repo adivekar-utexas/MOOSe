@@ -66,6 +66,8 @@ class ParetoArgs(Typed):
 
 
 class EvalArgs(Typed):
+    task_llm: Optional[LLMConfig] = Field(None, description=(
+        "Evaluation task model; fields override train.task_llm. Null reuses the run's saved task model."))
     eval_metrics: list[str] = Field(default_factory=lambda: ["accuracy"], min_length=1)
     prompts_to_eval: list[str] | None = Field(None, min_length=1, description=(
         "Saved prompt IDs and/or best. Explicit IDs evaluate only those prompts and disable "
@@ -104,11 +106,15 @@ class ConfigArgs(Typed):
 
     @model_validator(mode="before")
     @classmethod
-    def inherit_inference_model(cls, values: Dict[str, Any]) -> Dict[str, Any]:
-        inference: Dict[str, Any] = dict(values.get("infer") or {})
-        if inference.get("task_llm") is not None:
-            inference["task_llm"] = {**values["train"]["task_llm"], **inference["task_llm"]}
-        return {**values, "infer": inference}
+    def inherit_task_models(cls, values: Dict[str, Any]) -> Dict[str, Any]:
+        """Explicit eval/infer task_llm fields override train.task_llm field by field."""
+        values = dict(values)
+        for section in ("infer", "eval"):
+            settings: Dict[str, Any] = dict(values.get(section) or {})
+            if settings.get("task_llm") is not None:
+                settings["task_llm"] = {**values["train"]["task_llm"], **settings["task_llm"]}
+            values[section] = settings
+        return values
 
 
 class DatasetArgs(Typed):

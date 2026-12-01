@@ -273,3 +273,21 @@ def test_all_train_overrides_have_no_heldout_calls():
                 assert "_evaluation_settings" in names, path
     gepa = (root / "algorithm" / "gepa.py").read_text(encoding="utf-8")
     assert "data=dataset.train(), dataset=dataset, step=0, full=True" in gepa
+
+
+def test_model_config_override_builds_it_and_derives_predictor(tmp_path, monkeypatch):
+    from prompt_moo.runtime_config import LLMConfig
+    standard = Pool()
+    standard._promptmoo_model_config = {"name": "fake", "api_key_name": "SAVED_KEY"}
+    run_dir, ident = _saved_run(tmp_path, task_llm=standard, predictor_name="standard")
+    decision = DecisionPool()
+    built = []
+    def build(self):
+        built.append(self.name)
+        return decision
+    monkeypatch.setattr(LLMConfig, "build", build)
+    result = SingleRunContext(run_dir=run_dir).evaluate_prompt(
+        ident, model_config={"name": "typesafe/jev-latest", "api_key_name": "JEV_KEY"}, verbosity=0)
+    assert built == ["typesafe/jev-latest"]
+    assert decision.inputs and decision.stopped
+    assert result["metrics"]["rating"]["accuracy"]["value"] == 1
