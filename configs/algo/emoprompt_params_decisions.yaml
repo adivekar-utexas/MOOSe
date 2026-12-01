@@ -113,18 +113,18 @@ infer:
 eval:
   # Metrics computed on the shared test sample; defaults to accuracy only.
   metrics: [accuracy]
-  # Saved numeric prompt IDs or best (the final saved selection).
-  prompts: [final_front]
+  # Saved prompt IDs, best_macro or final_front; null = Pareto sampling when pareto.pareto_sample_size is set, else the run's final selection.
+  prompts: null
   # Positive fraction <= 1 or integral row count; null evaluates the full test split.
-  size: null
+  size: 250
   # Deterministic seed used to sample test rows for all selected prompts.
   seed: 42
   # Sampled prompt-group hypervolume; null pareto_sample_size disables it (eval only).
   pareto:
     # Prompts per sampled group (a subset sampled for hypervolume), not the Pareto-front size; set to evaluate every saved prompt.
-    pareto_sample_size: null
+    pareto_sample_size: 5
     # Maximum number of distinct sampled groups of pareto_sample_size prompts.
-    max_sampled_combinations: 10000
+    max_sampled_combinations: 25000
     # Registered metrics (accuracy, mae, ...) forming one hypervolume objective per task; null falls back to eval.metrics.
     metrics: [accuracy]
     # Maximize-oriented reference, one value per task x metric (minimize negated); null = zeros.

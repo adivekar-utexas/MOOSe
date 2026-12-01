@@ -327,27 +327,33 @@ def test_eval_pareto_samples_groups_and_caches_evaluations(tmp_path, monkeypatch
     assert main(argv) == 0
     assert sorted(c.args[0] for c in context.evaluate_prompt.call_args_list) == sorted(scores)
     frame = pd.read_parquet(tmp_path / "evals" / "pareto" / "pareto_sample_size_2_samples_1000.parquet")
-    assert frame["sample_id"].tolist() == list(range(1, 7))
+    assert frame["sample_id"].tolist() == [1, 2, 3]
     groups = [tuple(p["id"] for p in value["prompts"]) for value in frame["prompt_ids"]]
-    assert len(set(groups)) == 6
+    # a00004 is dominated by a00003, so only the front a00001..a00003 is sampled.
+    assert set(groups) == {("a00001", "a00002"), ("a00001", "a00003"), ("a00002", "a00003")}
     by_group = dict(zip(groups, frame["hv"]))
     assert by_group[("a00001", "a00002")] == pytest.approx(0.9 * 0.1 * 2 - 0.1 * 0.1)
-    assert by_group[("a00003", "a00004")] == pytest.approx(0.25)
+    assert by_group[("a00001", "a00003")] == pytest.approx(0.29)
     assert all(p["eval-path"].endswith(f"eval_prompt_id_{p['id']}.parquet")
                for value in frame["prompt_ids"] for p in value["prompts"])
     summary = json.loads((tmp_path / "evals" / "pareto" / "pareto_sample_size_2_samples_1000.json").read_text())
     assert summary["hv"] == pytest.approx(0.29)
     assert [p["id"] for p in summary["prompts"]] in (["a00001", "a00003"], ["a00002", "a00003"])
+    assert summary["pool_size"] == 4 and summary["front_size"] == 3
+    assert summary["pareto_front"] == [{"prompt_id": "a00001", "objectives": [0.9, 0.1]},
+                                       {"prompt_id": "a00002", "objectives": [0.1, 0.9]},
+                                       {"prompt_id": "a00003", "objectives": [0.5, 0.5]}]
     output = capsys.readouterr().out
     assert f"Pareto front ID (sample_id): {summary['best_sample_id']}" in output
+    assert "Pareto front 3 of 4 evaluated prompts" in output
     assert "Hypervolume: 0.29" in output
     cache = (tmp_path / "evals" / "prompts-eval.jsonl").read_text().splitlines()
     assert len(cache) == 4
     context.evaluate_prompt.reset_mock()
-    assert main([*argv[:-2], "--eval.pareto.max-sampled-combinations", "3", "--run.verbosity", "0"]) == 0
+    assert main([*argv[:-2], "--eval.pareto.max-sampled-combinations", "2", "--run.verbosity", "0"]) == 0
     context.evaluate_prompt.assert_not_called()
-    frame = pd.read_parquet(tmp_path / "evals" / "pareto" / "pareto_sample_size_2_samples_3.parquet")
-    assert frame["sample_id"].tolist() == [1, 2, 3]
+    frame = pd.read_parquet(tmp_path / "evals" / "pareto" / "pareto_sample_size_2_samples_2.parquet")
+    assert frame["sample_id"].tolist() == [1, 2]
     assert main([*argv[:-2], "--eval.seed", "7", "--run.verbosity", "0"]) == 0
     assert context.evaluate_prompt.call_count == 4
 
@@ -383,8 +389,10 @@ def test_eval_pareto_minimize_metric_reference_and_clamp(tmp_path, monkeypatch, 
     _, algo_path = _pareto_run(tmp_path, monkeypatch, scores)
     assert main(["eval", algo_path, "--eval.pareto.pareto-sample-size", "5", "--eval.pareto.metrics", "mae",
                  "--eval.pareto.reference-point", "[-1]", "--run.verbosity", "0"]) == 0
-    frame = pd.read_parquet(tmp_path / "evals" / "pareto" / "pareto_sample_size_2_samples_10000.parquet")
+    # Lower mae wins, so the front is a00001 alone and the group size clamps to 1.
+    frame = pd.read_parquet(tmp_path / "evals" / "pareto" / "pareto_sample_size_1_samples_10000.parquet")
     assert frame["hv"].tolist() == [pytest.approx(0.75)]
+    assert [p["id"] for p in frame["prompt_ids"].iloc[0]["prompts"]] == ["a00001"]
     assert frame["objectives"].iloc[0].tolist() == ["first:mae"]
     with pytest.raises(SystemExit) as exc:
         main(["eval", algo_path, "--eval.pareto.pareto-sample-size", "2", "--eval.pareto.reference-point", "[0,0]"])
@@ -401,9 +409,9 @@ def test_eval_pareto_metrics_fall_back_to_eval_metrics(tmp_path, monkeypatch):
     _, algo_path = _pareto_run(tmp_path, monkeypatch, scores)
     assert main(["eval", algo_path, "--eval.pareto.pareto-sample-size", "2", "--eval.metrics", "mae",
                  "--eval.pareto.reference-point", "[-1]", "--run.verbosity", "0"]) == 0
-    frame = pd.read_parquet(tmp_path / "evals" / "pareto" / "pareto_sample_size_2_samples_10000.parquet")
+    frame = pd.read_parquet(tmp_path / "evals" / "pareto" / "pareto_sample_size_1_samples_10000.parquet")
     assert frame["objectives"].iloc[0].tolist() == ["first:mae"]
-    summary = json.loads((tmp_path / "evals" / "pareto" / "pareto_sample_size_2_samples_10000.json").read_text())
+    summary = json.loads((tmp_path / "evals" / "pareto" / "pareto_sample_size_1_samples_10000.json").read_text())
     assert summary["metrics"] == ["mae"]
     with pytest.raises(ValueError, match="fallback for a null eval.pareto.metrics"):
         EvalArgs(metrics=None)
@@ -426,6 +434,55 @@ def test_sample_combinations_distinct_and_deterministic():
     assert first == sample_combinations(30, 5, 200, seed=3)
     assert len(sample_combinations(5, 2, 1000, seed=0)) == 10
 
+
+def _brute_force_front(points):
+    return [i for i, p in enumerate(points)
+            if not any(all(q >= p) and any(q > p) for j, q in enumerate(points) if j != i)]
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_non_dominated_indices_matches_brute_force(seed):
+    import numpy as np
+    from prompt_moo.pareto_sampling import non_dominated_indices
+
+    rng = np.random.default_rng(seed)
+    # Coarse values force ties and duplicate vectors.
+    points = rng.integers(0, 5, size=(int(rng.integers(1, 200)), int(rng.integers(1, 5)))).astype(float)
+    front = non_dominated_indices(points)
+    assert front == _brute_force_front(points)
+    for i in front:
+        assert not any(np.all(points[j] >= points[i]) and np.any(points[j] > points[i])
+                       for j in range(len(points)))
+
+
+def test_non_dominated_indices_edge_cases():
+    import numpy as np
+    from prompt_moo.pareto_sampling import non_dominated_indices
+
+    assert non_dominated_indices(np.zeros((0, 2))) == []
+    assert non_dominated_indices(np.array([[0.3, 0.7]])) == [0]
+    trade_off = np.array([[0.9, 0.1], [0.5, 0.5], [0.1, 0.9]])
+    assert non_dominated_indices(trade_off) == [0, 1, 2]
+    assert non_dominated_indices(np.array([[0.5, 0.5], [0.5, 0.5], [0.4, 0.5]])) == [0, 1]
+    assert non_dominated_indices(np.array([[0.5, 0.4], [0.5, 0.5]])) == [1]
+
+
+def test_sample_pareto_groups_covers_whole_front_and_skips_dominated():
+    from prompt_moo.pareto_sampling import sample_pareto_groups
+
+    values = {"p1": (0.9, 0.1), "p2": (0.7, 0.6), "p3": (0.6, 0.7), "p4": (0.1, 0.9),
+              "d1": (0.6, 0.6), "d2": (0.1, 0.1), "d3": (0.9, 0.05)}
+    entries = [{"prompt_id": ident, "eval_path": f"{ident}.parquet",
+                "metrics": {"first": {"accuracy": {"value": a}}, "second": {"accuracy": {"value": b}}}}
+               for ident, (a, b) in values.items()]
+    frame, info = sample_pareto_groups(entries, pareto_sample_size=2, max_sampled_combinations=1000,
+                                       metrics=["accuracy"], reference_point=None, seed=0)
+    front = ["p1", "p2", "p3", "p4"]
+    assert [member["prompt_id"] for member in info["pareto_front"]] == front
+    assert info["front_size"] == 4 and info["pool_size"] == 7
+    groups = [{p["id"] for p in value["prompts"]} for value in frame["prompt_ids"]]
+    assert len(groups) == 6
+    assert set().union(*groups) == set(front)
 
 @pytest.mark.parametrize("run", [None, {}, {"output_dir": ""}, {"output_dir": None}, {"output_dir": 123}])
 def test_eval_requires_output_dir(tmp_path, run):
