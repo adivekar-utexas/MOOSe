@@ -239,6 +239,30 @@ def test_json_runs_are_rejected_and_migrated(saved, tmp_path):
         resolve_prompt_ids(run, ["final_front"])
 
 
+def test_migration_without_arguments_converts_every_default_family_run(saved, tmp_path, monkeypatch, capsys):
+    import shutil
+    import migrate_prompts_to_yaml as module
+    observer, prompt = saved
+    path = Path(observer.output_dir) / observer.save_prompt(prompt, step=0, final=True)
+    observer.finalize()
+    legacy = path.with_suffix(".json")
+    legacy.write_text(json.dumps(read_saved_prompt(path)), encoding="utf-8")
+    path.unlink()
+    roots = (tmp_path / "outputs" / "deepseek-decisions", tmp_path / "outputs" / "decisions")
+    runs = [root / algorithm / dataset for root in roots
+            for algorithm, dataset in (("opro", "aafaq"), ("emoprompt", "wildguard"))]
+    for run in runs:
+        shutil.copytree(observer.output_dir, run)
+    monkeypatch.setattr(module, "DEFAULT_ROOTS", roots)
+    assert module.main([]) == 0
+    for run in runs:
+        assert not any((run / "prompts").glob("*.json"))
+        assert (run / "prompts" / path.name).is_file()
+    assert "Converted 4 prompt file(s) in 4 run(s)" in capsys.readouterr().out
+    assert module.main([]) == 0
+    assert "Converted 0 prompt file(s) in 4 run(s)" in capsys.readouterr().out
+
+
 def test_previously_migrated_best_prompt_and_emoprompt_front_are_renamed(saved):
     import yaml
     from migrate_prompts_to_yaml import migrate
