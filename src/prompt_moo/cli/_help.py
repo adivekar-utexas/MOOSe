@@ -56,7 +56,7 @@ Examples:
   promptmoo eval main.yaml --eval.metrics '["accuracy","mae"]'
   promptmoo eval main.yaml --eval.task-llm.name openai/other-model
   promptmoo eval main.yaml --run.output-dir outputs/custom
-  promptmoo eval main.yaml --eval.pareto.pareto-size 5 --eval.pareto.max-sampled-combinations 10000
+  promptmoo eval main.yaml --eval.pareto.pareto-sample-size 5 --eval.pareto.max-sampled-combinations 10000
     evaluates every saved prompt (scores cached under evals/), samples up to
     10000 groups of 5 and saves their hypervolumes under evals/pareto/.""",
     "infer": """Arguments:

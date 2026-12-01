@@ -117,12 +117,12 @@ def _evaluate_pareto(args, *, context, run_dir, settings, dataset, data, metrics
     frame, info = sample_pareto_groups(
         [{"prompt_id": r["prompt_id"], "eval_path": str(Path(r["path"]).resolve()), "metrics": r["metrics"]}
          for r in results],
-        pareto_size=pareto.pareto_size, max_sampled_combinations=pareto.max_sampled_combinations,
+        pareto_sample_size=pareto.pareto_sample_size, max_sampled_combinations=pareto.max_sampled_combinations,
         metrics=objectives, reference_point=pareto.reference_point, seed=args.eval.seed,
     )
     pareto_dir = evals_dir / "pareto"
     pareto_dir.mkdir(parents=True, exist_ok=True)
-    stem = f"pareto_size_{info['pareto_size']}_samples_{pareto.max_sampled_combinations}"
+    stem = f"pareto_sample_size_{info['pareto_sample_size']}_samples_{pareto.max_sampled_combinations}"
     samples_path = pareto_dir / f"{stem}.parquet"
     frame.to_parquet(samples_path, engine="pyarrow", index=False)
     best = frame.loc[frame["hv"].idxmax()]
@@ -130,7 +130,7 @@ def _evaluate_pareto(args, *, context, run_dir, settings, dataset, data, metrics
         "best_sample_id": int(best["sample_id"]), "hv": float(best["hv"]),
         "prompts": best["prompt_ids"]["prompts"], "num_samples": len(frame),
         "max_sampled_combinations": pareto.max_sampled_combinations,
-        "requested_pareto_size": pareto.pareto_size, "metrics": objectives,
+        "requested_pareto_sample_size": pareto.pareto_sample_size, "metrics": objectives,
         "eval_cache": str(cache_path.resolve()), "samples_path": str(samples_path.resolve()),
         "fingerprint": fingerprint, "seed": args.eval.seed, **info,
     }
@@ -141,7 +141,7 @@ def _evaluate_pareto(args, *, context, run_dir, settings, dataset, data, metrics
     if info["skipped"]:
         print(f"Skipped prompts without every objective value: {', '.join(info['skipped'])}")
     print(f"Pareto front ID (sample_id): {summary['best_sample_id']} "
-          f"of {len(frame)} sampled groups (size {info['pareto_size']}, pool {info['pool_size']})")
+          f"of {len(frame)} sampled groups (size {info['pareto_sample_size']}, pool {info['pool_size']})")
     print(f"Hypervolume: {summary['hv']:.6g}")
     print(f"Objectives: {', '.join(info['objectives'])}; reference point: {info['reference_point']}")
     headers = ["ID", *info["objectives"], "EvalPath"]
@@ -168,7 +168,7 @@ def evaluate(args):
     if not isinstance(algo_name, str) or not algo_name:
         raise ValueError("Run summary must specify an algorithm name for evaluation")
     pareto = getattr(args.eval, "pareto", None)
-    pareto_requested = pareto is not None and pareto.pareto_size is not None
+    pareto_requested = pareto is not None and pareto.pareto_sample_size is not None
     selected = args.eval.prompts
     from ._prompt_selection import default_selection, parse_prompt_ids, resolve_prompt_ids
     # Explicit prompt IDs always win: only those prompts are evaluated.

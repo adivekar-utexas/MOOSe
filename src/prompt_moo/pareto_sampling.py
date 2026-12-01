@@ -83,7 +83,7 @@ def sample_combinations(n: int, k: int, count: int, seed: int) -> List[Tuple[int
     return combinations
 
 
-def sample_pareto_groups(entries: Sequence[Dict[str, Any]], *, pareto_size: int,
+def sample_pareto_groups(entries: Sequence[Dict[str, Any]], *, pareto_sample_size: int,
                          max_sampled_combinations: int, metrics: Sequence[str],
                          reference_point: Optional[Sequence[float]], seed: int,
                          ) -> Tuple[pd.DataFrame, Dict[str, Any]]:
@@ -92,7 +92,7 @@ def sample_pareto_groups(entries: Sequence[Dict[str, Any]], *, pareto_size: int,
     Args:
         entries: Evaluated prompts as ``{"prompt_id", "eval_path", "metrics"}``,
             where metrics maps task -> metric -> ``{"value", ...}``.
-        pareto_size: Group size; clamped to the number of usable prompts.
+        pareto_sample_size: Group size; clamped to the number of usable prompts.
         max_sampled_combinations: Maximum number of distinct groups.
         metrics: Metric names forming objectives for every task.
         reference_point: Maximize-oriented reference point, one value per
@@ -128,7 +128,7 @@ def sample_pareto_groups(entries: Sequence[Dict[str, Any]], *, pareto_size: int,
     if reference.shape != (len(names),):
         raise ValueError(f"eval.pareto.reference_point has length {reference.size}, expected {len(names)} "
                          f"(one value per objective: {', '.join(names)})")
-    size = min(pareto_size, len(usable))
+    size = min(pareto_sample_size, len(usable))
     points = np.asarray([entry["objectives"] for entry in usable], dtype=float)
     rows = []
     for sample_id, combination in enumerate(
@@ -142,7 +142,7 @@ def sample_pareto_groups(entries: Sequence[Dict[str, Any]], *, pareto_size: int,
             "reference_point": reference.tolist(),
         })
     frame = pd.DataFrame(rows)
-    info = {"pareto_size": size, "pool_size": len(usable), "skipped": skipped,
+    info = {"pareto_sample_size": size, "pool_size": len(usable), "skipped": skipped,
             "objectives": names, "reference_point": reference.tolist(),
             "prompt_objectives": {entry["prompt_id"]: entry["objectives"] for entry in usable}}
     return frame, info
