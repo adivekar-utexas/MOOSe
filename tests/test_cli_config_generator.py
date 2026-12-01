@@ -342,7 +342,7 @@ def test_morphic_cli_contract_documents_nested_overrides():
 
     assert "main.yaml" in MORPHIC_CLI_CONTRACT
     assert "--train.steps 5" in MORPHIC_CLI_CONTRACT
-    assert "--eval.eval-metrics" in MORPHIC_CLI_CONTRACT
+    assert "--eval.metrics" in MORPHIC_CLI_CONTRACT
     assert "--run.output-dir outputs/run" in MORPHIC_CLI_CONTRACT
 
 

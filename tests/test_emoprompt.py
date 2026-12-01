@@ -638,8 +638,8 @@ def test_final_front_manifest_reopened_evaluation(tmp_path, monkeypatch, aggrega
     calls.clear()
     assert evaluate_cli(SimpleNamespace(
         run=SimpleNamespace(output_dir=observer.output_dir, verbosity=0),
-        eval=SimpleNamespace(prompts_to_eval=["final_front", manifest["members"][0]["prompt_id"]],
-                             eval_metrics=["mae"], eval_size=None, seed=42),
+        eval=SimpleNamespace(prompts=["final_front", manifest["members"][0]["prompt_id"]],
+                             metrics=["mae"], size=None, seed=42),
     )) == 0
     assert calls == [0, 1, 2, 0]
 

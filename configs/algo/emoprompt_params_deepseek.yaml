@@ -112,11 +112,11 @@ infer:
 # Saved-prompt evaluation settings; training does not run evaluation.
 eval:
   # Metrics computed on the shared test sample; defaults to accuracy only.
-  eval_metrics: [accuracy]
+  metrics: [accuracy]
   # Saved numeric prompt IDs or best (the final saved selection).
-  prompts_to_eval: [final_front]
+  prompts: [final_front]
   # Positive fraction <= 1 or integral row count; null evaluates the full test split.
-  eval_size: null
+  size: null
   # Deterministic seed used to sample test rows for all selected prompts.
   seed: 42
   # Sampled prompt-group hypervolume; null pareto_size disables it (eval only).
@@ -125,7 +125,7 @@ eval:
     pareto_size: null
     # Maximum number of distinct sampled groups of pareto_size prompts.
     max_sampled_combinations: 10000
-    # Registered metrics (accuracy, mae, ...) forming one hypervolume objective per task; null falls back to eval.eval_metrics.
+    # Registered metrics (accuracy, mae, ...) forming one hypervolume objective per task; null falls back to eval.metrics.
     metrics: [accuracy]
     # Maximize-oriented reference, one value per task x metric (minimize negated); null = zeros.
     reference_point: null

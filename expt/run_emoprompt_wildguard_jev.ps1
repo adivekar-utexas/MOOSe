@@ -86,7 +86,7 @@ if (-not $SkipTrain) {
 
 Write-Host "=== Evaluating per-step Pareto fronts + final pareto-front.yaml ===" -ForegroundColor Cyan
 $evalArgs = @("expt\eval_emoprompt_steps.py", $OutputDir, "--config", $Config,
-              "--steps", $Steps, "--eval-size", $EvalSize)
+              "--steps", $Steps, "--size", $EvalSize)
 if ($MapOnly) { $evalArgs += "--map-only" }
 & $Python @evalArgs
 if ($LASTEXITCODE -ne 0) { throw "eval_emoprompt_steps.py failed (exit $LASTEXITCODE)" }

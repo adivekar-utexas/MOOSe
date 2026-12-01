@@ -226,7 +226,7 @@ def test_eval_list_forms_and_default_split(tmp_path, monkeypatch, capsys, metric
     stub_artifacts(tmp_path, ["a00000"])
     monkeypatch.chdir(tmp_path.parent)
     algo_path = write_yaml(tmp_path / "algo.yaml", {"run": {"output_dir": tmp_path.name}})
-    assert main(["eval", algo_path, "--eval.prompts-to-eval", "a00000", "--eval.eval-metrics", json.dumps(["accuracy", "mae"])]) == 0
+    assert main(["eval", algo_path, "--eval.prompts", "a00000", "--eval.metrics", json.dumps(["accuracy", "mae"])]) == 0
     factory.assert_called_once_with("EmoPrompt", run_dir=tmp_path.name)
     call = context.evaluate_prompt.call_args
     assert call.args == ("a00000", ["accuracy", "mae"])
@@ -268,7 +268,7 @@ def test_eval_explicit_options(tmp_path, monkeypatch, capsys, size, count):
                      for task, value in (("first", 0.5), ("second", None))}}
         for prompt_id in ("a00007", "a00002")
     ]
-    main(["eval", algo_path, "--eval.prompts-to-eval", '["a00007","a00002"]', "--eval.eval-size", size, "--eval.seed", "13", "--run.verbosity", "0"])
+    main(["eval", algo_path, "--eval.prompts", '["a00007","a00002"]', "--eval.size", size, "--eval.seed", "13", "--run.verbosity", "0"])
     factory.assert_called_once_with("OPRO", run_dir=str(tmp_path))
     calls = context.evaluate_prompt.call_args_list
     assert [call.args for call in calls] == [("a00007", ["accuracy"]), ("a00002", ["accuracy"])]
@@ -355,7 +355,7 @@ def test_eval_pareto_samples_groups_and_caches_evaluations(tmp_path, monkeypatch
 def test_eval_explicit_prompt_ids_disable_pareto(tmp_path, monkeypatch, capsys):
     scores = {ident: {"first": {"accuracy": 0.5}} for ident in ("a00001", "a00002", "a00003")}
     context, algo_path = _pareto_run(tmp_path, monkeypatch, scores)
-    assert main(["eval", algo_path, "--eval.prompts-to-eval", "a00002", "--eval.pareto.pareto-size", "2",
+    assert main(["eval", algo_path, "--eval.prompts", "a00002", "--eval.pareto.pareto-size", "2",
                  "--run.verbosity", "0"]) == 0
     assert [c.args[0] for c in context.evaluate_prompt.call_args_list] == ["a00002"]
     assert not (tmp_path / "evals" / "pareto").exists()
@@ -368,7 +368,7 @@ def test_eval_without_ids_or_pareto_defaults_to_best_macro(tmp_path, monkeypatch
 
     context, algo_path = _pareto_run(tmp_path, monkeypatch, {"a00001": {"first": {"accuracy": 1.0}}})
     args = load_config_args(algo_path, [])[1].config
-    assert args.eval.prompts_to_eval is None and args.eval.pareto.pareto_size is None
+    assert args.eval.prompts is None and args.eval.pareto.pareto_size is None
     (tmp_path / "best_macro.yaml").write_text(yaml.safe_dump({"prompt": {"initial_instruction": {
         "a00001": {"first": {"instructions": "instruction", "criteria": {}}}}}}))
     assert main(["eval", algo_path, "--run.verbosity", "0"]) == 0
@@ -399,14 +399,14 @@ def test_eval_pareto_metrics_fall_back_to_eval_metrics(tmp_path, monkeypatch):
     scores = {"a00001": {"first": {"accuracy": 1.0, "mae": 0.25}},
               "a00002": {"first": {"accuracy": 1.0, "mae": 0.5}}}
     _, algo_path = _pareto_run(tmp_path, monkeypatch, scores)
-    assert main(["eval", algo_path, "--eval.pareto.pareto-size", "2", "--eval.eval-metrics", "mae",
+    assert main(["eval", algo_path, "--eval.pareto.pareto-size", "2", "--eval.metrics", "mae",
                  "--eval.pareto.reference-point", "[-1]", "--run.verbosity", "0"]) == 0
     frame = pd.read_parquet(tmp_path / "evals" / "pareto" / "pareto_size_2_samples_10000.parquet")
     assert frame["objectives"].iloc[0].tolist() == ["first:mae"]
     summary = json.loads((tmp_path / "evals" / "pareto" / "pareto_size_2_samples_10000.json").read_text())
     assert summary["metrics"] == ["mae"]
     with pytest.raises(ValueError, match="fallback for a null eval.pareto.metrics"):
-        EvalArgs(eval_metrics=None)
+        EvalArgs(metrics=None)
 
 
 @pytest.mark.parametrize("override", [["--eval.pareto.metrics", "nonsense"], ["--eval.pareto.pareto-size", "0"],
@@ -449,7 +449,7 @@ def test_eval_empty_test_split_never_builds_context(tmp_path, monkeypatch):
     }}))
     algo_path = write_yaml(tmp_path / "algo.yaml", {"run": {"output_dir": str(tmp_path)}})
     with pytest.raises(SystemExit) as exc:
-        main(["eval", algo_path, "--eval.prompts-to-eval", "a00000", "--eval.eval-size", "0.5"])
+        main(["eval", algo_path, "--eval.prompts", "a00000", "--eval.size", "0.5"])
     assert exc.value.code == 2
     factory.assert_not_called()
 
@@ -535,8 +535,8 @@ def test_actual_cli_train_then_eval_with_fake_pools(tmp_path, monkeypatch):
     assert best["initial_instruction"][str(final_id)] == saved_final["instruction"]
     algo["run"]["output_dir"] = str(run)
     write_yaml(Path(algo_path), algo)
-    assert main(["eval", algo_path, "--eval.prompts-to-eval", json.dumps(["best_macro", initial_id, final_id]),
-                 "--eval.eval-size", "0.5", "--eval.eval-metrics", '["accuracy","mae"]', "--run.verbosity", "0"]) == 0
+    assert main(["eval", algo_path, "--eval.prompts", json.dumps(["best_macro", initial_id, final_id]),
+                 "--eval.size", "0.5", "--eval.metrics", '["accuracy","mae"]', "--run.verbosity", "0"]) == 0
     assert all(pool.stopped for pool in pools)
     context = SingleRunContext(run_dir=str(run))
     frame = context.load_eval_prompt_data(initial_id)
@@ -657,7 +657,7 @@ def test_eval_best_expands_final_selection_and_deduplicates(tmp_path, monkeypatc
         "prompt_id": ident, "metrics": {}, "path": str(ident),
     }
     monkeypatch.setattr(module, "SingleRunContext", Mock(of=Mock(return_value=context)))
-    args = load_config_args(config, ["--eval.prompts-to-eval", json.dumps([selector, "a00000", "a00001", "a00002"])])[1].config
+    args = load_config_args(config, ["--eval.prompts", json.dumps([selector, "a00000", "a00001", "a00002"])])[1].config
     assert evaluate(args) == 0
     assert [c.args[0] for c in context.evaluate_prompt.call_args_list] == list(dict.fromkeys([*best_ids, "a00000", "a00001", "a00002"]))
     frames = [c.kwargs["evaluation_data"] for c in context.evaluate_prompt.call_args_list]
@@ -672,7 +672,7 @@ def test_eval_best_missing_artifact_fails_before_dataset(tmp_path, monkeypatch):
     build = Mock(side_effect=AssertionError("Must fail before dataset reconstruction"))
     monkeypatch.setattr(DatasetConfig, "build", build)
     with pytest.raises(ValueError, match="best_macro.yaml"):
-        evaluate(load_config_args(config, ["--eval.prompts-to-eval", "best_macro"])[1].config)
+        evaluate(load_config_args(config, ["--eval.prompts", "best_macro"])[1].config)
     build.assert_not_called()
 
 
@@ -681,7 +681,7 @@ def test_eval_task_llm_overrides_train_task_llm(tmp_path, monkeypatch, override)
     from prompt_moo.cli.common import load_config_args
 
     context, algo_path = _pareto_run(tmp_path, monkeypatch, {"a00001": {"first": {"accuracy": 1.0}}})
-    argv = ["eval", algo_path, "--eval.prompts-to-eval", "a00001", "--run.verbosity", "0", *(override or [])]
+    argv = ["eval", algo_path, "--eval.prompts", "a00001", "--run.verbosity", "0", *(override or [])]
     assert main(argv) == 0
     config = context.evaluate_prompt.call_args.kwargs["model_config"]
     if override is None:

@@ -34,7 +34,7 @@ def test_native_nested_json_leaf_merge(config_path, spelling):
     assert args.config.train.steps == 9
 
 
-@pytest.mark.parametrize("flag", ["--train.task_llm.max_tokens", "--eval.eval_metrics"])
+@pytest.mark.parametrize("flag", ["--train.task_llm.max_tokens", "--eval.pareto.pareto_size"])
 def test_underscore_cli_flags_are_rejected(config_path, flag):
     with pytest.raises(SystemExit) as exc:
         parsed(config_path, [flag, "500"])
@@ -51,13 +51,13 @@ def test_hyphenated_api_key_keeps_typed_model(config_path):
 
 
 def test_eval_defaults_and_native_lists(config_path):
-    args = parsed(config_path, ["--eval.prompts-to-eval", '["0","best_macro"]'])
-    assert args.config.eval.prompts_to_eval == ["0", "best_macro"]
-    assert args.config.eval.eval_metrics == ["accuracy"]
-    args = parsed(config_path, ["--eval.prompts-to-eval", "0,best_macro",
-                                    "--eval.eval-metrics", '["accuracy","mae"]'])
-    assert args.config.eval.prompts_to_eval == ["0", "best_macro"]
-    assert args.config.eval.eval_metrics == ["accuracy", "mae"]
+    args = parsed(config_path, ["--eval.prompts", '["0","best_macro"]'])
+    assert args.config.eval.prompts == ["0", "best_macro"]
+    assert args.config.eval.metrics == ["accuracy"]
+    args = parsed(config_path, ["--eval.prompts", "0,best_macro",
+                                    "--eval.metrics", '["accuracy","mae"]'])
+    assert args.config.eval.prompts == ["0", "best_macro"]
+    assert args.config.eval.metrics == ["accuracy", "mae"]
 
 
 def test_eval_pareto_is_nested_under_eval(config_path):
@@ -73,7 +73,7 @@ def test_eval_pareto_is_nested_under_eval(config_path):
 
 
 @pytest.mark.parametrize("override", [["--train.steps", "oops"], ["--train.typo", "3"],
-                                      ["--run.start-step", "0"], ["--eval.eval-metrics", "[]"]])
+                                      ["--run.start-step", "0"], ["--eval.metrics", "[]"]])
 def test_invalid_overrides(config_path, override):
     with pytest.raises((ValueError, SystemExit)):
         parsed(config_path, [*override])

@@ -661,7 +661,7 @@ class ObservabilityManager(Typed):
         command_block: str = "\n".join([
             "# Evaluate the run's final selection (best_macro or final_front) and/or saved IDs on the test split.",
             "promptmoo eval <main.yaml> --run.output-dir .",
-            "promptmoo eval <main.yaml> --run.output-dir . --eval.prompts-to-eval '[\"<best_macro|final_front>\",\"<id>\"]' --eval.eval-metrics '[\"accuracy\",\"f1\"]'",
+            "promptmoo eval <main.yaml> --run.output-dir . --eval.prompts '[\"<best_macro|final_front>\",\"<id>\"]' --eval.metrics '[\"accuracy\",\"f1\"]'",
             "",
             "# Predict with one saved prompt (no ground truths or metrics).",
             "promptmoo infer --path <main.yaml> --id <id> --run.output-dir .",

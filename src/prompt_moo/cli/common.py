@@ -51,7 +51,7 @@ class ParetoArgs(Typed):
         "Maximum number of distinct sampled groups of pareto_size prompts."))
     metrics: list[str] | None = Field(None, min_length=1, description=(
         "Registered metrics (e.g. accuracy, mae) forming one hypervolume objective per task; "
-        "null falls back to eval.eval_metrics."))
+        "null falls back to eval.metrics."))
     reference_point: list[float] | None = Field(None, description=(
         "Maximize-oriented reference point, one value per task x metric objective "
         "(minimize metrics are negated); null uses zeros."))
@@ -69,31 +69,31 @@ class ParetoArgs(Typed):
 class EvalArgs(Typed):
     task_llm: Optional[LLMConfig] = Field(None, description=(
         "Evaluation task model; fields override train.task_llm. Null reuses the run's saved task model."))
-    eval_metrics: list[str] | None = Field(default_factory=lambda: ["accuracy"], min_length=1)
-    prompts_to_eval: list[str] | None = Field(None, min_length=1, description=(
+    metrics: list[str] | None = Field(default_factory=lambda: ["accuracy"], min_length=1)
+    prompts: list[str] | None = Field(None, min_length=1, description=(
         "Saved prompt IDs, best_macro (OPRO/GPO/TextGrad final selection) and/or final_front "
         "(EmoPrompt final Pareto front). Explicit IDs evaluate only those prompts and disable "
         "eval.pareto; null runs Pareto sampling when eval.pareto.pareto_size is set, else the "
         "run's own final selection."))
-    eval_size: float | None = Field(None, gt=0, allow_inf_nan=False)
+    size: float | None = Field(None, gt=0, allow_inf_nan=False)
     seed: int = Field(42, ge=0)
     pareto: ParetoArgs = Field(default_factory=ParetoArgs,
                                description="Sampled prompt-group hypervolume; null pareto_size disables it.")
 
     @model_validator(mode="after")
     def check_evaluation(self):
-        if self.eval_metrics is None:
-            raise ValueError("eval.eval_metrics must be a nonempty list of metric names; it is also the "
+        if self.metrics is None:
+            raise ValueError("eval.metrics must be a nonempty list of metric names; it is also the "
                              "fallback for a null eval.pareto.metrics")
-        if any(not name.strip() for name in self.eval_metrics):
-            raise ValueError("eval_metrics must be a nonempty list of names")
-        if self.eval_size is not None and self.eval_size > 1 and not self.eval_size.is_integer():
-            raise ValueError("eval_size must be a fraction <= 1 or an integral count")
+        if any(not name.strip() for name in self.metrics):
+            raise ValueError("metrics must be a nonempty list of names")
+        if self.size is not None and self.size > 1 and not self.size.is_integer():
+            raise ValueError("size must be a fraction <= 1 or an integral count")
         return self
 
     def pareto_metrics(self) -> list[str]:
-        """Hypervolume objectives: eval.pareto.metrics, else eval.eval_metrics."""
-        return list(self.pareto.metrics if self.pareto.metrics is not None else self.eval_metrics)
+        """Hypervolume objectives: eval.pareto.metrics, else eval.metrics."""
+        return list(self.pareto.metrics if self.pareto.metrics is not None else self.metrics)
 
 
 class RunArgs(Typed):

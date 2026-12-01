@@ -94,7 +94,7 @@ def main(argv=None):
                 "prompt_ids": ids,
                 "evaluated_prompt_ids": ids,
                 "config": str(args.config.resolve()) if args.config is not None else None,
-                "eval_size": None,
+                "size": None,
                 "seed": None,
                 "map_only": True,
             }
@@ -112,12 +112,12 @@ def main(argv=None):
             raise ValueError(f"Configuration file does not exist: {args.config}")
 
         ids = list(dict.fromkeys(row["prompt_id"] for row in timeline))
-        print(f"Evaluating {len(ids)} unique prompts with eval_size=250, seed=42")
+        print(f"Evaluating {len(ids)} unique prompts with size=250, seed=42")
         result = promptmoo_main([
             "eval", str(args.config.resolve()),
             "--run.output-dir", str(output_dir),
-            "--eval.prompts-to-eval", json.dumps(ids),
-            "--eval.eval-size", "250", "--eval.seed", "42",
+            "--eval.prompts", json.dumps(ids),
+            "--eval.size", "250", "--eval.seed", "42",
         ])
         actual_ids = evaluated_prompt_ids(output_dir)
         missing_ids = [prompt_id for prompt_id in ids if prompt_id not in actual_ids]
@@ -131,7 +131,7 @@ def main(argv=None):
             "prompt_ids": ids,
             "evaluated_prompt_ids": [prompt_id for prompt_id in ids if prompt_id in actual_ids],
             "config": str(args.config.resolve()),
-            "eval_size": 250,
+            "size": 250,
             "seed": 42,
             "map_only": False,
         }
