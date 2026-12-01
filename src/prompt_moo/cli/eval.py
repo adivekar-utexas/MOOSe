@@ -82,7 +82,7 @@ def _cached_result(entry, metrics):
 
 
 def _evaluate_pareto(args, *, context, run_dir, settings, dataset, data, metrics):
-    """Evaluate every saved prompt (through the cache), then score sampled groups."""
+    """Evaluate every saved prompt (through the cache), then score groups sampled from the Pareto front."""
     from prompt_moo.pareto_sampling import sample_pareto_groups
     from prompt_moo.prompt_artifacts import list_prompt_ids
 
@@ -141,7 +141,8 @@ def _evaluate_pareto(args, *, context, run_dir, settings, dataset, data, metrics
     if info["skipped"]:
         print(f"Skipped prompts without every objective value: {', '.join(info['skipped'])}")
     print(f"Pareto front ID (sample_id): {summary['best_sample_id']} "
-          f"of {len(frame)} sampled groups (size {info['pareto_sample_size']}, pool {info['pool_size']})")
+          f"of {len(frame)} sampled groups (size {info['pareto_sample_size']}, "
+          f"Pareto front {info['front_size']} of {info['pool_size']} evaluated prompts)")
     print(f"Hypervolume: {summary['hv']:.6g}")
     print(f"Objectives: {', '.join(info['objectives'])}; reference point: {info['reference_point']}")
     headers = ["ID", *info["objectives"], "EvalPath"]

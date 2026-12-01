@@ -1,8 +1,10 @@
-"""Hypervolume of randomly sampled fixed-size groups of evaluated prompts.
+"""Hypervolume of randomly sampled fixed-size groups of Pareto-front prompts.
 
-All objectives are maximized: a minimize metric (for example ``mae``) enters
-as its negated value, exactly like ``Metric.normalized_score``. The reference
-point uses the same orientation, one value per ``(task, metric)`` objective.
+Groups are sampled only from the exact non-dominated set of the evaluated
+prompts. All objectives are maximized: a minimize metric (for example ``mae``)
+enters as its negated value, exactly like ``Metric.normalized_score``. The
+reference point uses the same orientation, one value per ``(task, metric)``
+objective.
 """
 import itertools
 import math
@@ -33,6 +35,21 @@ def objective_vector(scores: Dict[str, Dict[str, Any]], tasks: Sequence[str],
             direction = Metric.get_subclass(metric).optimization_direction
             vector.append(float(value) if direction == "maximize" else -float(value))
     return vector
+
+
+def non_dominated_indices(points: np.ndarray) -> List[int]:
+    """Exact rank-0 Pareto front of maximize-oriented *points*, in input order.
+
+    Compares every pair of rows (N^2): row i is dominated when some row j is
+    at least as good on every objective and strictly better on one. Rows with
+    identical objective vectors do not dominate each other, so all are kept.
+    """
+    if points.shape[0] == 0:
+        return []
+    at_least = (points[:, None, :] >= points[None, :, :]).all(axis=-1)
+    better = (points[:, None, :] > points[None, :, :]).any(axis=-1)
+    dominated = (at_least & better).any(axis=0)
+    return np.flatnonzero(~dominated).tolist()
 
 
 def hypervolume(points: np.ndarray, reference: np.ndarray) -> float:
@@ -87,12 +104,12 @@ def sample_pareto_groups(entries: Sequence[Dict[str, Any]], *, pareto_sample_siz
                          max_sampled_combinations: int, metrics: Sequence[str],
                          reference_point: Optional[Sequence[float]], seed: int,
                          ) -> Tuple[pd.DataFrame, Dict[str, Any]]:
-    """Sample prompt groups and compute each group's hypervolume.
+    """Sample prompt groups from the exact Pareto front and compute each group's hypervolume.
 
     Args:
         entries: Evaluated prompts as ``{"prompt_id", "eval_path", "metrics"}``,
             where metrics maps task -> metric -> ``{"value", ...}``.
-        pareto_sample_size: Group size; clamped to the number of usable prompts.
+        pareto_sample_size: Group size; clamped to the Pareto-front size.
         max_sampled_combinations: Maximum number of distinct groups.
         metrics: Metric names forming objectives for every task.
         reference_point: Maximize-oriented reference point, one value per
@@ -102,7 +119,8 @@ def sample_pareto_groups(entries: Sequence[Dict[str, Any]], *, pareto_sample_siz
     Returns:
         (frame, info): one row per group with ``sample_id``, ``prompt_ids``,
         ``hv``, ``objectives`` and ``reference_point``; info describes the
-        sampling and the objective vector of every usable prompt.
+        sampling, the Pareto front (``pareto_front``) and the objective vector
+        of every usable prompt.
 
     Raises:
         ValueError: If no prompt has every objective value, tasks differ, or
@@ -128,21 +146,27 @@ def sample_pareto_groups(entries: Sequence[Dict[str, Any]], *, pareto_sample_siz
     if reference.shape != (len(names),):
         raise ValueError(f"eval.pareto.reference_point has length {reference.size}, expected {len(names)} "
                          f"(one value per objective: {', '.join(names)})")
-    size = min(pareto_sample_size, len(usable))
-    points = np.asarray([entry["objectives"] for entry in usable], dtype=float)
+    all_points = np.asarray([entry["objectives"] for entry in usable], dtype=float)
+    front_indices = non_dominated_indices(all_points)
+    front = [usable[i] for i in front_indices]
+    points = all_points[front_indices]
+    size = min(pareto_sample_size, len(front))
     rows = []
     for sample_id, combination in enumerate(
-            sample_combinations(len(usable), size, max_sampled_combinations, seed), start=1):
+            sample_combinations(len(front), size, max_sampled_combinations, seed), start=1):
         rows.append({
             "sample_id": sample_id,
-            "prompt_ids": {"prompts": [{"id": usable[i]["prompt_id"], "eval-path": usable[i]["eval_path"]}
+            "prompt_ids": {"prompts": [{"id": front[i]["prompt_id"], "eval-path": front[i]["eval_path"]}
                                        for i in combination]},
             "hv": hypervolume(points[list(combination)], reference),
             "objectives": names,
             "reference_point": reference.tolist(),
         })
     frame = pd.DataFrame(rows)
-    info = {"pareto_sample_size": size, "pool_size": len(usable), "skipped": skipped,
+    info = {"pareto_sample_size": size, "pool_size": len(usable), "front_size": len(front),
+            "pareto_front": [{"prompt_id": entry["prompt_id"], "objectives": entry["objectives"]}
+                             for entry in front],
+            "skipped": skipped,
             "objectives": names, "reference_point": reference.tolist(),
             "prompt_objectives": {entry["prompt_id"]: entry["objectives"] for entry in usable}}
     return frame, info
