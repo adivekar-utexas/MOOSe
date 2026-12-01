@@ -1573,12 +1573,12 @@ class AlgorithmConfigGenerator(Typed, Registry):
         train_model = create_model(
             cls.algo_name + "TrainConfig", __base__=Typed, **train_fields
         )
-        pareto_defaults = {"pareto_size": None, "max_sampled_combinations": 10000,
+        pareto_defaults = {"pareto_sample_size": None, "max_sampled_combinations": 10000,
                            "metrics": None, "reference_point": None}
         pareto_model = create_model(
             cls.algo_name + "ParetoConfig",
             __base__=Typed,
-            pareto_size=(Optional[int], Field(default=None, gt=0)),
+            pareto_sample_size=(Optional[int], Field(default=None, gt=0)),
             max_sampled_combinations=(int, Field(default=10000, gt=0)),
             metrics=(Optional[List[str]], Field(default=None, min_length=1)),
             reference_point=(Optional[List[float]], None),
@@ -1656,11 +1656,11 @@ class AlgorithmConfigGenerator(Typed, Registry):
             "eval.size": "Positive fraction <= 1 or integral row count; null evaluates the full test split.",
             "eval.seed": "Deterministic seed used to sample test rows for all selected prompts.",
             "eval.prompts": ("Saved prompt IDs, best_macro (OPRO/GPO/TextGrad) or final_front (EmoPrompt); "
-                                     "explicit IDs disable eval.pareto. Null = Pareto sampling if pareto_size "
+                                     "explicit IDs disable eval.pareto. Null = Pareto sampling if pareto_sample_size "
                                      "is set, else the run's own final selection."),
-            "eval.pareto": "Sampled prompt-group hypervolume during eval; null pareto_size disables it.",
-            "eval.pareto.pareto_size": "Pareto-front max size (prompts per sampled group); set to evaluate every saved prompt.",
-            "eval.pareto.max_sampled_combinations": "Maximum number of distinct sampled groups of pareto_size prompts.",
+            "eval.pareto": "Sampled prompt-group hypervolume during eval; null pareto_sample_size disables it.",
+            "eval.pareto.pareto_sample_size": "Prompts per sampled group (a subset sampled for hypervolume), not the Pareto-front size; set to evaluate every saved prompt.",
+            "eval.pareto.max_sampled_combinations": "Maximum number of distinct sampled groups of pareto_sample_size prompts.",
             "eval.pareto.metrics": ("Registered metrics (accuracy, mae, ...) forming one hypervolume objective per task; "
                                     "null falls back to eval.metrics."),
             "eval.pareto.reference_point": "Maximize-oriented reference, one value per task x metric (minimize negated); null = zeros.",

@@ -34,7 +34,7 @@ def test_native_nested_json_leaf_merge(config_path, spelling):
     assert args.config.train.steps == 9
 
 
-@pytest.mark.parametrize("flag", ["--train.task_llm.max_tokens", "--eval.pareto.pareto_size"])
+@pytest.mark.parametrize("flag", ["--train.task_llm.max_tokens", "--eval.pareto.pareto_sample_size"])
 def test_underscore_cli_flags_are_rejected(config_path, flag):
     with pytest.raises(SystemExit) as exc:
         parsed(config_path, [flag, "500"])
@@ -61,15 +61,15 @@ def test_eval_defaults_and_native_lists(config_path):
 
 
 def test_eval_pareto_is_nested_under_eval(config_path):
-    args = parsed(config_path, ["--eval.pareto.pareto-size", "3",
+    args = parsed(config_path, ["--eval.pareto.pareto-sample-size", "3",
                                 "--eval.pareto.max-sampled-combinations", "1500",
                                 "--eval.pareto.reference-point", "[0,0]"])
-    assert args.config.eval.pareto.pareto_size == 3
+    assert args.config.eval.pareto.pareto_sample_size == 3
     assert args.config.eval.pareto.max_sampled_combinations == 1500
     assert args.config.eval.pareto.reference_point == [0.0, 0.0]
     assert args.config.eval.seed == 42
     with pytest.raises(SystemExit):
-        parsed(config_path, ["--pareto.pareto-size", "3"])
+        parsed(config_path, ["--pareto.pareto-sample-size", "3"])
 
 
 @pytest.mark.parametrize("override", [["--train.steps", "oops"], ["--train.typo", "3"],

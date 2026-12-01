@@ -359,26 +359,26 @@ appropriate for the task; a `size` greater than 1 is an integral row count.
 
 | Option | Meaning / default |
 |--------|-------------------|
-| `--eval.pareto.pareto-size int\|null` | Pareto-front max size (prompts per sampled group); default `null` (disabled). Clamped to the number of evaluated prompts |
+| `--eval.pareto.pareto-sample-size int\|null` | Prompts per sampled group (a subset sampled for hypervolume), not the Pareto-front size; default `null` (disabled). Clamped to the number of evaluated prompts |
 | `--eval.pareto.max-sampled-combinations int` | Maximum number of distinct sampled groups; default `10000` (all groups when fewer exist) |
 | `--eval.pareto.metrics list[str]\|null` | Registered metrics (`accuracy`, `mae`, ...) forming one hypervolume objective per task; default `null` (falls back to `eval.metrics`) |
 | `--eval.pareto.reference-point list[float]\|null` | Maximize-oriented reference, one value per task × metric (minimize metrics negated); default zeros |
 
-Setting `eval.pareto.pareto_size` ignores `eval.prompts` and evaluates
+Setting `eval.pareto.pareto_sample_size` ignores `eval.prompts` and evaluates
 **every** saved prompt in `prompts/` on the shared test sample (eval size/seed
 as above). Scores are cached in `evals/prompts-eval.jsonl`, keyed by prompt ID
 and the evaluation-sample fingerprint (dataset, model, predictor, size, seed,
 sampled rows); cached prompts are not re-evaluated. Groups are then sampled
 with `eval.seed`, and each group's hypervolume is written to
-`evals/pareto/pareto_size_<k>_samples_<n>.parquet` with columns `sample_id`
+`evals/pareto/pareto_sample_size_<k>_samples_<n>.parquet` with columns `sample_id`
 (1..n), `prompt_ids` (`{"prompts": [{"id", "eval-path"}, ...]}`), `hv`,
 `objectives` and `reference_point`. A sibling `.json` records the best group.
 The command prints the best group's `sample_id` (the Pareto-front ID), its
 prompts with objective values, and its hypervolume.
 
 ```powershell
-promptmoo eval expt\configs\main.yaml --eval.pareto.pareto-size 5 --eval.pareto.max-sampled-combinations 10000
-promptmoo eval expt\configs\main.yaml --eval.pareto.pareto-size 3 --eval.pareto.metrics '["accuracy","mae"]' --eval.pareto.reference-point '[0,-1]'
+promptmoo eval expt\configs\main.yaml --eval.pareto.pareto-sample-size 5 --eval.pareto.max-sampled-combinations 10000
+promptmoo eval expt\configs\main.yaml --eval.pareto.pareto-sample-size 3 --eval.pareto.metrics '["accuracy","mae"]' --eval.pareto.reference-point '[0,-1]'
 ```
 
 ---

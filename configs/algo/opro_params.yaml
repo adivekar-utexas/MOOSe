@@ -107,7 +107,7 @@ eval:
   # Eval metrics.
   metrics: [accuracy]
   # Saved prompt IDs or best; explicit IDs evaluate only those and disable eval.pareto.
-  # Null = Pareto sampling over every saved prompt when pareto_size is set, else best.
+  # Null = Pareto sampling over every saved prompt when pareto_sample_size is set, else best.
   prompts: null
   # Test rows per prompt (shared across all prompts).
   size: 75
@@ -116,9 +116,9 @@ eval:
   # Evaluate every saved prompt and select the sampled group with the highest HV.
   # Evaluation reconstructs the task model saved by training above.
   pareto:
-    # Pareto-front max size (prompts per sampled group); null disables group sampling.
-    pareto_size: 3
-    # Maximum number of distinct sampled groups of pareto_size prompts.
+    # Prompts per sampled group (a subset sampled for hypervolume), not the Pareto-front size; null disables group sampling.
+    pareto_sample_size: 3
+    # Maximum number of distinct sampled groups of pareto_sample_size prompts.
     max_sampled_combinations: 10000
     # Registered metrics (accuracy, mae, ...) forming one hypervolume objective per task; null falls back to eval.metrics.
     metrics: [accuracy]

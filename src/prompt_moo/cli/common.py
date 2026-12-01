@@ -44,11 +44,12 @@ class TrainArgs(Typed):
 
 
 class ParetoArgs(Typed):
-    pareto_size: int | None = Field(None, gt=0, description=(
-        "Maximum Pareto-front size: prompts per sampled group. Null disables group "
-        "sampling; set it to evaluate every saved prompt and score sampled groups by hypervolume."))
+    pareto_sample_size: int | None = Field(None, gt=0, description=(
+        "Prompts per sampled group (a subset sampled for hypervolume), not the Pareto-front size. "
+        "Null disables group sampling; set it to evaluate every saved prompt and score sampled "
+        "groups by hypervolume."))
     max_sampled_combinations: int = Field(10000, gt=0, description=(
-        "Maximum number of distinct sampled groups of pareto_size prompts."))
+        "Maximum number of distinct sampled groups of pareto_sample_size prompts."))
     metrics: list[str] | None = Field(None, min_length=1, description=(
         "Registered metrics (e.g. accuracy, mae) forming one hypervolume objective per task; "
         "null falls back to eval.metrics."))
@@ -73,12 +74,12 @@ class EvalArgs(Typed):
     prompts: list[str] | None = Field(None, min_length=1, description=(
         "Saved prompt IDs, best_macro (OPRO/GPO/TextGrad final selection) and/or final_front "
         "(EmoPrompt final Pareto front). Explicit IDs evaluate only those prompts and disable "
-        "eval.pareto; null runs Pareto sampling when eval.pareto.pareto_size is set, else the "
+        "eval.pareto; null runs Pareto sampling when eval.pareto.pareto_sample_size is set, else the "
         "run's own final selection."))
     size: float | None = Field(None, gt=0, allow_inf_nan=False)
     seed: int = Field(42, ge=0)
     pareto: ParetoArgs = Field(default_factory=ParetoArgs,
-                               description="Sampled prompt-group hypervolume; null pareto_size disables it.")
+                               description="Sampled prompt-group hypervolume; null pareto_sample_size disables it.")
 
     @model_validator(mode="after")
     def check_evaluation(self):
