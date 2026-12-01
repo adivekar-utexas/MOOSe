@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from prompt_moo.algorithm.emoprompt import EmoPromptSingleRunContext
+from prompt_moo.prompt_artifacts import FINAL_FRONT
 
 from .common import load_command_args
 
@@ -168,14 +169,14 @@ def evaluate(args):
     pareto = getattr(args.eval, "pareto", None)
     pareto_requested = pareto is not None and pareto.pareto_size is not None
     selected = args.eval.prompts_to_eval
+    from ._prompt_selection import default_selection, parse_prompt_ids, resolve_prompt_ids
     # Explicit prompt IDs always win: only those prompts are evaluated.
     pareto_mode = selected is None and pareto_requested
     if selected is None:
-        selected = ["best"]
+        selected = default_selection(run_dir)
     elif pareto_requested:
         print("promptmoo eval: eval.prompts_to_eval is set; eval.pareto is disabled "
               "and only the selected prompts are evaluated.", file=sys.stderr)
-    from ._prompt_selection import parse_prompt_ids, resolve_prompt_ids
     if not pareto_mode:
         prompt_ids = resolve_prompt_ids(run_dir, parse_prompt_ids(selected))
     from prompt_moo.runtime_config import DatasetConfig
@@ -195,13 +196,13 @@ def evaluate(args):
         return _evaluate_pareto(args, context=context, run_dir=run_dir, settings=settings,
                                 dataset=dataset, data=data, metrics=metrics)
     results = []
-    if "best" in selected and isinstance(context, EmoPromptSingleRunContext):
+    if FINAL_FRONT in selected and isinstance(context, EmoPromptSingleRunContext):
         result = context.evaluate_final_front(
             metrics, dataset=dataset, evaluation_data=data, verbosity=args.run.verbosity,
             model_config=_model_config(args),
         )
         results.append({key: result[key] for key in ("prompt_id", "metrics", "path")})
-        prompt_ids = resolve_prompt_ids(run_dir, [value for value in selected if value != "best"])
+        prompt_ids = resolve_prompt_ids(run_dir, [value for value in selected if value != FINAL_FRONT])
     for prompt_id in prompt_ids:
         result = context.evaluate_prompt(
             prompt_id, metrics, split="test", dataset=dataset, model_config=_model_config(args),

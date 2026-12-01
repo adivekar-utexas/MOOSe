@@ -114,7 +114,7 @@ eval:
   # Metrics computed on the shared test sample; defaults to accuracy only.
   eval_metrics: [accuracy]
   # Saved numeric prompt IDs or best (the final saved selection).
-  prompts_to_eval: [best]
+  prompts_to_eval: [final_front]
   # Positive fraction <= 1 or integral row count; null evaluates the full test split.
   eval_size: null
   # Deterministic seed used to sample test rows for all selected prompts.

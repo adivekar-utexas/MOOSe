@@ -12,6 +12,14 @@ from pathlib import Path
 import yaml
 
 
+#: Final selection of single-prompt algorithms: a prompt-config YAML keyed by final IDs.
+BEST_MACRO_FILE = "best_macro.yaml"
+#: EmoPrompt's ordered final rank-0 front manifest (members, metrics, aggregation policy).
+PARETO_FRONT_FILE = "pareto-front.yaml"
+#: Evaluation selectors expanding a run's final selection; each applies to one artifact.
+BEST_MACRO = "best_macro"
+FINAL_FRONT = "final_front"
+
 _ID = re.compile(r"[0-9a-f]{6}")
 _FILENAME = re.compile(r"prompt_\d{14}_id_([0-9a-f]{6})\.yaml")
 RENDERING_FIELDS = ("prefix", "evaluation_directive", "skeleton", "input_col_labels",

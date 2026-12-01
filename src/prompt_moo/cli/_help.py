@@ -43,13 +43,15 @@ Configuration precedence:
   Explicit CLI values > main YAML values > schema defaults; nested overrides
   preserve sibling fields. No environment source. run.output_dir is relative to
   the working directory. Saved run metadata reconstructs the evaluation dataset.
-  Prompt IDs are six-character hashes; best expands the run's final selection.
+  Prompt IDs are six-character hashes. best_macro expands the final selection of
+  OPRO/GPO/TextGrad (best_macro.yaml); final_front expands EmoPrompt's final
+  Pareto front (pareto-front.yaml). Without a selection, the run's own is used.
   eval.task_llm is optional: its fields override train.task_llm; when null the
   run's saved task model is reused.
 
 Examples:
   promptmoo eval main.yaml
-  promptmoo eval main.yaml --eval.prompts-to-eval '["best","a00000"]'
+  promptmoo eval main.yaml --eval.prompts-to-eval '["best_macro","a00000"]'
   promptmoo eval main.yaml --eval.eval-size 0.5 --eval.seed 13
   promptmoo eval main.yaml --eval.eval-metrics '["accuracy","mae"]'
   promptmoo eval main.yaml --eval.task-llm.name openai/other-model
@@ -59,7 +61,7 @@ Examples:
     10000 groups of 5 and saves their hypervolumes under evals/pareto/.""",
     "infer": """Arguments:
   --path and --id are required; --data and dotted overrides are optional.
-  ID is one saved six-character hash, not best. No ground truths or metrics.
+  ID is one saved six-character hash, not a selector. No ground truths or metrics.
 
 Configuration precedence:
   CLI dotted overrides > YAML infer values > train.task_llm inheritance (model

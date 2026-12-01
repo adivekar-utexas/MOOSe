@@ -24,6 +24,6 @@ def test_multiple_front_ids_are_one_cli_list_argument(tmp_path, monkeypatch):
     monkeypatch.setattr(eval_emoprompt_steps, "promptmoo_main", evaluate)
     assert eval_emoprompt_steps.main([
         str(tmp_path), "--config", str(config), "--steps", "1", "--eval-size", "250"]) == 0
-    assert calls == [["abcdef", "aa1df1"], ["best"]]
+    assert calls == [["abcdef", "aa1df1"], ["final_front"]]
     report = json.loads((tmp_path / "step_prompt_ids.json").read_text())
     assert report["step_prompt_ids"]["1"] == ["aa1df1"]

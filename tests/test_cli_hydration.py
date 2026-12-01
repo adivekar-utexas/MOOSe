@@ -51,12 +51,12 @@ def test_hyphenated_api_key_keeps_typed_model(config_path):
 
 
 def test_eval_defaults_and_native_lists(config_path):
-    args = parsed(config_path, ["--eval.prompts-to-eval", '["0","best"]'])
-    assert args.config.eval.prompts_to_eval == ["0", "best"]
+    args = parsed(config_path, ["--eval.prompts-to-eval", '["0","best_macro"]'])
+    assert args.config.eval.prompts_to_eval == ["0", "best_macro"]
     assert args.config.eval.eval_metrics == ["accuracy"]
-    args = parsed(config_path, ["--eval.prompts-to-eval", "0,best",
+    args = parsed(config_path, ["--eval.prompts-to-eval", "0,best_macro",
                                     "--eval.eval-metrics", '["accuracy","mae"]'])
-    assert args.config.eval.prompts_to_eval == ["0", "best"]
+    assert args.config.eval.prompts_to_eval == ["0", "best_macro"]
     assert args.config.eval.eval_metrics == ["accuracy", "mae"]
 
 

@@ -70,8 +70,10 @@ class EvalArgs(Typed):
         "Evaluation task model; fields override train.task_llm. Null reuses the run's saved task model."))
     eval_metrics: list[str] = Field(default_factory=lambda: ["accuracy"], min_length=1)
     prompts_to_eval: list[str] | None = Field(None, min_length=1, description=(
-        "Saved prompt IDs and/or best. Explicit IDs evaluate only those prompts and disable "
-        "eval.pareto; null runs Pareto sampling when eval.pareto.pareto_size is set, else best."))
+        "Saved prompt IDs, best_macro (OPRO/GPO/TextGrad final selection) and/or final_front "
+        "(EmoPrompt final Pareto front). Explicit IDs evaluate only those prompts and disable "
+        "eval.pareto; null runs Pareto sampling when eval.pareto.pareto_size is set, else the "
+        "run's own final selection."))
     eval_size: float | None = Field(None, gt=0, allow_inf_nan=False)
     seed: int = Field(42, ge=0)
     pareto: ParetoArgs = Field(default_factory=ParetoArgs,

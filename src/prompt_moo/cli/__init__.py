@@ -57,7 +57,7 @@ def main(argv=None):
 Examples:
   promptmoo init expt --opro --path main.yaml
   promptmoo train main.yaml --train.steps 6
-  promptmoo eval main.yaml --eval.prompts-to-eval best
+  promptmoo eval main.yaml --eval.prompts-to-eval best_macro
   promptmoo infer --path main.yaml --id a00000 --data inputs.csv
 
 Required: one command. Optional: -h / --help; no configuration is needed for help.
