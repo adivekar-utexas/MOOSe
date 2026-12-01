@@ -8,7 +8,8 @@ from unittest.mock import Mock
 import pytest
 
 from prompt_moo.observability import ObservabilityManager
-from prompt_moo.prompt_artifacts import canonical_prompt_content, prompt_artifact_path
+from prompt_moo.prompt_artifacts import (canonical_prompt_content, prompt_artifact_path, read_saved_prompt,
+                                         write_saved_prompt)
 from prompt_moo.cli._prompt_selection import parse_prompt_ids, resolve_prompt_ids
 from prompt_moo.prompt_template import PromptTemplate
 from tests.test_saved_prompt_evaluation import fixture_data
@@ -30,11 +31,11 @@ def test_deterministic_identity_and_all_references(saved, monkeypatch):
     monkeypatch.setattr("prompt_moo.observability.datetime", clock)
     ident = hashlib.sha256(canonical_prompt_content(prompt).encode("utf-8")).hexdigest()[:6]
     path = observer.save_prompt(prompt, step=0)
-    assert Path(path).name == f"prompt_20261027235958_id_{ident}.json"
+    assert Path(path).name == f"prompt_20261027235958_id_{ident}.yaml"
     clock.now.return_value = datetime(2026, 10, 28)
     assert observer.save_prompt(prompt.model_copy(deep=True), step=5, final=True) == path
     observer.finalize()
-    artifact = json.loads((Path(observer.output_dir) / path).read_text())
+    artifact = read_saved_prompt(Path(observer.output_dir) / path)
     assert artifact["prompt_id"] == ident
     assert artifact["created_at"] == now.isoformat()
     assert artifact["generation_step"] == 0
@@ -46,7 +47,7 @@ def test_deterministic_identity_and_all_references(saved, monkeypatch):
     assert summary["prompts"][ident]["path"] == path
     assert resolve_prompt_ids(observer.output_dir, ["best", ident]) == [ident]
     assert prompt_artifact_path(observer.output_dir, ident) == Path(observer.output_dir) / path
-    assert len(list((Path(observer.output_dir) / "prompts").glob("*.json"))) == 1
+    assert len(list((Path(observer.output_dir) / "prompts").glob("*.yaml"))) == 1
 
 
 @pytest.mark.parametrize("field,value", [
@@ -106,10 +107,10 @@ def test_legacy_files_rejected(saved):
 def test_identity_mismatch_rejected(saved):
     observer, prompt = saved
     path = Path(observer.output_dir) / observer.save_prompt(prompt, step=0)
-    saved_prompt = json.loads(path.read_text())
+    saved_prompt = read_saved_prompt(path)
     ident = saved_prompt["prompt_id"]
     saved_prompt["prompt_id"] = "abcdef" if ident != "abcdef" else "fedcba"
-    path.write_text(json.dumps(saved_prompt))
+    write_saved_prompt(path, saved_prompt)
     with pytest.raises(ValueError, match="does not match"):
         prompt_artifact_path(observer.output_dir, ident)
 
@@ -127,12 +128,12 @@ def test_fixed_selector_cannot_register_extra_algorithms():
 def test_canonical_key_order_and_run_independence(saved, tmp_path):
     observer, prompt = saved
     first_path = Path(observer.output_dir) / observer.save_prompt(prompt, step=0)
-    first_id = json.loads(first_path.read_text())["prompt_id"]
+    first_id = read_saved_prompt(first_path)["prompt_id"]
     other = ObservabilityManager(output_dir=str(tmp_path / "second"), verbosity=0)
     payload = prompt.artifact()
     reordered = PromptTemplate.from_artifact(dict(reversed(list(payload.items()))))
     second_path = Path(other.output_dir) / other.save_prompt(reordered, step=10)
-    assert json.loads(second_path.read_text())["prompt_id"] == first_id
+    assert read_saved_prompt(second_path)["prompt_id"] == first_id
 
 
 def test_each_distinct_prompt_gets_its_own_local_save_time(saved, monkeypatch):
@@ -172,6 +173,64 @@ def test_dedup_survives_manager_reconstruction(saved):
     path = observer.save_prompt(prompt, step=0)
     reopened = ObservabilityManager(output_dir=observer.output_dir, verbosity=0)
     assert reopened.save_prompt(prompt, step=2, final=True) == path
-    artifact = json.loads((Path(observer.output_dir) / path).read_text())
+    artifact = read_saved_prompt(Path(observer.output_dir) / path)
     assert artifact["generation_step"] == 0
     assert artifact["is_final"]
+
+
+def test_saved_prompt_yaml_is_a_reusable_prompt_config(saved, tmp_path):
+    import yaml
+    from prompt_moo.cli.common import PromptArgs, yaml_schema
+    from prompt_moo.config_generator import validate_instruction_library
+    observer, prompt = saved
+    multiline = prompt.with_instructions({t.task_name: {"instructions": "Line one\nLine two: ok", "criteria": {}}
+                                          for t in prompt.tasks})
+    path = Path(observer.output_dir) / observer.save_prompt(multiline, step=0)
+    ident = read_saved_prompt(path)["prompt_id"]
+    document = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert list(document["prompt"]["initial_instruction"]) == [ident]
+    assert "Line one\n" in path.read_text(encoding="utf-8")
+    loaded = yaml_schema(PromptArgs, path).parse_cli_args([])
+    validate_instruction_library(loaded.prompt.initial_instruction, label="prompt.initial_instruction",
+                                 task_names=[t.task_name for t in prompt.tasks])
+    assert loaded.prompt.prefix == prompt.prefix
+    assert PromptTemplate.load_artifact(str(path)).artifact() == multiline.artifact()
+
+
+def test_json_runs_are_rejected_and_migrated(saved, tmp_path):
+    import pandas as pd
+    from migrate_prompts_to_yaml import migrate
+    observer, prompt = saved
+    path = Path(observer.output_dir) / observer.save_prompt(prompt, step=0, final=True)
+    observer.log_step_start(1)
+    observer.record(key="new_prompt", value=prompt)
+    observer.log_step_end(1)
+    observer.finalize()
+    ident = read_saved_prompt(path)["prompt_id"]
+    run = Path(observer.output_dir)
+    # Recreate the legacy JSON layout written before prompts were saved as YAML.
+    legacy = path.with_suffix(".json")
+    legacy.write_text(json.dumps(read_saved_prompt(path)), encoding="utf-8")
+    path.unlink()
+    import yaml
+    best = yaml.safe_load((run / "best_prompt.yaml").read_text(encoding="utf-8"))
+    (run / "best_prompt.json").write_text(json.dumps(best), encoding="utf-8")
+    (run / "best_prompt.yaml").unlink()
+    summary = json.loads((run / "run_summary.json").read_text())
+    summary["prompts"][ident]["path"] = str(legacy.relative_to(run))
+    summary["best_prompt_artifact"] = "best_prompt.json"
+    (run / "run_summary.json").write_text(json.dumps(summary))
+    log = run / "run_logs" / "step_0001.parquet"
+    frame = pd.read_parquet(log)
+    frame["new_prompt_artifact"] = str(legacy.relative_to(run))
+    frame.to_parquet(log, index=False)
+    with pytest.raises(ValueError, match="migrate_prompts_to_yaml"):
+        prompt_artifact_path(run, ident)
+    assert migrate(run) == 1
+    assert prompt_artifact_path(run, ident) == path
+    assert not legacy.exists() and (run / "best_prompt.yaml").is_file()
+    summary = json.loads((run / "run_summary.json").read_text())
+    assert summary["prompts"][ident]["path"].endswith(".yaml")
+    assert summary["best_prompt_artifact"] == "best_prompt.yaml"
+    assert pd.read_parquet(log)["new_prompt_artifact"].iloc[0] == str(path.relative_to(run))
+    assert resolve_prompt_ids(run, ["best"]) == [ident]

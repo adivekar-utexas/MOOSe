@@ -135,6 +135,8 @@ class PromptSettings(Typed):
 
 class PromptArgs(Typed):
     prompt: PromptSettings
+    artifact: Optional[Dict[str, Any]] = Field(None, description=(
+        "Identity metadata of a saved run prompt (prompts/prompt_<ts>_id_<id>.yaml); ignored for training."))
 
 
 class RuntimeArgs(Typed):

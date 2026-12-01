@@ -35,8 +35,7 @@ def offline_help(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setattr(DatasetConfig, "build", forbidden)
     for command, (module_name, _) in COMMANDS.items():
         module = import_module("prompt_moo.cli." + module_name)
-        handler: str = {"train": "train", "eval": "evaluate", "infer": "infer",
-                        "export-prompt": "export_prompt"}.get(command, "generate")
+        handler: str = {"train": "train", "eval": "evaluate", "infer": "infer"}.get(command, "generate")
         monkeypatch.setattr(module, handler, forbidden)
     configuration: Dict[str, object] = promptmoo_config.model_dump(mode="python")
     schemas: List[Dict[str, object]] = [dict(schema.model_config) for schema in

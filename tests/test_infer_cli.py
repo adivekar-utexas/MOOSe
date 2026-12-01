@@ -10,6 +10,7 @@ import yaml
 from prompt_moo.cli import main
 from prompt_moo.cli.infer import InferenceArgs, _InferenceConfig, _input_path, _sample_data
 from prompt_moo.observability import ObservabilityManager
+from prompt_moo.prompt_artifacts import read_saved_prompt, write_saved_prompt
 from prompt_moo.runtime_config import DatasetConfig, LLMConfig
 from tests.test_saved_prompt_evaluation import Pool, fixture_data
 
@@ -20,7 +21,7 @@ def inference_run(tmp_path, monkeypatch):
     run = tmp_path / "run"
     observer = ObservabilityManager(output_dir=str(run), verbosity=0)
     saved = observer.save_prompt(prompt, step=0)
-    ident = json.loads((run / saved).read_text())["prompt_id"]
+    ident = read_saved_prompt(run / saved)["prompt_id"]
     source = tmp_path / "inputs.csv"
     pd.DataFrame({"text": ["first", "second", "third"], "extra": [11, 12, 13]}).to_csv(source, index=False)
     dataset_path = tmp_path / "dataset.yaml"
@@ -75,10 +76,10 @@ def test_infer_no_ground_truth_preserves_schema_and_overrides(inference_run):
 
 def test_infer_without_label_mapping_keeps_numeric_predictions(inference_run):
     config, run, ident, _, _, _ = inference_run
-    artifact = next((run / "prompts").glob(f"prompt_*_id_{ident}.json"))
-    saved = json.loads(artifact.read_text())
+    artifact = next((run / "prompts").glob(f"prompt_*_id_{ident}.yaml"))
+    saved = read_saved_prompt(artifact)
     saved["task_output_mappings"] = {}
-    artifact.write_text(json.dumps(saved), encoding="utf-8")
+    write_saved_prompt(artifact, saved)
     assert main(["infer", "--path", str(config), "--id", ident]) == 0
     output = pd.read_parquet(next((run / "infer").glob("*.parquet")))
     assert output.pred_rating.tolist() == [1, 1, 1]

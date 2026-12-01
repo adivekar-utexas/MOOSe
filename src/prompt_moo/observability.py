@@ -152,19 +152,18 @@ class ObservabilityManager(Typed):
     def save_prompt(self, prompt, *, step: int, final: bool = False) -> str:
         """Save complete content once, with a local first-save timestamp and hash ID."""
         from .prompt_template import PromptTemplate
-        from .prompt_artifacts import canonical_prompt_content, prompt_artifact_path
+        from .prompt_artifacts import (canonical_prompt_content, check_prompt_directory,
+                                       prompt_artifact_path, read_saved_prompt, write_saved_prompt)
         if not isinstance(prompt, PromptTemplate):
             prompt = PromptTemplate.from_artifact(prompt)
         directory = os.path.join(self.output_dir, "prompts")
-        if glob.glob(os.path.join(directory, "prompt_id_*.json")):
-            raise ValueError("Legacy integer-ID prompt files are unsupported; create a new run")
+        check_prompt_directory(directory)
         payload = prompt.artifact()
         signature = canonical_prompt_content(prompt)
         existing = {}
         match = None
-        for path in glob.glob(os.path.join(directory, "prompt_*_id_*.json")):
-            with open(path, encoding="utf-8") as stream:
-                saved = json.load(stream)
+        for path in glob.glob(os.path.join(directory, "prompt_*_id_*.yaml")):
+            saved = read_saved_prompt(path)
             ident = saved.get("prompt_id")
             prompt_artifact_path(self.output_dir, ident)
             content = canonical_prompt_content(PromptTemplate.from_artifact(saved))
@@ -182,14 +181,13 @@ class ObservabilityManager(Typed):
                     break
                 salt += 1
             created_at = datetime.now()
-            path = os.path.join(directory, f"prompt_{created_at:%Y%m%d%H%M%S}_id_{ident}.json")
+            path = os.path.join(directory, f"prompt_{created_at:%Y%m%d%H%M%S}_id_{ident}.yaml")
             saved = {**payload, "prompt_id": ident, "created_at": created_at.isoformat(),
                      "generation_step": step, "compiled_prompt": prompt.render_instructions(),
                      "is_final": False}
         if final:
             saved["is_final"] = True
-        with open(path, "w", encoding="utf-8") as stream:
-            json.dump(saved, stream, indent=2, ensure_ascii=False)
+        write_saved_prompt(path, saved)
         if os.path.isfile(self.summary_path):
             with open(self.summary_path, encoding="utf-8") as stream:
                 summary = json.load(stream)
@@ -628,24 +626,19 @@ class ObservabilityManager(Typed):
 
         final_ids = summary.get("final_prompt_ids", [])
         if final_ids and "pareto_front_artifact" not in summary:
+            from .prompt_artifacts import RENDERING_FIELDS, dump_yaml, prompt_artifact_path, read_saved_prompt
             shared = None
             instructions = {}
             for prompt_id in final_ids:
-                from .prompt_artifacts import prompt_artifact_path
-                with prompt_artifact_path(self.output_dir, prompt_id).open(encoding="utf-8") as stream:
-                    artifact = json.load(stream)
-                fields = {key: artifact[key] for key in (
-                    "prefix", "skeleton", "evaluation_directive", "task_output_formats",
-                    "task_output_mappings", "input_col_labels",
-                )}
+                artifact = read_saved_prompt(prompt_artifact_path(self.output_dir, prompt_id))
+                fields = {key: artifact[key] for key in RENDERING_FIELDS}
                 if shared is not None and fields != shared:
-                    raise ValueError("Final prompts must share all rendering fields for best_prompt.json")
+                    raise ValueError("Final prompts must share all rendering fields for best_prompt.yaml")
                 shared = fields
                 instructions[str(prompt_id)] = artifact["instruction"]
-            with open(os.path.join(self.output_dir, "best_prompt.json"), "w", encoding="utf-8") as stream:
-                json.dump({"prompt": {**shared, "initial_instruction": instructions}}, stream,
-                          indent=2, ensure_ascii=False)
-            summary["best_prompt_artifact"] = "best_prompt.json"
+            with open(os.path.join(self.output_dir, "best_prompt.yaml"), "w", encoding="utf-8") as stream:
+                stream.write(dump_yaml({"prompt": {**shared, "initial_instruction": instructions}}))
+            summary["best_prompt_artifact"] = "best_prompt.yaml"
 
         summary["completed_at"] = datetime.now().isoformat()
         summary["total_steps"] = self._total_steps_logged
@@ -685,13 +678,10 @@ class ObservabilityManager(Typed):
             "# Predict with one saved prompt (no ground truths or metrics).",
             f"promptmoo infer --path {quoted(main_cfg)} --id <id> --run.output-dir {quoted(run_dir)}",
             f"promptmoo infer --path {quoted(main_cfg)} --id <id> --run.output-dir {quoted(run_dir)} --data <inputs.csv|inputs.parquet>",
-            "",
-            "# Export saved prompts as a reusable prompt YAML (reads run.output_dir from the main YAML).",
-            f"promptmoo export-prompt --cfg-path {quoted(main_cfg)} --ids best --location <exported_prompts.yaml>",
         ])
         help_block: str = "\n".join(
             ["promptmoo --help"]
-            + [f"promptmoo {name} --help" for name in ("train", "eval", "infer", "export-prompt",
+            + [f"promptmoo {name} --help" for name in ("train", "eval", "infer",
                                                         "gen-dataset-cfg", "gen-prompt-cfg", "gen-algo-cfg")]
             + [f"promptmoo train {quoted(main_cfg)} --help   # algorithm-specific --train.* fields",
                f"promptmoo eval {quoted(main_cfg)} --help"]
@@ -707,17 +697,18 @@ what this run used.
 
 ## Post-training commands
 Saved prompt IDs are the six-character keys in `run_summary.json` (`prompts`,
-`final_prompt_ids`) or `best_prompt.json`; replace `<id>` with one of them.
+`final_prompt_ids`) or `best_prompt.yaml`; replace `<id>` with one of them.
 `best` expands to the final selection (every Pareto-front member for EmoPrompt).
-These commands make real task-LLM calls (except export); the API key is read
-from the environment variable named by `api_key_name`.
+These commands make real task-LLM calls; the API key is read from the
+environment variable named by `api_key_name`.
 
 ```powershell
 {command_block}
 ```
 
-`export-prompt` has no `--run.output-dir` flag: if this run used a CLI output
-override, set `run.output_dir` in the main YAML to `{run_dir}` first.
+Saved prompts are prompt-config YAMLs: to reuse one (or `best_prompt.yaml`) in a
+new experiment, set the main YAML `prompt:` to its path and select the ID with
+`--train.cfg-prompt-ids`.
 `python -m prompt_moo <command> ...` is equivalent to `promptmoo <command> ...`.
 
 ## When something goes wrong
@@ -738,12 +729,15 @@ plain-string instructions fail at parse time.
 """
         content = header + """
 ## Artifact map
-- `prompts/prompt_<YYYYMMDDHHMMSS>_id_<id>.json`: complete portable prompt schema
-  (`artifact_version: 2`, structured `{instructions, criteria}` per task),
-  six-character lowercase SHA256 ID, local first-save timestamp,
-  generation step, static prefix, input labels, output mappings and compiled
-  instructions without sample input. The summary identifies the initial prompt;
-  identical complete prompts reuse IDs/files; collisions use incrementing salts. Final selections have `is_final: true`.
+- `prompts/prompt_<YYYYMMDDHHMMSS>_id_<id>.yaml`: complete portable prompt as a
+  prompt-config YAML. `prompt:` holds the rendering fields and a one-entry
+  `initial_instruction` library keyed by the ID (structured
+  `{instructions, criteria}` per task); `artifact:` holds `artifact_version: 2`,
+  the six-character lowercase SHA256 ID, local first-save timestamp, generation
+  step, tasks, output types and compiled instructions without sample input.
+  The summary identifies the initial prompt; identical complete prompts reuse
+  IDs/files; collisions use incrementing salts. Final selections have `is_final: true`.
+- `best_prompt.yaml`: prompt-config YAML of the final selection (single-prompt algorithms).
 - `run_logs/step_NNNN.parquet`: optimization evidence; EmoPrompt uses one row
   per generated child. Candidate scores and population snapshots are internal
   selection scores, NOT held-out evaluation results.

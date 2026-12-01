@@ -10,7 +10,7 @@ from morphic import validate
 
 from prompt_moo.cli import main as promptmoo_main
 from prompt_moo.cli.common import EvalArgs
-from prompt_moo.prompt_artifacts import prompt_artifact_path, validate_prompt_id
+from prompt_moo.prompt_artifacts import prompt_artifact_path, read_saved_prompt, validate_prompt_id
 
 
 @validate
@@ -54,8 +54,7 @@ def step_prompt_ids(output_dir: Path, steps: int) -> Dict[str, List[str]]:
             artifact: Path = (output_dir / reference).resolve()
             if not artifact.is_relative_to(output_dir):
                 raise ValueError(f"{snapshot}: artifact outside run directory: {reference}")
-            with artifact.open(encoding="utf-8") as stream:
-                prompt_id: str = validate_prompt_id(json.load(stream)["prompt_id"])
+            prompt_id: str = validate_prompt_id(read_saved_prompt(artifact)["prompt_id"])
             if prompt_artifact_path(output_dir, prompt_id).resolve() != artifact:
                 raise ValueError(f"Artifact does not match prompt ID {prompt_id}: {reference}")
             prompt_ids.append(prompt_id)

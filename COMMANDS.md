@@ -32,10 +32,9 @@ Windows PowerShell is assumed.
 | `train` | Optimize prompts using a main YAML and its dataset/prompt references |
 | `eval` | Evaluate saved prompts from a previous run |
 | `infer` | Predict with one saved prompt without ground truths or metrics |
-| `export-prompt` | Export saved prompts into a reusable prompt YAML |
 
-Generation is offline: no dataset downloads or LLM calls. Generated files and
-export destinations are protected unless `--overwrite` is supplied.
+Generation is offline: no dataset downloads or LLM calls. Generated files are
+protected unless `--overwrite` is supplied.
 
 ## Help
 
@@ -70,7 +69,7 @@ are not configuration sources (model `api_key_name` is resolved only at runtime)
 Examples below use PowerShell syntax. `train` and `eval` require a positional
 main YAML path; there is no default configuration file. Their basic usage keeps
 the YAML values (or schema defaults for omitted settings), while nested flags
-override individual values without editing the YAML. Generation and export
+override individual values without editing the YAML. Generation
 commands require explicit destination paths and refuse to replace existing files
 unless `--overwrite` is supplied.
 
@@ -378,40 +377,28 @@ promptmoo eval expt\configs\main.yaml --eval.pareto.pareto-size 3 --eval.pareto.
 
 ---
 
-## `export-prompt`
+## Reusing saved prompts
 
-Export saved prompts into a reusable prompt YAML.
-
-```text
-usage: promptmoo export-prompt [-h] --cfg-path str --ids list[str]
-           --location str [--overwrite]
-```
-
-| Option | Meaning / default |
-|--------|-------------------|
-| `--cfg-path str` | **Required.** Main YAML containing the source `run.output_dir` |
-| `--ids list[str]` | **Required.** Saved hash IDs and/or `best`; no default |
-| `--location str` | **Required.** Destination prompt YAML; no default |
-| `--overwrite` | Replace an existing destination; default: false |
-
-The source output directory resolves relative to the working directory.
-Missing destination parent directories are created. No datasets or LLMs are
-invoked. The exported `prompt.initial_instruction` preserves saved hash keys;
-IDs are **not renumbered**. Use the exported file as the main YAML's `prompt`
-reference, with `train.cfg_prompt_ids` selecting entries when needed.
-
-### Examples
+Every saved prompt is already a prompt-config YAML; there is no export step.
+`prompts/prompt_<YYYYMMDDHHMMSS>_id_<id>.yaml` holds a `prompt:` block (rendering
+fields plus a one-entry `initial_instruction` library keyed by the hash ID) and an
+`artifact:` block (identity and lifecycle metadata, ignored for training).
+`best_prompt.yaml` holds the final selection of single-prompt algorithms in the
+same shape. Point a main YAML's `prompt:` at either file and select entries with
+`train.cfg_prompt_ids` when needed:
 
 ```powershell
-# Usage: export the saved best selection to a new file.
-promptmoo export-prompt --cfg-path expt\configs\main.yaml --ids best --location exported.yaml
-
-# Variation: export explicit selections and allow replacing the destination.
-promptmoo export-prompt --cfg-path expt\configs\main.yaml --ids '["a5defc","best"]' --location exported.yaml --overwrite
+promptmoo train expt\configs\retrain.yaml --prompt ..\..\outputs\run\best_prompt.yaml
 ```
 
-Replace `a5defc` with a saved prompt ID. Multiple selections must share rendering
-fields and task names to be exported together.
+Runs saved before prompts were stored as YAML hold
+`prompts/prompt_<ts>_id_<id>.json`; convert them once (IDs are unchanged, so
+existing `evals/` results stay valid):
+
+```powershell
+python expt\migrate_prompts_to_yaml.py outputs\run
+python expt\migrate_prompts_to_yaml.py --all outputs
+```
 
 ---
 
@@ -461,9 +448,9 @@ Fill model names and task metadata before training. The dataset document contain
 entry must be `{instructions: <text>, criteria: {<label>: <description or null>}}`;
 plain-string instructions fail at parse time. Use `null` criteria to pass
 instructions only.
-Configuration inputs must use `.yaml` or `.yml`, including the main `prompt` reference. Internal saved run artifacts remain unchanged.
+Configuration inputs must use `.yaml` or `.yml`, including the main `prompt` reference; saved run prompts and `best_prompt.yaml` qualify.
 
-### 3. Train, evaluate, and export
+### 3. Train and evaluate
 
 Set the environment variable named by `api_key_name` before running. Never put
 an API key in the YAML or commit it to source control.
@@ -472,7 +459,6 @@ an API key in the YAML or commit it to source control.
 # Use the completed YAML settings.
 promptmoo train expt\configs\main.yaml
 promptmoo eval expt\configs\main.yaml
-promptmoo export-prompt --cfg-path expt\configs\main.yaml --ids best --location exported.yaml
 
 # Alternatively, change training settings without editing the YAML.
 promptmoo train expt\configs\main.yaml --train.steps 5 --run.output-dir outputs\custom_run
@@ -480,9 +466,6 @@ promptmoo train expt\configs\main.yaml --train.steps 5 --run.output-dir outputs\
 # Evaluation must point to the same overridden run directory.
 promptmoo eval expt\configs\main.yaml --run.output-dir outputs\custom_run --eval.eval-size 100
 ```
-
-For export after an output override, update the main YAML's `run.output_dir` to
-the actual run directory before using `--cfg-path`.
 
 ## Notes
 
@@ -527,7 +510,7 @@ and `algorithm:` YAML layout are removed. Use `--help` for each command.
 
 ### Evaluate the final training selection
 
-`best` resolves the final selection saved in `best_prompt.json`, not a new
+`best` resolves the final selection saved in `best_prompt.yaml`, not a new
 ranking by test metrics. For EmoPrompt, it expands to all final Pareto-front
 members, evaluated individually rather than as an ensemble. Overlapping IDs
 are deduplicated in first-occurrence order. Without a completed run's saved
@@ -552,12 +535,12 @@ compact separators, UTF-8, including all task/rendering fields), excluding
 artifact IDs and lifecycle timestamps. Identical content within a run reuses its
 ID and file. If different content collides, append a newline and incrementing
 integer salt (`1`, `2`, ...) to the canonical JSON before hashing until unused.
-Files use `prompts/prompt_<YYYYMMDDHHMMSS>_id_<id>.json`, with **local time at
+Files use `prompts/prompt_<YYYYMMDDHHMMSS>_id_<id>.yaml`, with **local time at
 first save**, retained on reuse. The artifact stores `prompt_id` and `created_at`;
-summaries, best/final selection, evaluation and exports preserve that ID.
-Integer-ID run artifacts and integer evaluation/export selections are rejected;
+summaries, best/final selection and evaluation preserve that ID.
+Integer-ID run artifacts and integer evaluation selections are rejected;
 there is no legacy compatibility. Numeric seed-library keys in newly authored
-prompt configs are not saved artifact IDs. Exported libraries retain hash keys
+prompt configs are not saved artifact IDs. Saved prompt files retain hash keys
 and can be used directly as training input.
 
 ## `infer`

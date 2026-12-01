@@ -158,22 +158,20 @@ class PromptTemplate(Typed):
 
     @classmethod
     def load_artifact(cls, path: str):
-        import json
-        with open(path, encoding="utf-8") as stream:
-            return cls.from_artifact(json.load(stream))
+        """Load a saved prompt YAML (prompt-config shaped, see ``prompt_artifacts``)."""
+        from .prompt_artifacts import read_saved_prompt
+        return cls.from_artifact(read_saved_prompt(path))
 
     def save_artifact(self, directory: str) -> str:
-        """Content-addressed JSON: identical complete prompts share one file."""
+        """Content-addressed prompt YAML: identical complete prompts share one file."""
         import hashlib
-        import json
         import os
-        content = json.dumps(self.artifact(), sort_keys=True, ensure_ascii=False, separators=(",", ":"))
-        prompt_id = hashlib.sha256(content.encode("utf-8")).hexdigest()
+        from .prompt_artifacts import canonical_prompt_content, write_saved_prompt
+        digest = hashlib.sha256(canonical_prompt_content(self).encode("utf-8")).hexdigest()
         os.makedirs(directory, exist_ok=True)
-        path = os.path.join(directory, prompt_id + ".json")
+        path = os.path.join(directory, digest + ".yaml")
         if not os.path.exists(path):
-            with open(path, "w", encoding="utf-8") as stream:
-                stream.write(content + "\n")
+            write_saved_prompt(path, self.artifact())
         return path
 
     def render_instructions(self, *, task_filter: Optional[str] = None) -> str:

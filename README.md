@@ -50,12 +50,14 @@ without output specs require a dataset override. No automatic downloads occur.
 Invalid/missing predictions remain in parquet but are excluded from metric pairs;
 `valid_pairs` is returned per metric. Metric computation errors are surfaced.
 
-`prompts/prompt_<YYYYMMDDHHMMSS>_id_<id>.json` stores each distinct complete prompt;
+`prompts/prompt_<YYYYMMDDHHMMSS>_id_<id>.yaml` stores each distinct complete prompt as a
+prompt-config YAML (`prompt:` rendering fields + one-entry `initial_instruction`,
+`artifact:` identity metadata);
 `config.initial_prompt_artifact` in the run summary identifies
 the initial prompt, generation step, prefix/input labels/output mappings and
 `compiled_prompt` without sample inputs. Identical prompts reuse IDs. Final
 selections are indexed by `final_prompt_ids` and marked `is_final`. Completed
-single-prompt runs save `best_prompt.json` as a reusable prompt-config-shaped library:
+single-prompt runs save `best_prompt.yaml` as a reusable prompt-config library:
 shared rendering fields plus `initial_instruction` keyed by final run-local IDs.
 EmoPrompt instead saves `Pareto-Front.json`: the ordered final rank-0 members,
 member/hash IDs, full reloadable prompt artifacts, task training metrics, lineage,
@@ -73,7 +75,6 @@ per-task metric columns; the library result also returns `member_metrics`.
 Library callers can use
 `EmoPromptSingleRunContext.evaluate_final_front(["mae"])` after reopening a run.
 Explicit hash IDs still evaluate individually; no prediction caching is added.
-`export-prompt --ids best` exports every final Pareto member, not an ensemble.
 Child ledgers preserve the optimizer's full `meta_prompt` and `raw_response`,
 including generated prompts whose training evaluation failed. Training records
 retain the original task prediction input and raw response (including suffixes),
@@ -353,9 +354,9 @@ path = generator.generate(filepath="configs/tg.yaml")
   `gen-algo-cfg`; old command names are removed. Prompt generation takes no
   algorithm flag. See [COMMANDS.md](COMMANDS.md) for the schema and selection rules.
 - `PromptTemplate.save_artifact(directory)` remains a portable content-addressed
-  export API outside training. Training uses six-character content-hash IDs;
+  prompt-YAML writer outside training. Training uses six-character content-hash IDs;
   `load_artifact(path)` reads portable prompt content without a training job;
-  evaluation/export reject legacy integer-ID runs. Artifacts include tasks, prefix, evaluation directive, skeleton, instructions, required input keys,
+  evaluation rejects legacy integer-ID runs. Artifacts include tasks, prefix, evaluation directive, skeleton, instructions, required input keys,
   output formats and mappings. Logs keep their existing evidence fields and add
   artifact pointers; EmoPrompt Pareto snapshots include `prompt_artifact`.
 
@@ -731,16 +732,14 @@ If you use this framework in your research, please cite:
 }
 ```
 
-### Export trained prompts for reuse
+### Reuse trained prompts
 
-```powershell
-promptmoo export-prompt --cfg-path "configs\algorithm.yaml" --ids best a5defc bd5ace --location "configs\exported_prompts.yaml"
-```
-
-Exports one algorithm-independent prompt configuration, preserving shared rendering
-fields and renumbering selected instruction sets from 0. `best` includes the final
-Pareto front for EmoPrompt. Overlapping IDs are deduplicated; existing destinations
-require `--overwrite`. See [COMMANDS.md](COMMANDS.md#export-prompt).
+Saved prompts are already prompt-config YAMLs, so no export step is needed: point a
+main YAML's `prompt:` at `outputs\<run>\best_prompt.yaml` or any
+`outputs\<run>\prompts\prompt_<ts>_id_<id>.yaml`, selecting entries with
+`train.cfg_prompt_ids` if needed. Convert runs saved with JSON prompt files once with
+`python expt\migrate_prompts_to_yaml.py --all outputs`. See
+[COMMANDS.md](COMMANDS.md#reusing-saved-prompts).
 
 
 ### Fixed selectors and saved prompt identity
@@ -755,10 +754,10 @@ compact separators, UTF-8, including all task/rendering fields), excluding
 artifact IDs and lifecycle timestamps. Identical content within a run reuses its
 ID and file. If different content collides, append a newline and incrementing
 integer salt (`1`, `2`, ...) to the canonical JSON before hashing until unused.
-Files use `prompts/prompt_<YYYYMMDDHHMMSS>_id_<id>.json`, with **local time at
+Files use `prompts/prompt_<YYYYMMDDHHMMSS>_id_<id>.yaml`, with **local time at
 first save**, retained on reuse. The artifact stores `prompt_id` and `created_at`;
-summaries, best/final selection, evaluation and exports preserve that ID.
-Integer-ID run artifacts and integer evaluation/export selections are rejected;
+summaries, best/final selection and evaluation preserve that ID.
+Integer-ID run artifacts and integer evaluation selections are rejected;
 there is no legacy compatibility. Numeric seed-library keys in newly authored
-prompt configs are not saved artifact IDs. Exported libraries retain hash keys
+prompt configs are not saved artifact IDs. Saved prompt files retain hash keys
 and can be used directly as training input.
