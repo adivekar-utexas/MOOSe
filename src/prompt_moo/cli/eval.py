@@ -50,7 +50,7 @@ def _evaluation_fingerprint(settings, args, data):
     task_model = _model_config(args) or settings.get("task_model")
     identity = {"dataset": settings.get("dataset"), "task_model": task_model,
                 "task_predictor": settings.get("task_predictor"), "split": "test",
-                "eval_size": args.eval.eval_size, "seed": args.eval.seed,
+                "size": args.eval.size, "seed": args.eval.seed,
                 "rows": [str(index) for index in data.index]}
     text = json.dumps(identity, sort_keys=True, default=str)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
@@ -109,7 +109,7 @@ def _evaluate_pareto(args, *, context, run_dir, settings, dataset, data, metrics
             with cache_path.open("a", encoding="utf-8") as stream:
                 stream.write(json.dumps({
                     **result, "fingerprint": fingerprint, "stamp": _file_stamp(result["path"]),
-                    "split": "test", "eval_size": args.eval.eval_size, "seed": args.eval.seed,
+                    "split": "test", "size": args.eval.size, "seed": args.eval.seed,
                     "num_samples": len(data),
                 }, default=str) + "\n")
         results.append(result)
@@ -160,7 +160,7 @@ def _evaluate_pareto(args, *, context, run_dir, settings, dataset, data, metrics
 def evaluate(args):
     from prompt_moo.context_manager import SingleRunContext
 
-    metrics = args.eval.eval_metrics
+    metrics = args.eval.metrics
     run_dir = args.run.output_dir
     with (Path(run_dir) / "run_summary.json").open(encoding="utf-8") as stream:
         config = json.load(stream).get("config") or {}
@@ -169,14 +169,14 @@ def evaluate(args):
         raise ValueError("Run summary must specify an algorithm name for evaluation")
     pareto = getattr(args.eval, "pareto", None)
     pareto_requested = pareto is not None and pareto.pareto_size is not None
-    selected = args.eval.prompts_to_eval
+    selected = args.eval.prompts
     from ._prompt_selection import default_selection, parse_prompt_ids, resolve_prompt_ids
     # Explicit prompt IDs always win: only those prompts are evaluated.
     pareto_mode = selected is None and pareto_requested
     if selected is None:
         selected = default_selection(run_dir)
     elif pareto_requested:
-        print("promptmoo eval: eval.prompts_to_eval is set; eval.pareto is disabled "
+        print("promptmoo eval: eval.prompts is set; eval.pareto is disabled "
               "and only the selected prompts are evaluated.", file=sys.stderr)
     if not pareto_mode:
         prompt_ids = resolve_prompt_ids(run_dir, parse_prompt_ids(selected))
@@ -189,7 +189,7 @@ def evaluate(args):
     data = dataset.test()
     if data.empty:
         raise ValueError("Evaluation test split is empty")
-    size = args.eval.eval_size
+    size = args.eval.size
     count = len(data) if size is None else (max(1, int(len(data) * size)) if size <= 1 else int(size))
     data = data.sample(n=min(count, len(data)), random_state=args.eval.seed)
     context = SingleRunContext.of(algo_name, run_dir=run_dir)

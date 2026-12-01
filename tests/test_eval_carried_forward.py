@@ -58,8 +58,8 @@ def test_eval_dispatch_deduplicates_and_overrides_sampling(tmp_path, monkeypatch
     assert len(report["timeline"]) == 3
     evaluate.assert_called_once_with([
         "eval", str(config.resolve()), "--run.output-dir", str(run.resolve()),
-        "--eval.prompts-to-eval", '["bbbbbb", "cccccc"]',
-        "--eval.eval-size", "250", "--eval.seed", "42",
+        "--eval.prompts", '["bbbbbb", "cccccc"]',
+        "--eval.size", "250", "--eval.seed", "42",
     ])
 
 

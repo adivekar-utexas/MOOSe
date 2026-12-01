@@ -141,7 +141,7 @@ __all__ = [
 #: Executable public CLI contract; file references are hydrated before native parsing.
 MORPHIC_CLI_CONTRACT: str = (
     "main.yaml --train.steps 5 "
-    "--eval.eval-metrics '[\"accuracy\"]' --run.output-dir outputs/run"
+    "--eval.metrics '[\"accuracy\"]' --run.output-dir outputs/run"
 )
 
 
@@ -1584,18 +1584,18 @@ class AlgorithmConfigGenerator(Typed, Registry):
             reference_point=(Optional[List[float]], None),
         )
         eval_defaults = {
-            "eval_metrics": ["accuracy"],
-            "eval_size": None,
+            "metrics": ["accuracy"],
+            "size": None,
             "seed": 42,
-            "prompts_to_eval": None,
+            "prompts": None,
             "pareto": pareto_defaults,
         }
         eval_model = create_model(
             cls.algo_name + "EvalConfig",
             __base__=Typed,
-            eval_metrics=(List[str], Field(default=["accuracy"], min_length=1)),
-            prompts_to_eval=(Optional[List[str]], Field(default=None, min_length=1)),
-            eval_size=(Optional[float], Field(default=None, gt=0, allow_inf_nan=False)),
+            metrics=(List[str], Field(default=["accuracy"], min_length=1)),
+            prompts=(Optional[List[str]], Field(default=None, min_length=1)),
+            size=(Optional[float], Field(default=None, gt=0, allow_inf_nan=False)),
             seed=(int, Field(default=42, ge=0)),
             pareto=(pareto_model, pareto_defaults),
         )
@@ -1652,17 +1652,17 @@ class AlgorithmConfigGenerator(Typed, Registry):
             "infer.task_llm": "Null inherits train.task_llm; a partial mapping overrides only supplied fields.",
             "infer.infer_size": "Null selects all rows; positive fractions <= 1 or integral counts > 1.",
             "infer.seed": "Deterministic inference sampling seed.",
-            "eval.eval_metrics": "Metrics computed on the shared test sample; defaults to accuracy only.",
-            "eval.eval_size": "Positive fraction <= 1 or integral row count; null evaluates the full test split.",
+            "eval.metrics": "Metrics computed on the shared test sample; defaults to accuracy only.",
+            "eval.size": "Positive fraction <= 1 or integral row count; null evaluates the full test split.",
             "eval.seed": "Deterministic seed used to sample test rows for all selected prompts.",
-            "eval.prompts_to_eval": ("Saved prompt IDs, best_macro (OPRO/GPO/TextGrad) or final_front (EmoPrompt); "
+            "eval.prompts": ("Saved prompt IDs, best_macro (OPRO/GPO/TextGrad) or final_front (EmoPrompt); "
                                      "explicit IDs disable eval.pareto. Null = Pareto sampling if pareto_size "
                                      "is set, else the run's own final selection."),
             "eval.pareto": "Sampled prompt-group hypervolume during eval; null pareto_size disables it.",
             "eval.pareto.pareto_size": "Pareto-front max size (prompts per sampled group); set to evaluate every saved prompt.",
             "eval.pareto.max_sampled_combinations": "Maximum number of distinct sampled groups of pareto_size prompts.",
             "eval.pareto.metrics": ("Registered metrics (accuracy, mae, ...) forming one hypervolume objective per task; "
-                                    "null falls back to eval.eval_metrics."),
+                                    "null falls back to eval.metrics."),
             "eval.pareto.reference_point": "Maximize-oriented reference, one value per task x metric (minimize negated); null = zeros.",
             "algorithm.task_losses": "Task losses section in the SAME dataset YAML; keep these references identical.",
             "algorithm.initial_prompt": "Initial prompt YAML file; relative to this algorithm YAML.",

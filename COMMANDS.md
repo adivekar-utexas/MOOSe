@@ -99,7 +99,7 @@ evaluation evidence at `<run>\evals\eval_prompt_id_<id>.parquet`.
 The helper resolves the accepted prompt artifact at each step (or the old artifact
 when rejected), writes `carried_forward_prompts.json` in the run directory, and
 invokes the existing `promptmoo eval` implementation once with all unique IDs,
-`eval_size=250`, and `seed=42`. All selected prompts use the same test sample;
+`size=250`, and `seed=42`. All selected prompts use the same test sample;
 if fewer than 250 test records exist, all available records are used. Evaluation
 metrics come from the main YAML; dataset/model reconstruction and evaluation
 outputs follow the existing eval command. This makes real model calls.
@@ -307,8 +307,8 @@ promptmoo train expt\configs\main.yaml --run.output-dir outputs\custom_run --res
 Evaluate saved prompts from `run.output_dir` using a shared test sample.
 
 ```text
-usage: promptmoo eval main.yaml [--eval.prompts-to-eval list[str]]
-           [--eval.eval-metrics list[str]] [--eval.eval-size float|null]
+usage: promptmoo eval main.yaml [--eval.prompts list[str]]
+           [--eval.metrics list[str]] [--eval.size float|null]
            [--eval.seed int] [--eval.task-llm.FIELD VALUE ...]
            [--run.output-dir str] [--run.verbosity int]
 ```
@@ -316,9 +316,9 @@ usage: promptmoo eval main.yaml [--eval.prompts-to-eval list[str]]
 | Argument / option | Meaning / default |
 |-------------------|-------------------|
 | `main.yaml` | **Required.** Main YAML path; no default config file |
-| `--eval.prompts-to-eval list[str]` | Saved lowercase hash IDs, `best_macro` (OPRO/GPO/TextGrad) and/or `final_front` (EmoPrompt); default: the run's own final selection |
-| `--eval.eval-metrics list[str]` | Metrics in requested order; default: `["accuracy"]` |
-| `--eval.eval-size float\|null` | Positive fraction <= 1 or integral row count; default: `null` (full test split) |
+| `--eval.prompts list[str]` | Saved lowercase hash IDs, `best_macro` (OPRO/GPO/TextGrad) and/or `final_front` (EmoPrompt); default: the run's own final selection |
+| `--eval.metrics list[str]` | Metrics in requested order; default: `["accuracy"]` |
+| `--eval.size float\|null` | Positive fraction <= 1 or integral row count; default: `null` (full test split) |
 | `--eval.seed int` | Nonnegative deterministic sampling seed; default: `42` |
 | `--eval.task-llm.FIELD VALUE` | Evaluation task model; given fields override `train.task_llm` field by field. Default: `null` (reuse the run's saved task model). The task predictor is derived from this model |
 | `--run.output-dir str` | Saved run location; schema default: `outputs/run` |
@@ -343,17 +343,17 @@ probabilities; decision models retain the complete provider response.
 promptmoo eval expt\configs\main.yaml
 
 # Variation: select prompts, use 25% of the test split, and change the sampling seed.
-promptmoo eval expt\configs\main.yaml --eval.prompts-to-eval '["a5defc","best_macro"]' --eval.eval-size 0.25 --eval.seed 7
+promptmoo eval expt\configs\main.yaml --eval.prompts '["a5defc","best_macro"]' --eval.size 0.25 --eval.seed 7
 
 # Variation: evaluate a different saved run with an explicit metric list.
-promptmoo eval expt\configs\main.yaml --run.output-dir outputs\other --eval.eval-metrics '["accuracy","mae"]'
+promptmoo eval expt\configs\main.yaml --run.output-dir outputs\other --eval.metrics '["accuracy","mae"]'
 
 # Variation: evaluate with a different task model than training used.
 promptmoo eval expt\configs\main.yaml --eval.task-llm.name openai/other-model --eval.task-llm.temperature 0
 ```
 
 Replace `a5defc` with a saved prompt ID from the selected run. Choose metrics
-appropriate for the task; an `eval_size` greater than 1 is an integral row count.
+appropriate for the task; a `size` greater than 1 is an integral row count.
 
 ### Pareto-group hypervolume sampling
 
@@ -361,10 +361,10 @@ appropriate for the task; an `eval_size` greater than 1 is an integral row count
 |--------|-------------------|
 | `--eval.pareto.pareto-size int\|null` | Pareto-front max size (prompts per sampled group); default `null` (disabled). Clamped to the number of evaluated prompts |
 | `--eval.pareto.max-sampled-combinations int` | Maximum number of distinct sampled groups; default `10000` (all groups when fewer exist) |
-| `--eval.pareto.metrics list[str]\|null` | Registered metrics (`accuracy`, `mae`, ...) forming one hypervolume objective per task; default `null` (falls back to `eval.eval_metrics`) |
+| `--eval.pareto.metrics list[str]\|null` | Registered metrics (`accuracy`, `mae`, ...) forming one hypervolume objective per task; default `null` (falls back to `eval.metrics`) |
 | `--eval.pareto.reference-point list[float]\|null` | Maximize-oriented reference, one value per task × metric (minimize metrics negated); default zeros |
 
-Setting `eval.pareto.pareto_size` ignores `eval.prompts_to_eval` and evaluates
+Setting `eval.pareto.pareto_size` ignores `eval.prompts` and evaluates
 **every** saved prompt in `prompts/` on the shared test sample (eval size/seed
 as above). Scores are cached in `evals/prompts-eval.jsonl`, keyed by prompt ID
 and the evaluation-sample fingerprint (dataset, model, predictor, size, seed,
@@ -439,8 +439,8 @@ train:
     name: openai/model
     api_key_name: PROMPTMOO_API_KEY
 eval:
-  eval_metrics: [accuracy]
-  eval_size: null
+  metrics: [accuracy]
+  size: null
   seed: 42
 dataset: dataset.yaml
 prompt: prompts.yaml
@@ -471,7 +471,7 @@ promptmoo eval expt\configs\main.yaml
 promptmoo train expt\configs\main.yaml --train.steps 5 --run.output-dir outputs\custom_run
 
 # Evaluation must point to the same overridden run directory.
-promptmoo eval expt\configs\main.yaml --run.output-dir outputs\custom_run --eval.eval-size 100
+promptmoo eval expt\configs\main.yaml --run.output-dir outputs\custom_run --eval.size 100
 ```
 
 ## Notes
@@ -506,7 +506,7 @@ artifacts are not intermediate configurations. No pools are built during parsing
 owned pools are stopped on training success or failure.
 
 Evaluation reconstructs the saved run's dataset, samples the test split once,
-and evaluates all selected IDs on that shared sample. `eval_size` is a positive
+and evaluates all selected IDs on that shared sample. `size` is a positive
 fraction <= 1 or an integral count; null selects the full split. Metrics default
 to `[accuracy]`. Saved six-character lowercase hash prompt IDs, `best_macro` and `final_front` resolve timestamped
 prompt artifacts. Integer-ID legacy runs are explicitly unsupported.
@@ -531,7 +531,7 @@ selector. Overlapping IDs are deduplicated in first-occurrence order. Without a
 completed run's saved final selection, use explicit saved hash IDs.
 
 ```powershell
-promptmoo eval expt\configs\main.yaml --eval.prompts-to-eval '["best_macro","a5defc"]' --eval.eval-size 0.25
+promptmoo eval expt\configs\main.yaml --eval.prompts '["best_macro","a5defc"]' --eval.size 0.25
 ```
 
 Replace `a5defc` with an ID from the run. Integer-ID legacy selections are not

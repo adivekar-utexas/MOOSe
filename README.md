@@ -1,14 +1,14 @@
 ## Current CLI configuration
 
 Training and evaluation now take the main YAML as their first positional argument.
-Use `train` for training parameters, `eval.eval_metrics` for evaluation
+Use `train` for training parameters, `eval.metrics` for evaluation
 metrics (default `[accuracy]`), and main-level `dataset` / `prompt` **file paths**.
 The old `algorithm:` layout and flat train/eval flags are no longer accepted.
 See [COMMANDS.md](COMMANDS.md) for the complete current CLI and migration layout.
 
 ```powershell
 promptmoo train expt\configs\algo_params_2.yaml --train.steps 5
-promptmoo eval expt\configs\algo_params_2.yaml --eval.prompts-to-eval '["a5defc","best_macro"]' --eval.eval-metrics '["accuracy","mae"]'
+promptmoo eval expt\configs\algo_params_2.yaml --eval.prompts '["a5defc","best_macro"]' --eval.metrics '["accuracy","mae"]'
 ```
 
 The following older walkthroughs describe historical APIs; use the CLI reference above for executable commands.
@@ -63,7 +63,7 @@ EmoPrompt instead saves `pareto-front.yaml`: the ordered final rank-0 members,
 member/hash IDs, full reloadable prompt artifacts, task training metrics, lineage,
 and aggregation policy. Training returns its path as `pareto_front_artifact`;
 no scalar best prompt is selected.
-`promptmoo eval configs/algorithm.yaml --eval.prompts-to-eval best_macro,a5defc,bd5ace` evaluates
+`promptmoo eval configs/algorithm.yaml --eval.prompts best_macro,a5defc,bd5ace` evaluates
 that final selection alongside explicit hash IDs. For EmoPrompt, `final_front` reloads
 and evaluates the entire saved final front as an ensemble: discrete outputs use
 majority vote (ties follow front order), continuous outputs use arithmetic mean,
@@ -172,7 +172,7 @@ promptmoo train "configs\algorithm.yaml" --run.output-dir "outputs\my_run"
 # Optional: select a different instruction ID from the same prompt file.
 # promptmoo train "configs\algorithm.yaml" --train.cfg-prompt-ids 1 --run.output-dir "outputs\alternate"
 # Ensure run.output_dir in the algorithm YAML matches the training output directory.
-promptmoo eval "configs\algorithm.yaml" --eval.prompts-to-eval a5defc bd5ace --eval.eval-size 0.25 --eval.seed 42 --eval.eval-metrics "[accuracy,mae]"
+promptmoo eval "configs\algorithm.yaml" --eval.prompts a5defc bd5ace --eval.size 0.25 --eval.seed 42 --eval.metrics "[accuracy,mae]"
 ```
 
 Before running, edit the generated YAML: set dataset file paths or HF source,
@@ -228,9 +228,9 @@ not stop it. Both entry points print accuracy/MAE values and directions and
 persist the same evaluation evidence format.
 
 Training does not evaluate held-out data. CLI evaluation is test-only (`--split`
-is not supported). `--eval.prompts-to-eval` accepts six-character lowercase hash prompt IDs, `best_macro` (OPRO/GPO/TextGrad) or `final_front` (EmoPrompt).
+is not supported). `--eval.prompts` accepts six-character lowercase hash prompt IDs, `best_macro` (OPRO/GPO/TextGrad) or `final_front` (EmoPrompt).
 IDs are evaluated sequentially on the same deterministic test sample.
-`--eval.eval-size` accepts a positive fraction <= 1 (floor of fraction × test size,
+`--eval.size` accepts a positive fraction <= 1 (floor of fraction × test size,
 minimum one sample) or an integral sample count > 1, capped at the test size.
 Omit it to use the full test split. Sampling defaults to `--eval.seed 42`; logging
 defaults to `--run.verbosity 1`. Each ID saves `evals/eval_prompt_id_<id>.parquet`

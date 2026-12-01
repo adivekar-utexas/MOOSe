@@ -95,7 +95,7 @@ train:
 # Saved-prompt evaluation settings.
 eval:
   # Metrics to evaluate; defaults to accuracy only.
-  eval_metrics: [accuracy]
+  metrics: [accuracy]
 
 # ---- dataset: data source and split sizes ----
 

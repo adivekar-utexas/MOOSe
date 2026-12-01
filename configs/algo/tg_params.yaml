@@ -171,11 +171,11 @@ train:
 # Eval.
 eval:
   # Eval metrics.
-  eval_metrics: [accuracy]
+  metrics: [accuracy]
   # Prompts to eval.
-  prompts_to_eval: [best_macro]
+  prompts: [best_macro]
   # Eval size.
-  eval_size: null
+  size: null
   # Seed.
   seed: 42
   # Sampled prompt-group hypervolume; null pareto_size disables it (eval only).
@@ -184,7 +184,7 @@ eval:
     pareto_size: null
     # Maximum number of distinct sampled groups of pareto_size prompts.
     max_sampled_combinations: 10000
-    # Registered metrics (accuracy, mae, ...) forming one hypervolume objective per task; null falls back to eval.eval_metrics.
+    # Registered metrics (accuracy, mae, ...) forming one hypervolume objective per task; null falls back to eval.metrics.
     metrics: [accuracy]
     # Maximize-oriented reference, one value per task x metric (minimize negated); null = zeros.
     reference_point: null

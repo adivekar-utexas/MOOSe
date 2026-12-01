@@ -124,26 +124,26 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("output_dir", type=Path)
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--steps", type=int, default=4)
-    parser.add_argument("--eval-size", default="100", help="Count, fraction, or null for full configured test split")
+    parser.add_argument("--size", default="100", help="Count, fraction, or null for full configured test split")
     parser.add_argument("--map-only", action="store_true", help="Offline: write IDs only; never invoke models")
     args: argparse.Namespace = parser.parse_args(argv)
-    settings: EvalArgs = EvalArgs(eval_size=None if args.eval_size == "null" else float(args.eval_size))
+    settings: EvalArgs = EvalArgs(size=None if args.size == "null" else float(args.size))
     output_dir: Path = args.output_dir.resolve()
     timeline: Dict[str, List[str]] = step_prompt_ids(output_dir, args.steps)
     prompt_ids: List[str] = list(dict.fromkeys(prompt_id for ids in timeline.values() for prompt_id in ids))
     report: Dict[str, Any] = {"step_prompt_ids": timeline, "unique_prompt_ids": prompt_ids,
-                              "eval_size": settings.eval_size, "seed": settings.seed,
-                              "metrics": settings.eval_metrics, "historical_evaluation": "individual_members_only"}
+                              "size": settings.size, "seed": settings.seed,
+                              "metrics": settings.metrics, "historical_evaluation": "individual_members_only"}
     with (output_dir / "step_prompt_ids.json").open("w", encoding="utf-8") as stream:
         json.dump(report, stream, indent=2)
     if args.map_only:
         return 0
     common: List[str] = [str(args.config.resolve()), "--run.output-dir", str(output_dir),
-                         "--eval.eval-size", args.eval_size, "--eval.seed", str(settings.seed),
-                         "--eval.eval-metrics", "accuracy"]
+                         "--eval.size", args.size, "--eval.seed", str(settings.seed),
+                         "--eval.metrics", "accuracy"]
     for selection in (prompt_ids, [FINAL_FRONT]):
         selection: List[str]
-        result: int = promptmoo_main(["eval", *common, "--eval.prompts-to-eval", json.dumps(selection)])
+        result: int = promptmoo_main(["eval", *common, "--eval.prompts", json.dumps(selection)])
         if result != 0:
             raise ValueError(f"promptmoo eval failed with exit code {result}")
     _write_summary(output_dir, timeline)
