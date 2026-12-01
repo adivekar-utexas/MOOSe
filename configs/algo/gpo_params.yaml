@@ -119,7 +119,7 @@ eval:
   # Eval metrics.
   eval_metrics: [accuracy]
   # Prompts to eval.
-  prompts_to_eval: [best]
+  prompts_to_eval: [best_macro]
   # Eval size.
   eval_size: null
   # Seed.

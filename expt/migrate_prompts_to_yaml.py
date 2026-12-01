@@ -1,9 +1,14 @@
-"""One-off conversion of run directories saved with JSON prompt artifacts to YAML.
+"""One-off conversion of run directories to the current artifact layout.
 
-Rewrites ``prompts/prompt_<ts>_id_<id>.json`` as prompt-config YAML, ``best_prompt.json``
-as ``best_prompt.yaml``, and every ``prompts/...json`` reference in ``run_summary.json``,
-``Pareto-Front.json``, ``run_logs/*.parquet`` and ``pareto_fronts/*.parquet``.
+- ``prompts/prompt_<ts>_id_<id>.json`` -> prompt-config ``.yaml`` (same ID and content).
+- ``best_prompt.json`` / ``best_prompt.yaml`` -> ``best_macro.yaml``.
+- EmoPrompt ``Pareto-Front.json`` -> ``pareto-front.yaml``.
+- Every ``prompts/...json`` reference in ``run_summary.json``, the front manifest,
+  ``run_logs/*.parquet`` and ``pareto_fronts/*.parquet`` is rewritten, and
+  ``run_summary.json`` artifact keys are renamed.
+
 Prompt IDs and content are unchanged, so existing ``evals/`` results stay valid.
+Already converted runs are left as they are.
 
 Usage:
     python expt/migrate_prompts_to_yaml.py <run_dir> [<run_dir> ...]
@@ -16,10 +21,13 @@ from pathlib import Path
 
 import pandas as pd
 
-from prompt_moo.prompt_artifacts import dump_yaml, read_saved_prompt, write_saved_prompt
+from prompt_moo.prompt_artifacts import (BEST_MACRO_FILE, PARETO_FRONT_FILE, dump_yaml, load_yaml,
+                                         read_saved_prompt, write_saved_prompt)
 from prompt_moo.prompt_template import PromptTemplate
 
 _REFERENCE = re.compile(r"(prompts[\\/]+prompt_\d{14}_id_[0-9a-f]{6})\.json")
+_LEGACY_BEST = ("best_prompt.json", "best_prompt.yaml")
+_LEGACY_FRONT = "Pareto-Front.json"
 
 
 def _rewrite(value):
@@ -32,23 +40,25 @@ def _rewrite(value):
     return value
 
 
-def _rewrite_json(path: Path) -> None:
-    if path.is_file():
-        with path.open(encoding="utf-8") as stream:
-            document = json.load(stream)
-        document = _rewrite(document)
-        if path.name == "run_summary.json" and document.get("best_prompt_artifact") == "best_prompt.json":
-            document["best_prompt_artifact"] = "best_prompt.yaml"
-        with path.open("w", encoding="utf-8") as stream:
-            json.dump(document, stream, indent=2, ensure_ascii=False)
+def _rewrite_summary(path: Path) -> None:
+    if not path.is_file():
+        return
+    with path.open(encoding="utf-8") as stream:
+        document = _rewrite(json.load(stream))
+    best = document.pop("best_prompt_artifact", None)
+    if best is not None:
+        document["best_macro_artifact"] = BEST_MACRO_FILE
+    if document.get("pareto_front_artifact") == _LEGACY_FRONT:
+        document["pareto_front_artifact"] = PARETO_FRONT_FILE
+    with path.open("w", encoding="utf-8") as stream:
+        json.dump(document, stream, indent=2, ensure_ascii=False)
 
 
 def _rewrite_parquets(directory: Path) -> None:
     for path in sorted(directory.glob("*.parquet")):
         frame = pd.read_parquet(path)
-        columns = [c for c in frame.columns if frame[c].dtype == object]
         changed = False
-        for column in columns:
+        for column in [c for c in frame.columns if frame[c].dtype == object]:
             updated = frame[column].map(_rewrite)
             if not updated.equals(frame[column]):
                 frame[column] = updated
@@ -57,11 +67,32 @@ def _rewrite_parquets(directory: Path) -> None:
             frame.to_parquet(path, engine="pyarrow", index=False)
 
 
+def _convert_best(run_dir: Path) -> None:
+    for name in _LEGACY_BEST:
+        source = run_dir / name
+        if source.is_file():
+            if source.suffix == ".json":
+                with source.open(encoding="utf-8") as stream:
+                    document = json.load(stream)
+            else:
+                document = load_yaml(source)
+            (run_dir / BEST_MACRO_FILE).write_text(dump_yaml(document), encoding="utf-8")
+            source.unlink()
+
+
+def _convert_front(run_dir: Path) -> None:
+    source = run_dir / _LEGACY_FRONT
+    if source.is_file():
+        with source.open(encoding="utf-8") as stream:
+            manifest = _rewrite(json.load(stream))
+        (run_dir / PARETO_FRONT_FILE).write_text(dump_yaml(manifest), encoding="utf-8")
+        source.unlink()
+
+
 def migrate(run_dir: Path) -> int:
     """Convert one run directory in place; returns the number of converted prompt files."""
-    prompts = run_dir / "prompts"
     converted = 0
-    for source in sorted(prompts.glob("prompt_*_id_*.json")):
+    for source in sorted((run_dir / "prompts").glob("prompt_*_id_*.json")):
         with source.open(encoding="utf-8") as stream:
             saved = json.load(stream)
         target = source.with_suffix(".yaml")
@@ -71,14 +102,9 @@ def migrate(run_dir: Path) -> int:
         PromptTemplate.from_artifact(read_saved_prompt(target))
         source.unlink()
         converted += 1
-    best = run_dir / "best_prompt.json"
-    if best.is_file():
-        with best.open(encoding="utf-8") as stream:
-            document = json.load(stream)
-        (run_dir / "best_prompt.yaml").write_text(dump_yaml(document), encoding="utf-8")
-        best.unlink()
-    _rewrite_json(run_dir / "run_summary.json")
-    _rewrite_json(run_dir / "Pareto-Front.json")
+    _convert_best(run_dir)
+    _convert_front(run_dir)
+    _rewrite_summary(run_dir / "run_summary.json")
     _rewrite_parquets(run_dir / "run_logs")
     _rewrite_parquets(run_dir / "pareto_fronts")
     return converted

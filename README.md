@@ -8,7 +8,7 @@ See [COMMANDS.md](COMMANDS.md) for the complete current CLI and migration layout
 
 ```powershell
 promptmoo train expt\configs\algo_params_2.yaml --train.steps 5
-promptmoo eval expt\configs\algo_params_2.yaml --eval.prompts-to-eval '["a5defc","best"]' --eval.eval-metrics '["accuracy","mae"]'
+promptmoo eval expt\configs\algo_params_2.yaml --eval.prompts-to-eval '["a5defc","best_macro"]' --eval.eval-metrics '["accuracy","mae"]'
 ```
 
 The following older walkthroughs describe historical APIs; use the CLI reference above for executable commands.
@@ -57,14 +57,14 @@ prompt-config YAML (`prompt:` rendering fields + one-entry `initial_instruction`
 the initial prompt, generation step, prefix/input labels/output mappings and
 `compiled_prompt` without sample inputs. Identical prompts reuse IDs. Final
 selections are indexed by `final_prompt_ids` and marked `is_final`. Completed
-single-prompt runs save `best_prompt.yaml` as a reusable prompt-config library:
+single-prompt runs save `best_macro.yaml` as a reusable prompt-config library:
 shared rendering fields plus `initial_instruction` keyed by final run-local IDs.
-EmoPrompt instead saves `Pareto-Front.json`: the ordered final rank-0 members,
+EmoPrompt instead saves `pareto-front.yaml`: the ordered final rank-0 members,
 member/hash IDs, full reloadable prompt artifacts, task training metrics, lineage,
 and aggregation policy. Training returns its path as `pareto_front_artifact`;
 no scalar best prompt is selected.
-`promptmoo eval configs/algorithm.yaml --eval.prompts-to-eval best a5defc bd5ace` evaluates
-that final selection alongside explicit hash IDs. For EmoPrompt, `best` reloads
+`promptmoo eval configs/algorithm.yaml --eval.prompts-to-eval best_macro,a5defc,bd5ace` evaluates
+that final selection alongside explicit hash IDs. For EmoPrompt, `final_front` reloads
 and evaluates the entire saved final front as an ensemble: discrete outputs use
 majority vote (ties follow front order), continuous outputs use arithmetic mean,
 and parse failures are excluded from sample votes. The saved aggregation mode
@@ -228,7 +228,7 @@ not stop it. Both entry points print accuracy/MAE values and directions and
 persist the same evaluation evidence format.
 
 Training does not evaluate held-out data. CLI evaluation is test-only (`--split`
-is not supported). `--eval.prompts-to-eval` accepts six-character lowercase hash prompt IDs or `best`.
+is not supported). `--eval.prompts-to-eval` accepts six-character lowercase hash prompt IDs, `best_macro` (OPRO/GPO/TextGrad) or `final_front` (EmoPrompt).
 IDs are evaluated sequentially on the same deterministic test sample.
 `--eval.eval-size` accepts a positive fraction <= 1 (floor of fraction × test size,
 minimum one sample) or an integral sample count > 1, capped at the test size.
@@ -735,7 +735,7 @@ If you use this framework in your research, please cite:
 ### Reuse trained prompts
 
 Saved prompts are already prompt-config YAMLs, so no export step is needed: point a
-main YAML's `prompt:` at `outputs\<run>\best_prompt.yaml` or any
+main YAML's `prompt:` at `outputs\<run>\best_macro.yaml` or any
 `outputs\<run>\prompts\prompt_<ts>_id_<id>.yaml`, selecting entries with
 `train.cfg_prompt_ids` if needed. Convert runs saved with JSON prompt files once with
 `python expt\migrate_prompts_to_yaml.py --all outputs`. See

@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
   EmoPrompt on WildGuard: Jev task LLM, DeepSeek optimizer, 4 steps, then
-  per-step Pareto-front evaluation and final Pareto-Front.json evaluation.
+  per-step Pareto-front evaluation and final pareto-front.yaml evaluation.
 
 .DESCRIPTION
   1. promptmoo train  (all run settings below are hardcoded CLI overrides)
@@ -9,7 +9,7 @@
        - reads pareto_fronts\pareto_front_<0..4>.parquet, collects the
          surviving rank-0 prompt IDs per step -> step_prompt_ids.json
        - evaluates every unique ID individually on the same test sample
-       - evaluates "best" = final Pareto-Front.json ensemble + each member
+       - evaluates "final_front" = final pareto-front.yaml ensemble + each member
        - writes step_evaluation_summary.csv / step_evaluation_results.json
   3. Prints a per-step table (mean / max accuracy across front members).
 
@@ -84,7 +84,7 @@ if (-not $SkipTrain) {
     if ($LASTEXITCODE -ne 0) { throw "promptmoo train failed (exit $LASTEXITCODE)" }
 }
 
-Write-Host "=== Evaluating per-step Pareto fronts + final Pareto-Front.json ===" -ForegroundColor Cyan
+Write-Host "=== Evaluating per-step Pareto fronts + final pareto-front.yaml ===" -ForegroundColor Cyan
 $evalArgs = @("expt\eval_emoprompt_steps.py", $OutputDir, "--config", $Config,
               "--steps", $Steps, "--eval-size", $EvalSize)
 if ($MapOnly) { $evalArgs += "--map-only" }
@@ -115,7 +115,7 @@ $summary | Where-Object { $_.selection -eq "historical_front_member" } |
         [pscustomobject]$row
     } | Format-Table -AutoSize
 
-Write-Host "=== Final Pareto-Front.json (ensemble + members) ===" -ForegroundColor Cyan
+Write-Host "=== Final pareto-front.yaml (ensemble + members) ===" -ForegroundColor Cyan
 $summary | Where-Object { $_.selection -like "final_ensemble*" } |
     Select-Object (@("selection", "prompt_id") + $metricCols) | Format-Table -AutoSize
 

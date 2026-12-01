@@ -6,11 +6,13 @@ only needs evaluated members plus an ObservabilityManager in a tmp dir.
 
 import json
 import os
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, ClassVar, Dict, List
 
 import pandas as pd
 import pytest
+import yaml
 
 from prompt_moo.algorithm.emoprompt import (
     EmoPrompt,
@@ -597,11 +599,14 @@ def test_final_front_manifest_reopened_evaluation(tmp_path, monkeypatch, aggrega
     observer.log_config({"algo_name": "EmoPrompt", "evaluation_settings": {"dataset": dataset_config.model_dump(mode="json"), "task_model": {"name": "offline"}, "task_predictor": {"name": "standard"}}})
     path, paths = algo._save_final_front(observer=observer, step=3)
     observer.finalize()
-    manifest = json.loads(open(path, encoding="utf-8").read())
+    manifest = yaml.safe_load(open(path, encoding="utf-8").read())
+    assert Path(path).name == "pareto-front.yaml"
     assert len(paths) == len(manifest["members"]) == 3
     assert manifest["members"][0]["training_metrics"]["coh"]["direction"] == "maximize"
-    assert not (tmp_path / "run" / "best_prompt.yaml").exists()
-    assert resolve_prompt_ids(observer.output_dir, ["best"]) == [entry["prompt_id"] for entry in manifest["members"]]
+    assert not (tmp_path / "run" / "best_macro.yaml").exists()
+    with pytest.raises(ValueError, match="use final_front"):
+        resolve_prompt_ids(observer.output_dir, ["best_macro"])
+    assert resolve_prompt_ids(observer.output_dir, ["final_front"]) == [entry["prompt_id"] for entry in manifest["members"]]
     calls = []
     def predict(self, batch, prompt, pool, **kwargs):
         index = int(prompt.skeleton[-1])
@@ -633,7 +638,7 @@ def test_final_front_manifest_reopened_evaluation(tmp_path, monkeypatch, aggrega
     calls.clear()
     assert evaluate_cli(SimpleNamespace(
         run=SimpleNamespace(output_dir=observer.output_dir, verbosity=0),
-        eval=SimpleNamespace(prompts_to_eval=["best", manifest["members"][0]["prompt_id"]],
+        eval=SimpleNamespace(prompts_to_eval=["final_front", manifest["members"][0]["prompt_id"]],
                              eval_metrics=["mae"], eval_size=None, seed=42),
     )) == 0
     assert calls == [0, 1, 2, 0]

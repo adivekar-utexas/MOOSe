@@ -10,7 +10,8 @@ from morphic import validate
 
 from prompt_moo.cli import main as promptmoo_main
 from prompt_moo.cli.common import EvalArgs
-from prompt_moo.prompt_artifacts import prompt_artifact_path, read_saved_prompt, validate_prompt_id
+from prompt_moo.prompt_artifacts import (FINAL_FRONT, PARETO_FRONT_FILE, load_yaml, prompt_artifact_path,
+                                         read_saved_prompt, validate_prompt_id)
 
 
 @validate
@@ -88,11 +89,10 @@ def _write_summary(output_dir: Path, timeline: Dict[str, List[str]]) -> None:
             path: Path = output_dir / "evals" / f"eval_prompt_id_{prompt_id}.parquet"
             rows.append({"step": step, "selection": "historical_front_member", "prompt_id": prompt_id,
                          "path": str(path), **_evidence_metrics(path)})
-    with (output_dir / "Pareto-Front.json").open(encoding="utf-8") as stream:
-        manifest: Dict[str, Any] = json.load(stream)
+    manifest: Dict[str, Any] = load_yaml(output_dir / PARETO_FRONT_FILE)
     final_step: int = manifest["step"]
     ensemble_path: Path = output_dir / f"eval_step_{final_step}.parquet"
-    rows.append({"step": str(final_step), "selection": "final_ensemble", "prompt_id": "best",
+    rows.append({"step": str(final_step), "selection": "final_ensemble", "prompt_id": FINAL_FRONT,
                  "path": str(ensemble_path), **_evidence_metrics(ensemble_path)})
     for index, member in enumerate(manifest["members"]):
         index: int
@@ -141,7 +141,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     common: List[str] = [str(args.config.resolve()), "--run.output-dir", str(output_dir),
                          "--eval.eval-size", args.eval_size, "--eval.seed", str(settings.seed),
                          "--eval.eval-metrics", "accuracy"]
-    for selection in (prompt_ids, ["best"]):
+    for selection in (prompt_ids, [FINAL_FRONT]):
         selection: List[str]
         result: int = promptmoo_main(["eval", *common, "--eval.prompts-to-eval", json.dumps(selection)])
         if result != 0:

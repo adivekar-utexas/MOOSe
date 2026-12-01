@@ -1655,8 +1655,9 @@ class AlgorithmConfigGenerator(Typed, Registry):
             "eval.eval_metrics": "Metrics computed on the shared test sample; defaults to accuracy only.",
             "eval.eval_size": "Positive fraction <= 1 or integral row count; null evaluates the full test split.",
             "eval.seed": "Deterministic seed used to sample test rows for all selected prompts.",
-            "eval.prompts_to_eval": ("Saved prompt IDs or best; explicit IDs evaluate only those and disable "
-                                     "eval.pareto. Null = Pareto sampling if pareto_size is set, else best."),
+            "eval.prompts_to_eval": ("Saved prompt IDs, best_macro (OPRO/GPO/TextGrad) or final_front (EmoPrompt); "
+                                     "explicit IDs disable eval.pareto. Null = Pareto sampling if pareto_size "
+                                     "is set, else the run's own final selection."),
             "eval.pareto": "Sampled prompt-group hypervolume during eval; null pareto_size disables it.",
             "eval.pareto.pareto_size": "Pareto-front max size (prompts per sampled group); set to evaluate every saved prompt.",
             "eval.pareto.max_sampled_combinations": "Maximum number of distinct sampled groups of pareto_size prompts.",

@@ -87,7 +87,8 @@ from ..prompt_optimizer import PromptOptimizer
 from ..types import AggregationMode, EmoChildDecision, EmoSamplerStrategy
 from ..prompt_template import PromptTemplate
 from ..prompt_trajectory import PromptTrajectory
-from ..prompt_artifacts import prompt_artifact_path, read_saved_prompt
+from ..prompt_artifacts import (FINAL_FRONT, PARETO_FRONT_FILE, dump_yaml, load_yaml, prompt_artifact_path,
+                                read_saved_prompt)
 from ..resume import ResumePoint, plain
 from ..runtime_config import DatasetConfig, LLMConfig
 from ..task_predictor import TaskPredictor, resolve_task_predictor_name
@@ -2391,12 +2392,14 @@ class EmoPrompt(PromptAlgorithm):
                 "parse_failures": "exclude_from_sample_votes",
             },
         }
-        path: str = os.path.join(observer.output_dir, "Pareto-Front.json")
+        path: str = os.path.join(observer.output_dir, PARETO_FRONT_FILE)
+        # Plain JSON types (as the former JSON manifest stored) keep the YAML safe-loadable.
+        manifest = json.loads(json.dumps(manifest, default=lambda value: getattr(value, "item", lambda: str(value))()))
         with open(path, "w", encoding="utf-8") as stream:
-            json.dump(manifest, stream, indent=2, ensure_ascii=False)
+            stream.write(dump_yaml(manifest))
         with open(observer.summary_path, encoding="utf-8") as stream:
             summary: Dict[str, Any] = json.load(stream)
-        summary["pareto_front_artifact"] = "Pareto-Front.json"
+        summary["pareto_front_artifact"] = PARETO_FRONT_FILE
         with open(observer.summary_path, "w", encoding="utf-8") as stream:
             json.dump(summary, stream, indent=2, ensure_ascii=False)
         return path, paths
@@ -3280,8 +3283,7 @@ class EmoPromptSingleRunContext(SingleRunContext):
         Raises:
             ValueError: If the saved front or evaluation data is empty.
         """
-        with open(os.path.join(self.run_dir, "Pareto-Front.json"), encoding="utf-8") as stream:
-            manifest: Dict[str, Any] = json.load(stream)
+        manifest: Dict[str, Any] = load_yaml(os.path.join(self.run_dir, PARETO_FRONT_FILE))
         with open(self.summary_path, encoding="utf-8") as stream:
             settings: Dict[str, Any] = json.load(stream)["config"]["evaluation_settings"]
         entries: List[Dict[str, Any]] = manifest["members"]
@@ -3357,7 +3359,7 @@ class EmoPromptSingleRunContext(SingleRunContext):
             )
             for member_path in member_paths
         ]
-        return {"prompt_id": "best", "metrics": scores, "path": path, "predictions": frame,
+        return {"prompt_id": FINAL_FRONT, "metrics": scores, "path": path, "predictions": frame,
                 "member_paths": member_paths, "member_metrics": member_metrics}
 
     def _score_front_evidence(

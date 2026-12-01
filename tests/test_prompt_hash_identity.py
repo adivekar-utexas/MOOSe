@@ -45,7 +45,7 @@ def test_deterministic_identity_and_all_references(saved, monkeypatch):
     assert summary["config"]["initial_prompt_artifact"] == path
     assert summary["final_prompt_ids"] == [ident]
     assert summary["prompts"][ident]["path"] == path
-    assert resolve_prompt_ids(observer.output_dir, ["best", ident]) == [ident]
+    assert resolve_prompt_ids(observer.output_dir, ["best_macro", ident]) == [ident]
     assert prompt_artifact_path(observer.output_dir, ident) == Path(observer.output_dir) / path
     assert len(list((Path(observer.output_dir) / "prompts").glob("*.yaml"))) == 1
 
@@ -213,11 +213,12 @@ def test_json_runs_are_rejected_and_migrated(saved, tmp_path):
     legacy.write_text(json.dumps(read_saved_prompt(path)), encoding="utf-8")
     path.unlink()
     import yaml
-    best = yaml.safe_load((run / "best_prompt.yaml").read_text(encoding="utf-8"))
+    best = yaml.safe_load((run / "best_macro.yaml").read_text(encoding="utf-8"))
     (run / "best_prompt.json").write_text(json.dumps(best), encoding="utf-8")
-    (run / "best_prompt.yaml").unlink()
+    (run / "best_macro.yaml").unlink()
     summary = json.loads((run / "run_summary.json").read_text())
     summary["prompts"][ident]["path"] = str(legacy.relative_to(run))
+    summary.pop("best_macro_artifact")
     summary["best_prompt_artifact"] = "best_prompt.json"
     (run / "run_summary.json").write_text(json.dumps(summary))
     log = run / "run_logs" / "step_0001.parquet"
@@ -228,9 +229,34 @@ def test_json_runs_are_rejected_and_migrated(saved, tmp_path):
         prompt_artifact_path(run, ident)
     assert migrate(run) == 1
     assert prompt_artifact_path(run, ident) == path
-    assert not legacy.exists() and (run / "best_prompt.yaml").is_file()
+    assert not legacy.exists() and not (run / "best_prompt.json").exists() and (run / "best_macro.yaml").is_file()
     summary = json.loads((run / "run_summary.json").read_text())
     assert summary["prompts"][ident]["path"].endswith(".yaml")
-    assert summary["best_prompt_artifact"] == "best_prompt.yaml"
+    assert summary["best_macro_artifact"] == "best_macro.yaml" and "best_prompt_artifact" not in summary
     assert pd.read_parquet(log)["new_prompt_artifact"].iloc[0] == str(path.relative_to(run))
-    assert resolve_prompt_ids(run, ["best"]) == [ident]
+    assert resolve_prompt_ids(run, ["best_macro"]) == [ident]
+    with pytest.raises(ValueError, match="final_front requires a completed EmoPrompt run.*use best_macro"):
+        resolve_prompt_ids(run, ["final_front"])
+
+
+def test_previously_migrated_best_prompt_and_emoprompt_front_are_renamed(saved):
+    import yaml
+    from migrate_prompts_to_yaml import migrate
+    observer, prompt = saved
+    ident = read_saved_prompt(Path(observer.output_dir) / observer.save_prompt(prompt, step=0, final=True))["prompt_id"]
+    observer.finalize()
+    run = Path(observer.output_dir)
+    (run / "best_macro.yaml").rename(run / "best_prompt.yaml")
+    manifest = {"algorithm": "EmoPrompt", "step": 1, "members": [{"prompt_id": ident, "member_id": 0}]}
+    (run / "Pareto-Front.json").write_text(json.dumps(manifest), encoding="utf-8")
+    summary = json.loads((run / "run_summary.json").read_text())
+    summary.pop("best_macro_artifact")
+    summary.update(best_prompt_artifact="best_prompt.yaml", pareto_front_artifact="Pareto-Front.json")
+    (run / "run_summary.json").write_text(json.dumps(summary))
+    assert migrate(run) == 0
+    assert not (run / "best_prompt.yaml").exists() and not (run / "Pareto-Front.json").exists()
+    assert yaml.safe_load((run / "pareto-front.yaml").read_text(encoding="utf-8")) == manifest
+    summary = json.loads((run / "run_summary.json").read_text())
+    assert summary["pareto_front_artifact"] == "pareto-front.yaml"
+    assert summary["best_macro_artifact"] == "best_macro.yaml"
+    assert resolve_prompt_ids(run, ["final_front"]) == [ident]

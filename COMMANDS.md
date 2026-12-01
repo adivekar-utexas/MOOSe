@@ -316,7 +316,7 @@ usage: promptmoo eval main.yaml [--eval.prompts-to-eval list[str]]
 | Argument / option | Meaning / default |
 |-------------------|-------------------|
 | `main.yaml` | **Required.** Main YAML path; no default config file |
-| `--eval.prompts-to-eval list[str]` | Saved lowercase hash IDs and/or `best`; default: `["best"]` |
+| `--eval.prompts-to-eval list[str]` | Saved lowercase hash IDs, `best_macro` (OPRO/GPO/TextGrad) and/or `final_front` (EmoPrompt); default: the run's own final selection |
 | `--eval.eval-metrics list[str]` | Metrics in requested order; default: `["accuracy"]` |
 | `--eval.eval-size float\|null` | Positive fraction <= 1 or integral row count; default: `null` (full test split) |
 | `--eval.seed int` | Nonnegative deterministic sampling seed; default: `42` |
@@ -343,7 +343,7 @@ probabilities; decision models retain the complete provider response.
 promptmoo eval expt\configs\main.yaml
 
 # Variation: select prompts, use 25% of the test split, and change the sampling seed.
-promptmoo eval expt\configs\main.yaml --eval.prompts-to-eval '["a5defc","best"]' --eval.eval-size 0.25 --eval.seed 7
+promptmoo eval expt\configs\main.yaml --eval.prompts-to-eval '["a5defc","best_macro"]' --eval.eval-size 0.25 --eval.seed 7
 
 # Variation: evaluate a different saved run with an explicit metric list.
 promptmoo eval expt\configs\main.yaml --run.output-dir outputs\other --eval.eval-metrics '["accuracy","mae"]'
@@ -389,16 +389,17 @@ Every saved prompt is already a prompt-config YAML; there is no export step.
 `prompts/prompt_<YYYYMMDDHHMMSS>_id_<id>.yaml` holds a `prompt:` block (rendering
 fields plus a one-entry `initial_instruction` library keyed by the hash ID) and an
 `artifact:` block (identity and lifecycle metadata, ignored for training).
-`best_prompt.yaml` holds the final selection of single-prompt algorithms in the
+`best_macro.yaml` holds the final selection of single-prompt algorithms in the
 same shape. Point a main YAML's `prompt:` at either file and select entries with
 `train.cfg_prompt_ids` when needed:
 
 ```powershell
-promptmoo train expt\configs\retrain.yaml --prompt ..\..\outputs\run\best_prompt.yaml
+promptmoo train expt\configs\retrain.yaml --prompt ..\..\outputs\run\best_macro.yaml
 ```
 
-Runs saved before prompts were stored as YAML hold
-`prompts/prompt_<ts>_id_<id>.json`; convert them once (IDs are unchanged, so
+Older runs hold `prompts/prompt_<ts>_id_<id>.json`, `best_prompt.json` /
+`best_prompt.yaml` or EmoPrompt's `Pareto-Front.json`; convert them once to
+`.yaml` prompts, `best_macro.yaml` and `pareto-front.yaml` (IDs are unchanged, so
 existing `evals/` results stay valid):
 
 ```powershell
@@ -454,7 +455,7 @@ Fill model names and task metadata before training. The dataset document contain
 entry must be `{instructions: <text>, criteria: {<label>: <description or null>}}`;
 plain-string instructions fail at parse time. Use `null` criteria to pass
 instructions only.
-Configuration inputs must use `.yaml` or `.yml`, including the main `prompt` reference; saved run prompts and `best_prompt.yaml` qualify.
+Configuration inputs must use `.yaml` or `.yml`, including the main `prompt` reference; saved run prompts and `best_macro.yaml` qualify.
 
 ### 3. Train and evaluate
 
@@ -507,7 +508,7 @@ owned pools are stopped on training success or failure.
 Evaluation reconstructs the saved run's dataset, samples the test split once,
 and evaluates all selected IDs on that shared sample. `eval_size` is a positive
 fraction <= 1 or an integral count; null selects the full split. Metrics default
-to `[accuracy]`. Saved six-character lowercase hash prompt IDs and `best` resolve timestamped
+to `[accuracy]`. Saved six-character lowercase hash prompt IDs, `best_macro` and `final_front` resolve timestamped
 prompt artifacts. Integer-ID legacy runs are explicitly unsupported.
 
 The former `--algo <file>`, `--config-path`, top-level training/evaluation flags,
@@ -516,14 +517,21 @@ and `algorithm:` YAML layout are removed. Use `--help` for each command.
 
 ### Evaluate the final training selection
 
-`best` resolves the final selection saved in `best_prompt.yaml`, not a new
-ranking by test metrics. For EmoPrompt, it expands to all final Pareto-front
-members, evaluated individually rather than as an ensemble. Overlapping IDs
-are deduplicated in first-occurrence order. Without a completed run's saved
-final selection, use explicit saved hash IDs.
+Each algorithm family has its own selector, resolved from the run's saved file
+rather than a new ranking by test metrics:
+
+| Selector | Algorithms | Saved file | Expands to |
+|----------|------------|------------|------------|
+| `best_macro` | OPRO, GPO, TextGrad | `best_macro.yaml` | The final prompt (best by macro-average over tasks) |
+| `final_front` | EmoPrompt | `pareto-front.yaml` | Every final Pareto-front member, evaluated as an ensemble |
+
+Using a selector on a run of the other kind fails with a hint naming the right
+one. Without any selection (and without Pareto sampling) eval uses the run's own
+selector. Overlapping IDs are deduplicated in first-occurrence order. Without a
+completed run's saved final selection, use explicit saved hash IDs.
 
 ```powershell
-promptmoo eval expt\configs\main.yaml --eval.prompts-to-eval '["best","a5defc"]' --eval.eval-size 0.25
+promptmoo eval expt\configs\main.yaml --eval.prompts-to-eval '["best_macro","a5defc"]' --eval.eval-size 0.25
 ```
 
 Replace `a5defc` with an ID from the run. Integer-ID legacy selections are not

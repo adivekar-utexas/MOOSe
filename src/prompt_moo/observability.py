@@ -626,19 +626,20 @@ class ObservabilityManager(Typed):
 
         final_ids = summary.get("final_prompt_ids", [])
         if final_ids and "pareto_front_artifact" not in summary:
-            from .prompt_artifacts import RENDERING_FIELDS, dump_yaml, prompt_artifact_path, read_saved_prompt
+            from .prompt_artifacts import (BEST_MACRO_FILE, RENDERING_FIELDS, dump_yaml, prompt_artifact_path,
+                                           read_saved_prompt)
             shared = None
             instructions = {}
             for prompt_id in final_ids:
                 artifact = read_saved_prompt(prompt_artifact_path(self.output_dir, prompt_id))
                 fields = {key: artifact[key] for key in RENDERING_FIELDS}
                 if shared is not None and fields != shared:
-                    raise ValueError("Final prompts must share all rendering fields for best_prompt.yaml")
+                    raise ValueError(f"Final prompts must share all rendering fields for {BEST_MACRO_FILE}")
                 shared = fields
                 instructions[str(prompt_id)] = artifact["instruction"]
-            with open(os.path.join(self.output_dir, "best_prompt.yaml"), "w", encoding="utf-8") as stream:
+            with open(os.path.join(self.output_dir, BEST_MACRO_FILE), "w", encoding="utf-8") as stream:
                 stream.write(dump_yaml({"prompt": {**shared, "initial_instruction": instructions}}))
-            summary["best_prompt_artifact"] = "best_prompt.yaml"
+            summary["best_macro_artifact"] = BEST_MACRO_FILE
 
         summary["completed_at"] = datetime.now().isoformat()
         summary["total_steps"] = self._total_steps_logged
@@ -658,9 +659,9 @@ class ObservabilityManager(Typed):
         the run directory. No network or LLM calls are made.
         """
         command_block: str = "\n".join([
-            "# Evaluate the final selection (`best`) and/or saved IDs on the test split.",
-            "promptmoo eval <main.yaml> --run.output-dir . --eval.prompts-to-eval best",
-            "promptmoo eval <main.yaml> --run.output-dir . --eval.prompts-to-eval '[\"best\",\"<id>\"]' --eval.eval-metrics '[\"accuracy\",\"f1\"]'",
+            "# Evaluate the run's final selection (best_macro or final_front) and/or saved IDs on the test split.",
+            "promptmoo eval <main.yaml> --run.output-dir .",
+            "promptmoo eval <main.yaml> --run.output-dir . --eval.prompts-to-eval '[\"<best_macro|final_front>\",\"<id>\"]' --eval.eval-metrics '[\"accuracy\",\"f1\"]'",
             "",
             "# Predict with one saved prompt (no ground truths or metrics).",
             "promptmoo infer --path <main.yaml> --id <id> --run.output-dir .",
@@ -688,8 +689,11 @@ Commands below run from this run directory (`--run.output-dir .`); replace
 
 ## Post-training commands
 Saved prompt IDs are the six-character keys in `run_summary.json` (`prompts`,
-`final_prompt_ids`) or `best_prompt.yaml`; replace `<id>` with one of them.
-`best` expands to the final selection (every Pareto-front member for EmoPrompt).
+`final_prompt_ids`), `best_macro.yaml` or `pareto-front.yaml`; replace `<id>`
+with one of them. `best_macro` expands the final selection of OPRO, GPO and
+TextGrad (`best_macro.yaml`, best by macro-average over tasks); `final_front`
+expands EmoPrompt's final Pareto front (`pareto-front.yaml`). Each selector
+fails on runs of the other kind. Without a selection, eval uses the run's own.
 These commands make real task-LLM calls; the API key is read from the
 environment variable named by `api_key_name`.
 
@@ -697,7 +701,7 @@ environment variable named by `api_key_name`.
 {command_block}
 ```
 
-Saved prompts are prompt-config YAMLs: to reuse one (or `best_prompt.yaml`) in a
+Saved prompts are prompt-config YAMLs: to reuse one (or `best_macro.yaml`) in a
 new experiment, set the main YAML `prompt:` to its path and select the ID with
 `--train.cfg-prompt-ids`.
 `python -m prompt_moo <command> ...` is equivalent to `promptmoo <command> ...`.
@@ -728,7 +732,9 @@ plain-string instructions fail at parse time.
   step, tasks, output types and compiled instructions without sample input.
   The summary identifies the initial prompt; identical complete prompts reuse
   IDs/files; collisions use incrementing salts. Final selections have `is_final: true`.
-- `best_prompt.yaml`: prompt-config YAML of the final selection (single-prompt algorithms).
+- `best_macro.yaml`: prompt-config YAML of the final selection (OPRO, GPO, TextGrad).
+- `pareto-front.yaml`: EmoPrompt's ordered final front: members, prompt IDs, training
+  metrics and aggregation policy.
 - `run_logs/step_NNNN.parquet`: optimization evidence; EmoPrompt uses one row
   per generated child. Candidate scores and population snapshots are internal
   selection scores, NOT held-out evaluation results.
