@@ -118,9 +118,9 @@ eval:
     pareto_size: null
     # Maximum number of distinct sampled groups of pareto_size prompts.
     max_sampled_combinations: 10000
-    # Registered metrics (accuracy, mae, ...) forming one objective per task.
-    loss: [accuracy]
-    # Maximize-oriented reference, one value per task x loss (minimize negated); null = zeros.
+    # Registered metrics (accuracy, mae, ...) forming one hypervolume objective per task; null falls back to eval.eval_metrics.
+    metrics: [accuracy]
+    # Maximize-oriented reference, one value per task x metric (minimize negated); null = zeros.
     reference_point: null
 
 # ---- dataset: data source and split sizes ----

@@ -87,7 +87,8 @@ def _evaluate_pareto(args, *, context, run_dir, settings, dataset, data, metrics
     from prompt_moo.prompt_artifacts import list_prompt_ids
 
     pareto = args.eval.pareto
-    needed = list(dict.fromkeys([*metrics, *pareto.loss]))
+    objectives = args.eval.pareto_metrics()
+    needed = list(dict.fromkeys([*metrics, *objectives]))
     prompt_ids = list_prompt_ids(run_dir)
     if len(prompt_ids) == 0:
         raise ValueError("Run has no saved prompts for Pareto sampling")
@@ -117,7 +118,7 @@ def _evaluate_pareto(args, *, context, run_dir, settings, dataset, data, metrics
         [{"prompt_id": r["prompt_id"], "eval_path": str(Path(r["path"]).resolve()), "metrics": r["metrics"]}
          for r in results],
         pareto_size=pareto.pareto_size, max_sampled_combinations=pareto.max_sampled_combinations,
-        losses=pareto.loss, reference_point=pareto.reference_point, seed=args.eval.seed,
+        metrics=objectives, reference_point=pareto.reference_point, seed=args.eval.seed,
     )
     pareto_dir = evals_dir / "pareto"
     pareto_dir.mkdir(parents=True, exist_ok=True)
@@ -129,7 +130,7 @@ def _evaluate_pareto(args, *, context, run_dir, settings, dataset, data, metrics
         "best_sample_id": int(best["sample_id"]), "hv": float(best["hv"]),
         "prompts": best["prompt_ids"]["prompts"], "num_samples": len(frame),
         "max_sampled_combinations": pareto.max_sampled_combinations,
-        "requested_pareto_size": pareto.pareto_size, "loss": list(pareto.loss),
+        "requested_pareto_size": pareto.pareto_size, "metrics": objectives,
         "eval_cache": str(cache_path.resolve()), "samples_path": str(samples_path.resolve()),
         "fingerprint": fingerprint, "seed": args.eval.seed, **info,
     }

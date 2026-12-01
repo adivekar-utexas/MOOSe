@@ -49,26 +49,27 @@ class ParetoArgs(Typed):
         "sampling; set it to evaluate every saved prompt and score sampled groups by hypervolume."))
     max_sampled_combinations: int = Field(10000, gt=0, description=(
         "Maximum number of distinct sampled groups of pareto_size prompts."))
-    loss: list[str] = Field(default_factory=lambda: ["accuracy"], min_length=1, description=(
-        "Registered metrics (e.g. accuracy, mae) forming one hypervolume objective per task."))
+    metrics: list[str] | None = Field(None, min_length=1, description=(
+        "Registered metrics (e.g. accuracy, mae) forming one hypervolume objective per task; "
+        "null falls back to eval.eval_metrics."))
     reference_point: list[float] | None = Field(None, description=(
-        "Maximize-oriented reference point, one value per task x loss objective "
-        "(minimize losses are negated); null uses zeros."))
+        "Maximize-oriented reference point, one value per task x metric objective "
+        "(minimize metrics are negated); null uses zeros."))
 
     @model_validator(mode="after")
     def check_pareto(self):
         from prompt_moo.metrics import Metric
 
-        unknown = [name for name in self.loss if Metric.get_subclass(name, raise_error=False) is None]
+        unknown = [name for name in self.metrics or [] if Metric.get_subclass(name, raise_error=False) is None]
         if unknown:
-            raise ValueError(f"eval.pareto.loss contains unknown metrics: {', '.join(unknown)}")
+            raise ValueError(f"eval.pareto.metrics contains unknown metrics: {', '.join(unknown)}")
         return self
 
 
 class EvalArgs(Typed):
     task_llm: Optional[LLMConfig] = Field(None, description=(
         "Evaluation task model; fields override train.task_llm. Null reuses the run's saved task model."))
-    eval_metrics: list[str] = Field(default_factory=lambda: ["accuracy"], min_length=1)
+    eval_metrics: list[str] | None = Field(default_factory=lambda: ["accuracy"], min_length=1)
     prompts_to_eval: list[str] | None = Field(None, min_length=1, description=(
         "Saved prompt IDs, best_macro (OPRO/GPO/TextGrad final selection) and/or final_front "
         "(EmoPrompt final Pareto front). Explicit IDs evaluate only those prompts and disable "
@@ -81,11 +82,18 @@ class EvalArgs(Typed):
 
     @model_validator(mode="after")
     def check_evaluation(self):
+        if self.eval_metrics is None:
+            raise ValueError("eval.eval_metrics must be a nonempty list of metric names; it is also the "
+                             "fallback for a null eval.pareto.metrics")
         if any(not name.strip() for name in self.eval_metrics):
             raise ValueError("eval_metrics must be a nonempty list of names")
         if self.eval_size is not None and self.eval_size > 1 and not self.eval_size.is_integer():
             raise ValueError("eval_size must be a fraction <= 1 or an integral count")
         return self
+
+    def pareto_metrics(self) -> list[str]:
+        """Hypervolume objectives: eval.pareto.metrics, else eval.eval_metrics."""
+        return list(self.pareto.metrics if self.pareto.metrics is not None else self.eval_metrics)
 
 
 class RunArgs(Typed):

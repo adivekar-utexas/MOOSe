@@ -2,7 +2,7 @@
 
 All objectives are maximized: a minimize metric (for example ``mae``) enters
 as its negated value, exactly like ``Metric.normalized_score``. The reference
-point uses the same orientation, one value per ``(task, loss)`` objective.
+point uses the same orientation, one value per ``(task, metric)`` objective.
 """
 import itertools
 import math
@@ -14,23 +14,23 @@ import numpy as np
 import pandas as pd
 
 
-def objective_names(tasks: Sequence[str], losses: Sequence[str]) -> List[str]:
+def objective_names(tasks: Sequence[str], metrics: Sequence[str]) -> List[str]:
     """Objective labels in task-major order, e.g. ``["rating:accuracy"]``."""
-    return [f"{task}:{loss}" for task in tasks for loss in losses]
+    return [f"{task}:{metric}" for task in tasks for metric in metrics]
 
 
-def objective_vector(metrics: Dict[str, Dict[str, Any]], tasks: Sequence[str],
-                     losses: Sequence[str]) -> Optional[List[float]]:
+def objective_vector(scores: Dict[str, Dict[str, Any]], tasks: Sequence[str],
+                     metrics: Sequence[str]) -> Optional[List[float]]:
     """Maximize-oriented objective values, or None when any value is missing."""
     from .metrics import Metric
 
     vector: List[float] = []
     for task in tasks:
-        for loss in losses:
-            value = metrics[task][loss]["value"]
+        for metric in metrics:
+            value = scores[task][metric]["value"]
             if value is None:
                 return None
-            direction = Metric.get_subclass(loss).optimization_direction
+            direction = Metric.get_subclass(metric).optimization_direction
             vector.append(float(value) if direction == "maximize" else -float(value))
     return vector
 
@@ -84,7 +84,7 @@ def sample_combinations(n: int, k: int, count: int, seed: int) -> List[Tuple[int
 
 
 def sample_pareto_groups(entries: Sequence[Dict[str, Any]], *, pareto_size: int,
-                         max_sampled_combinations: int, losses: Sequence[str],
+                         max_sampled_combinations: int, metrics: Sequence[str],
                          reference_point: Optional[Sequence[float]], seed: int,
                          ) -> Tuple[pd.DataFrame, Dict[str, Any]]:
     """Sample prompt groups and compute each group's hypervolume.
@@ -94,7 +94,7 @@ def sample_pareto_groups(entries: Sequence[Dict[str, Any]], *, pareto_size: int,
             where metrics maps task -> metric -> ``{"value", ...}``.
         pareto_size: Group size; clamped to the number of usable prompts.
         max_sampled_combinations: Maximum number of distinct groups.
-        losses: Metric names forming objectives for every task.
+        metrics: Metric names forming objectives for every task.
         reference_point: Maximize-oriented reference point, one value per
             objective; None uses zeros.
         seed: Deterministic group-sampling seed.
@@ -111,13 +111,13 @@ def sample_pareto_groups(entries: Sequence[Dict[str, Any]], *, pareto_size: int,
     if len(entries) == 0:
         raise ValueError("Pareto sampling requires at least one evaluated prompt")
     tasks = list(entries[0]["metrics"])
-    names = objective_names(tasks, losses)
+    names = objective_names(tasks, metrics)
     usable: List[Dict[str, Any]] = []
     skipped: List[str] = []
     for entry in entries:
         if list(entry["metrics"]) != tasks:
             raise ValueError("All evaluated prompts must share the same tasks for Pareto sampling")
-        vector = objective_vector(entry["metrics"], tasks, losses)
+        vector = objective_vector(entry["metrics"], tasks, metrics)
         if vector is None:
             skipped.append(entry["prompt_id"])
         else:
