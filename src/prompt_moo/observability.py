@@ -361,7 +361,7 @@ class ObservabilityManager(Typed):
         # This must be entirely deterministic, make no network/LLM calls, and
         # be safe to run even if the run later fails.
         try:
-            self._write_agents_md(config, sources=sources)
+            self._write_agents_md(config)
         except Exception as e:
             if self.verbosity >= 1:
                 print(f"[Observer] Warning: failed to generate AGENTS.md: {e}")
@@ -650,50 +650,41 @@ class ObservabilityManager(Typed):
     # ------------------------------------------------------------------
     # Helper: generate AGENTS.md for run debugging
     # ------------------------------------------------------------------
-    def _write_agents_md(self, config: Dict[str, Any], sources: Optional[Dict[str, str]] = None) -> None:
+    def _write_agents_md(self, config: Dict[str, Any]) -> None:
         """Create a deterministic AGENTS.md file describing the run.
 
-        The content is derived from the provided run configuration, the source
-        config paths recorded by the CLI and the known output layout. No
-        network or LLM calls are made.
+        The guide holds no run-specific paths: configuration file locations are
+        read from ``run_summary.json`` (``source_configs``) and commands run from
+        the run directory. No network or LLM calls are made.
         """
-        sources = sources or {}
-        run_dir: str = os.path.abspath(self.output_dir)
-        main_cfg: str = sources.get("main", "<main.yaml>")
-
-        def quoted(path: str) -> str:
-            return f'"{path}"'
-
-        config_lines: List[str] = [f"- Run directory: `{run_dir}`"]
-        for role, title in (("main", "Main (algorithm/run) config"), ("dataset", "Dataset config"),
-                            ("prompt", "Prompt config")):
-            config_lines.append(f"- {title}: `{sources.get(role, 'not recorded (run started outside the CLI)')}`")
-        if len(sources) == 0:
-            config_lines.append("- Replace `<main.yaml>` below with the main YAML that produced this run.")
         command_block: str = "\n".join([
             "# Evaluate the final selection (`best`) and/or saved IDs on the test split.",
-            f"promptmoo eval {quoted(main_cfg)} --run.output-dir {quoted(run_dir)} --eval.prompts-to-eval best",
-            f"promptmoo eval {quoted(main_cfg)} --run.output-dir {quoted(run_dir)} --eval.prompts-to-eval '[\"best\",\"<id>\"]' --eval.eval-metrics '[\"accuracy\",\"f1\"]'",
+            "promptmoo eval <main.yaml> --run.output-dir . --eval.prompts-to-eval best",
+            "promptmoo eval <main.yaml> --run.output-dir . --eval.prompts-to-eval '[\"best\",\"<id>\"]' --eval.eval-metrics '[\"accuracy\",\"f1\"]'",
             "",
             "# Predict with one saved prompt (no ground truths or metrics).",
-            f"promptmoo infer --path {quoted(main_cfg)} --id <id> --run.output-dir {quoted(run_dir)}",
-            f"promptmoo infer --path {quoted(main_cfg)} --id <id> --run.output-dir {quoted(run_dir)} --data <inputs.csv|inputs.parquet>",
+            "promptmoo infer --path <main.yaml> --id <id> --run.output-dir .",
+            "promptmoo infer --path <main.yaml> --id <id> --run.output-dir . --data <inputs.csv|inputs.parquet>",
         ])
         help_block: str = "\n".join(
             ["promptmoo --help"]
             + [f"promptmoo {name} --help" for name in ("train", "eval", "infer",
                                                         "gen-dataset-cfg", "gen-prompt-cfg", "gen-algo-cfg")]
-            + [f"promptmoo train {quoted(main_cfg)} --help   # algorithm-specific --train.* fields",
-               f"promptmoo eval {quoted(main_cfg)} --help"]
+            + ["promptmoo train <main.yaml> --help   # algorithm-specific --train.* fields",
+               "promptmoo eval <main.yaml> --help"]
         )
         header = f"""# Optimization Run Debugging Guide
 
 ## Configuration files
-{chr(10).join(config_lines)}
+`run_summary.json` is the authoritative record of what this run used:
+- `source_configs`: absolute paths of the `main` (algorithm/run), `dataset` and
+  `prompt` YAMLs. Absent when the run was started outside the CLI; then use
+  `config` and `config.evaluation_settings` instead.
+- `config`: the resolved run configuration.
 
-The main YAML references the dataset and prompt YAMLs relative to itself;
-`run_summary.json` (`config`, `source_configs`) is the authoritative record of
-what this run used.
+The main YAML references the dataset and prompt YAMLs relative to itself.
+Commands below run from this run directory (`--run.output-dir .`); replace
+`<main.yaml>` with `source_configs.main`.
 
 ## Post-training commands
 Saved prompt IDs are the six-character keys in `run_summary.json` (`prompts`,

@@ -503,10 +503,11 @@ def test_actual_cli_train_then_eval_with_fake_pools(tmp_path, monkeypatch):
                "prompt": str(prompt_path.resolve())}
     assert summary["source_configs"] == sources
     guide = (run / "AGENTS.md").read_text()
-    for path in sources.values():
-        assert f"`{path}`" in guide
-    assert f'promptmoo eval "{sources["main"]}" --run.output-dir "{run.resolve()}"' in guide
-    assert f'promptmoo infer --path "{sources["main"]}" --id <id>' in guide
+    for path in [*sources.values(), str(run.resolve())]:
+        assert path not in guide
+    assert "`source_configs`" in guide
+    assert "promptmoo eval <main.yaml> --run.output-dir . --eval.prompts-to-eval best" in guide
+    assert "promptmoo infer --path <main.yaml> --id <id> --run.output-dir ." in guide
     assert "export-prompt" not in guide
     final_id = summary["final_prompt_ids"][0]
     best = yaml.safe_load((run / "best_prompt.yaml").read_text(encoding="utf-8"))["prompt"]
