@@ -44,12 +44,15 @@ Configuration precedence:
   preserve sibling fields. No environment source. run.output_dir is relative to
   the working directory. Saved run metadata reconstructs the evaluation dataset.
   Prompt IDs are six-character hashes; best expands the run's final selection.
+  eval.task_llm is optional: its fields override train.task_llm; when null the
+  run's saved task model is reused.
 
 Examples:
   promptmoo eval main.yaml
   promptmoo eval main.yaml --eval.prompts-to-eval '["best","a00000"]'
   promptmoo eval main.yaml --eval.eval-size 0.5 --eval.seed 13
   promptmoo eval main.yaml --eval.eval-metrics '["accuracy","mae"]'
+  promptmoo eval main.yaml --eval.task-llm.name openai/other-model
   promptmoo eval main.yaml --run.output-dir outputs/custom
   promptmoo eval main.yaml --eval.pareto.pareto-size 5 --eval.pareto.max-sampled-combinations 1000
     evaluates every saved prompt (scores cached under evals/), samples up to

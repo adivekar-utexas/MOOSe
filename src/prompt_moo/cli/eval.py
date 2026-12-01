@@ -38,9 +38,17 @@ def _print_evaluation_table(results, metrics):
 CACHE_NAME = "prompts-eval.jsonl"
 
 
+def _model_config(args):
+    """Explicit eval.task_llm (merged over train.task_llm), else None to reuse the run's saved model."""
+    if args.eval.task_llm is None:
+        return None
+    return args.eval.task_llm.model_dump(mode="json")
+
+
 def _evaluation_fingerprint(settings, args, data):
     """Identity of the shared evaluation sample; cached scores are reused only on a match."""
-    identity = {"dataset": settings.get("dataset"), "task_model": settings.get("task_model"),
+    task_model = _model_config(args) or settings.get("task_model")
+    identity = {"dataset": settings.get("dataset"), "task_model": task_model,
                 "task_predictor": settings.get("task_predictor"), "split": "test",
                 "eval_size": args.eval.eval_size, "seed": args.eval.seed,
                 "rows": [str(index) for index in data.index]}
@@ -92,7 +100,7 @@ def _evaluate_pareto(args, *, context, run_dir, settings, dataset, data, metrics
         result = _cached_result(cache.get((prompt_id, fingerprint)), needed)
         if result is None:
             result = context.evaluate_prompt(
-                prompt_id, needed, split="test", dataset=dataset,
+                prompt_id, needed, split="test", dataset=dataset, model_config=_model_config(args),
                 evaluation_data=data, verbosity=args.run.verbosity, print_metrics=False,
             )
             result = {key: result[key] for key in ("prompt_id", "metrics", "path")}
@@ -191,12 +199,13 @@ def evaluate(args):
     if "best" in selected and isinstance(context, EmoPromptSingleRunContext):
         result = context.evaluate_final_front(
             metrics, dataset=dataset, evaluation_data=data, verbosity=args.run.verbosity,
+            model_config=_model_config(args),
         )
         results.append({key: result[key] for key in ("prompt_id", "metrics", "path")})
         prompt_ids = resolve_prompt_ids(run_dir, [value for value in selected if value != "best"])
     for prompt_id in prompt_ids:
         result = context.evaluate_prompt(
-            prompt_id, metrics, split="test", dataset=dataset,
+            prompt_id, metrics, split="test", dataset=dataset, model_config=_model_config(args),
             evaluation_data=data, verbosity=args.run.verbosity, print_metrics=False,
         )
         results.append({key: result[key] for key in ("prompt_id", "metrics", "path")})

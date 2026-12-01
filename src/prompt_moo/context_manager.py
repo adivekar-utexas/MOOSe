@@ -244,6 +244,8 @@ class SingleRunContext(Typed, Registry):
 
         evaluation_data optionally supplies an already sampled frame shared across IDs.
         print_metrics=False suppresses score lines without changing prediction verbosity.
+        model_config replaces the saved task model; its predictor is then derived from
+        that model instead of the saved one, so standard and decision models can swap.
 
         Returns predictions, metric values/directions and the parquet path. Pools built
         here are stopped here; caller-owned pools are never stopped. Missing/invalid
@@ -253,7 +255,8 @@ class SingleRunContext(Typed, Registry):
         from .metrics import Metric
         from .prompt_template import PromptTemplate
         from .runtime_config import DatasetConfig, LLMConfig
-        from .task_predictor import TaskPredictor, check_task_predictor_matches_model
+        from .task_predictor import (TaskPredictor, check_task_predictor_matches_model,
+                                     resolve_task_predictor_name)
 
         run_dir = self.run_dir
         from .prompt_artifacts import validate_prompt_id, prompt_artifact_path
@@ -289,11 +292,13 @@ class SingleRunContext(Typed, Registry):
                 raise ValueError("Run has no reconstructable model; supply task_llm or model_config")
             task_llm = LLMConfig(**config).build()
         try:
-            # The saved name is kept, but must still match the model actually
-            # used (e.g. after a model_config override).
-            check_task_predictor_matches_model(
-                task_predictor_name=settings["task_predictor"]["name"], task_llm=task_llm)
-            predictions = TaskPredictor.of(settings["task_predictor"]["name"]).predict(
+            if owned and model_config is not None:
+                predictor_name = resolve_task_predictor_name(task_llm=task_llm)
+            else:
+                # The saved name is kept, but must still match the model actually used.
+                predictor_name = settings["task_predictor"]["name"]
+                check_task_predictor_matches_model(task_predictor_name=predictor_name, task_llm=task_llm)
+            predictions = TaskPredictor.of(predictor_name).predict(
                 Batch(step=0, samples=samples), prompt, task_llm, verbosity=verbosity,
                 input_col_labels=prompt.input_col_labels,
                 task_output_specs=dataset.task_output_specs,
