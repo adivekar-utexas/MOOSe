@@ -537,7 +537,7 @@ def test_generation_remains_independent(tmp_path, monkeypatch):
     monkeypatch.setattr(train_module, "train", Mock(side_effect=AssertionError("unexpected training")))
     monkeypatch.setattr(eval_module, "evaluate", Mock(side_effect=AssertionError("unexpected evaluation")))
     path = tmp_path / "prompt.yaml"
-    assert main(["gen-prompt-cfg", "--path", str(path)]) == 0
+    assert main(["init", "prompt", "--path", str(path)]) == 0
     assert "prompt" in yaml.safe_load(path.read_text(encoding="utf-8"))
 
 @pytest.mark.parametrize("selected", [None, [7]])

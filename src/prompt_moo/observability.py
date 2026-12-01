@@ -669,7 +669,7 @@ class ObservabilityManager(Typed):
         help_block: str = "\n".join(
             ["promptmoo --help"]
             + [f"promptmoo {name} --help" for name in ("train", "eval", "infer",
-                                                        "gen-dataset-cfg", "gen-prompt-cfg", "gen-algo-cfg")]
+                                                        "init dataset", "init prompt", "init expt")]
             + ["promptmoo train <main.yaml> --help   # algorithm-specific --train.* fields",
                "promptmoo eval <main.yaml> --help"]
         )

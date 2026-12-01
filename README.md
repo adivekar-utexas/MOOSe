@@ -110,17 +110,17 @@ opening the algorithm YAML is deferred. Dataset names do not select presets:
 fill in explicit columns, tasks, output specifications, mappings, and losses.
 
 ```powershell
-promptmoo gen-dataset-cfg --hf --path=configs/dataset.yaml
+promptmoo init dataset --hf --path=configs/dataset.yaml
 # Use --file instead for a local CSV/Parquet dataset.
-promptmoo gen-prompt-cfg --path=configs/prompt.yaml
-promptmoo gen-algo-cfg --textgrad --path=configs/algorithm.yaml --dataset-path=dataset.yaml --initial-prompt-path=prompt.yaml
+promptmoo init prompt --path=configs/prompt.yaml
+promptmoo init expt --textgrad --path=configs/algorithm.yaml --dataset-path=dataset.yaml --initial-prompt-path=prompt.yaml
 ```
 
 The console command is installed by installing the project (`pip install -e .`).
 Without reinstalling, use `python -m prompt_moo` instead of `promptmoo` in an
 environment where the source package is importable. Existing output files are
 protected; pass `--overwrite` only when replacing them intentionally.
-The dataset command is implemented in `src/prompt_moo/cli/gen_data_config.py`
+The dataset command is implemented in `src/prompt_moo/cli/init_dataset.py`
 using Morphic `Typed.parse_cli_args` (Morphic 0.2.4 or newer). It validates that
 exactly one of `--hf` or `--file` is selected, creates parent directories, and
 writes a template without downloading data or logging in. Dataset generation
@@ -350,8 +350,8 @@ path = generator.generate(filepath="configs/tg.yaml")
   file references relative to that algorithm YAML. `promptmoo train
   configs/algorithm.yaml --run.output-dir outputs/run` is sufficient. Prompt JSON
   artifacts remain supported. Prompt task/input contracts must match the dataset.
-  Generation commands are now `gen-dataset-cfg`, `gen-prompt-cfg`, and
-  `gen-algo-cfg`; old command names are removed. Prompt generation takes no
+  Generation commands are `promptmoo init dataset`, `init prompt`, and
+  `init expt`; the former `gen-*-cfg` names are removed. Prompt generation takes no
   algorithm flag. See [COMMANDS.md](COMMANDS.md) for the schema and selection rules.
 - `PromptTemplate.save_artifact(directory)` remains a portable content-addressed
   prompt-YAML writer outside training. Training uses six-character content-hash IDs;

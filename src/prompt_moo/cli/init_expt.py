@@ -1,4 +1,4 @@
-"""Generate an algorithm and run YAML template."""
+"""Generate an experiment (algorithm, run, eval and inference) YAML template."""
 from pydantic_settings import SettingsConfigDict
 
 from .common import run_command
@@ -6,9 +6,9 @@ from ._generation import AlgorithmConfigArgs
 
 
 class AlgoConfigArgs(AlgorithmConfigArgs):
-    command = "gen-algo-cfg"
+    command = "init expt"
     model_config = SettingsConfigDict(
-        cli_prog_name="promptmoo gen-algo-cfg", env_prefix="PROMPTMOO_GEN_ALGO_",
+        cli_prog_name="promptmoo init expt", env_prefix="PROMPTMOO_INIT_EXPT_",
     )
     dataset_path: str = "my_dataset.yaml"
     initial_prompt_path: str = "my_initial_prompts.yaml"

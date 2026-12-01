@@ -46,12 +46,12 @@ def offline_help(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     assert [dict(schema.model_config) for schema in (ConfigArgs, RunArgs, InferCommandArgs)] == schemas
 
 
-@pytest.mark.parametrize("command", [None, *COMMANDS])
+@pytest.mark.parametrize("command", [None, "init", *COMMANDS])
 @pytest.mark.parametrize("flag", ["-h", "--help"])
 def test_all_help_is_detailed_and_offline(
     *, command: str, flag: str, offline_help: None, capsys: pytest.CaptureFixture[str],
 ) -> None:
-    arguments: List[str] = ([command] if command is not None else []) + [flag]
+    arguments: List[str] = (command.split() if command is not None else []) + [flag]
     with pytest.raises(SystemExit) as result:
         main(arguments)
     assert result.value.code == 0
@@ -61,7 +61,9 @@ def test_all_help_is_detailed_and_offline(
     assert all("_" not in flag for flag in re.findall(r"--[\w.-]+", output))
     assert "Examples:" in output
     assert "required" in output.lower()
-    if command is not None:
+    if command == "init":
+        assert all(sub in output for sub in ("dataset", "prompt", "expt"))
+    elif command is not None:
         assert COMMANDS[command][1] in output
         assert "Arguments:" in output
         assert "--help" in output
