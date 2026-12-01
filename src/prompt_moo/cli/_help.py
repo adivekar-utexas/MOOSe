@@ -73,25 +73,25 @@ Examples:
   promptmoo infer --path main.yaml --id a00000 --data inputs.csv
   promptmoo infer --path main.yaml --id a00000 --infer.infer-size 0.5
   promptmoo infer --path main.yaml --id a00000 --infer.task-llm.max-tokens 2048""",
-    "gen-dataset-cfg": """Arguments:
+    "init dataset": """Arguments:
   Exactly one of --hf / --file and --path are required.
   --overwrite is optional (false). Complete generated paths, tasks and losses.
   No config input or override precedence: CLI selects the template and destination.
   Generation is offline; existing files require --overwrite.
 
 Examples:
-  promptmoo gen-dataset-cfg --file --path dataset.yaml
-  promptmoo gen-dataset-cfg --hf --path dataset.yaml --overwrite""",
-    "gen-prompt-cfg": """Arguments:
+  promptmoo init dataset --file --path dataset.yaml
+  promptmoo init dataset --hf --path dataset.yaml --overwrite""",
+    "init prompt": """Arguments:
   --path is required; --overwrite is optional (false). No algorithm selector.
   Edit generated task keys and input labels to match the dataset.
   No config input or override precedence: CLI selects the destination.
   Generation is offline; existing files require --overwrite.
 
 Examples:
-  promptmoo gen-prompt-cfg --path prompts.yaml
-  promptmoo gen-prompt-cfg --path prompts.yaml --overwrite""",
-    "gen-algo-cfg": """Arguments:
+  promptmoo init prompt --path prompts.yaml
+  promptmoo init prompt --path prompts.yaml --overwrite""",
+    "init expt": """Arguments:
   Exactly one algorithm selector and --path are required.
   --dataset-path, --initial-prompt-path and --overwrite are optional.
   CLI reference values replace template defaults; no input YAML or environment
@@ -100,8 +100,8 @@ Examples:
   Generation is offline; existing files require --overwrite.
 
 Examples:
-  promptmoo gen-algo-cfg --opro --path main.yaml
-  promptmoo gen-algo-cfg --gpo --path main.yaml --dataset-path dataset.yaml --initial-prompt-path prompts.yaml --overwrite""",
+  promptmoo init expt --opro --path main.yaml
+  promptmoo init expt --gpo --path main.yaml --dataset-path dataset.yaml --initial-prompt-path prompts.yaml --overwrite""",
 }
 
 

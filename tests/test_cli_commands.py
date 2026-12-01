@@ -7,8 +7,8 @@ import pytest
 
 from prompt_moo.cli import COMMANDS, main
 from prompt_moo.cli.common import EvalArgs, TrainArgs
-from prompt_moo.cli.gen_algo_config import AlgoConfigArgs
-from prompt_moo.cli.gen_prompt_config import PromptConfigArgs
+from prompt_moo.cli.init_expt import AlgoConfigArgs
+from prompt_moo.cli.init_prompt import PromptConfigArgs
 
 
 @pytest.mark.parametrize("schema", [TrainArgs, EvalArgs, AlgoConfigArgs, PromptConfigArgs])
@@ -21,26 +21,26 @@ def test_dispatch_passes_only_command_arguments(command, monkeypatch):
     module = import_module("prompt_moo.cli." + COMMANDS[command][0])
     handler = Mock(return_value=17)
     monkeypatch.setattr(module, "main", handler)
-    assert main([command, "--help"]) == 17
+    assert main([*command.split(), "--help"]) == 17
     handler.assert_called_once_with(["--help"])
 
 
-@pytest.mark.parametrize("command", [None, *COMMANDS])
+@pytest.mark.parametrize("command", [None, "init", *COMMANDS])
 def test_help_exits_successfully(command, capsys):
     with pytest.raises(SystemExit) as exc:
-        main(([command] if command else []) + ["--help"])
+        main((command.split() if command else []) + ["--help"])
     assert exc.value.code == 0
     assert "usage:" in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("arguments", [[], ["unknown"]])
+@pytest.mark.parametrize("arguments", [[], ["unknown"], ["init"], ["init", "algo"]])
 def test_dispatch_errors(arguments):
     with pytest.raises(SystemExit) as exc:
         main(arguments)
     assert exc.value.code == 2
 
 
-@pytest.mark.parametrize("command,schema", [("gen-algo-cfg", AlgoConfigArgs)])
+@pytest.mark.parametrize("command,schema", [("init expt", AlgoConfigArgs)])
 @pytest.mark.parametrize("flags", [[], ["--opro", "--gpo"], ["--textgrad", "--text-g"]])
 def test_generation_requires_exactly_one_selector(command, schema, flags):
     with pytest.raises(ValueError):
@@ -59,7 +59,8 @@ def test_train_invalid_numbers_exit_two(arguments):
     assert exc.value.code == 2
 
 
-@pytest.mark.parametrize("command", ["gen-dataset-config", "gen-prompt-config", "gen-algo-config"])
+@pytest.mark.parametrize("command", ["gen-dataset-config", "gen-prompt-config", "gen-algo-config",
+                                     "gen-dataset-cfg", "gen-prompt-cfg", "gen-algo-cfg"])
 def test_old_generation_commands_are_removed(command):
     with pytest.raises(SystemExit) as exc:
         main([command, "--help"])

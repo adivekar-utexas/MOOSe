@@ -8,9 +8,9 @@ from .common import CommandArgs, run_command
 
 
 class DatasetConfigArgs(CommandArgs):
-    command = "gen-dataset-cfg"
+    command = "init dataset"
     model_config = SettingsConfigDict(
-        cli_prog_name="promptmoo gen-dataset-cfg", env_prefix="PROMPTMOO_GEN_DATASET_",
+        cli_prog_name="promptmoo init dataset", env_prefix="PROMPTMOO_INIT_DATASET_",
     )
 
     hf: CliImplicitFlag[bool] = Field(False, description="Generate a Hugging Face dataset template.")
@@ -36,6 +36,6 @@ def generate(args: DatasetConfigArgs):
 
 def main(argv=None):
     arguments = list(sys.argv[1:] if argv is None else argv)
-    if arguments and arguments[0] == "gen-dataset-cfg":
-        arguments = arguments[1:]
+    if arguments[:2] == ["init", "dataset"]:
+        arguments = arguments[2:]
     return run_command(DatasetConfigArgs, generate, arguments)

@@ -26,9 +26,9 @@ Windows PowerShell is assumed.
 
 | Command | Purpose |
 |---------|---------|
-| `gen-dataset-cfg` | Generate a dataset and task-loss YAML template |
-| `gen-prompt-cfg` | Generate an algorithm-independent prompt library |
-| `gen-algo-cfg` | Generate a main algorithm/run YAML template |
+| `init dataset` | Generate a dataset and task-loss YAML template |
+| `init prompt` | Generate an algorithm-independent prompt library |
+| `init expt` | Generate a main experiment (algorithm/run/eval/infer) YAML template |
 | `train` | Optimize prompts using a main YAML and its dataset/prompt references |
 | `eval` | Evaluate saved prompts from a previous run |
 | `infer` | Predict with one saved prompt without ground truths or metrics |
@@ -40,7 +40,8 @@ protected unless `--overwrite` is supplied.
 
 ```powershell
 promptmoo --help
-promptmoo gen-algo-cfg --help
+promptmoo init --help
+promptmoo init expt --help
 promptmoo train --help
 promptmoo train main.yaml --help
 promptmoo eval main.yaml --help
@@ -108,12 +109,12 @@ without evaluating. `--dry-run` is an alias. Repeated
 IDs remain in the timeline but are evaluated only once. This helper expects
 GPO/OPRO acceptance logs, not EmoPrompt population ledgers.
 
-## `gen-dataset-cfg`
+## `init dataset`
 
 Generate a dataset and task-loss template.
 
 ```text
-usage: promptmoo gen-dataset-cfg [-h] (--hf | --file) --path str [--overwrite]
+usage: promptmoo init dataset [-h] (--hf | --file) --path str [--overwrite]
 ```
 
 | Option | Meaning / default |
@@ -132,20 +133,20 @@ and losses before training.
 
 ```powershell
 # Usage: local CSV/Parquet template, preserving any existing destination.
-promptmoo gen-dataset-cfg --file --path expt\configs\dataset.yaml
+promptmoo init dataset --file --path expt\configs\dataset.yaml
 
 # Variation: Hugging Face template, allowing replacement of the destination.
-promptmoo gen-dataset-cfg --hf --path expt\configs\hf_dataset.yaml --overwrite
+promptmoo init dataset --hf --path expt\configs\hf_dataset.yaml --overwrite
 ```
 
 ---
 
-## `gen-prompt-cfg`
+## `init prompt`
 
 Generate an algorithm-independent initial-prompt template.
 
 ```text
-usage: promptmoo gen-prompt-cfg [-h] --path str [--overwrite]
+usage: promptmoo init prompt [-h] --path str [--overwrite]
 ```
 
 | Option | Meaning / default |
@@ -164,20 +165,20 @@ frozen labels to descriptions (or `null`); see the README prompt section.
 
 ```powershell
 # Usage: create a new prompt template.
-promptmoo gen-prompt-cfg --path expt\configs\prompts.yaml
+promptmoo init prompt --path expt\configs\prompts.yaml
 
 # Variation: explicitly allow replacing an existing template.
-promptmoo gen-prompt-cfg --path expt\configs\prompts.yaml --overwrite
+promptmoo init prompt --path expt\configs\prompts.yaml --overwrite
 ```
 
 ---
 
-## `gen-algo-cfg`
+## `init expt`
 
-Generate a main algorithm/run template.
+Generate a main experiment template (algorithm, run, eval and inference settings).
 
 ```text
-usage: promptmoo gen-algo-cfg [-h]
+usage: promptmoo init expt [-h]
            (--opro | --gpo | --textgrad | --tg | --text-g | --emoprompt | --emo-prompt)
            --path str [--overwrite]
            [--dataset-path str] [--initial-prompt-path str]
@@ -203,10 +204,10 @@ the secret itself.
 
 ```powershell
 # Usage: OPRO template with the default dataset and prompt references.
-promptmoo gen-algo-cfg --opro --path expt\configs\main.yaml
+promptmoo init expt --opro --path expt\configs\main.yaml
 
 # Variation: GPO with custom references relative to the main YAML; allow replacement.
-promptmoo gen-algo-cfg --gpo --path expt\configs\main.yaml --dataset-path dataset.yaml --initial-prompt-path prompts.yaml --overwrite
+promptmoo init expt --gpo --path expt\configs\main.yaml --dataset-path dataset.yaml --initial-prompt-path prompts.yaml --overwrite
 ```
 
 ---
@@ -414,9 +415,9 @@ python expt\migrate_prompts_to_yaml.py --all outputs
 Generation is offline and refuses to overwrite existing files:
 
 ```powershell
-promptmoo gen-dataset-cfg --file --path expt\configs\dataset.yaml
-promptmoo gen-prompt-cfg --path expt\configs\prompts.yaml
-promptmoo gen-algo-cfg --opro --path expt\configs\main.yaml --dataset-path dataset.yaml --initial-prompt-path prompts.yaml
+promptmoo init dataset --file --path expt\configs\dataset.yaml
+promptmoo init prompt --path expt\configs\prompts.yaml
+promptmoo init expt --opro --path expt\configs\main.yaml --dataset-path dataset.yaml --initial-prompt-path prompts.yaml
 ```
 
 ### 2. Complete the configuration
