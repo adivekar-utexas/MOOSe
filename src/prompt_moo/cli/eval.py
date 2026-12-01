@@ -40,9 +40,8 @@ CACHE_NAME = "prompts-eval.jsonl"
 
 def _model_config(args):
     """Explicit eval.task_llm (merged over train.task_llm), else None to reuse the run's saved model."""
-    if args.eval.task_llm is None:
-        return None
-    return args.eval.task_llm.model_dump(mode="json")
+    task_llm = getattr(args.eval, "task_llm", None)
+    return None if task_llm is None else task_llm.model_dump(mode="json")
 
 
 def _evaluation_fingerprint(settings, args, data):
