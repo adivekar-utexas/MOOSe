@@ -120,9 +120,9 @@ eval:
     pareto_size: 3
     # Maximum number of distinct sampled groups of pareto_size prompts.
     max_sampled_combinations: 10000
-    # Registered metrics (accuracy, mae, ...) forming one objective per task.
-    loss: [accuracy]
-    # One maximize-oriented reference coordinate per WildGuard task x loss.
+    # Registered metrics (accuracy, mae, ...) forming one hypervolume objective per task; null falls back to eval.eval_metrics.
+    metrics: [accuracy]
+    # One maximize-oriented reference coordinate per WildGuard task x metric.
     reference_point: [0, 0, 0]
 
 # ---- dataset: data source and split sizes ----

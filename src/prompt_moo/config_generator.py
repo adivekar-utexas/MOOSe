@@ -1574,13 +1574,13 @@ class AlgorithmConfigGenerator(Typed, Registry):
             cls.algo_name + "TrainConfig", __base__=Typed, **train_fields
         )
         pareto_defaults = {"pareto_size": None, "max_sampled_combinations": 10000,
-                           "loss": ["accuracy"], "reference_point": None}
+                           "metrics": None, "reference_point": None}
         pareto_model = create_model(
             cls.algo_name + "ParetoConfig",
             __base__=Typed,
             pareto_size=(Optional[int], Field(default=None, gt=0)),
             max_sampled_combinations=(int, Field(default=10000, gt=0)),
-            loss=(List[str], Field(default=["accuracy"], min_length=1)),
+            metrics=(Optional[List[str]], Field(default=None, min_length=1)),
             reference_point=(Optional[List[float]], None),
         )
         eval_defaults = {
@@ -1661,8 +1661,9 @@ class AlgorithmConfigGenerator(Typed, Registry):
             "eval.pareto": "Sampled prompt-group hypervolume during eval; null pareto_size disables it.",
             "eval.pareto.pareto_size": "Pareto-front max size (prompts per sampled group); set to evaluate every saved prompt.",
             "eval.pareto.max_sampled_combinations": "Maximum number of distinct sampled groups of pareto_size prompts.",
-            "eval.pareto.loss": "Registered metrics (accuracy, mae, ...) forming one objective per task.",
-            "eval.pareto.reference_point": "Maximize-oriented reference, one value per task x loss (minimize negated); null = zeros.",
+            "eval.pareto.metrics": ("Registered metrics (accuracy, mae, ...) forming one hypervolume objective per task; "
+                                    "null falls back to eval.eval_metrics."),
+            "eval.pareto.reference_point": "Maximize-oriented reference, one value per task x metric (minimize negated); null = zeros.",
             "algorithm.task_losses": "Task losses section in the SAME dataset YAML; keep these references identical.",
             "algorithm.initial_prompt": "Initial prompt YAML file; relative to this algorithm YAML.",
             "dataset.setup.require_login": "HF only: log in with the configured token; saves HF credentials, not Git credentials.",

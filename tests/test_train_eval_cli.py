@@ -375,13 +375,13 @@ def test_eval_without_ids_or_pareto_defaults_to_best_macro(tmp_path, monkeypatch
     assert [c.args[0] for c in context.evaluate_prompt.call_args_list] == ["a00001"]
 
 
-def test_eval_pareto_minimize_loss_reference_and_clamp(tmp_path, monkeypatch, capsys):
+def test_eval_pareto_minimize_metric_reference_and_clamp(tmp_path, monkeypatch, capsys):
     import pandas as pd
 
     scores = {"a00001": {"first": {"accuracy": 1.0, "mae": 0.25}},
               "a00002": {"first": {"accuracy": 1.0, "mae": 0.5}}}
     _, algo_path = _pareto_run(tmp_path, monkeypatch, scores)
-    assert main(["eval", algo_path, "--eval.pareto.pareto-size", "5", "--eval.pareto.loss", "mae",
+    assert main(["eval", algo_path, "--eval.pareto.pareto-size", "5", "--eval.pareto.metrics", "mae",
                  "--eval.pareto.reference-point", "[-1]", "--run.verbosity", "0"]) == 0
     frame = pd.read_parquet(tmp_path / "evals" / "pareto" / "pareto_size_2_samples_10000.parquet")
     assert frame["hv"].tolist() == [pytest.approx(0.75)]
@@ -392,7 +392,24 @@ def test_eval_pareto_minimize_loss_reference_and_clamp(tmp_path, monkeypatch, ca
     assert "expected 1" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("override", [["--eval.pareto.loss", "nonsense"], ["--eval.pareto.pareto-size", "0"],
+def test_eval_pareto_metrics_fall_back_to_eval_metrics(tmp_path, monkeypatch):
+    import pandas as pd
+    from prompt_moo.cli.common import EvalArgs
+
+    scores = {"a00001": {"first": {"accuracy": 1.0, "mae": 0.25}},
+              "a00002": {"first": {"accuracy": 1.0, "mae": 0.5}}}
+    _, algo_path = _pareto_run(tmp_path, monkeypatch, scores)
+    assert main(["eval", algo_path, "--eval.pareto.pareto-size", "2", "--eval.eval-metrics", "mae",
+                 "--eval.pareto.reference-point", "[-1]", "--run.verbosity", "0"]) == 0
+    frame = pd.read_parquet(tmp_path / "evals" / "pareto" / "pareto_size_2_samples_10000.parquet")
+    assert frame["objectives"].iloc[0].tolist() == ["first:mae"]
+    summary = json.loads((tmp_path / "evals" / "pareto" / "pareto_size_2_samples_10000.json").read_text())
+    assert summary["metrics"] == ["mae"]
+    with pytest.raises(ValueError, match="fallback for a null eval.pareto.metrics"):
+        EvalArgs(eval_metrics=None)
+
+
+@pytest.mark.parametrize("override", [["--eval.pareto.metrics", "nonsense"], ["--eval.pareto.pareto-size", "0"],
                                       ["--eval.pareto.max-sampled-combinations", "0"]])
 def test_eval_pareto_invalid_options(tmp_path, override):
     algo_path = write_yaml(tmp_path / "algo.yaml", {"run": {"output_dir": str(tmp_path)}})

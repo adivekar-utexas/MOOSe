@@ -361,8 +361,8 @@ appropriate for the task; an `eval_size` greater than 1 is an integral row count
 |--------|-------------------|
 | `--eval.pareto.pareto-size int\|null` | Pareto-front max size (prompts per sampled group); default `null` (disabled). Clamped to the number of evaluated prompts |
 | `--eval.pareto.max-sampled-combinations int` | Maximum number of distinct sampled groups; default `10000` (all groups when fewer exist) |
-| `--eval.pareto.loss list[str]` | Registered metrics (`accuracy`, `mae`, ...) forming one objective per task; default `["accuracy"]` |
-| `--eval.pareto.reference-point list[float]\|null` | Maximize-oriented reference, one value per task × loss (minimize losses negated); default zeros |
+| `--eval.pareto.metrics list[str]\|null` | Registered metrics (`accuracy`, `mae`, ...) forming one hypervolume objective per task; default `null` (falls back to `eval.eval_metrics`) |
+| `--eval.pareto.reference-point list[float]\|null` | Maximize-oriented reference, one value per task × metric (minimize metrics negated); default zeros |
 
 Setting `eval.pareto.pareto_size` ignores `eval.prompts_to_eval` and evaluates
 **every** saved prompt in `prompts/` on the shared test sample (eval size/seed
@@ -378,7 +378,7 @@ prompts with objective values, and its hypervolume.
 
 ```powershell
 promptmoo eval expt\configs\main.yaml --eval.pareto.pareto-size 5 --eval.pareto.max-sampled-combinations 10000
-promptmoo eval expt\configs\main.yaml --eval.pareto.pareto-size 3 --eval.pareto.loss '["accuracy","mae"]' --eval.pareto.reference-point '[0,-1]'
+promptmoo eval expt\configs\main.yaml --eval.pareto.pareto-size 3 --eval.pareto.metrics '["accuracy","mae"]' --eval.pareto.reference-point '[0,-1]'
 ```
 
 ---
