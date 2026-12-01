@@ -383,7 +383,7 @@ def test_eval_pareto_minimize_loss_reference_and_clamp(tmp_path, monkeypatch, ca
     _, algo_path = _pareto_run(tmp_path, monkeypatch, scores)
     assert main(["eval", algo_path, "--eval.pareto.pareto-size", "5", "--eval.pareto.loss", "mae",
                  "--eval.pareto.reference-point", "[-1]", "--run.verbosity", "0"]) == 0
-    frame = pd.read_parquet(tmp_path / "evals" / "pareto" / "pareto_size_2_samples_1000.parquet")
+    frame = pd.read_parquet(tmp_path / "evals" / "pareto" / "pareto_size_2_samples_10000.parquet")
     assert frame["hv"].tolist() == [pytest.approx(0.75)]
     assert frame["objectives"].iloc[0].tolist() == ["first:mae"]
     with pytest.raises(SystemExit) as exc:

@@ -119,7 +119,7 @@ eval:
     # Pareto-front max size (prompts per sampled group); null disables group sampling.
     pareto_size: 3
     # Maximum number of distinct sampled groups of pareto_size prompts.
-    max_sampled_combinations: 1500
+    max_sampled_combinations: 10000
     # Registered metrics (accuracy, mae, ...) forming one objective per task.
     loss: [accuracy]
     # One maximize-oriented reference coordinate per WildGuard task x loss.

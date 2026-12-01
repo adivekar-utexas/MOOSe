@@ -47,7 +47,7 @@ class ParetoArgs(Typed):
     pareto_size: int | None = Field(None, gt=0, description=(
         "Maximum Pareto-front size: prompts per sampled group. Null disables group "
         "sampling; set it to evaluate every saved prompt and score sampled groups by hypervolume."))
-    max_sampled_combinations: int = Field(1000, gt=0, description=(
+    max_sampled_combinations: int = Field(10000, gt=0, description=(
         "Maximum number of distinct sampled groups of pareto_size prompts."))
     loss: list[str] = Field(default_factory=lambda: ["accuracy"], min_length=1, description=(
         "Registered metrics (e.g. accuracy, mae) forming one hypervolume objective per task."))

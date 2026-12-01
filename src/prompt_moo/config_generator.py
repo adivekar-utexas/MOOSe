@@ -1573,13 +1573,13 @@ class AlgorithmConfigGenerator(Typed, Registry):
         train_model = create_model(
             cls.algo_name + "TrainConfig", __base__=Typed, **train_fields
         )
-        pareto_defaults = {"pareto_size": None, "max_sampled_combinations": 1000,
+        pareto_defaults = {"pareto_size": None, "max_sampled_combinations": 10000,
                            "loss": ["accuracy"], "reference_point": None}
         pareto_model = create_model(
             cls.algo_name + "ParetoConfig",
             __base__=Typed,
             pareto_size=(Optional[int], Field(default=None, gt=0)),
-            max_sampled_combinations=(int, Field(default=1000, gt=0)),
+            max_sampled_combinations=(int, Field(default=10000, gt=0)),
             loss=(List[str], Field(default=["accuracy"], min_length=1)),
             reference_point=(Optional[List[float]], None),
         )
