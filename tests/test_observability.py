@@ -15,7 +15,7 @@ import os
 
 import pandas as pd
 import pytest
-
+import yaml
 from prompt_moo.observability import ObservabilityManager
 
 
@@ -405,7 +405,7 @@ def test_best_artifact_uses_shared_prompt_config(tmp_path, count):
         candidate = prompt.with_instructions({t.task_name: f"Instruction {index}" for t in prompt.tasks})
         manager.save_prompt(candidate, step=index, final=True)
     manager.finalize()
-    artifact = json.loads((tmp_path / "run" / "best_prompt.json").read_text())
+    artifact = yaml.safe_load((tmp_path / "run" / "best_prompt.yaml").read_text(encoding="utf-8"))
     shared = artifact["prompt"]
     summary = json.loads((tmp_path / "run" / "run_summary.json").read_text())
     assert list(shared["initial_instruction"]) == summary["final_prompt_ids"]
@@ -415,4 +415,4 @@ def test_best_artifact_uses_shared_prompt_config(tmp_path, count):
     assert next(iter(shared["initial_instruction"].values())) == {
         t.task_name: {"instructions": "Instruction 0", "criteria": {}} for t in prompt.tasks
     }
-    assert json.loads((tmp_path / "run" / "run_summary.json").read_text())["best_prompt_artifact"] == "best_prompt.json"
+    assert json.loads((tmp_path / "run" / "run_summary.json").read_text())["best_prompt_artifact"] == "best_prompt.yaml"

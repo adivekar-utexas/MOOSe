@@ -10,14 +10,15 @@ import prompt_moo.algorithm
 from prompt_moo.cli import main
 from prompt_moo.config_generator import ALGORITHM_GENERATORS, get_config_generator
 from prompt_moo.prompt_template import PromptTemplate
-from prompt_moo.prompt_artifacts import prompt_artifact_path
+from prompt_moo.prompt_artifacts import prompt_artifact_path, read_saved_prompt
 
 
 def stub_artifacts(run, ids):
     directory = Path(run) / "prompts"
     directory.mkdir(parents=True, exist_ok=True)
     for ident in ids:
-        (directory / f"prompt_20261027230407_id_{ident}.json").write_text(json.dumps({"prompt_id": ident}))
+        (directory / f"prompt_20261027230407_id_{ident}.yaml").write_text(
+            yaml.safe_dump({"prompt": {"initial_instruction": {ident: {}}}, "artifact": {"prompt_id": ident}}))
 
 from prompt_moo.runtime_config import DatasetConfig
 
@@ -368,7 +369,7 @@ def test_eval_without_ids_or_pareto_defaults_to_best(tmp_path, monkeypatch):
     context, algo_path = _pareto_run(tmp_path, monkeypatch, {"a00001": {"first": {"accuracy": 1.0}}})
     args = load_config_args(algo_path, [])[1].config
     assert args.eval.prompts_to_eval is None and args.eval.pareto.pareto_size is None
-    (tmp_path / "best_prompt.json").write_text(json.dumps({"prompt": {"initial_instruction": {
+    (tmp_path / "best_prompt.yaml").write_text(yaml.safe_dump({"prompt": {"initial_instruction": {
         "a00001": {"first": {"instructions": "instruction", "criteria": {}}}}}}))
     assert main(["eval", algo_path, "--run.verbosity", "0"]) == 0
     assert [c.args[0] for c in context.evaluate_prompt.call_args_list] == ["a00001"]
@@ -506,13 +507,12 @@ def test_actual_cli_train_then_eval_with_fake_pools(tmp_path, monkeypatch):
         assert f"`{path}`" in guide
     assert f'promptmoo eval "{sources["main"]}" --run.output-dir "{run.resolve()}"' in guide
     assert f'promptmoo infer --path "{sources["main"]}" --id <id>' in guide
-    assert f'promptmoo export-prompt --cfg-path "{sources["main"]}" --ids best' in guide
-    assert "promptmoo export-prompt --help" in guide
+    assert "export-prompt" not in guide
     final_id = summary["final_prompt_ids"][0]
-    best = json.loads((run / "best_prompt.json").read_text())["prompt"]
+    best = yaml.safe_load((run / "best_prompt.yaml").read_text(encoding="utf-8"))["prompt"]
     assert list(best["initial_instruction"]) == [str(final_id)]
-    saved_final = json.loads(prompt_artifact_path(run, final_id).read_text())
-    initial_id = json.loads((run / summary["config"]["initial_prompt_artifact"]).read_text())["prompt_id"]
+    saved_final = read_saved_prompt(prompt_artifact_path(run, final_id))
+    initial_id = read_saved_prompt(run / summary["config"]["initial_prompt_artifact"])["prompt_id"]
     assert best["initial_instruction"][str(final_id)] == saved_final["instruction"]
     algo["run"]["output_dir"] = str(run)
     write_yaml(Path(algo_path), algo)
@@ -624,7 +624,7 @@ def test_eval_best_expands_final_selection_and_deduplicates(tmp_path, monkeypatc
         "algo_name": "EmoPrompt" if len(best_ids) > 1 else "OPRO",
         "evaluation_settings": {"dataset": {"name": "offline"}},
     }}))
-    (run / "best_prompt.json").write_text(json.dumps({"prompt": {
+    (run / "best_prompt.yaml").write_text(yaml.safe_dump({"prompt": {
         "initial_instruction": {str(i): {"rating": {"instructions": "instruction", "criteria": {}}} for i in best_ids},
     }}))
     config = write_yaml(tmp_path / "algo.yaml", {"run": {"output_dir": str(run)}})
@@ -650,6 +650,6 @@ def test_eval_best_missing_artifact_fails_before_dataset(tmp_path, monkeypatch):
     config = write_yaml(tmp_path / "algo.yaml", {"run": {"output_dir": str(tmp_path)}})
     build = Mock(side_effect=AssertionError("Must fail before dataset reconstruction"))
     monkeypatch.setattr(DatasetConfig, "build", build)
-    with pytest.raises(ValueError, match="best_prompt.json"):
+    with pytest.raises(ValueError, match="best_prompt.yaml"):
         evaluate(load_config_args(config, ["--eval.prompts-to-eval", "best"])[1].config)
     build.assert_not_called()

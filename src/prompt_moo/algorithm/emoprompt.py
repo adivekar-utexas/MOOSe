@@ -87,7 +87,7 @@ from ..prompt_optimizer import PromptOptimizer
 from ..types import AggregationMode, EmoChildDecision, EmoSamplerStrategy
 from ..prompt_template import PromptTemplate
 from ..prompt_trajectory import PromptTrajectory
-from ..prompt_artifacts import prompt_artifact_path
+from ..prompt_artifacts import prompt_artifact_path, read_saved_prompt
 from ..resume import ResumePoint, plain
 from ..runtime_config import DatasetConfig, LLMConfig
 from ..task_predictor import TaskPredictor
@@ -2363,8 +2363,7 @@ class EmoPrompt(PromptAlgorithm):
         for member in self.pareto_front:
             relative_path: str = observer.save_prompt(member.prompt_template, step=step, final=True)
             artifact_path: str = os.path.join(observer.output_dir, relative_path)
-            with open(artifact_path, encoding="utf-8") as stream:
-                artifact: Dict[str, Any] = json.load(stream)
+            artifact: Dict[str, Any] = read_saved_prompt(artifact_path)
             paths.append(artifact_path)
             members.append({
                 "member_id": member.member_id,

@@ -13,7 +13,7 @@ from prompt_moo.data_structures import Task
 reconstruction_settings = SingleRunContext.reconstruction_settings
 safe_model_config = SingleRunContext.safe_model_config
 from prompt_moo.observability import ObservabilityManager
-from prompt_moo.prompt_artifacts import prompt_artifact_path
+from prompt_moo.prompt_artifacts import prompt_artifact_path, read_saved_prompt
 from prompt_moo.prompt_template import PromptTemplate
 from prompt_moo.runtime_config import DatasetConfig
 
@@ -103,11 +103,11 @@ def test_training_never_reads_test_and_preserves_selection(tmp_path, monkeypatch
     summary = json.loads((run / "run_summary.json").read_text())
     assert summary["final_prompt_ids"]
     assert summary["steps_summary"][0]["has_evaluation"] is False
-    initial = json.loads((run / summary["config"]["initial_prompt_artifact"]).read_text())
+    initial = read_saved_prompt(run / summary["config"]["initial_prompt_artifact"])
     assert initial["generation_step"] == 0
     assert initial["task_output_mappings"] == prompt.task_output_mappings
     assert "heldout" not in initial["compiled_prompt"]
-    assert len(list((run / "prompts").glob("*.json"))) == len(summary["prompts"])
+    assert len(list((run / "prompts").glob("*.yaml"))) == len(summary["prompts"])
     step = pd.read_parquet(run / "run_logs" / "step_0001.parquet").iloc[0]
     predictions = json.loads(step["predictions"])["predictions"]
     assert len(predictions) == 2
@@ -124,9 +124,9 @@ def test_standalone_reconstructs_and_prints_directions(tmp_path, capsys, print_m
     observer = ObservabilityManager(output_dir=str(run), verbosity=0)
     observer.log_config({"evaluation_settings": reconstruction_settings(dataset, [task], None, {"name": "standard"})})
     saved_path = observer.save_prompt(prompt, step=0)
-    ident = json.loads((run / saved_path).read_text())["prompt_id"]
+    ident = read_saved_prompt(run / saved_path)["prompt_id"]
     observer.save_prompt(prompt, step=3, final=True)
-    assert len(list((run / "prompts").glob("*.json"))) == 1
+    assert len(list((run / "prompts").glob("*.yaml"))) == 1
     pool = Pool()
     result = SingleRunContext(run_dir=str(run)).evaluate_prompt(
         ident, ["accuracy", "mae"], task_llm=pool, print_metrics=print_metrics,
@@ -154,7 +154,7 @@ def test_owned_model_reconstructed_and_stopped(tmp_path, monkeypatch):
     observer = ObservabilityManager(output_dir=str(tmp_path / "run"), verbosity=0)
     observer.log_config({"evaluation_settings": reconstruction_settings(dataset, [task], pool, {"name": "standard"})})
     saved_path = observer.save_prompt(prompt, step=0)
-    ident = json.loads((Path(observer.output_dir) / saved_path).read_text())["prompt_id"]
+    ident = read_saved_prompt(Path(observer.output_dir) / saved_path)["prompt_id"]
     built = []
     def build(self):
         built.append(self.api_key_name)
@@ -172,7 +172,7 @@ def test_fresh_process_evaluation(tmp_path):
     observer = ObservabilityManager(output_dir=str(tmp_path / "run"), verbosity=0)
     observer.log_config({"evaluation_settings": reconstruction_settings(dataset, [task], pool, {"name": "standard"})})
     saved_path = observer.save_prompt(prompt, step=0)
-    ident = json.loads((Path(observer.output_dir) / saved_path).read_text())["prompt_id"]
+    ident = read_saved_prompt(Path(observer.output_dir) / saved_path)["prompt_id"]
     code = '''
 import sys
 from prompt_moo import SingleRunContext
@@ -196,7 +196,7 @@ def _saved_run(tmp_path, *, task_llm, predictor_name):
     observer.log_config({"evaluation_settings": reconstruction_settings(
         dataset, [task], task_llm, {"name": predictor_name})})
     saved_path = observer.save_prompt(prompt, step=0)
-    ident = json.loads((Path(observer.output_dir) / saved_path).read_text())["prompt_id"]
+    ident = read_saved_prompt(Path(observer.output_dir) / saved_path)["prompt_id"]
     return observer.output_dir, ident
 
 
@@ -258,7 +258,7 @@ def test_gepa_training_uses_training_selection_batch(tmp_path, monkeypatch):
     assert seen and set(seen) <= {"training", "training2"}
     assert result["final_prompt_artifact"]
     assert not list((tmp_path / "gepa").glob("eval*"))
-    assert len(list((tmp_path / "gepa" / "prompts").glob("*.json"))) == 1
+    assert len(list((tmp_path / "gepa" / "prompts").glob("*.yaml"))) == 1
 
 
 def test_all_train_overrides_have_no_heldout_calls():

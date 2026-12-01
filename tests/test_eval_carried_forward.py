@@ -4,6 +4,7 @@ from unittest.mock import Mock
 
 import pandas as pd
 import pytest
+import yaml
 
 import eval_carried_forward as script
 
@@ -14,8 +15,9 @@ def make_run(tmp_path):
     (run / "run_logs").mkdir()
     references = {}
     for ident in ["aaaaaa", "bbbbbb", "cccccc"]:
-        artifact = run / "prompts" / f"prompt_20261119000000_id_{ident}.json"
-        artifact.write_text(json.dumps({"prompt_id": ident}), encoding="utf-8")
+        artifact = run / "prompts" / f"prompt_20261119000000_id_{ident}.yaml"
+        artifact.write_text(yaml.safe_dump({"prompt": {"initial_instruction": {ident: {}}},
+                                            "artifact": {"prompt_id": ident}}), encoding="utf-8")
         references[ident] = str(artifact.relative_to(run))
     rows = [
         (3, True, "aaaaaa", "cccccc"),
@@ -97,6 +99,6 @@ def test_population_ledger_rejected(tmp_path, monkeypatch):
 
 def test_missing_prompt_artifact_fails_before_evaluation(tmp_path):
     run = make_run(tmp_path)
-    next((run / "prompts").glob("*_id_bbbbbb.json")).unlink()
+    next((run / "prompts").glob("*_id_bbbbbb.yaml")).unlink()
     with pytest.raises(FileNotFoundError):
         script.carried_forward_prompts(run)

@@ -70,17 +70,6 @@ Examples:
   promptmoo infer --path main.yaml --id a00000 --data inputs.csv
   promptmoo infer --path main.yaml --id a00000 --infer.infer-size 0.5
   promptmoo infer --path main.yaml --id a00000 --infer.task-llm.max-tokens 2048""",
-    "export-prompt": """Arguments:
-  --cfg-path, --ids and --location are required. --overwrite is optional (false).
-  IDs are saved six-character hashes or best; best expands final selection.
-  Selected prompts must share rendering fields and task names.
-  Config supplies run.output_dir (working-directory relative); CLI does not edit
-  the YAML. Existing destinations are refused unless --overwrite is supplied.
-  There are no dotted configuration overrides or environment settings sources.
-
-Examples:
-  promptmoo export-prompt --cfg-path main.yaml --ids best --location prompts.yaml
-  promptmoo export-prompt --cfg-path main.yaml --ids '["a00000","a00001"]' --location prompts.yaml --overwrite""",
     "gen-dataset-cfg": """Arguments:
   Exactly one of --hf / --file and --path are required.
   --overwrite is optional (false). Complete generated paths, tasks and losses.

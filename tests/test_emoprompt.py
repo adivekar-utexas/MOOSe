@@ -600,7 +600,7 @@ def test_final_front_manifest_reopened_evaluation(tmp_path, monkeypatch, aggrega
     manifest = json.loads(open(path, encoding="utf-8").read())
     assert len(paths) == len(manifest["members"]) == 3
     assert manifest["members"][0]["training_metrics"]["coh"]["direction"] == "maximize"
-    assert not (tmp_path / "run" / "best_prompt.json").exists()
+    assert not (tmp_path / "run" / "best_prompt.yaml").exists()
     assert resolve_prompt_ids(observer.output_dir, ["best"]) == [entry["prompt_id"] for entry in manifest["members"]]
     calls = []
     def predict(self, batch, prompt, pool, **kwargs):

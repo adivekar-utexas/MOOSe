@@ -5,7 +5,7 @@ from pathlib import Path
 
 from prompt_moo.cli import main as promptmoo_main
 from prompt_moo.observability import ObservabilityManager
-from prompt_moo.prompt_artifacts import prompt_artifact_path, validate_prompt_id
+from prompt_moo.prompt_artifacts import prompt_artifact_path, read_saved_prompt, validate_prompt_id
 
 
 def carried_forward_prompts(output_dir):
@@ -34,8 +34,7 @@ def carried_forward_prompts(output_dir):
         artifact = (output_dir / reference).resolve()
         if not artifact.is_relative_to(output_dir):
             raise ValueError(f"Prompt artifact is outside the run directory: {reference}")
-        with artifact.open(encoding="utf-8") as stream:
-            prompt_id = validate_prompt_id(json.load(stream)["prompt_id"])
+        prompt_id = validate_prompt_id(read_saved_prompt(artifact)["prompt_id"])
         if Path(prompt_artifact_path(str(output_dir), prompt_id)).resolve() != artifact:
             raise ValueError(f"Artifact does not match prompt ID {prompt_id}: {reference}")
         timeline.append({
