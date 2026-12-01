@@ -824,6 +824,46 @@ class TestTextGradCombinedLossPrompt:
         assert "A story about a cat" not in prompt
 
 
+class TestTextGradMissingTaskPrediction:
+    """A task the predictor dropped (e.g. ``{"List": true}``) must not crash the loss prompts."""
+
+    @staticmethod
+    def _partial_prediction() -> PredictionResult:
+        return PredictionResult(
+            sample_id="s0",
+            task_outputs={"fluency": 4},
+            raw_response='{"fluency": 4, "consistency": true}',
+            prompt="full prompt for s0",
+        )
+
+    def test_combined_loss_prompt_marks_missing_task_incorrect(self):
+        from prompt_moo.algorithm.textgrad import TextGradLossComputer
+
+        prompt: str = TextGradLossComputer._build_textgrad_combined_feedback_prompt(
+            predictions=[self._partial_prediction()],
+            ground_truths=_make_samples()[:1],
+            tasks=TASKS,
+            input_col_labels=INPUT_COL_LABELS,
+        )
+        output: str = prompt[prompt.index("<OUTPUT_OF_FUNCTION>"):prompt.index("</OUTPUT_OF_FUNCTION>")]
+        assert "fluency: CORRECT" in output
+        assert "consistency: INCORRECT (no usable prediction)" in output
+        assert "Overall: 1 of 2 correct." in output
+        assert "consistency: <missing: the model output had no usable consistency value>" in prompt
+
+    def test_separate_loss_prompt_marks_missing_task_incorrect(self):
+        from prompt_moo.algorithm.textgrad import TextGradLossComputer
+
+        prompt: str = TextGradLossComputer._build_textgrad_feedback_prompt(
+            predictions=[self._partial_prediction()],
+            ground_truths=_make_samples()[:1],
+            task=TASKS[1],
+            input_col_labels=INPUT_COL_LABELS,
+        )
+        assert "<OUTPUT_OF_FUNCTION> INCORRECT (no usable prediction) </OUTPUT_OF_FUNCTION>" in prompt
+        assert "<VARIABLE> <missing: the model output had no usable consistency value> </VARIABLE>" in prompt
+
+
 class TestTextGradCombinedGradientPrompt:
     """Verify combine_all_tasks gradient prompt shows full output."""
 

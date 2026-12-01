@@ -78,6 +78,22 @@ BACKWARD_SYSTEM_PROMPT: str = (
 )
 
 
+def _prediction_text(pred: PredictionResult, task_name: str) -> Optional[str]:
+    """The task's parsed prediction as text, or None when the output had no usable value.
+
+    The standard JSON predictor drops values it cannot read as a number or a mapped label
+    (e.g. ``true``, ``null`` or an unknown label), so a task can be missing from
+    ``task_outputs`` even when the response parsed.
+    """
+    if task_name not in pred.task_outputs:
+        return None
+    return str(pred.task_outputs[task_name])
+
+
+def _missing_prediction(task_name: str) -> str:
+    return f"<missing: the model output had no usable {task_name} value>"
+
+
 class TextGrad(PromptAlgorithm):
     """TextGrad algorithm implementation (Yuksekgonul et al., 2024).
 
@@ -904,14 +920,8 @@ The JSON structure should be:
 
             lines.append("<LM_OUTPUT>")
             if task_name_filter is not None:
-                if task_name_filter not in pred.task_outputs:
-                    raise ValueError(
-                        f"TextGradOptimizer._build_context_block: "
-                        f"task_name_filter={task_name_filter!r} not found in "
-                        f"pred.task_outputs. "
-                        f"Available: {list(pred.task_outputs.keys())}."
-                    )
-                filtered_val: str = str(pred.task_outputs[task_name_filter])
+                parsed: Optional[str] = _prediction_text(pred, task_name_filter)
+                filtered_val: str = parsed if parsed is not None else _missing_prediction(task_name_filter)
                 lines.append(f"{task_name_filter}: {filtered_val}")
             else:
                 lines.append(pred.raw_response)
@@ -1256,7 +1266,8 @@ class TextGradGradientComputer(GradientComputer):
                     prompt += f"{label}: {text}\n"
                 prompt += "</LM_INPUT>\n\n"
 
-                pred_val: str = str(pred_obj.task_outputs[task.task_name])
+                parsed: Optional[str] = _prediction_text(pred_obj, task.task_name)
+                pred_val: str = parsed if parsed is not None else _missing_prediction(task.task_name)
                 prompt += f"<LM_OUTPUT>\n{task.task_name}: {pred_val}\n</LM_OUTPUT>\n\n"
 
             prompt += (
@@ -1668,11 +1679,14 @@ class TextGradLossComputer(LossComputer):
         )
 
         for pred, gt in zip(predictions, ground_truths):
-            pred_val: str = str(pred.task_outputs[task_name])
+            parsed_val: Optional[str] = _prediction_text(pred, task_name)
+            pred_val: str = parsed_val if parsed_val is not None else _missing_prediction(task_name)
             gt_val: str = str(gt.ground_truths[task_name])
-            is_correct: bool = pred_val == gt_val
-            if is_correct:
-                result_str: str = "CORRECT"
+            is_correct: bool = parsed_val == gt_val
+            if parsed_val is None:
+                result_str: str = "INCORRECT (no usable prediction)"
+            elif is_correct:
+                result_str = "CORRECT"
             else:
                 try:
                     difference: float = abs(float(pred_val) - float(gt_val))
@@ -1697,7 +1711,8 @@ class TextGradLossComputer(LossComputer):
             "</OBJECTIVE_FUNCTION>\n\n"
         )
 
-        pred_values_str: str = str(predictions[0].task_outputs[task_name])
+        first_val: Optional[str] = _prediction_text(predictions[0], task_name)
+        pred_values_str: str = first_val if first_val is not None else _missing_prediction(task_name)
         prompt += (
             f"We are interested in giving feedback to the prediction from the "
             f"language model for the task: {task_name} for this conversation. "
@@ -1747,7 +1762,8 @@ class TextGradLossComputer(LossComputer):
             prompt += "<INPUTS_TO_FUNCTION>\n"
             prompt += "**Model predictions**:\n"
             for task in tasks:
-                pred_val: str = str(pred.task_outputs[task.task_name])
+                parsed: Optional[str] = _prediction_text(pred, task.task_name)
+                pred_val: str = parsed if parsed is not None else _missing_prediction(task.task_name)
                 prompt += f"  {task.task_name}: {pred_val}\n"
             prompt += "\n**Ground truths**:\n"
             for task in tasks:
@@ -1758,10 +1774,12 @@ class TextGradLossComputer(LossComputer):
             prompt += "<OUTPUT_OF_FUNCTION>\n"
             num_correct: int = 0
             for task in tasks:
-                p_val: str = str(pred.task_outputs[task.task_name])
+                p_val: Optional[str] = _prediction_text(pred, task.task_name)
                 g_val: str = str(gt.ground_truths[task.task_name])
                 is_correct: bool = p_val == g_val
-                if is_correct:
+                if p_val is None:
+                    prompt += f"  {task.task_name}: INCORRECT (no usable prediction)\n"
+                elif is_correct:
                     prompt += f"  {task.task_name}: CORRECT\n"
                     num_correct += 1
                 else:
@@ -1782,8 +1800,9 @@ class TextGradLossComputer(LossComputer):
 
         pred_values: List[str] = []
         for task in tasks:
+            first: Optional[str] = _prediction_text(predictions[0], task.task_name)
             pred_values.append(
-                f"  {task.task_name}: {predictions[0].task_outputs[task.task_name]}"
+                f"  {task.task_name}: {first if first is not None else _missing_prediction(task.task_name)}"
             )
         pred_values_str: str = "\n".join(pred_values)
         prompt += (
