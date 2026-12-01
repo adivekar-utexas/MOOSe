@@ -406,9 +406,13 @@ Older runs hold `prompts/prompt_<ts>_id_<id>.json`, `best_prompt.json` /
 existing `evals/` results stay valid):
 
 ```powershell
+python expt\migrate_prompts_to_yaml.py                  # every run below outputs\deepseek-decisions and outputs\decisions
 python expt\migrate_prompts_to_yaml.py outputs\run
 python expt\migrate_prompts_to_yaml.py --all outputs
 ```
+
+`expt/run_pareto_eval.sh` runs this conversion itself for any run whose eval
+fails on JSON prompt files, then retries that eval once.
 
 ---
 

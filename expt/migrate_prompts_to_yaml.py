@@ -11,12 +11,16 @@ Prompt IDs and content are unchanged, so existing ``evals/`` results stay valid.
 Already converted runs are left as they are.
 
 Usage:
+    python expt/migrate_prompts_to_yaml.py
+        Every run below outputs/deepseek-decisions and outputs/decisions
+        (outputs/<family>/<algorithm>/<dataset>).
     python expt/migrate_prompts_to_yaml.py <run_dir> [<run_dir> ...]
     python expt/migrate_prompts_to_yaml.py --all outputs
 """
 import argparse
 import json
 import re
+import sys
 from pathlib import Path
 
 import pandas as pd
@@ -28,6 +32,8 @@ from prompt_moo.prompt_template import PromptTemplate
 _REFERENCE = re.compile(r"(prompts[\\/]+prompt_\d{14}_id_[0-9a-f]{6})\.json")
 _LEGACY_BEST = ("best_prompt.json", "best_prompt.yaml")
 _LEGACY_FRONT = "Pareto-Front.json"
+DEFAULT_ROOTS = tuple(Path(__file__).resolve().parent.parent / "outputs" / family
+                      for family in ("deepseek-decisions", "decisions"))
 
 
 def _rewrite(value):
@@ -110,15 +116,43 @@ def migrate(run_dir: Path) -> int:
     return converted
 
 
+def find_runs(root: Path) -> list[Path]:
+    """Run directories below *root*: those with a run_summary.json or a prompts/ directory."""
+    runs = {path.parent for path in root.rglob("run_summary.json")}
+    runs.update(path.parent for path in root.rglob("prompts") if path.is_dir())
+    return sorted(runs)
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("paths", nargs="+", type=Path)
-    parser.add_argument("--all", action="store_true", help="Treat paths as roots; migrate every run_summary.json directory below them.")
+    parser.add_argument("paths", nargs="*", type=Path,
+                        help="Run directories (roots with --all); default: every run below "
+                             + " and ".join(str(root) for root in DEFAULT_ROOTS))
+    parser.add_argument("--all", action="store_true", help="Treat paths as roots; migrate every run directory below them.")
     args = parser.parse_args(argv)
-    runs = ([summary.parent for root in args.paths for summary in sorted(root.rglob("run_summary.json"))]
-            if args.all else args.paths)
+    roots = args.paths or list(DEFAULT_ROOTS)
+    if args.all or not args.paths:
+        missing = [root for root in roots if not root.is_dir()]
+        for root in missing:
+            print(f"{root}: not found, skipped", file=sys.stderr)
+        runs = [run for root in roots if root.is_dir() for run in find_runs(root)]
+    else:
+        runs = list(args.paths)
+    failures = []
+    total = 0
     for run_dir in runs:
-        print(f"{run_dir}: converted {migrate(run_dir)} prompt file(s)")
+        try:
+            converted = migrate(run_dir)
+        except (OSError, ValueError) as exc:
+            print(f"{run_dir}: failed: {exc}", file=sys.stderr)
+            failures.append(run_dir)
+            continue
+        total += converted
+        print(f"{run_dir}: converted {converted} prompt file(s)")
+    print(f"Converted {total} prompt file(s) in {len(runs) - len(failures)} run(s)")
+    if failures:
+        print(f"Failed runs: {', '.join(map(str, failures))}", file=sys.stderr)
+        return 1
     return 0
 
 

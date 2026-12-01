@@ -14,6 +14,8 @@
 # Per-run results: <run>/evals/pareto/pareto_sample_size_<k>_samples_25000.{parquet,json}.
 # All best groups are collected in ./outputs/pareto_eval_summary.csv. Missing or failed runs
 # are listed at the end.
+# Runs that still hold legacy JSON prompt files are converted with
+# expt/migrate_prompts_to_yaml.py and evaluated again (once).
 set -euo pipefail
 
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -92,6 +94,28 @@ for family in "${families[@]}"; do
     fi
 done
 
+err_log="$(mktemp)"
+trap 'rm -f -- "$err_log"' EXIT
+
+# Runs one Pareto eval; stderr is shown live and also kept in $err_log for error matching.
+run_eval() {
+    local config="$1" output_dir="$2" dataset="$3" status=0
+    { "$promptmoo" eval "$config" \
+        --run.output-dir "$output_dir" \
+        --prompt "../prompts/${dataset}_prompts.yaml" \
+        --dataset "../data/${dataset}_dataset.yaml" \
+        "${eval_llm[@]}" \
+        --eval.metrics '["accuracy"]' \
+        --eval.size "$eval_size" \
+        --eval.seed "$eval_seed" \
+        --eval.pareto.pareto-sample-size "$pareto_sample_size" \
+        --eval.pareto.max-sampled-combinations "$max_sampled_combinations" \
+        --eval.pareto.metrics '["accuracy"]' \
+        --run.verbosity 1 \
+        2>&1 1>&3 3>&- | tee -- "$err_log" >&2; } 3>&1 || status=$?
+    return "$status"
+}
+
 failures=()
 missing=()
 completed=()
@@ -114,19 +138,17 @@ for family in "${families[@]}"; do
                 continue
             fi
             printf '=== [%s] pareto eval %s -> %s ===\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$label" "$output_dir"
-            if "$promptmoo" eval "$config" \
-                --run.output-dir "$output_dir" \
-                --prompt "../prompts/${dataset}_prompts.yaml" \
-                --dataset "../data/${dataset}_dataset.yaml" \
-                "${eval_llm[@]}" \
-                --eval.metrics '["accuracy"]' \
-                --eval.size "$eval_size" \
-                --eval.seed "$eval_seed" \
-                --eval.pareto.pareto-sample-size "$pareto_sample_size" \
-                --eval.pareto.max-sampled-combinations "$max_sampled_combinations" \
-                --eval.pareto.metrics '["accuracy"]' \
-                --run.verbosity 1; then
+            if run_eval "$config" "$output_dir" "$dataset"; then
                 completed+=("$label")
+            elif grep -q 'migrate_prompts_to_yaml' "$err_log"; then
+                printf 'Converting JSON prompts of %s to YAML, then retrying\n' "$label" >&2
+                if "$python" "$root/expt/migrate_prompts_to_yaml.py" "$output_dir" \
+                    && run_eval "$config" "$output_dir" "$dataset"; then
+                    completed+=("$label")
+                else
+                    printf '%s failed after prompt migration\n' "$label" >&2
+                    failures+=("$label")
+                fi
             else
                 printf '%s failed\n' "$label" >&2
                 failures+=("$label")
