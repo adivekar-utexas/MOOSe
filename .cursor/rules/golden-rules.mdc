@@ -1,0 +1,21 @@
+---
+description: Non-negotiable operating rules for this project
+alwaysApply: true
+---
+
+# Golden Rules
+
+## CRUCIAL: NEVER COMPACT UNLESS THE USER TELLS YOU TO
+
+Never summarise, compact, condense, or otherwise collapse the conversation
+context on your own initiative. Not at a token threshold, not when the
+conversation "feels long", not as a convenience before a long task.
+
+Compaction destroys the working context: file paths, agent IDs, verified
+line citations, and the difference between what was checked and what was
+assumed. Once compacted, that state cannot be recovered except by re-reading
+everything from disk.
+
+Only compact when the user explicitly asks for it in the current turn.
+If context pressure is a real concern, say so and ask. Silence is not
+permission.
