@@ -711,6 +711,49 @@ class TestGetTopKStr:
 # =====================================================================
 
 
+class TestGetBestAndPushOrder:
+    """get_best() picks the highest key, ties going to the latest push, also after a restore."""
+
+    def _elem(self, value: float, instr: str) -> TrajectoryElement:
+        return DummyTrajectoryElement(instructions=instr, numeric_scores={"t": [_fb(value=value)]})
+
+    def test_empty_returns_none(self):
+        assert PromptTrajectory(k=None, order="worst_to_best", metric_priority="accuracy").get_best() is None
+
+    def test_highest_score_wins_regardless_of_push_order(self):
+        t = PromptTrajectory(k=None, order="worst_to_best", metric_priority="accuracy")
+        for value, instr in [(0.4, "a"), (0.9, "best"), (0.6, "c")]:
+            t.push(self._elem(value, instr))
+        assert t.get_best().instructions == "best"
+
+    def test_ties_go_to_latest_push(self):
+        t = PromptTrajectory(k=None, order="worst_to_best", metric_priority="accuracy")
+        for instr in ["first", "second", "third"]:
+            t.push(self._elem(0.8, instr))
+        t.push(self._elem(0.5, "later_but_worse"))
+        assert t.get_best().instructions == "third"
+
+    def test_restored_push_order_keeps_latest_tie_break(self):
+        t = PromptTrajectory(k=None, order="worst_to_best", metric_priority="accuracy")
+        for instr in ["first", "second", "third"]:
+            t.push(self._elem(0.8, instr))
+        logged = t.to_serializable_list()
+        assert sorted(e["push_order"] for e in logged) == [1, 2, 3]
+
+        restored = PromptTrajectory(k=None, order="worst_to_best", metric_priority="accuracy")
+        for entry in reversed(logged):
+            restored.push(self._elem(0.8, entry["instructions"]), push_order=entry["push_order"])
+        assert restored.get_best().instructions == "third"
+        restored.push(self._elem(0.8, "after_resume"))
+        assert restored.get_best().instructions == "after_resume"
+
+    def test_duplicate_push_order_rejected(self):
+        t = PromptTrajectory(k=None, order="worst_to_best", metric_priority="accuracy")
+        t.push(self._elem(0.5, "a"), push_order=3)
+        with pytest.raises(ValueError, match="push_order 3"):
+            t.push(self._elem(0.6, "b"), push_order=3)
+
+
 class TestGetTopKWithLimit:
     """Test get_topk(limit=N) where N < heap size."""
 

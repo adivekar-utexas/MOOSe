@@ -31,7 +31,7 @@ train:
   # Samples per gradient computation; null = batch_size.  TextGrad forces 1.
   gradient_batch_size: null
   # Paper design: same training subset across all steps so scores are comparable.
-  use_fixed_training_batch: false
+  use_fixed_training_batch: true
   # Exemplar samples shown in the optimizer meta-prompt.
   num_task_demonstrations: 3
   # Candidate instructions generated per step.

@@ -219,6 +219,7 @@ class PromptTrajectory(Typed):
         element: TrajectoryElement,
         *,
         embedding: Optional[np.ndarray] = None,
+        push_order: Optional[int] = None,
     ) -> None:
         """Push a new element, optionally maintaining top-k by ranking key.
 
@@ -232,6 +233,9 @@ class PromptTrajectory(Typed):
                 element's instructions.  Required for ``get_most_similar()``
                 to work.  When ``None``, similarity retrieval will skip
                 this element.
+            push_order: Original push order when restoring a logged
+                trajectory (resume), so ``get_best()`` ties still favour the
+                latest push.  ``None`` assigns the next order.
         """
         found_metrics: Set = {
             fb.metric_name for fbs in element.numeric_scores.values() for fb in fbs
@@ -245,8 +249,14 @@ class PromptTrajectory(Typed):
             )
 
         key: Tuple[float, ...] = self._ranking_key(element)
-        self._push_counter += 1
-        push_id = self._push_counter
+        if push_order is not None:
+            if any(existing_id == push_order for _key, existing_id, _elem in self._heap):
+                raise ValueError(f"push_order {push_order} is already in the trajectory.")
+            self._push_counter = max(self._push_counter, push_order)
+            push_id = push_order
+        else:
+            self._push_counter += 1
+            push_id = self._push_counter
         heapq.heappush(self._heap, (key, push_id, element))
 
         if embedding is not None:
@@ -270,15 +280,23 @@ class PromptTrajectory(Typed):
                 (highest ranking keys) are selected first, then sorted according
                 to ``self.order``.
         """
-        ascending = self.order.value == "worst_to_best"
+        return [elem for _key, _cnt, elem in self._sorted_items(limit=limit)]
 
+    def _sorted_items(
+        self, *, limit: Optional[int]
+    ) -> List[Tuple[Tuple[float, ...], int, TrajectoryElement]]:
+        """Heap items in ``get_topk()`` order, keeping each item's push order."""
+        ascending = self.order.value == "worst_to_best"
         if limit is not None and len(self._heap) > limit:
             top_items = heapq.nlargest(limit, self._heap, key=lambda x: x[0])
-            sorted_items = sorted(top_items, key=lambda x: x[0], reverse=not ascending)
-        else:
-            sorted_items = sorted(self._heap, key=lambda x: x[0], reverse=not ascending)
+            return sorted(top_items, key=lambda x: x[0], reverse=not ascending)
+        return sorted(self._heap, key=lambda x: x[0], reverse=not ascending)
 
-        return [elem for _key, _cnt, elem in sorted_items]
+    def get_best(self) -> Optional[TrajectoryElement]:
+        """Highest-ranked element; ties go to the latest push.  ``None`` when empty."""
+        if len(self._heap) == 0:
+            return None
+        return max(self._heap, key=lambda item: (item[0], item[1]))[2]
 
     @validate
     def get_most_similar(
@@ -339,7 +357,8 @@ class PromptTrajectory(Typed):
         """Serialize trajectory elements for observability logging.
 
         Each element is converted to a plain dict with ``instructions``,
-        ``numeric_scores`` (model_dumped), and ``ranking_key``.  The
+        ``numeric_scores`` (model_dumped), ``ranking_key`` and
+        ``push_order`` (1-based push sequence; restored on resume).  The
         algorithm calls this and passes the result to
         ``observer.record()`` — the observer never touches trajectory
         internals.
@@ -362,8 +381,9 @@ class PromptTrajectory(Typed):
                     for task_name, feedbacks in elem.numeric_scores.items()
                 },
                 "ranking_key": list(self._ranking_key(elem)),
+                "push_order": push_order,
             }
-            for elem in self.get_topk(limit=limit)
+            for _key, push_order, elem in self._sorted_items(limit=limit)
         ]
 
     def get_top_k_str(

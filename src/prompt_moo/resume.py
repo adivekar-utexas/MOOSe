@@ -7,7 +7,7 @@ using the prompt and algorithm state logged at the end of the previous step.
 """
 import json
 import os
-from typing import Any, Dict, List, Literal, Optional, Type
+from typing import Any, Dict, List, Literal, Optional, Tuple, Type
 
 import numpy as np
 import pandas as pd
@@ -165,12 +165,15 @@ def find_resume_point(output_dir: str, *, algo_name: str) -> Optional[ResumePoin
     )
 
 
-def trajectory_elements(entries: List[Dict[str, Any]], element_cls: Type[Any]) -> List[Any]:
-    """Rebuild trajectory elements from ``PromptTrajectory.to_serializable_list`` entries."""
+def trajectory_elements(entries: List[Dict[str, Any]], element_cls: Type[Any]) -> List[Tuple[Any, Optional[int]]]:
+    """Rebuild ``(element, push_order)`` pairs from ``PromptTrajectory.to_serializable_list`` entries.
+
+    ``push_order`` is ``None`` for logs written before it was recorded.
+    """
     from .data_structures import NumericFeedback
     from .metrics import Metric
 
-    elements: List[Any] = []
+    elements: List[Tuple[Any, Optional[int]]] = []
     for entry in entries:
         scores: Dict[str, List[NumericFeedback]] = {
             task_name: [
@@ -183,5 +186,6 @@ def trajectory_elements(entries: List[Dict[str, Any]], element_cls: Type[Any]) -
             ]
             for task_name, feedbacks in entry["numeric_scores"].items()
         }
-        elements.append(element_cls(instructions=entry["instructions"], numeric_scores=scores))
+        elements.append((element_cls(instructions=entry["instructions"], numeric_scores=scores),
+                         entry.get("push_order")))
     return elements
