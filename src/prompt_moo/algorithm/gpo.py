@@ -174,13 +174,21 @@ class GPO(PromptAlgorithm):
         self._trajectory = None
         use_embeddings: bool = self.trajectory_strategy.value == "relevance"
         state: Dict[str, Any] = resume_point.algorithm_state_after(step)
-        for element in trajectory_elements(state["trajectory"], GPOTrajectoryElement):
+        for element, push_order in trajectory_elements(state["trajectory"], GPOTrajectoryElement):
             embedding = (
                 self._embed_instructions(instructions=element.instructions)
                 if use_embeddings
                 else None
             )
-            self.trajectory.push(element, embedding=embedding)
+            self.trajectory.push(element, embedding=embedding, push_order=push_order)
+
+    def _get_final_prompt(self, current_prompt: PromptTemplate) -> PromptTemplate:
+        """Highest training-score prompt in the full trajectory; ties go to the latest.
+
+        The GPO paper only defines next-iteration selection
+        (our_optimizer.tex:17); this follows OPRO's final rule (exp.tex:390).
+        """
+        return self._best_trajectory_prompt(trajectory=self.trajectory, current_prompt=current_prompt)
 
     @property
     def trajectory(self) -> PromptTrajectory:

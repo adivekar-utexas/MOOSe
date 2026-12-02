@@ -164,8 +164,8 @@ class OPRO(PromptAlgorithm):
         """Rebuild the top-k trajectory logged at the end of completed ``step``."""
         self._trajectory = None
         state: Dict[str, Any] = resume_point.algorithm_state_after(step)
-        for element in trajectory_elements(state["trajectory"], OPROTrajectoryElement):
-            self.trajectory.push(element)
+        for element, push_order in trajectory_elements(state["trajectory"], OPROTrajectoryElement):
+            self.trajectory.push(element, push_order=push_order)
 
     @property
     def trajectory(self) -> PromptTrajectory:
@@ -182,6 +182,10 @@ class OPRO(PromptAlgorithm):
                 metric_priority=metrics,
             )
         return self._trajectory
+
+    def _get_final_prompt(self, current_prompt: PromptTemplate) -> PromptTemplate:
+        """Highest training-score trajectory entry (exp.tex:390); ties go to the latest."""
+        return self._best_trajectory_prompt(trajectory=self.trajectory, current_prompt=current_prompt)
 
     def _get_algorithm_context(
         self, step: int, batch: Optional[Batch] = None

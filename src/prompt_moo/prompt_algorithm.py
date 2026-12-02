@@ -33,6 +33,7 @@ from .loss_computer import LossComputer
 from .observability import ObservabilityManager, suppress_litellm_logging_noise
 from .prompt_optimizer import PromptOptimizer
 from .prompt_template import PromptTemplate
+from .prompt_trajectory import PromptTrajectory, TrajectoryElement
 from .resume import ResumePoint, check_output_dir, find_resume_point
 from .task_predictor import (
     TaskPredictor,
@@ -604,7 +605,8 @@ class PromptAlgorithm(Typed, Registry, ABC):
         The default implementation returns ``current_prompt`` (the last
         prompt accepted during the optimization loop).  Subclasses may
         override to return a different prompt — e.g. the fittest member
-        of an evolutionary population.
+        of an evolutionary population, or OPRO/GPO's highest-scoring
+        trajectory entry (``_best_trajectory_prompt``).
 
         Args:
             current_prompt: The prompt at the end of the optimization loop.
@@ -613,6 +615,23 @@ class PromptAlgorithm(Typed, Registry, ABC):
             The prompt to include as ``final_prompt`` in the train result.
         """
         return current_prompt
+
+    def _best_trajectory_prompt(
+        self, *, trajectory: PromptTrajectory, current_prompt: PromptTemplate
+    ) -> PromptTemplate:
+        """The trajectory's highest-ranked prompt (ties: latest push), for OPRO/GPO.
+
+        OPRO paper (exp.tex:390): "one can adopt solutions with the highest
+        training accuracies as the final result".  With ``num_candidates == 1``
+        the prompt accepted at the last step is never scored, so it cannot
+        compete; ``current_prompt`` is returned unchanged in that case.
+        """
+        if self.num_candidates <= 1:
+            return current_prompt
+        best: Optional[TrajectoryElement] = trajectory.get_best()
+        if best is None:
+            return current_prompt
+        return current_prompt.with_instructions(best.instructions)
 
     def _should_accept_prompt_update(
         self,

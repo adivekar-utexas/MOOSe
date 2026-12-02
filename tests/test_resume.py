@@ -179,6 +179,7 @@ def test_resume_restarts_at_error_step_with_logged_state(tmp_path, name):
     if name in ("opro", "gpo"):
         restored = json.loads(first["algorithm_context"])["trajectory"]
         assert [e["instructions"] for e in restored] == [e["instructions"] for e in expected_trajectory]
+        assert [e["push_order"] for e in restored] == [e["push_order"] for e in expected_trajectory]
         assert "fluency instr 2" in resumed_llm.prompts[0]
     else:
         gate = json.loads(record["algorithm_state"])["validation_gate"]["current_validation_score"]

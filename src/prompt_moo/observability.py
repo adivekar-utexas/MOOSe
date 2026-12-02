@@ -691,8 +691,12 @@ Commands below run from this run directory (`--run.output-dir .`); replace
 Saved prompt IDs are the six-character keys in `run_summary.json` (`prompts`,
 `final_prompt_ids`), `best_macro.yaml` or `pareto-front.yaml`; replace `<id>`
 with one of them. `best_macro` expands the final selection of OPRO, GPO and
-TextGrad (`best_macro.yaml`, best by macro-average over tasks); `final_front`
-expands EmoPrompt's final Pareto front (`pareto-front.yaml`). Each selector
+TextGrad (`best_macro.yaml`): for OPRO/GPO the trajectory prompt with the
+highest training-batch score (mean of per-task normalized scores; ties go to the
+latest), or the last accepted prompt when `num_candidates` is 1; for TextGrad the
+last prompt accepted by the validation gate (the last step's prompt when
+`validation_metric` is `none`). Neither is ranked by the evaluation metric.
+`final_front` expands EmoPrompt's final Pareto front (`pareto-front.yaml`). Each selector
 fails on runs of the other kind. Without a selection, eval uses the run's own.
 These commands make real task-LLM calls; the API key is read from the
 environment variable named by `api_key_name`.
@@ -732,7 +736,8 @@ plain-string instructions fail at parse time.
   step, tasks, output types and compiled instructions without sample input.
   The summary identifies the initial prompt; identical complete prompts reuse
   IDs/files; collisions use incrementing salts. Final selections have `is_final: true`.
-- `best_macro.yaml`: prompt-config YAML of the final selection (OPRO, GPO, TextGrad).
+- `best_macro.yaml`: prompt-config YAML of the final selection (OPRO, GPO, TextGrad;
+  training-time selection, see above).
 - `pareto-front.yaml`: EmoPrompt's ordered final front: members, prompt IDs, training
   metrics and aggregation policy.
 - `run_logs/step_NNNN.parquet`: optimization evidence; EmoPrompt uses one row

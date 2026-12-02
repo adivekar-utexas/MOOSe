@@ -529,7 +529,7 @@ rather than a new ranking by test metrics:
 
 | Selector | Algorithms | Saved file | Expands to |
 |----------|------------|------------|------------|
-| `best_macro` | OPRO, GPO, TextGrad | `best_macro.yaml` | The final prompt (best by macro-average over tasks) |
+| `best_macro` | OPRO, GPO, TextGrad | `best_macro.yaml` | The final prompt: OPRO/GPO's highest training-score trajectory entry (ties: latest; last accepted prompt when `num_candidates` is 1), TextGrad's last gate-accepted prompt |
 | `final_front` | EmoPrompt | `pareto-front.yaml` | Every final Pareto-front member, evaluated as an ensemble |
 
 Using a selector on a run of the other kind fails with a hint naming the right

@@ -3,6 +3,7 @@ Tests for base PromptAlgorithm functionality shared across all algorithms.
 
 Covers:
 - _candidate_ranking_score: direction-aware, multi-task averaging
+- OPRO/GPO final prompt: best trajectory entry, ties to the latest
 - num_candidates defaults per algorithm (OPRO, GPO, TextGrad, base)
 
 Extracted from tests/test_opro.py where these tests were mixed in with
@@ -16,6 +17,8 @@ import pandas as pd
 from typing import Any, ClassVar, Dict, List
 
 from prompt_moo.algorithm import GPO, OPRO, TextGrad
+from prompt_moo.algorithm.gpo import GPOTrajectoryElement
+from prompt_moo.algorithm.opro import OPROTrajectoryElement
 from prompt_moo.prompt_algorithm import PromptAlgorithm
 from prompt_moo.data_input import Dataset
 from prompt_moo.data_structures import NumericFeedback, Task
@@ -113,6 +116,63 @@ class TestCandidateRankingScore:
         assert PromptAlgorithm._candidate_ranking_score(
             scores_good
         ) > PromptAlgorithm._candidate_ranking_score(scores_bad)
+
+
+class TestTrajectoryFinalPrompt:
+    """OPRO/GPO return the trajectory's best prompt (ties: latest), not the last accepted one."""
+
+    @staticmethod
+    def _algo(cls, num_candidates: int):
+        kwargs: Dict[str, Any] = dict(task_llm=None, optimizer_llm=None, tasks=TASKS, steps=1,
+                                      batch_size=2, name="t", task_losses=TASK_LOSSES,
+                                      num_candidates=num_candidates)
+        if cls is GPO:
+            kwargs["trajectory_strategy"] = "importance"
+        return cls(**kwargs)
+
+    @staticmethod
+    def _prompt(text: str) -> PromptTemplate:
+        return PromptTemplate(skeleton="Rate.", tasks=TASKS, input_col_labels={"text": "Text"},
+                              instruction={t.task_name: f"{text} {t.task_name}" for t in TASKS})
+
+    def _push(self, algo, text: str, fluency: float, consistency: float) -> None:
+        element_cls = GPOTrajectoryElement if isinstance(algo, GPO) else OPROTrajectoryElement
+        algo.trajectory.push(element_cls(
+            instructions=self._prompt(text).instruction,
+            numeric_scores={
+                "fluency": [_fb(task="fluency", metric="accuracy", value=fluency)],
+                "consistency": [_fb(task="consistency", metric="accuracy", value=consistency)],
+            },
+        ))
+
+    @pytest.mark.parametrize("cls", [OPRO, GPO])
+    def test_returns_best_scored_entry_not_last_accepted(self, cls):
+        algo = self._algo(cls, num_candidates=8)
+        self._push(algo, "early best", 0.9, 0.9)
+        self._push(algo, "last accepted", 0.5, 0.5)
+        final = algo._get_final_prompt(self._prompt("last accepted"))
+        assert final.instruction == self._prompt("early best").instruction
+        assert final.skeleton == "Rate." and final.input_col_labels == {"text": "Text"}
+
+    @pytest.mark.parametrize("cls", [OPRO, GPO])
+    def test_tie_goes_to_latest_entry(self, cls):
+        algo = self._algo(cls, num_candidates=8)
+        self._push(algo, "older", 0.8, 0.6)
+        self._push(algo, "newer", 0.6, 0.8)
+        self._push(algo, "worse", 0.1, 0.1)
+        assert algo._get_final_prompt(self._prompt("worse")).instruction == self._prompt("newer").instruction
+
+    @pytest.mark.parametrize("cls", [OPRO, GPO])
+    def test_single_candidate_keeps_current_prompt(self, cls):
+        algo = self._algo(cls, num_candidates=1)
+        self._push(algo, "scored best", 0.9, 0.9)
+        current = self._prompt("unscored last")
+        assert algo._get_final_prompt(current) is current
+
+    @pytest.mark.parametrize("cls", [OPRO, GPO])
+    def test_empty_trajectory_keeps_current_prompt(self, cls):
+        current = self._prompt("only")
+        assert self._algo(cls, num_candidates=8)._get_final_prompt(current) is current
 
 
 class TestMultiCandidateDefaults:
