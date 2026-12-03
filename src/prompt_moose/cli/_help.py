@@ -20,6 +20,10 @@ Resume (--resume or -resume, optional flag):
   and a directory without run_summary.json starts fresh. Supported by OPRO,
   GPO, TextGrad and EmoPrompt; run.start_step is ignored when resuming.
 
+Force decisions (--force-decisions, optional flag; temporary):
+  Treats train.task_llm as a decision model (decision task predictor) even when
+  LiteLLM does not list it as one, e.g. openrouter/nace-ai/drex-v2.0.
+
 Configuration precedence:
   Explicit CLI values > main YAML values > schema defaults. Nested overrides
   replace only the selected field, preserving siblings. No environment source.
@@ -48,6 +52,8 @@ Configuration precedence:
   Pareto front (pareto-front.yaml). Without a selection, the run's own is used.
   eval.task_llm is optional: its fields override train.task_llm; when null the
   run's saved task model is reused.
+  --force-decisions (optional flag; temporary) treats eval.task_llm as a decision
+  model even when LiteLLM does not list it as one; requires an explicit eval.task_llm.
 
 Examples:
   moose eval main.yaml
@@ -70,6 +76,8 @@ Configuration precedence:
   dataset infer path, then test path; explicit --data is working-directory relative.
   Dataset references are relative to --path; dataset input paths to dataset YAML.
   Output is saved under run.output_dir/infer (working-directory relative).
+  --force-decisions (optional flag; temporary) treats the inference task model as
+  a decision model even when LiteLLM does not list it as one.
 
 Examples:
   moose infer --path main.yaml --id a00000

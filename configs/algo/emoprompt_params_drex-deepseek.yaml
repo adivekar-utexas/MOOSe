@@ -44,9 +44,9 @@ train:
   # LLM invocation settings for the task role.
   task_llm:
     # REQUIRED: LiteLLM provider-prefixed model name; no stale model default.
-    name: nace/drex-max-v1.1
+    name: openrouter/nace-ai/drex-v2.0
     # REQUIRED: environment-variable name holding the API key, or a list of names to round-robin across keys; never store secrets here.
-    api_key_name: [NACE_API_KEY_4, NACE_API_KEY_5, NACE_API_KEY_6]
+    api_key_name: OPENROUTER_API_KEY
     # Optional API base; null uses LiteLLM provider routing.
     api_base: null
     # Reasoning effort: none, low, medium, high, xhigh or max.
@@ -68,7 +68,7 @@ train:
     # Per-role budget 5h usd; null disables optional limits/pricing.
     budget_5h_usd: null
     # Per-role input cost per token; null disables optional limits/pricing.
-    input_cost_per_token: 3.0e-08
+    input_cost_per_token: 6.0e-08
     # Per-role output cost per token; null disables optional limits/pricing.
     output_cost_per_token: 0.0
   # LLM invocation settings for the optimizer role.

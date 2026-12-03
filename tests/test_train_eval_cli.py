@@ -130,6 +130,41 @@ def test_train_separated_yaml_and_json_prompt(training_files, monkeypatch, tmp_p
         pool.stop.assert_called_once_with()
 
 
+@pytest.fixture
+def forced_decision_models(monkeypatch):
+    """Isolate the process-wide ``--force-decisions`` registry per test."""
+    import prompt_moose.runtime_config as runtime_config
+    forced = set()
+    monkeypatch.setattr(runtime_config, "_FORCED_DECISION_MODELS", forced)
+    return forced
+
+
+@pytest.mark.parametrize("flag", [True, False])
+def test_train_force_decisions_routes_task_model_to_decision_predictor(
+        training_files, monkeypatch, forced_decision_models, flag):
+    from prompt_moose.runtime_config import is_decision_model
+    from prompt_moose.task_predictor import resolve_task_predictor_name
+
+    generator, _, _, _, algo, algo_path = training_files
+    algo["train"]["task_llm"]["name"] = "openrouter/vendor/unlisted-decider"
+    write_yaml(Path(algo_path), algo)
+    algorithm, build, _, _ = install_training_mocks(monkeypatch, generator)
+    assert main(["train", algo_path, *(["--force-decisions"] if flag else [])]) == 0
+    algorithm.train.assert_called_once()
+    assert is_decision_model(model_name="openrouter/vendor/unlisted-decider") is flag
+    assert is_decision_model(model_name="openai/offline") is False
+    pool = Mock(_moose_model_config={"name": "openrouter/vendor/unlisted-decider"})
+    assert resolve_task_predictor_name(task_llm=pool) == ("decision" if flag else "standard")
+
+
+def test_eval_force_decisions_requires_explicit_task_model(training_files, forced_decision_models):
+    _, _, _, _, _, algo_path = training_files
+    with pytest.raises(SystemExit) as exc:
+        main(["eval", algo_path, "--force-decisions"])
+    assert exc.value.code == 2
+    assert forced_decision_models == set()
+
+
 def test_train_steps_cli_replaces_yaml_without_mutating_file(training_files, monkeypatch):
     generator, _, _, _, algo, algo_path = training_files
     algo["train"]["steps"] = 19

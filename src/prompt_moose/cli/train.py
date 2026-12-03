@@ -1,6 +1,6 @@
 """Train prompts from a positional main YAML and native nested overrides."""
 import sys
-from .common import load_config_args, load_command_args
+from .common import force_task_decisions, load_config_args, load_command_args, split_force_decisions_flag
 
 #: Spellings of the resume flag; ``-resume`` is accepted alongside ``--resume``.
 RESUME_FLAGS = ("--resume", "-resume")
@@ -16,8 +16,10 @@ def split_resume_flag(argv):
     return remaining, len(remaining) != len(argv)
 
 
-def train(args, *, resume=False):
+def train(args, *, resume=False, force_decisions=False):
     """Run training; ``resume`` restarts an interrupted run in ``run.output_dir``.
+
+    ``force_decisions`` routes ``train.task_llm`` through the decision predictor.
 
     Raises:
         DirectoryContainsPreviousResultException: ``run.output_dir`` already holds
@@ -33,6 +35,8 @@ def train(args, *, resume=False):
         print(f"moose train: {output_dir} already holds a completed run; nothing to resume.",
               file=sys.stderr)
         return 0
+    if force_decisions:
+        force_task_decisions(config.config.train.task_llm)
     context = None
     try:
         algorithm, context = generator.instantiate(config, base_dir=str(root))
@@ -62,8 +66,9 @@ def main(argv=None):
     from prompt_moose.exceptions import DirectoryContainsPreviousResultException
 
     arguments, resume = split_resume_flag(list(sys.argv[1:] if argv is None else argv))
+    arguments, force_decisions = split_force_decisions_flag(arguments)
     try:
-        return train(load_command_args(arguments), resume=resume)
+        return train(load_command_args(arguments), resume=resume, force_decisions=force_decisions)
     except DirectoryContainsPreviousResultException as exc:
         print(f"moose train: error: {type(exc).__name__}: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc

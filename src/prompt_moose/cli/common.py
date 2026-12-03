@@ -18,6 +18,24 @@ if TYPE_CHECKING:
 from prompt_moose.runtime_config import DatasetConfig, InferenceArgs, LLMConfig
 
 
+#: Temporary flag: treat the task model as a decision model even when LiteLLM does not list it as one.
+FORCE_DECISIONS_FLAG = "--force-decisions"
+
+
+def split_force_decisions_flag(argv):
+    """Remove ``--force-decisions`` from ``argv``; return (remaining arguments, forced)."""
+    remaining = [arg for arg in argv if arg != FORCE_DECISIONS_FLAG]
+    return remaining, len(remaining) != len(argv)
+
+
+def force_task_decisions(*task_llms) -> None:
+    """Route these task models through the decision predictor (``--force-decisions``)."""
+    from prompt_moose.runtime_config import force_decision_models
+
+    names = force_decision_models(*(llm.name for llm in task_llms if llm is not None))
+    print(f"moose: --force-decisions: treating {', '.join(names)} as decision model(s).", file=sys.stderr)
+
+
 def require_yaml_path(path):
     path = Path(path)
     if path.suffix.lower() not in (".yaml", ".yml"):

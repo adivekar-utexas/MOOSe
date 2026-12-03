@@ -8,7 +8,7 @@ from pathlib import Path
 from prompt_moose.algorithm.emoprompt import EmoPromptSingleRunContext
 from prompt_moose.prompt_artifacts import FINAL_FRONT
 
-from .common import load_command_args
+from .common import force_task_decisions, load_command_args, split_force_decisions_flag
 
 
 def _print_evaluation_table(results, metrics):
@@ -223,8 +223,14 @@ def evaluate(args):
 
 
 def main(argv=None):
+    arguments, force_decisions = split_force_decisions_flag(list(sys.argv[1:] if argv is None else argv))
     try:
-        _, runtime, _ = load_command_args(argv, command="eval")
+        _, runtime, _ = load_command_args(arguments, command="eval")
+        if force_decisions:
+            if runtime.config.eval.task_llm is None:
+                raise ValueError("--force-decisions needs an explicit eval.task_llm (e.g. --eval.task-llm.name ...) "
+                                 "so the decision predictor replaces the run's saved one")
+            force_task_decisions(runtime.config.eval.task_llm)
         return evaluate(runtime.config)
     except (OSError, ValueError, KeyError) as exc:
         print(f"moose eval: error: {exc}", file=sys.stderr)
