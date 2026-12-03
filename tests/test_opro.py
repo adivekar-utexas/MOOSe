@@ -523,8 +523,9 @@ class TestOPROE2E:
             assert results["final_prompt"] is not None
             assert os.path.isdir(os.path.join(out, "run_logs"))
 
+            # 2 steps x (current prompt + 1 candidate), all scored on validation.
             topk = opro.trajectory.get_topk()
-            assert len(topk) == 2
+            assert len(topk) == 4
             stored_instructions = [
                 {name: value.instructions for name, value in e.instructions.items()} for e in topk
             ]
@@ -836,11 +837,12 @@ class TestMultiCandidateE2E:
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
-    def test_single_candidate_no_evaluation_overhead(self):
-        """With num_candidates=1, the candidate is NOT evaluated separately.
+    def test_single_candidate_scored_on_validation(self):
+        """With num_candidates=1, the candidate is still scored on the validation set.
 
-        The trajectory should contain only the current_prompt's scores (from
-        Steps 1-2), not a separate evaluation of the candidate.
+        Task calls: Step-1 training prediction, the current prompt on
+        validation, and the candidate on validation.  Both enter the
+        trajectory with validation scores.
         """
         from prompt_moo.algorithm import OPRO
         from prompt_moo.config import temp_config
@@ -879,12 +881,13 @@ class TestMultiCandidateE2E:
                 out = os.path.join(tmp, "out")
                 opro.train(dataset=ds, initial_prompt=initial_prompt, output_dir=out)
 
-            assert task_mock._call_count == 1, (
-                f"With num_candidates=1, task LLM should be called exactly once "
-                f"(training prediction only; held-out evaluation is explicit), "
-                f"got {task_mock._call_count}"
+            assert task_mock._call_count == 3, (
+                f"Expected training prediction + 2 validation scorings, got {task_mock._call_count}"
             )
-            assert len(opro.trajectory) == 1
+            assert len(opro.trajectory) == 2
+            for element in opro.trajectory.get_topk():
+                for fbs in element.numeric_scores.values():
+                    assert all(sid.startswith("val_sample") for fb in fbs for sid in fb.aggregated_from_samples)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 

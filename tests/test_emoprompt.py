@@ -144,6 +144,27 @@ class TestEmptyTaskFitness:
         assert algo._worst_fitness_metric("flu").value == 0.0
 
 
+class TestFitnessOnValidationSet:
+    def test_seeds_are_scored_on_the_validation_batch(self, monkeypatch):
+        """Seed fitness comes from the fixed validation set, not a training batch."""
+        algo = _make_algo()
+        val = Batch(step=-1, samples=[DatasetSample(sample_id="val_sample0", inputs={"text": "v"},
+                                                    ground_truths={"coh": 1, "flu": 0.5})])
+        algo._validation_batch = val
+        seen = []
+
+        def fake_evaluate(self, *, prompt, batch, predictor, loss_comp, verbosity):
+            seen.append(batch)
+            return [], [Accuracy(value=1.0), Accuracy(value=1.0)]
+
+        monkeypatch.setattr(EmoPrompt, "_evaluate_prompt_on_batch", fake_evaluate)
+        monkeypatch.setattr("prompt_moo.algorithm.emoprompt.TaskPredictor.of", lambda name: None)
+        monkeypatch.setattr("prompt_moo.algorithm.emoprompt.LossComputer.of", lambda name: None)
+        template = PromptTemplate(skeleton="S", instruction={"coh": "a", "flu": "b"}, tasks=TASKS)
+        algo._before_train(dataset=None, initial_prompt=template)
+        assert seen and all(batch is val for batch in seen)
+
+
 class TestMemberIds:
     def test_new_member_id_is_monotonic(self):
         """Ids come from a monotonic counter, never from positions."""
@@ -419,9 +440,9 @@ class TestParetoFrontSnapshot:
     def test_snapshot_train_records_join_predictions_and_ground_truths(
         self, tmp_path,
     ):
-        """With train_data + dataset, each member's train samples get
-        inputs, the full rendered prompt (instruction + sample), the
-        train-set prediction, and the ground truths."""
+        """Each member's validation samples (the fitness set) get inputs, the
+        full rendered prompt (instruction + sample), the prediction, and the
+        ground truths."""
         algo = _make_algo()
         template = PromptTemplate(
             skeleton="SKEL",
@@ -438,10 +459,10 @@ class TestParetoFrontSnapshot:
         )
         mock_dataset = _MockTrainDataset(data_dir=str(tmp_path))
 
-        # The batch is drawn deterministically (but shuffled); build the
-        # member's predictions in the SAME batch order the snapshot will
-        # reconstruct, exactly like a real evaluation would.
+        # Members are evaluated on the fixed validation set; build the
+        # member's predictions in that batch order, like a real evaluation.
         batch = algo._sample_batch(data=train_df, dataset=mock_dataset, step=0)
+        algo._validation_batch = batch
         text_to_values = {
             "alpha": {"coh": 1, "flu": 0.1},
             "beta": {"coh": 2, "flu": 0.2},
@@ -494,7 +515,8 @@ class TestParetoFrontSnapshot:
             assert record["raw_response"] == "Original raw response"
             assert text in record["prompt"]
 
-        # Without train_data, records degrade to predictions-only.
+        # Without a validation set, records degrade to predictions-only.
+        algo._validation_batch = None
         path2 = algo._record_pareto_front_snapshot(observer=observer, step=0)
         df2 = pd.read_parquet(path2)
         degraded = list(df2.iloc[0]["train_records"])

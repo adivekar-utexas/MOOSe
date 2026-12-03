@@ -160,6 +160,7 @@ class OPRO(PromptAlgorithm):
     supports_resume: ClassVar[bool] = True
     score_empty_task_as_worst: ClassVar[bool] = True
     record_context_before_optimize: ClassVar[bool] = True
+    score_on_validation: ClassVar[bool] = True
 
     def _restore_state(self, *, resume_point: ResumePoint, step: int, current_prompt: PromptTemplate) -> None:
         """Rebuild the top-k trajectory logged at the end of completed ``step``."""
@@ -233,20 +234,15 @@ class OPRO(PromptAlgorithm):
         very first step.  This matches the paper's invariant that the
         optimizer always has trajectory context to work with.
 
-        On subsequent steps, this pushes the *current* prompt's score
-        (computed on that step's batch) before the optimizer proposes a
-        replacement.  Candidate prompts generated in Step 4 are pushed
-        separately in ``_update_state``.
+        The score is the current prompt's score on the fixed validation set
+        (cached, so a prompt already scored as a candidate is not re-run);
+        training batches change every step and are not comparable.
+        Candidate prompts generated in Step 4 are pushed separately in
+        ``_update_state`` with their validation scores.
         """
-        numeric_scores: Dict[str, List[NumericFeedback]] = {}
-        for task, feedback_list in feedbacks.items():
-            task_fbs = [fb for fb in feedback_list if isinstance(fb, NumericFeedback)]
-            if len(task_fbs) > 0:
-                numeric_scores[task.task_name] = task_fbs
-
         element = OPROTrajectoryElement(
             instructions=current_prompt.instruction,
-            numeric_scores=numeric_scores,
+            numeric_scores=self._validation_numeric_scores(prompt=current_prompt, step=step),
         )
         self.trajectory.push(element)
 
