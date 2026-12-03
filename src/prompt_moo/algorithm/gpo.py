@@ -166,6 +166,7 @@ class GPO(PromptAlgorithm):
     supports_resume: ClassVar[bool] = True
     score_empty_task_as_worst: ClassVar[bool] = True
     record_context_before_optimize: ClassVar[bool] = True
+    score_on_validation: ClassVar[bool] = True
 
     def _restore_state(self, *, resume_point: ResumePoint, step: int, current_prompt: PromptTemplate) -> None:
         """Rebuild the full trajectory logged at the end of completed ``step``.
@@ -365,21 +366,16 @@ class GPO(PromptAlgorithm):
 
         Same rationale as OPRO: the trajectory must contain the current
         prompt's evaluation before the optimizer builds its meta-prompt.
+        The score is the prompt's (cached) score on the fixed validation set.
 
         When ``trajectory_strategy="relevance"``, the element is embedded
         at push time so ``get_most_similar()`` can retrieve it later.
         """
         use_embeddings = self.trajectory_strategy.value == "relevance"
 
-        numeric_scores: Dict[str, List[NumericFeedback]] = {}
-        for task, feedback_list in feedbacks.items():
-            task_fbs = [fb for fb in feedback_list if isinstance(fb, NumericFeedback)]
-            if len(task_fbs) > 0:
-                numeric_scores[task.task_name] = task_fbs
-
         element = GPOTrajectoryElement(
             instructions=current_prompt.instruction,
-            numeric_scores=numeric_scores,
+            numeric_scores=self._validation_numeric_scores(prompt=current_prompt, step=step),
         )
         embedding = (
             self._embed_instructions(instructions=current_prompt.instruction)

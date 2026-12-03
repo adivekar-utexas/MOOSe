@@ -164,11 +164,12 @@ class TestTrajectoryFinalPrompt:
         assert algo._get_final_prompt(self._prompt("worse")).instruction == self._prompt("newer").instruction
 
     @pytest.mark.parametrize("cls", [OPRO, GPO])
-    def test_single_candidate_keeps_current_prompt(self, cls):
+    def test_single_candidate_also_uses_best_entry(self, cls):
+        """Candidates are always scored on the validation set, so num_candidates=1 needs no exception."""
         algo = self._algo(cls, num_candidates=1)
         self._push(algo, "scored best", 0.9, 0.9)
-        current = self._prompt("unscored last")
-        assert algo._get_final_prompt(current) is current
+        self._push(algo, "last", 0.4, 0.4)
+        assert algo._get_final_prompt(self._prompt("last")).instruction == self._prompt("scored best").instruction
 
     @pytest.mark.parametrize("cls", [OPRO, GPO])
     def test_empty_trajectory_keeps_current_prompt(self, cls):

@@ -149,6 +149,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
     _task_output_mappings: Dict[str, Dict[str, int]] = PrivateAttr(default_factory=dict)
     _retrieved_trajectory: Optional[List[Dict[str, Any]]] = PrivateAttr(default=None)
     _validation_batch: Optional[Batch] = PrivateAttr(default=None)
+    _validation_cache: Dict[str, Dict[Task, List[NumericFeedback]]] = PrivateAttr(default_factory=dict)
     _output_dir: Optional[str] = PrivateAttr(default=None)
 
     #: Whether ``train(resume=True)`` can restart this algorithm mid-run.
@@ -163,6 +164,11 @@ class PromptAlgorithm(Typed, Registry, ABC):
     #: ``_before_optimize``) instead of after Step 1, so a trajectory pushed in
     #: ``_before_optimize`` is included (OPRO, GPO).
     record_context_before_optimize: ClassVar[bool] = False
+
+    #: Score every candidate (and the trajectory's current prompt) on the fixed
+    #: validation set instead of the step's training batch (OPRO, GPO).  The
+    #: optimizer, candidate selection and the final pick all use these scores.
+    score_on_validation: ClassVar[bool] = False
 
     @classmethod
     def pre_initialize(cls, data: dict) -> None:
@@ -637,13 +643,10 @@ class PromptAlgorithm(Typed, Registry, ABC):
     ) -> PromptTemplate:
         """The trajectory's highest-ranked prompt (ties: latest push), for OPRO/GPO.
 
-        OPRO paper (exp.tex:390): "one can adopt solutions with the highest
-        training accuracies as the final result".  With ``num_candidates == 1``
-        the prompt accepted at the last step is never scored, so it cannot
-        compete; ``current_prompt`` is returned unchanged in that case.
+        Trajectory scores are validation-set scores (``score_on_validation``),
+        so this is the best prompt on the fixed validation set.  OPRO paper
+        (exp.tex:390) picks the highest-scoring solution as the final result.
         """
-        if self.num_candidates <= 1:
-            return current_prompt
         best: Optional[TrajectoryElement] = trajectory.get_best()
         if best is None:
             return current_prompt
@@ -1106,17 +1109,16 @@ class PromptAlgorithm(Typed, Registry, ABC):
                 f"All {n_candidates} candidate generations failed at step {step}."
             )
 
-        if self.num_candidates > 1:
+        score_candidates: bool = self.num_candidates > 1 or self.score_on_validation
+        if score_candidates:
             if self.verbosity >= 2:
-                print(
-                    f"  Evaluating {len(candidate_prompts)} candidate(s) on "
-                    f"{len(batch.samples)} batch samples..."
-                )
+                where = "the validation set" if self.score_on_validation else "batch samples"
+                print(f"  Evaluating {len(candidate_prompts)} candidate(s) on {where}...")
             for cand in candidate_prompts:
-                scores_i = self._evaluate_candidate_prompt(
-                    candidate=cand,
-                    batch=batch,
-                    step=step,
+                scores_i = (
+                    self._validation_scores(prompt=cand, step=step)
+                    if self.score_on_validation
+                    else self._evaluate_candidate_prompt(candidate=cand, batch=batch, step=step)
                 )
                 candidate_scores.append(scores_i)
             ranking = [self._candidate_ranking_score(cs) for cs in candidate_scores]
@@ -1143,9 +1145,30 @@ class PromptAlgorithm(Typed, Registry, ABC):
             candidate_prompts[best_idx],
             candidate_meta_prompts[best_idx],
             candidate_raw_responses[best_idx],
-            candidate_prompts if self.num_candidates > 1 else None,
-            candidate_scores if self.num_candidates > 1 else None,
+            candidate_prompts if score_candidates else None,
+            candidate_scores if score_candidates else None,
         )
+
+    def _validation_scores(self, *, prompt: PromptTemplate, step: int) -> Dict[Task, List[NumericFeedback]]:
+        """Numeric per-task scores of *prompt* on the fixed validation set, cached by prompt content.
+
+        Every prompt is scored once on the same rows, so scores are comparable
+        across steps.
+        """
+        if self._validation_batch is None:
+            raise RuntimeError(f"{self.__class__.__name__}: the validation set is built by train().")
+        key: str = json.dumps(
+            {name: value.model_dump() for name, value in prompt.instruction.items()}, sort_keys=True,
+        )
+        if key not in self._validation_cache:
+            self._validation_cache[key] = self._evaluate_candidate_prompt(
+                candidate=prompt, batch=self._validation_batch, step=step,
+            )
+        return self._validation_cache[key]
+
+    def _validation_numeric_scores(self, *, prompt: PromptTemplate, step: int) -> Dict[str, List[NumericFeedback]]:
+        """:meth:`_validation_scores` keyed by task name (trajectory element format)."""
+        return {task.task_name: fbs for task, fbs in self._validation_scores(prompt=prompt, step=step).items()}
 
     def _require_input_col_labels(self) -> Dict[str, str]:
         """Return input_col_labels, raising if train() has not been called."""
@@ -1399,6 +1422,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
                 train_rows = train_rows.loc[~leaked].reset_index(drop=True)
         if train_rows.empty:
             raise ValueError(f"{self.__class__.__name__}: no training rows remain after the validation split.")
+        self._validation_cache = {}
         self._validation_batch = Batch(step=-1, samples=[
             DatasetSample(
                 sample_id=f"val_sample{i}",

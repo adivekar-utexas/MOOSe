@@ -1966,17 +1966,14 @@ class EmoPrompt(PromptAlgorithm):
         )
         predictor: TaskPredictor = TaskPredictor.of(self.task_predictor["name"])
         loss_comp: LossComputer = LossComputer.of(self.loss_computer["name"])
-        train_data: pd.DataFrame = (
-            self._train_rows if self._train_rows is not None else self._prepare_splits(dataset=dataset)
-        )
-        seed_batch: Batch = self._sample_batch(
-            data=train_data, dataset=dataset, step=0,
-        )
+        if self._validation_batch is None:
+            self._train_rows = self._prepare_splits(dataset=dataset)
+        seed_batch: Batch = self._validation_batch
 
         if self.verbosity >= 1:
             print(
                 f"\n[EmoPrompt] Seeding population with {len(seeds)} initial "
-                f"prompt(s) on {len(seed_batch.samples)} train samples..."
+                f"prompt(s) on {len(seed_batch.samples)} validation samples..."
             )
 
         self.population[:] = []
@@ -2251,11 +2248,12 @@ class EmoPrompt(PromptAlgorithm):
                     )
                 )
 
-                # ---- 3. Evaluate each generated child ----
+                # ---- 3. Evaluate each generated child on the fixed validation set ----
+                # (the same rows as the seeds, so NSGA-II compares like with like)
                 children: List[EmoPromptPopulationMember] = (
                     self._evaluate_children(
                         generated=generated,
-                        batch=batch,
+                        batch=self._validation_batch,
                         predictor=predictor,
                         loss_comp=loss_comp,
                         step=step,
@@ -2826,12 +2824,12 @@ class EmoPrompt(PromptAlgorithm):
         - ``prompt`` — rendered instruction text of the member (the
           system section of the LLM input);
         - ``instructions`` — JSON {task_name: instruction};
-        - ``train_records`` — one JSON entry per training sample the
-          member was evaluated on, in batch order: ``sample_id``,
-          ``inputs``, ``prompt`` (the full LLM input for that sample —
-          instruction + sample), ``prediction`` (per-task predicted
-          values, train-set only), ``parser_error`` (when parsing
-          failed), and ``ground_truths``;
+        - ``train_records`` — one JSON entry per **validation** sample the
+          member was evaluated on (fitness set; name kept for
+          compatibility), in batch order: ``sample_id``, ``inputs``,
+          ``prompt`` (the full LLM input for that sample — instruction +
+          sample), ``prediction`` (per-task predicted values),
+          ``parser_error`` (when parsing failed), and ``ground_truths``;
         - ``performance`` — JSON {task_name: {"metric", "value"}}
           (one entry per task, in task order);
         - ``avg_performance`` — mean normalized score across tasks
@@ -2841,15 +2839,11 @@ class EmoPrompt(PromptAlgorithm):
         Args:
             observer: Observability manager writing into the run dir.
             step: Evolution step (0 = seeded baseline).
-            train_data: Full training DataFrame.  Each member's birth
-                batch is reconstructed deterministically via
-                :meth:`_sample_batch` so the member's cached
-                train-set predictions can be joined with the exact
-                samples (inputs, prompts, ground truths) they were
-                evaluated on.  When None, ``train_records`` carries
-                the member's predictions only.
-            dataset: Dataset object (column info for batch sampling);
-                required when ``train_data`` is given.
+            train_data: Unused (kept for call compatibility); members'
+                predictions are joined with the fixed validation set.
+                Without a validation set, ``train_records`` carries the
+                member's predictions only.
+            dataset: Unused (kept for call compatibility).
 
         Returns:
             Absolute path of the written
@@ -2888,22 +2882,11 @@ class EmoPrompt(PromptAlgorithm):
 
         survived_ids = {m.member_id for m in self.population}
 
-        # Reconstruct each member's birth batch on demand (batch draws
-        # are deterministic per step via _sample_batch), so every
-        # member's cached train-set predictions can be joined with the
-        # exact samples they were evaluated on.
+        # Every member was evaluated on the fixed validation set, so its
+        # cached predictions join with those samples.
         batches_by_step: Dict[int, Batch] = {}
-        if train_data is not None and dataset is not None:
-            for birth_step in {self._member_birth_step(m) for m in pool}:
-                try:
-                    batches_by_step[birth_step] = self._sample_batch(
-                        data=train_data, dataset=dataset, step=birth_step,
-                    )
-                except Exception:
-                    # Batch reconstruction failure: degrade gracefully
-                    # to predictions-only train records.
-                    batches_by_step.clear()
-                    break
+        if self._validation_batch is not None:
+            batches_by_step = {self._member_birth_step(m): self._validation_batch for m in pool}
 
         rows: List[Dict[str, Any]] = []
         for pool_idx, member in enumerate(pool):
