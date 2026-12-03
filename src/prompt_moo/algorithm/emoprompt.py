@@ -23,13 +23,15 @@ Module contents:
         ranks, crowding distances, hypervolume, and survivor selection;
         created once per run and driven per step (sample_children →
         advance) by EmoPrompt, which owns the loop length.
-    EmoPromptOptimizer — LLM mutation/combination of a child spec.
+    EmoPromptOptimizer — LLM operators for a child spec: mutation of one
+        parent, or crossover of two followed by mutation.
     EmoPrompt — the algorithm class (custom NSGA-II train loop).  Its
         observability ledger is written per step as
         ``run_logs/step_NNNN.parquet`` holding one row per generated
         child prompt (``child_index`` = 1-based generation index),
         each row carrying the step-level page plus that child's
         lineage: decision (mutate/combine), parent ids and prompts,
+        the mutation prompt index, the crossover call (combine only),
         fitness, and survival after environmental selection.
 """
 
@@ -338,9 +340,9 @@ class EmoPromptChildSpec(TypedDict):
     - "prompts" — the sampled parent PromptTemplate(s): **1**
       prompt when "decision" is "mutate", **2** when it is
       "combine".
-    - "decision" — "mutate" (single parent: the one with the
-      higher crowding distance) or "combine" (both parents'
-      prompt-instructions are to be combined).
+    - "decision" — "mutate" (single parent: the binary-tournament
+      winner, mutated) or "combine" (both parents are crossed over and
+      the result is mutated).
     - "parent_ids" — the run-unique member ids of the sampled
       parents, in the same order as "prompts" (1 id for "mutate",
       2 for "combine").  Carried so the child's lineage (which
@@ -351,6 +353,32 @@ class EmoPromptChildSpec(TypedDict):
     prompts: List[PromptTemplate]
     decision: EmoChildDecision
     parent_ids: List[int]
+
+
+#: The paper's mutation prompts (paper.tex:174-176), adapted to the structured
+#: JSON contract the same way as the crossover prompt: "1-sentence instruction
+#: to generate text" becomes "a concise instruction and a one-line description
+#: per label".  #3 has no such constraint and is verbatim.
+MUTATION_PROMPTS: Dict[int, str] = {
+    1: ("Change this prompt, but it should still be a concise instruction and a one-line "
+        "description per label:"),
+    2: "Modify this prompt to generate a concise instruction and a one-line description per label:",
+    3: "Generate a variation of the following prompt while keeping the semantic meaning:",
+}
+#: Mutation prompt used on the mutate path (one parent, no crossover).
+DEFAULT_MUTATION_PROMPT_INDEX: int = 3
+
+
+class EmoPromptChildResult(OptimizerResult):
+    """One generated child: the final mutation call plus its crossover call (combine path).
+
+    ``new_prompt``/``meta_prompt``/``raw_response`` describe the mutation
+    call that produced the child.  ``crossover`` is the crossover call whose
+    output was mutated, or ``None`` on the mutate path.
+    """
+
+    crossover: Optional[OptimizerResult] = None
+    mutation_prompt_index: int = DEFAULT_MUTATION_PROMPT_INDEX
 
 
 # ---------------------------------------------------------------------------
@@ -522,8 +550,8 @@ class EmoPromptSampler(Typed):
        caller) — and discard the other.  The result is
        {"prompts": [winner_prompt], "decision": "mutate"}.
     3. With probability p_combine = 1 - p_mutate take the **combine**
-       path: keep both parents so the optimizer LLM can combine their
-       prompt-instructions.  The result is
+       path: keep both parents; the optimizer LLM crosses them over and
+       then mutates the crossover result.  The result is
        {"prompts": [prompt_1, prompt_2], "decision": "combine"}.
 
     Attributes:
@@ -1258,14 +1286,16 @@ class EmoPromptOptimizer(PromptOptimizer):
     LLM to perform the evolutionary operator encoded in
     spec["decision"]:
 
-    - "mutate" — "Generate a variation of the following prompt while
-      keeping the semantic meaning."  A single parent prompt (the
-      crowding-distance winner) is varied.
-    - "combine" — "One prompt is: ..., another prompt is: ... Analyze
-      the prompts and generate a better prompt based on this analysis."
-      Both parent prompts are combined into one new prompt.
+    - "mutate" — mutation prompt #3, "Generate a variation of the
+      following prompt while keeping the semantic meaning."  A single
+      parent prompt (the binary-tournament winner) is varied.
+    - "combine" — crossover, "One prompt is: ..., another prompt is: ...
+      Analyze the prompts and generate a better prompt based on this
+      analysis.", then one of the three paper mutation prompts
+      (:data:`MUTATION_PROMPTS`, drawn uniformly) applied to the
+      crossover result (paper.tex:158).
 
-    Both meta-prompts ask for the shared structured JSON (each task's
+    All meta-prompts ask for the shared structured JSON (each task's
     instruction plus one description per frozen label), so
     :meth:`parse_meta_prompt_response` reuses the shared structured
     instruction parser.
@@ -1292,19 +1322,23 @@ class EmoPromptOptimizer(PromptOptimizer):
     def _build_mutate_meta_prompt(
         self,
         *,
-        child_spec: EmoPromptChildSpec,
+        parent: PromptTemplate,
         tasks: List[Task],
+        mutation_prompt_index: int = DEFAULT_MUTATION_PROMPT_INDEX,
     ) -> str:
-        """Mutation meta-prompt: vary the single parent, keeping meaning.
+        """Mutation meta-prompt: apply paper mutation prompt ``mutation_prompt_index`` to *parent*.
 
         Shows only the per-task structured instructions, not the full
         skeleton, and asks for the shared structured JSON.
         """
-        parent: PromptTemplate = child_spec["prompts"][0]
+        if mutation_prompt_index not in MUTATION_PROMPTS:
+            raise ValueError(
+                f"EmoPromptOptimizer: mutation_prompt_index must be one of "
+                f"{sorted(MUTATION_PROMPTS)}, got {mutation_prompt_index!r}."
+            )
         lines: str = self._render_instruction_lines(parent)
         return (
-            "You are a serial Prompt Optimizer. Generate a variation of the "
-            "following prompt while keeping the semantic meaning:\n\n"
+            f"You are a serial Prompt Optimizer. {MUTATION_PROMPTS[mutation_prompt_index]}\n\n"
             "## Prompt:\n"
             f"{lines}\n\n"
             "Return ONLY the structured JSON, without the skeleton or output format.\n"
@@ -1358,34 +1392,31 @@ class EmoPromptOptimizer(PromptOptimizer):
         optimizer_task_strategy: Optional[str] = None,
         **kwargs: Any,
     ) -> str:
-        """Build the meta-prompt for the child spec in kwargs["child_spec"].
+        """Build the meta-prompt of one LLM operator call.
 
-        Dispatches on child_spec["decision"]: "mutate" builds the
-        mutation meta-prompt from the single parent; "combine" builds
-        the combination meta-prompt from both parents.
+        kwargs["operation"] selects the operator: "mutation" applies
+        mutation prompt kwargs["mutation_prompt_index"] to
+        *current_prompt*; "crossover" combines both parents of
+        kwargs["child_spec"].
 
         Raises:
-            ValueError: If child_spec is missing or its decision is
-                neither "mutate" nor "combine".
+            ValueError: If the operation is unknown or its inputs are missing.
         """
-        child_spec: Optional[EmoPromptChildSpec] = kwargs.get("child_spec")
-        if child_spec is None:
-            raise ValueError(
-                "EmoPromptOptimizer.create_meta_prompt requires "
-                "child_spec=<EmoPromptChildSpec>."
-            )
-        decision = EmoChildDecision(child_spec["decision"])
-        if decision == EmoChildDecision.MUTATE:
+        operation: Optional[str] = kwargs.get("operation")
+        if operation == "mutation":
             return self._build_mutate_meta_prompt(
-                child_spec=child_spec, tasks=tasks,
+                parent=current_prompt, tasks=tasks,
+                mutation_prompt_index=kwargs.get("mutation_prompt_index", DEFAULT_MUTATION_PROMPT_INDEX),
             )
-        if decision == EmoChildDecision.COMBINE:
-            return self._build_combine_meta_prompt(
-                child_spec=child_spec, tasks=tasks,
-            )
+        if operation == "crossover":
+            child_spec: Optional[EmoPromptChildSpec] = kwargs.get("child_spec")
+            if child_spec is None or len(child_spec["prompts"]) != 2:
+                raise ValueError(
+                    "EmoPromptOptimizer: crossover requires child_spec with 2 parent prompts."
+                )
+            return self._build_combine_meta_prompt(child_spec=child_spec, tasks=tasks)
         raise ValueError(
-            f"EmoPromptOptimizer: unknown decision {decision!r}. "
-            f"Must be 'mutate' or 'combine'."
+            f"EmoPromptOptimizer: unknown operation {operation!r}. Must be 'mutation' or 'crossover'."
         )
 
     @validate
@@ -1406,13 +1437,19 @@ class EmoPromptOptimizer(PromptOptimizer):
         llm_pool: Any,
         tasks: List[Task],
         verbosity: int = 1,
-    ) -> OptimizerResult:
+    ) -> EmoPromptChildResult:
         """Generate ONE child prompt from the sampled parent(s).
 
-        Dispatches on child_spec["decision"]: mutation of the single
-        parent prompt, or combination of both parent prompts.  The new
-        prompt inherits the structural template (skeleton, input column
-        labels) from the first parent prompt.
+        - "mutate": mutation prompt #3 applied to the single parent
+          (1 LLM call).
+        - "combine": crossover of both parents, then a mutation prompt
+          drawn uniformly from the paper's three applied to the crossover
+          result (2 LLM calls; paper.tex:158, Fig. 1).  The child is the
+          mutated prompt.
+
+        New prompts inherit the structural template (skeleton, input
+        column labels) from the first parent prompt.  A failure in either
+        call raises, so the caller drops the child.
 
         Args:
             child_spec: EmoPromptChildSpec with 1 parent prompt
@@ -1422,22 +1459,36 @@ class EmoPromptOptimizer(PromptOptimizer):
             verbosity: Logging level.
 
         Returns:
-            OptimizerResult with the new prompt, meta-prompt, and raw
-            response.
+            EmoPromptChildResult with the final mutation call, the
+            crossover call (combine only) and the mutation prompt index.
         """
         if len(child_spec["prompts"]) == 0:
             raise ValueError(
                 "EmoPromptOptimizer.optimize_child: child_spec has no "
                 "parent prompts."
             )
-        template: PromptTemplate = child_spec["prompts"][0]
-        return self.optimize(
-            gradients={},
-            current_prompt=template,
-            tasks=tasks,
-            llm_pool=llm_pool,
-            verbosity=verbosity,
-            child_spec=child_spec,
+        decision = EmoChildDecision(child_spec["decision"])
+        crossover: Optional[OptimizerResult] = None
+        if decision == EmoChildDecision.MUTATE:
+            parent: PromptTemplate = child_spec["prompts"][0]
+            mutation_prompt_index: int = DEFAULT_MUTATION_PROMPT_INDEX
+        elif decision == EmoChildDecision.COMBINE:
+            crossover = self.optimize(
+                gradients={}, current_prompt=child_spec["prompts"][0], tasks=tasks,
+                llm_pool=llm_pool, verbosity=verbosity, operation="crossover", child_spec=child_spec,
+            )
+            parent = crossover.new_prompt
+            mutation_prompt_index = _random.choice(sorted(MUTATION_PROMPTS))
+        else:
+            raise ValueError(f"EmoPromptOptimizer: unknown decision {decision!r}.")
+        mutation: OptimizerResult = self.optimize(
+            gradients={}, current_prompt=parent, tasks=tasks, llm_pool=llm_pool,
+            verbosity=verbosity, operation="mutation", mutation_prompt_index=mutation_prompt_index,
+        )
+        return EmoPromptChildResult(
+            new_prompt=mutation.new_prompt, meta_prompt=mutation.meta_prompt,
+            raw_response=mutation.raw_response, crossover=crossover,
+            mutation_prompt_index=mutation_prompt_index,
         )
 
 
@@ -1470,10 +1521,11 @@ class EmoPrompt(PromptAlgorithm):
 
     1. **Sample children** — :meth:`EmoPromptState.sample_children` (via
        the co-located :class:`EmoPromptSampler`) draws 2 parents per
-       child; a coin flip decides mutation
-       (crowding-distance winner) vs combination (both parents).
+       child; a coin flip decides mutation (binary-tournament winner)
+       vs combination (both parents).
     2. **Generate** — :meth:`EmoPromptOptimizer.optimize_child` asks the
-       optimizer LLM to mutate or combine the sampled parent prompts.
+       optimizer LLM to mutate the single parent, or to cross over both
+       parents and mutate the result.
     3. **Evaluate** — each child predicts on the fixed training batch and
        caches per-task fitness metrics + per-sample predictions.
     4. **Advance** — :meth:`EmoPromptState.advance` pools parents +
@@ -3068,6 +3120,7 @@ class EmoPrompt(PromptAlgorithm):
                     ],
                     "meta_prompt": result.meta_prompt,
                     "raw_response": result.raw_response,
+                    **self._crossover_columns(result=result, observer=observer, step=step),
                     "child_prompt": child_prompt.render_instructions(),
                     "child_prompt_artifact": observer.save_prompt(child_prompt, step=step),
                     "member_id": (
@@ -3085,6 +3138,27 @@ class EmoPrompt(PromptAlgorithm):
                 }
             )
         observer.log_children_end(step=step, child_rows=child_rows)
+
+    @staticmethod
+    def _crossover_columns(
+        *, result: OptimizerResult, observer: ObservabilityManager, step: int,
+    ) -> Dict[str, Any]:
+        """Ledger columns for the mutation prompt used and, on the combine path, the crossover call.
+
+        ``meta_prompt``/``raw_response`` hold the final mutation call; the
+        crossover output (the prompt that was mutated) is saved as a prompt
+        artifact too, so it can be evaluated by ID.
+        """
+        crossover: Optional[OptimizerResult] = getattr(result, "crossover", None)
+        return {
+            "mutation_prompt_index": getattr(result, "mutation_prompt_index", DEFAULT_MUTATION_PROMPT_INDEX),
+            "crossover_meta_prompt": crossover.meta_prompt if crossover is not None else None,
+            "crossover_raw_response": crossover.raw_response if crossover is not None else None,
+            "crossover_prompt": (crossover.new_prompt.render_instructions()
+                                 if crossover is not None else None),
+            "crossover_prompt_artifact": (observer.save_prompt(crossover.new_prompt, step=step)
+                                          if crossover is not None else None),
+        }
 
     def _aggregate_task_values(
         self,
@@ -3540,7 +3614,7 @@ class EmoPromptConfigGenerator(AlgorithmConfigGenerator):
             type="float",
             default=0.5,
             comment="Per-child probability of the mutation path "
-            "(1 - p_mutate = combine two parents).",
+            "(1 - p_mutate = crossover of two parents, then mutation).",
         ),
         ConfigParam(
             key="algorithm.reference_point",

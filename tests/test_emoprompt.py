@@ -557,19 +557,109 @@ class TestStructuredMetaPrompts:
             "flu": TaskOutputSpec.float_range(min_val=0.0, max_val=1.0),
         })
 
-    @pytest.mark.parametrize("decision, parents", [("mutate", 1), ("combine", 2)])
-    def test_schema_lists_frozen_label_keys(self, decision: str, parents: int):
-        from prompt_moo.algorithm.emoprompt import EmoPromptOptimizer
+    @pytest.mark.parametrize("operation, parents, index", [
+        ("mutation", 1, 1), ("mutation", 1, 2), ("mutation", 1, 3), ("crossover", 2, None),
+    ])
+    def test_schema_lists_frozen_label_keys(self, operation: str, parents: int, index):
+        from prompt_moo.algorithm.emoprompt import MUTATION_PROMPTS, EmoPromptOptimizer
         from prompt_moo.instruction_schema import FROZEN_LABELS_NOTE
 
         prompts: List[PromptTemplate] = [self._prompt(coh=f"Rate coherence {i}") for i in range(parents)]
         meta: str = EmoPromptOptimizer().create_meta_prompt(
-            gradients={}, current_prompt=prompts[0], tasks=TASKS,
-            child_spec={"decision": decision, "prompts": prompts},
+            gradients={}, current_prompt=prompts[0], tasks=TASKS, operation=operation,
+            mutation_prompt_index=index, child_spec={"decision": "combine", "prompts": prompts},
         )
         assert FROZEN_LABELS_NOTE in meta
         assert '"2": "one-line description of label 2"' in meta
         assert '"flu": {\n      "instructions": "improved instruction for flu",\n      "criteria": {}' in meta
+        if index is not None:
+            assert MUTATION_PROMPTS[index] in meta
+
+
+class TestChildOperators:
+    """Mutate path: 1 call with prompt #3. Combine path: crossover, then a random 1-of-3 mutation of its output."""
+
+    class _LLM:
+        def __init__(self, fail_on_call=None):
+            self.prompts: List[str] = []
+            self.fail_on_call = fail_on_call
+
+        def call_llm_batch(self, *, prompts, verbosity=0, validator=None, **kwargs):
+            self.prompts.extend(prompts)
+            n = len(self.prompts)
+            if n == self.fail_on_call:
+                raise RuntimeError("optimizer failure")
+            response = json.dumps({"instructions": {
+                "coh": {"instructions": f"coh call {n}", "criteria": {}},
+                "flu": {"instructions": f"flu call {n}", "criteria": {}},
+            }})
+            return SimpleNamespace(result=lambda timeout=None: [validator(response) if validator else response])
+
+    @staticmethod
+    def _parent(text: str) -> PromptTemplate:
+        return PromptTemplate(skeleton="SKEL", instruction={"coh": text, "flu": "Rate fluency"}, tasks=TASKS)
+
+    def test_mutate_path_uses_prompt_3_once(self):
+        from prompt_moo.algorithm.emoprompt import MUTATION_PROMPTS, EmoPromptOptimizer
+
+        llm = self._LLM()
+        result = EmoPromptOptimizer().optimize_child(
+            child_spec={"prompts": [self._parent("p")], "decision": "mutate", "parent_ids": [1]},
+            llm_pool=llm, tasks=TASKS, verbosity=0,
+        )
+        assert len(llm.prompts) == 1 and MUTATION_PROMPTS[3] in llm.prompts[0]
+        assert result.crossover is None and result.mutation_prompt_index == 3
+        assert result.new_prompt.instruction["coh"].instructions == "coh call 1"
+
+    @pytest.mark.parametrize("index", [1, 2, 3])
+    def test_combine_path_mutates_crossover_output(self, monkeypatch, index):
+        import prompt_moo.algorithm.emoprompt as module
+
+        monkeypatch.setattr(module._random, "choice", lambda options: index)
+        llm = self._LLM()
+        result = module.EmoPromptOptimizer().optimize_child(
+            child_spec={"prompts": [self._parent("a"), self._parent("b")], "decision": "combine",
+                        "parent_ids": [1, 2]},
+            llm_pool=llm, tasks=TASKS, verbosity=0,
+        )
+        assert len(llm.prompts) == 2
+        assert "One prompt is:" in llm.prompts[0]
+        assert module.MUTATION_PROMPTS[index] in llm.prompts[1] and "coh call 1" in llm.prompts[1]
+        assert result.crossover.new_prompt.instruction["coh"].instructions == "coh call 1"
+        assert result.new_prompt.instruction["coh"].instructions == "coh call 2"
+        assert result.mutation_prompt_index == index
+
+    def test_failed_mutation_after_crossover_drops_child(self):
+        from prompt_moo.algorithm.emoprompt import EmoPromptOptimizer
+
+        llm = self._LLM(fail_on_call=2)
+        algo = _make_algo(optimizer_llm=llm)
+        spec = {"prompts": [self._parent("a"), self._parent("b")], "decision": "combine", "parent_ids": [1, 2]}
+        with pytest.warns(UserWarning, match="generation failed"):
+            assert algo._generate_children(child_specs=[spec], optimizer=EmoPromptOptimizer()) == []
+        assert len(llm.prompts) == 2
+
+    def test_ledger_logs_crossover_call_and_artifact(self, tmp_path):
+        from prompt_moo.algorithm.emoprompt import EmoPromptChildResult
+        from prompt_moo.prompt_artifacts import list_prompt_ids
+
+        algo = _make_algo()
+        crossover = OptimizerResult(new_prompt=self._parent("crossed"), meta_prompt="cx request",
+                                    raw_response="cx response")
+        result = EmoPromptChildResult(new_prompt=self._parent("mutated"), meta_prompt="mut request",
+                                      raw_response="mut response", crossover=crossover, mutation_prompt_index=2)
+        spec = {"prompts": [self._parent("a"), self._parent("b")], "decision": "combine", "parent_ids": [1, 2]}
+        observer = ObservabilityManager(output_dir=str(tmp_path), verbosity=0)
+        observer.log_config({})
+        observer.log_step_start(1)
+        algo._last_children = []
+        algo._record_child_ledgers(observer=observer, step=1, generated=[(spec, result)])
+        row = pd.read_parquet(tmp_path / "run_logs" / "step_0001.parquet").iloc[0]
+        assert (row["decision"], row["meta_prompt"], row["crossover_meta_prompt"]) == ("combine", "mut request", "cx request")
+        assert row["crossover_raw_response"] == "cx response" and row["mutation_prompt_index"] == 2
+        assert "crossed" in row["crossover_prompt"]
+        ids = list_prompt_ids(tmp_path)
+        assert len(ids) == 2 and Path(row["crossover_prompt_artifact"]).name.split("_id_")[1][:6] in ids
 
 def test_optimizer_evidence_survives_failed_child_evaluation(tmp_path, monkeypatch):
     algo = _make_algo()

@@ -45,12 +45,12 @@ opt = PromptOptimizer.of("emo_prompt")
 print("optimizer:", type(opt).__name__)
 assert isinstance(opt, EmoPromptOptimizer)
 meta = opt.create_meta_prompt(gradients={}, current_prompt=pt, tasks=tasks,
-                              child_spec=spec)
+                              operation="mutation", mutation_prompt_index=3)
 print("mutate meta starts:", meta[:80].replace("\n", " | "))
 assert "variation of the" in meta
 spec2 = {"prompts": [pt, pt], "decision": "combine"}
 meta2 = opt.create_meta_prompt(gradients={}, current_prompt=pt, tasks=tasks,
-                               child_spec=spec2)
+                               operation="crossover", child_spec=spec2)
 print("combine meta starts:", meta2[:80].replace("\n", " | "))
 assert "One prompt is:" in meta2
 

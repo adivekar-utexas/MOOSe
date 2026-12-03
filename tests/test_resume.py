@@ -5,6 +5,7 @@ and checks the restart step, restored prompt and restored algorithm state.
 """
 import json
 import os
+import random
 from typing import Any, ClassVar, Dict, List
 
 import pandas as pd
@@ -117,6 +118,9 @@ def _build(name: str, optimizer_llm: _OptimizerLLM, steps: int = 4):
 
 
 def _train(algo, out, **kwargs):
+    # EmoPrompt's mutate (1 optimizer call) vs combine (2 calls) coin flips must match
+    # between a probe run and the run whose optimizer call is made to fail.
+    random.seed(0)
     with temp_config(substep_delay=0.0, batch_invocation_timeout=10.0):
         return algo.train(dataset=_DS(data_dir="."), initial_prompt=_prompt(), output_dir=str(out), **kwargs)
 
