@@ -286,6 +286,50 @@ def test_eval_explicit_options(tmp_path, monkeypatch, capsys, size, count):
     ]
 
 
+@pytest.mark.parametrize("size,yaml_size,expected_test_size,expected_rows,warns", [
+    (None, None, 3, 3, False),
+    ("250", None, None, 8, True),
+    ("4", None, None, 4, False),
+    ("0.5", None, None, 4, False),
+    (None, 6, None, 6, False),
+])
+def test_eval_size_overrides_saved_test_size(tmp_path, monkeypatch, capsys, size, yaml_size,
+                                             expected_test_size, expected_rows, warns):
+    """An explicit eval.size (CLI or main YAML) samples the full test file, not the saved test_size."""
+    import pandas as pd
+    import prompt_moo.context_manager as module
+
+    context = Mock()
+    context.evaluate_prompt.return_value = {"prompt_id": "a00000", "path": "p.parquet", "metrics": {}}
+    monkeypatch.setattr(module, "SingleRunContext", Mock(of=Mock(return_value=context)))
+    full = pd.DataFrame({"text": [f"row {i}" for i in range(8)]})
+    built = []
+
+    def build(config):
+        built.append(config.test_size)
+        dataset = Mock()
+        dataset.test.return_value = full if config.test_size is None else full.head(config.test_size)
+        return dataset
+
+    monkeypatch.setattr(DatasetConfig, "build", build)
+    (tmp_path / "run_summary.json").write_text(json.dumps({"config": {
+        "algo_name": "OPRO", "evaluation_settings": {"dataset": {"name": "offline", "test_size": 3}},
+    }}))
+    stub_artifacts(tmp_path, ["a00000"])
+    algo_path = write_yaml(tmp_path / "algo.yaml", {"run": {"output_dir": str(tmp_path)}})
+    if yaml_size is not None:
+        algo = yaml.safe_load(Path(algo_path).read_text(encoding="utf-8"))
+        algo.setdefault("eval", {})["size"] = yaml_size
+        Path(algo_path).write_text(yaml.safe_dump(algo), encoding="utf-8")
+    argv = ["eval", algo_path, "--eval.prompts", "a00000", "--run.verbosity", "0"]
+    if size is not None:
+        argv += ["--eval.size", size]
+    assert main(argv) == 0
+    assert built == [expected_test_size]
+    assert len(context.evaluate_prompt.call_args.kwargs["evaluation_data"]) == expected_rows
+    assert ("exceeds the 8 test rows" in capsys.readouterr().err) is warns
+
+
 def _pareto_run(tmp_path, monkeypatch, scores):
     import pandas as pd
     import prompt_moo.context_manager as module

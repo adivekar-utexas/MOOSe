@@ -115,7 +115,7 @@ eval:
   metrics: [accuracy]
   # Saved numeric prompt IDs or best (the final saved selection).
   prompts: [final_front]
-  # Positive fraction <= 1 or integral row count; null evaluates the full test split.
+  # Positive fraction <= 1 or integral row count of the full test file; overrides the run's saved test_size. Null evaluates the run's saved test split.
   size: null
   # Deterministic seed used to sample test rows for all selected prompts.
   seed: 42
