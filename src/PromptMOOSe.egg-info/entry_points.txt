@@ -1,0 +1,2 @@
+[console_scripts]
+moose = prompt_moose.cli:main
