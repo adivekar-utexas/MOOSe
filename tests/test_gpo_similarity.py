@@ -736,6 +736,49 @@ class TestGPOE2EImportanceStrategy:
         assert len(algo.trajectory) > 0
 
 
+class TestLoggedTrajectoryMatchesRetrieval:
+    """retrieved_trajectory logs what the optimizer saw; algorithm_context includes the current push."""
+
+    def _run(self, tmp_path, strategy: str, monkeypatch):
+        from prompt_moo.algorithm import GPO
+        from prompt_moo.config import temp_config
+        from prompt_moo.observability import ObservabilityManager
+
+        if strategy == "relevance":
+            # Deterministic fake embedding: similarity depends on text, not on score.
+            def fake_embed(self, *, instructions):
+                text = json.dumps(instructions, sort_keys=True, default=str)
+                vec = np.array([len(text) % 7 + 1.0, sum(map(ord, text)) % 11 + 1.0, 1.0])
+                return vec / np.linalg.norm(vec)
+
+            monkeypatch.setattr(GPO, "_embed_instructions", fake_embed)
+        with temp_config(substep_delay=0, verbosity=0):
+            algo = GPO(task_llm=_MockLLMPool(role="task"), optimizer_llm=_MockLLMPool(role="optimizer"),
+                       tasks=TASKS, steps=3, batch_size=2, name="logged", task_losses=TASK_LOSSES,
+                       trajectory_strategy=strategy, num_candidates=2, k=2, verbosity=0)
+            algo.train(dataset=_MockDataset(data_dir="."), initial_prompt=_make_prompt_template(),
+                       output_dir=str(tmp_path))
+        return ObservabilityManager.read_run_logs(str(tmp_path)).sort_values("step")
+
+    @pytest.mark.parametrize("strategy", ["relevance", "importance"])
+    def test_retrieved_trajectory_is_in_meta_prompt(self, tmp_path, monkeypatch, strategy):
+        from prompt_moo.algorithm.gpo import GPOTrajectoryElement
+        from prompt_moo.resume import trajectory_elements
+
+        logs = self._run(tmp_path, strategy, monkeypatch)
+        for _, row in logs.iterrows():
+            retrieved = json.loads(row["retrieved_trajectory"])
+            assert 0 < len(retrieved) <= 2
+            for element, _order in trajectory_elements(retrieved, GPOTrajectoryElement):
+                assert str(element) in row["meta_prompt"]
+
+    def test_context_trajectory_includes_current_prompt_push(self, tmp_path, monkeypatch):
+        logs = self._run(tmp_path, "importance", monkeypatch)
+        first = logs.iloc[0]
+        assert len(json.loads(first["algorithm_context"])["trajectory"]) == 1
+        assert json.loads(first["retrieved_trajectory"]) == json.loads(first["algorithm_context"])["trajectory"]
+
+
 class TestGPOE2ERelevanceStrategy:
     """E2E test with trajectory_strategy='relevance' — uses real embedding model."""
 

@@ -150,6 +150,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
         default=None
     )  # Dict[str, TaskOutputSpec]
     _task_output_mappings: Dict[str, Dict[str, int]] = PrivateAttr(default_factory=dict)
+    _retrieved_trajectory: Optional[List[Dict[str, Any]]] = PrivateAttr(default=None)
     _fixed_batch: Optional[Batch] = PrivateAttr(default=None)
     _output_dir: Optional[str] = PrivateAttr(default=None)
 
@@ -160,6 +161,11 @@ class PromptAlgorithm(Typed, Registry, ABC):
     #: worst value instead of dropping it (OPRO, GPO, TextGrad, EmoPrompt).
     #: Rows with missing predictions are still dropped from the denominator.
     score_empty_task_as_worst: ClassVar[bool] = False
+
+    #: Record ``algorithm_context`` right before Step 4 (after
+    #: ``_before_optimize``) instead of after Step 1, so a trajectory pushed in
+    #: ``_before_optimize`` is included (OPRO, GPO).
+    record_context_before_optimize: ClassVar[bool] = False
 
     @classmethod
     def pre_initialize(cls, data: dict) -> None:
@@ -321,7 +327,8 @@ class PromptAlgorithm(Typed, Registry, ABC):
                     print(f"  Generated {len(predictions)} predictions")
 
                 self._after_predict(step=step, predictions=predictions, batch=batch)
-                self._record_algorithm_context(observer=observer, step=step)
+                if not self.record_context_before_optimize:
+                    self._record_algorithm_context(observer=observer, step=step)
 
                 if _substep_delay > 0:
                     time.sleep(_substep_delay)
@@ -374,6 +381,8 @@ class PromptAlgorithm(Typed, Registry, ABC):
                     gradients=gradients,
                     current_prompt=current_prompt,
                 )
+                if self.record_context_before_optimize:
+                    self._record_algorithm_context(observer=observer, step=step)
 
                 if _substep_delay > 0:
                     time.sleep(_substep_delay)
@@ -394,6 +403,8 @@ class PromptAlgorithm(Typed, Registry, ABC):
                     batch=batch,
                     step=step,
                 )
+                if self._retrieved_trajectory is not None:
+                    observer.record(key="retrieved_trajectory", value=self._retrieved_trajectory)
                 observer.record(key="candidate_prompt_artifacts", value=[observer.save_prompt(p, step=step) for p in candidate_prompts or [new_prompt]])
                 self._record_prompt_update(
                     observer=observer,
@@ -1059,6 +1070,10 @@ class PromptAlgorithm(Typed, Registry, ABC):
             candidate_prompts_or_None, candidate_scores_or_None).
         """
         opt_context = self._build_optimizer_context(step=step, batch=batch)
+        trajectory: Optional[PromptTrajectory] = opt_context.get("trajectory")
+        retrieved: List[List[TrajectoryElement]] = []
+        if isinstance(trajectory, PromptTrajectory):
+            opt_context["record_retrieved"] = retrieved.append
         n_candidates = max(1, self.num_candidates)
         candidate_prompts: List[PromptTemplate] = []
         candidate_scores: List[Dict[Task, List[NumericFeedback]]] = []
@@ -1119,6 +1134,12 @@ class PromptAlgorithm(Typed, Registry, ABC):
 
         if self.verbosity >= 2:
             print(f"  Selected candidate #{best_idx + 1} of {len(candidate_prompts)}")
+
+        # Every candidate call sees the same context, so one retrieval describes the step.
+        self._retrieved_trajectory = (
+            trajectory.serialize_elements(retrieved[0])
+            if isinstance(trajectory, PromptTrajectory) and len(retrieved) > 0 else None
+        )
 
         return (
             candidate_prompts[best_idx],

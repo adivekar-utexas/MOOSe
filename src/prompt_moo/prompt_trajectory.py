@@ -369,6 +369,11 @@ class PromptTrajectory(Typed):
         Returns:
             List of JSON-serializable dicts, one per trajectory element.
         """
+        return self.serialize_elements([elem for _key, _order, elem in self._sorted_items(limit=limit)])
+
+    def serialize_elements(self, elements: List[TrajectoryElement]) -> List[Dict[str, Any]]:
+        """``to_serializable_list`` entries for *elements*, in the given order."""
+        orders: Dict[int, int] = {id(elem): push_order for _key, push_order, elem in self._heap}
         return [
             {
                 "instructions": (
@@ -381,9 +386,9 @@ class PromptTrajectory(Typed):
                     for task_name, feedbacks in elem.numeric_scores.items()
                 },
                 "ranking_key": list(self._ranking_key(elem)),
-                "push_order": push_order,
+                "push_order": orders.get(id(elem)),
             }
-            for _key, push_order, elem in self._sorted_items(limit=limit)
+            for elem in elements
         ]
 
     def get_top_k_str(

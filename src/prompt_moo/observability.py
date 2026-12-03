@@ -742,7 +742,10 @@ plain-string instructions fail at parse time.
   metrics and aggregation policy.
 - `run_logs/step_NNNN.parquet`: optimization evidence; EmoPrompt uses one row
   per generated child. Candidate scores and population snapshots are internal
-  selection scores, NOT held-out evaluation results.
+  selection scores, NOT held-out evaluation results. For OPRO/GPO,
+  `retrieved_trajectory` holds the trajectory entries the optimizer saw in its
+  meta-prompt (GPO `relevance`: by similarity); `algorithm_context.trajectory` is
+  the stored history including this step's current prompt.
 - `run_summary.json`: configuration, sanitized `evaluation_settings`, prompt
   index, final IDs, lifecycle and finalized `steps_summary` array.
 - `steps_summary.jsonl`: append-only crash-safe step/error index. There is no

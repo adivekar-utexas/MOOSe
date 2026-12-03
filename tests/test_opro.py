@@ -1062,6 +1062,29 @@ class TestMultiCandidateE2E:
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
+    def test_logged_trajectory_is_what_the_optimizer_saw(self, tmp_path):
+        """retrieved_trajectory and algorithm_context include the current prompt pushed before Step 4."""
+        from prompt_moo.algorithm import OPRO
+        from prompt_moo.config import temp_config
+        from prompt_moo.observability import ObservabilityManager
+        from prompt_moo.resume import trajectory_elements
+
+        with temp_config(substep_delay=0.0, batch_invocation_timeout=10.0):
+            opro = OPRO(task_llm=_MockLLM(), optimizer_llm=_CountingMockLLM(), tasks=TASKS, steps=2,
+                        batch_size=2, name="logged", task_losses=TASK_LOSSES, k=20, num_candidates=2,
+                        num_task_demonstrations=0, verbosity=0)
+            opro.train(dataset=self._make_dataset(str(tmp_path)), initial_prompt=_make_prompt(),
+                       output_dir=str(tmp_path / "out"))
+        logs = ObservabilityManager.read_run_logs(str(tmp_path / "out")).sort_values("step")
+        sizes = []
+        for _, row in logs.iterrows():
+            retrieved = json.loads(row["retrieved_trajectory"])
+            assert retrieved == json.loads(row["algorithm_context"])["trajectory"]
+            for element, _order in trajectory_elements(retrieved, OPROTrajectoryElement):
+                assert str(element) in row["meta_prompt"]
+            sizes.append(len(retrieved))
+        assert sizes == [1, 4]
+
 
 # -----------------------------------------------------------------------
 # 9. Batch size validation (post_initialize)
