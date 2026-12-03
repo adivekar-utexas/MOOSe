@@ -69,6 +69,7 @@ for dataset in "${datasets[@]}"; do
         "$(date '+%Y-%m-%d %H:%M:%S')" "$family" "$algorithm" "$dataset" "$output_dir"
     if ! "$moose" train "$config" \
         --train.steps "$train_steps" \
+        --train.val-size 32 \
         --run.output-dir "$output_dir" \
         --prompt "../prompts/${dataset}_prompts.yaml" \
         --dataset "../data/${dataset}_dataset.yaml" \
