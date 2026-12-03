@@ -641,6 +641,26 @@ class TestOPROTrainingBatchAndValidationSplit:
         summary = json.loads((tmp_path / "a" / "run_summary.json").read_text(encoding="utf-8"))
         assert summary["validation_set"]["val_size"] == 3 and len(summary["validation_set"]["fingerprint"]) == 12
 
+    def test_validation_larger_than_batch_gives_one_score_per_task(self, tmp_path):
+        """val_size > batch_size: each trajectory entry has one score per task covering every validation row."""
+        from prompt_moo.algorithm import OPRO
+        from prompt_moo.config import temp_config
+
+        optimizer_resp = json.dumps({"instructions": {"fluency": "new f", "consistency": "new c"}})
+        with temp_config(substep_delay=0.0, batch_invocation_timeout=10.0):
+            opro = OPRO(task_llm=_MockLLM(), optimizer_llm=_MockLLM([optimizer_resp] * 10), tasks=TASKS,
+                        steps=1, batch_size=2, name="valsplit", task_losses=TASK_LOSSES, k=5,
+                        num_candidates=2, num_task_demonstrations=0, val_size=4, verbosity=0)
+            opro.train(dataset=self._make_dataset(str(tmp_path)), initial_prompt=_make_prompt(),
+                       output_dir=str(tmp_path / "out"))
+        assert len(opro._validation_batch.samples) == 4
+        val_ids = {s.sample_id for s in opro._validation_batch.samples}
+        for element in opro.trajectory.get_topk():
+            for task_name, fbs in element.numeric_scores.items():
+                assert len(fbs) == 1, f"{task_name}: expected one score, got {len(fbs)}"
+                assert set(fbs[0].aggregated_from_samples) == val_ids
+            assert str(element).count("- Score:") == len(TASKS)
+
     def test_duplicate_of_validation_row_is_dropped_from_training(self, tmp_path):
         from prompt_moo.algorithm import OPRO
 

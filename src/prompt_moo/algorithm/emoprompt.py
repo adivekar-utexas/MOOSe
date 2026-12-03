@@ -1775,13 +1775,15 @@ class EmoPrompt(PromptAlgorithm):
             batch, prompt, self.task_llm, verbosity=verbosity,
             **self._predictor_kwargs(prompt=prompt), **context,
         )
+        # One fitness value per task over every row of the batch (the
+        # validation set may be larger than loss_batch_size).
         feedbacks = loss_comp.compute(
             predictions=predictions,
             ground_truths=batch.samples,
             tasks=self.tasks,
             prompt_template=prompt,
             llm_pool=None,
-            loss_batch_size=self.loss_batch_size,
+            loss_batch_size=max(1, len(batch.samples)),
             verbosity=verbosity,
             **context,
         )
