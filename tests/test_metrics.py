@@ -14,6 +14,7 @@ Tests cover:
 import math
 import os
 import sys
+from typing import Any, Dict
 
 import numpy as np
 import pytest
@@ -514,6 +515,38 @@ class TestNumericFeedbackDelegation:
 # =====================================================================
 # Edge cases: Metric base class
 # =====================================================================
+
+
+class TestWorstValue:
+    """Worst attainable value scored for a task with no usable predictions."""
+
+    @pytest.mark.parametrize("name,expected", [
+        ("accuracy", 0.0), ("f1", 0.0), ("precision", 0.0), ("recall", 0.0), ("off_by_one", 0.0),
+        ("spearman", -1.0), ("kendall", -1.0), ("pearson", -1.0),
+    ])
+    def test_fixed_range_metrics(self, name: str, expected: float) -> None:
+        assert Metric.get_subclass(name).worst_value() == expected
+
+    def test_mae_is_label_span(self) -> None:
+        assert Metric.get_subclass("mae").worst_value(value_range=(1, 5)) == 4.0
+
+    def test_mae_without_range_raises(self) -> None:
+        with pytest.raises(ValueError, match="label range"):
+            Metric.get_subclass("mae").worst_value()
+
+    def test_lce_is_its_per_sample_floor(self) -> None:
+        assert LCE.worst_value() == pytest.approx(-math.log(1e-12))
+        assert LCE.worst_value() > LCE.compute(y_true=[1], y_pred=[0], num_classes=5) - 1e-9
+
+    @pytest.mark.parametrize("name,kwargs", [
+        ("accuracy", {}), ("mae", {"value_range": (0, 3)}), ("spearman", {}), ("lce", {"num_classes": 5}),
+    ])
+    def test_worst_is_never_better_than_a_real_score(self, name: str, kwargs: Dict[str, Any]) -> None:
+        cls = Metric.get_subclass(name)
+        extra = {"num_classes": 5} if name == "lce" else {}
+        real = cls(value=cls.compute(y_true=[1, 2, 3], y_pred=[1, 3, 2], **extra), **extra)
+        worst = cls(value=cls.worst_value(**kwargs), **extra)
+        assert worst.normalized_score <= real.normalized_score
 
 
 class TestMetricBaseClass:

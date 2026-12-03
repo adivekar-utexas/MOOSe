@@ -864,6 +864,72 @@ class TestTextGradMissingTaskPrediction:
         assert "<VARIABLE> <missing: the model output had no usable consistency value> </VARIABLE>" in prompt
 
 
+class TestTextGradEmptyTaskScoredAsWorst:
+    """Rows without a prediction are dropped; a task with none scores its metric's worst value."""
+
+    @staticmethod
+    def _textgrad(validation_metric: str = "accuracy"):
+        from prompt_moo.algorithm import TextGrad
+
+        return TextGrad(task_llm=None, optimizer_llm=None, tasks=TASKS, steps=1, batch_size=2,
+                        name="t", validation_metric=validation_metric,
+                        task_losses={"fluency": "accuracy", "consistency": "accuracy"})
+
+    @staticmethod
+    def _gate_score(tg, outputs: List[Dict[str, int]]) -> float:
+        from unittest.mock import patch
+        from prompt_moo.data_structures import Batch
+
+        samples = _make_samples()
+        tg._validation_batch = Batch(step=-1, samples=samples)
+        predictions = [PredictionResult(sample_id=s.sample_id, task_outputs=o, raw_response="{}", prompt="p")
+                       for s, o in zip(samples, outputs)]
+        with patch("prompt_moo.task_predictor.TaskPredictor.of") as of, \
+                patch.object(type(tg), "_predictor_kwargs", return_value={}):
+            of.return_value.predict.return_value = predictions
+            return tg._compute_validation_score(prompt=_make_prompt_template(), step=1)
+
+    def test_gate_scores_empty_task_worst_instead_of_skipping(self):
+        tg = self._textgrad()
+        assert self._gate_score(tg, [{"fluency": 4}, {"fluency": 3}]) == pytest.approx(0.5)
+
+    def test_gate_still_drops_partial_rows(self):
+        tg = self._textgrad()
+        score = self._gate_score(tg, [{"fluency": 4, "consistency": 5}, {"fluency": 3}])
+        assert score == pytest.approx(1.0)
+
+    def test_gate_mae_empty_task_uses_output_spec_range(self):
+        from prompt_moo.task_output_spec import TaskOutputSpec
+
+        tg = self._textgrad("mae")
+        tg._task_output_specs = {t.task_name: TaskOutputSpec.ordinal_int(min_val=1, max_val=5) for t in TASKS}
+        assert self._gate_score(tg, [{"fluency": 4}, {"fluency": 3}]) == pytest.approx(-2.0)
+
+    def test_loss_computer_empty_task_worst_with_per_instance_batches(self):
+        from prompt_moo.algorithm.textgrad import TextGradLossComputer
+        from prompt_moo.data_structures import NumericFeedback
+
+        tg = self._textgrad()
+        partial = [PredictionResult(sample_id="s0", task_outputs={"fluency": 4, "consistency": 5},
+                                    raw_response="{}", prompt="p"),
+                   PredictionResult(sample_id="s1", task_outputs={"fluency": 3}, raw_response="{}", prompt="p")]
+        empty = [PredictionResult(sample_id=p.sample_id, task_outputs={"fluency": p.task_outputs["fluency"]},
+                                  raw_response="{}", prompt="p") for p in partial]
+
+        def numeric(predictions):
+            feedbacks = TextGradLossComputer().compute(
+                predictions=predictions, ground_truths=_make_samples(), tasks=TASKS,
+                prompt_template=_make_prompt_template(), llm_pool=_TextGradFeedbackMockLLM(),
+                loss_batch_size=1, verbosity=0, loss_functions=tg._get_algorithm_context(step=1)["loss_functions"],
+                loss_task_strategy="separate_tasks", input_col_labels=INPUT_COL_LABELS,
+            )
+            return {t.task_name: [fb.value for fb in fbs if isinstance(fb, NumericFeedback)]
+                    for t, fbs in feedbacks.items()}
+
+        assert numeric(partial) == {"fluency": [1.0, 1.0], "consistency": [1.0]}
+        assert numeric(empty)["consistency"] == [0.0]
+
+
 class TestTextGradCombinedGradientPrompt:
     """Verify combine_all_tasks gradient prompt shows full output."""
 

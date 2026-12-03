@@ -109,6 +109,41 @@ class TestAggregationModes:
         assert abs(algo._aggregate_task_values("flu", [0.2, 0.6, 1.0]) - 0.6) < 1e-9
 
 
+class TestEmptyTaskFitness:
+    """A task with no usable prediction gets its fitness metric's worst value, not 0.0."""
+
+    def _performance(self, outputs):
+        from unittest.mock import Mock
+        from prompt_moo.loss_computer import TaskLevelLossComputer
+
+        algo = _make_algo(task_losses={"coh": "mae", "flu": "accuracy"})
+        samples = [DatasetSample(sample_id=f"s{i}", inputs={"text": "x"}, ground_truths={"coh": 3, "flu": 1})
+                   for i in range(len(outputs))]
+        predictor = Mock()
+        predictor.predict.return_value = [
+            PredictionResult(sample_id=s.sample_id, prompt="p", task_outputs=o, raw_response="{}")
+            for s, o in zip(samples, outputs)
+        ]
+        algo._predictor_kwargs = lambda **_: {}
+        _, performance = algo._evaluate_prompt_on_batch(
+            prompt=PromptTemplate(skeleton="S", instruction={"coh": "a", "flu": "b"}, tasks=TASKS),
+            batch=Batch(step=1, samples=samples), predictor=predictor,
+            loss_comp=TaskLevelLossComputer(), verbosity=0,
+        )
+        return [(m.name, m.value) for m in performance]
+
+    def test_empty_mae_task_is_worst_not_perfect(self):
+        assert self._performance([{"flu": 1}, {"flu": 1}]) == [("mae", 4.0), ("accuracy", 1.0)]
+
+    def test_partial_rows_still_dropped(self):
+        assert self._performance([{"coh": 3, "flu": 1}, {"flu": 0}]) == [("mae", 0.0), ("accuracy", 0.5)]
+
+    def test_missing_feedback_fallback_is_worst(self):
+        algo = _make_algo(task_losses={"coh": "mae", "flu": "accuracy"})
+        assert algo._worst_fitness_metric("coh").value == 4.0
+        assert algo._worst_fitness_metric("flu").value == 0.0
+
+
 class TestMemberIds:
     def test_new_member_id_is_monotonic(self):
         """Ids come from a monotonic counter, never from positions."""
@@ -573,8 +608,10 @@ def test_prediction_conversion_and_resolved_loss_context():
     assert entry["parser_error"] == "invalid"
     algo = _make_algo(task_losses={"coh": "accuracy", "flu": "mae"}, fitness_metric_overrides={"coh": "f1"})
     context = algo._serialize_algorithm_context(step=2)
-    assert context["loss_functions"]["coh"] == {"metric": "f1", "use_textual": False, "num_classes": 5}
-    assert context["loss_functions"]["flu"] == {"metric": "mae", "use_textual": False}
+    assert context["loss_functions"]["coh"] == {"metric": "f1", "use_textual": False, "num_classes": 5,
+                                                "score_empty_as_worst": True, "value_range": [1.0, 5.0]}
+    assert context["loss_functions"]["flu"] == {"metric": "mae", "use_textual": False,
+                                                "score_empty_as_worst": True, "value_range": [0.0, 1.0]}
     assert "task_demonstrations" not in context
 
 

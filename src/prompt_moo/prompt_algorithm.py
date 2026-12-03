@@ -149,11 +149,17 @@ class PromptAlgorithm(Typed, Registry, ABC):
     _task_output_specs: Optional[Dict[str, Any]] = PrivateAttr(
         default=None
     )  # Dict[str, TaskOutputSpec]
+    _task_output_mappings: Dict[str, Dict[str, int]] = PrivateAttr(default_factory=dict)
     _fixed_batch: Optional[Batch] = PrivateAttr(default=None)
     _output_dir: Optional[str] = PrivateAttr(default=None)
 
     #: Whether ``train(resume=True)`` can restart this algorithm mid-run.
     supports_resume: ClassVar[bool] = False
+
+    #: Score a task with no usable predictions in a batch as its metric's
+    #: worst value instead of dropping it (OPRO, GPO, TextGrad, EmoPrompt).
+    #: Rows with missing predictions are still dropped from the denominator.
+    score_empty_task_as_worst: ClassVar[bool] = False
 
     @classmethod
     def pre_initialize(cls, data: dict) -> None:
@@ -256,6 +262,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
             for task in self.tasks
             if task.task_name in dataset.task_output_specs
         }
+        self._task_output_mappings = dict(getattr(dataset, "task_output_mappings", None) or {})
 
         self._before_train(dataset=dataset, initial_prompt=initial_prompt)
         if resume_point is not None:
@@ -1170,6 +1177,27 @@ class PromptAlgorithm(Typed, Registry, ABC):
             nc: int = self._task_output_specs[task_name].num_classes
             if nc > 0:
                 config["num_classes"] = nc
+        config.update(self._empty_task_config(task_name=task_name))
+        return config
+
+    def _empty_task_config(self, *, task_name: str) -> Dict[str, Any]:
+        """Loss-config keys that score a task with no usable predictions as its worst value.
+
+        ``value_range`` is the task's (min, max) label range: the output
+        spec's ``min_val``/``max_val``, else the span of its label mapping
+        codes.  It is omitted when neither exists; metrics that need it
+        (MAE) then raise only if such an empty task occurs.  Empty when the
+        algorithm does not opt in (``score_empty_task_as_worst``).
+        """
+        if not self.score_empty_task_as_worst:
+            return {}
+        config: Dict[str, Any] = {"score_empty_as_worst": True}
+        spec = (self._task_output_specs or {}).get(task_name)
+        if spec is not None and getattr(spec, "min_val", None) is not None and getattr(spec, "max_val", None) is not None:
+            config["value_range"] = [float(spec.min_val), float(spec.max_val)]
+        elif self._task_output_mappings.get(task_name):
+            codes = [float(code) for code in self._task_output_mappings[task_name].values()]
+            config["value_range"] = [min(codes), max(codes)]
         return config
 
     def _evaluate_candidate_prompt(

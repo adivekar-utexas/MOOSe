@@ -1597,6 +1597,7 @@ class EmoPrompt(PromptAlgorithm):
     _next_member_id: int = PrivateAttr(default=0)
 
     supports_resume: ClassVar[bool] = True
+    score_empty_task_as_worst: ClassVar[bool] = True
 
     # ------------------------------------------------------------------
     # Pre/post initialization
@@ -1700,7 +1701,7 @@ class EmoPrompt(PromptAlgorithm):
         try:
             return fitness_cls(value=fb_metric.value)
         except Exception:
-            return fitness_cls(value=0.0)
+            return self._worst_fitness_metric(task_name)
 
     def _evaluate_prompt_on_batch(
         self,
@@ -1746,11 +1747,16 @@ class EmoPrompt(PromptAlgorithm):
                     self._to_fitness_metric(task_fbs[0].metric, task.task_name),
                 )
             else:
-                metric_cls = Metric.get_subclass(
-                    self._resolve_fitness_metric_name(task.task_name),
-                )
-                performance.append(metric_cls(value=0.0))
+                performance.append(self._worst_fitness_metric(task.task_name))
         return predictions, performance
+
+    def _worst_fitness_metric(self, task_name: str) -> Metric:
+        """The fitness metric of *task_name* at its worst value (no usable predictions)."""
+        metric_cls = Metric.get_subclass(self._resolve_fitness_metric_name(task_name))
+        value_range = self._empty_task_config(task_name=task_name).get("value_range")
+        return metric_cls(value=metric_cls.worst_value(
+            value_range=tuple(value_range) if value_range is not None else None,
+        ))
 
     # ------------------------------------------------------------------
     # Child generation & evaluation (LLM-driven; the state stays pure)
@@ -2115,6 +2121,7 @@ class EmoPrompt(PromptAlgorithm):
             for task in self.tasks
             if task.task_name in dataset.task_output_specs
         }
+        self._task_output_mappings = dict(getattr(dataset, "task_output_mappings", None) or {})
 
         self._task_demonstrations = []
         if resume_point is not None and start_step > 1:
@@ -3169,6 +3176,7 @@ class EmoPrompt(PromptAlgorithm):
                 nc: int = self._task_output_specs[task.task_name].num_classes
                 if nc > 0:
                     config["num_classes"] = nc
+            config.update(self._empty_task_config(task_name=task.task_name))
             loss_functions[task.task_name] = config
         return {
             "population": self.population,

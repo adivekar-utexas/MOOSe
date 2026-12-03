@@ -23,7 +23,7 @@ Usage::
     print(metric.display_score)  # "70.8"
 """
 
-from typing import Any, ClassVar, List, Literal, Tuple
+from typing import Any, ClassVar, List, Literal, Optional, Tuple
 
 import numpy as np
 import pandas as pd
@@ -100,6 +100,21 @@ class Metric(Typed, Registry):
         """
         raise NotImplementedError(f"{cls.__name__}.compute() is not implemented")
 
+    #: Worst attainable value for range-independent metrics; ``None`` means
+    #: the subclass overrides ``worst_value``.
+    worst: ClassVar[Optional[float]] = None
+
+    @classmethod
+    def worst_value(cls, *, value_range: Optional[Tuple[float, float]] = None, **kwargs: Any) -> float:
+        """Worst attainable value, scored for a task with no usable predictions.
+
+        ``value_range`` is the task's (min, max) label range, needed only by
+        range-dependent metrics such as MAE.
+        """
+        if cls.worst is None:
+            raise NotImplementedError(f"{cls.__name__} does not define a worst value")
+        return cls.worst
+
     @property
     def display_score(self) -> str:
         """Format ``self.value`` for display.
@@ -146,6 +161,7 @@ class Accuracy(Metric):
     optimization_direction: ClassVar[Literal["maximize", "minimize"]] = "maximize"
     display_score_range: ClassVar[Tuple[float, float]] = (0, 100)
 
+    worst: ClassVar[Optional[float]] = 0.0
     name: str = "accuracy"
     display_decimals: int = 1
 
@@ -191,6 +207,7 @@ class F1(Metric):
     optimization_direction: ClassVar[Literal["maximize", "minimize"]] = "maximize"
     display_score_range: ClassVar[Tuple[float, float]] = (0, 100)
 
+    worst: ClassVar[Optional[float]] = 0.0
     name: str = "f1"
     display_decimals: int = 1
 
@@ -236,6 +253,7 @@ class Precision(Metric):
     optimization_direction: ClassVar[Literal["maximize", "minimize"]] = "maximize"
     display_score_range: ClassVar[Tuple[float, float]] = (0, 100)
 
+    worst: ClassVar[Optional[float]] = 0.0
     name: str = "precision"
     display_decimals: int = 1
 
@@ -285,6 +303,7 @@ class Recall(Metric):
     optimization_direction: ClassVar[Literal["maximize", "minimize"]] = "maximize"
     display_score_range: ClassVar[Tuple[float, float]] = (0, 100)
 
+    worst: ClassVar[Optional[float]] = 0.0
     name: str = "recall"
     display_decimals: int = 1
 
@@ -384,6 +403,11 @@ class LCE(Metric):
             return 0.0
         return float(np.mean(losses))
 
+    @classmethod
+    def worst_value(cls, *, value_range: Optional[Tuple[float, float]] = None, **kwargs: Any) -> float:
+        """Loss of a zero-probability prediction, ``-log(1e-12)`` (the per-sample floor)."""
+        return float(-np.log(1e-12))
+
 
 # ---------------------------------------------------------------------------
 # Error-sensitive ordinal metrics
@@ -443,6 +467,17 @@ class MAE(Metric):
             return 0.0
         return float(np.mean(np.abs(yt - yp)))
 
+    @classmethod
+    def worst_value(cls, *, value_range: Optional[Tuple[float, float]] = None, **kwargs: Any) -> float:
+        """Largest possible error on the task's label range: ``max - min``."""
+        if value_range is None:
+            raise ValueError(
+                "MAE.worst_value needs the task's (min, max) label range; set min_val/max_val in "
+                "the task's output_spec or label mappings."
+            )
+        low, high = value_range
+        return float(high - low)
+
 
 class OffByOne(Metric):
     """Fraction of predictions within 1 of the true ordinal value.
@@ -459,6 +494,7 @@ class OffByOne(Metric):
     optimization_direction: ClassVar[Literal["maximize", "minimize"]] = "maximize"
     display_score_range: ClassVar[Tuple[float, float]] = (0, 100)
 
+    worst: ClassVar[Optional[float]] = 0.0
     name: str = "off_by_one"
     display_decimals: int = 1
 
@@ -489,6 +525,7 @@ class OffByTwo(Metric):
     optimization_direction: ClassVar[Literal["maximize", "minimize"]] = "maximize"
     display_score_range: ClassVar[Tuple[float, float]] = (0, 100)
 
+    worst: ClassVar[Optional[float]] = 0.0
     name: str = "off_by_two"
     display_decimals: int = 1
 
@@ -519,6 +556,7 @@ class OffByThree(Metric):
     optimization_direction: ClassVar[Literal["maximize", "minimize"]] = "maximize"
     display_score_range: ClassVar[Tuple[float, float]] = (0, 100)
 
+    worst: ClassVar[Optional[float]] = 0.0
     name: str = "off_by_three"
     display_decimals: int = 1
 
@@ -559,6 +597,7 @@ class SpearmanCorrelation(Metric):
     optimization_direction: ClassVar[Literal["maximize", "minimize"]] = "maximize"
     display_score_range: ClassVar[Tuple[float, float]] = (-1, 1)
 
+    worst: ClassVar[Optional[float]] = -1.0
     name: str = "spearman_correlation"
     display_decimals: int = 3
 
@@ -608,6 +647,7 @@ class KendallTau(Metric):
     optimization_direction: ClassVar[Literal["maximize", "minimize"]] = "maximize"
     display_score_range: ClassVar[Tuple[float, float]] = (-1, 1)
 
+    worst: ClassVar[Optional[float]] = -1.0
     name: str = "kendall_tau"
     display_decimals: int = 3
 
@@ -655,6 +695,7 @@ class PearsonCorrelation(Metric):
     optimization_direction: ClassVar[Literal["maximize", "minimize"]] = "maximize"
     display_score_range: ClassVar[Tuple[float, float]] = (-1, 1)
 
+    worst: ClassVar[Optional[float]] = -1.0
     name: str = "pearson_correlation"
     display_decimals: int = 3
 
