@@ -1,7 +1,7 @@
 """OPRO algorithm, optimizer, gradient computer, and loss computer."""
 
 import warnings
-from typing import Any, ClassVar, Dict, List, Optional, Tuple, Union
+from typing import Any, Callable, ClassVar, Dict, List, Optional, Tuple, Union
 
 from morphic import validate
 from pydantic import Field, PrivateAttr
@@ -160,6 +160,7 @@ class OPRO(PromptAlgorithm):
 
     supports_resume: ClassVar[bool] = True
     score_empty_task_as_worst: ClassVar[bool] = True
+    record_context_before_optimize: ClassVar[bool] = True
 
     def _restore_state(self, *, resume_point: ResumePoint, step: int, current_prompt: PromptTemplate) -> None:
         """Rebuild the top-k trajectory logged at the end of completed ``step``."""
@@ -382,6 +383,9 @@ class OPROOptimizer(PromptOptimizer):
         top_k_str: str = ""
         if len(trajectory) > 0:
             top_k_str = trajectory.get_top_k_str()
+        record_retrieved: Optional[Callable] = kwargs.get("record_retrieved")
+        if record_retrieved is not None:
+            record_retrieved(trajectory.get_topk())
 
         task_names: List[str] = [t.task_name for t in tasks]
 

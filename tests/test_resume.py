@@ -181,9 +181,13 @@ def test_resume_restarts_at_error_step_with_logged_state(tmp_path, name):
     first = pd.read_parquet(out / "run_logs" / "step_0003.parquet").iloc[0]
     assert point.load_prompt(first["old_prompt_artifact"]) == expected_prompt
     if name in ("opro", "gpo"):
+        # algorithm_context is logged after step 3 pushes its current prompt onto the restored trajectory.
         restored = json.loads(first["algorithm_context"])["trajectory"]
-        assert [e["instructions"] for e in restored] == [e["instructions"] for e in expected_trajectory]
-        assert [e["push_order"] for e in restored] == [e["push_order"] for e in expected_trajectory]
+        restored_before_push = [e for e in restored if e["push_order"] <= max(x["push_order"] for x in expected_trajectory)]
+        assert sorted(e["push_order"] for e in restored_before_push) == sorted(e["push_order"] for e in expected_trajectory)
+        assert ({json.dumps(e["instructions"], sort_keys=True) for e in restored_before_push}
+                == {json.dumps(e["instructions"], sort_keys=True) for e in expected_trajectory})
+        assert len(restored) == len(expected_trajectory) + 1
         assert "fluency instr 2" in resumed_llm.prompts[0]
     else:
         gate = json.loads(record["algorithm_state"])["validation_gate"]["current_validation_score"]

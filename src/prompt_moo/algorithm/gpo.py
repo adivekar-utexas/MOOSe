@@ -170,6 +170,7 @@ class GPO(PromptAlgorithm):
 
     supports_resume: ClassVar[bool] = True
     score_empty_task_as_worst: ClassVar[bool] = True
+    record_context_before_optimize: ClassVar[bool] = True
 
     def _restore_state(self, *, resume_point: ResumePoint, step: int, current_prompt: PromptTemplate) -> None:
         """Rebuild the full trajectory logged at the end of completed ``step``.
@@ -607,6 +608,10 @@ class GPOOptimizer(PromptOptimizer):
                 f"[GPOOptimizer] Unknown trajectory_strategy={trajectory_strategy!r}. "
                 f"Must be 'relevance' or 'importance'."
             )
+
+        record_retrieved: Optional[Callable] = kwargs.get("record_retrieved")
+        if record_retrieved is not None:
+            record_retrieved(top_k_elements)
 
         top_k_text: str = "\n\n".join([str(e) for e in top_k_elements])
 
