@@ -164,6 +164,7 @@ class GPO(PromptAlgorithm):
     _embedding_model: Optional[Any] = PrivateAttr(default=None)
 
     supports_resume: ClassVar[bool] = True
+    score_empty_task_as_worst: ClassVar[bool] = True
 
     def _restore_state(self, *, resume_point: ResumePoint, step: int, current_prompt: PromptTemplate) -> None:
         """Rebuild the full trajectory logged at the end of completed ``step``.

@@ -173,6 +173,7 @@ class TextGrad(PromptAlgorithm):
     _last_ground_truths: Optional[List[DatasetSample]] = PrivateAttr(default=None)
 
     supports_resume: ClassVar[bool] = True
+    score_empty_task_as_worst: ClassVar[bool] = True
 
     def _restore_state(self, *, resume_point: ResumePoint, step: int, current_prompt: PromptTemplate) -> None:
         """Restore the previous instructions and cached validation-gate score of ``step``."""
@@ -246,6 +247,7 @@ class TextGrad(PromptAlgorithm):
             loss_fn_config: Dict[str, Any] = {"use_textual": True}
             if task.task_name in self.task_losses:
                 loss_fn_config["metric"] = self.task_losses[task.task_name]
+                loss_fn_config.update(self._empty_task_config(task_name=task.task_name))
             loss_functions[task.task_name] = loss_fn_config
 
         context: Dict[str, Any] = {
@@ -396,7 +398,9 @@ class TextGrad(PromptAlgorithm):
 
         Uses the task LLM to predict, then computes the validation metric
         programmatically (no LLM-based loss).  The score is direction-normalized
-        via ``Metric.normalized_score`` so higher is always better.
+        via ``Metric.normalized_score`` so higher is always better.  Rows
+        without a prediction are dropped; a task with no prediction at all
+        scores its metric's worst value instead of leaving the average.
 
         Args:
             prompt: The prompt template to evaluate.
@@ -439,6 +443,14 @@ class TextGrad(PromptAlgorithm):
                     y_true.append(gt_sample.ground_truths[task.task_name])
                     y_pred.append(pred.task_outputs[task.task_name])
             if len(y_true) == 0:
+                if not any(task.task_name in gt.ground_truths for gt in self._validation_batch.samples):
+                    continue
+                # Rows without a prediction are dropped, but a task with none scores its worst value.
+                value_range = self._empty_task_config(task_name=task.task_name).get("value_range")
+                worst: float = metric_cls.worst_value(
+                    value_range=tuple(value_range) if value_range is not None else None,
+                )
+                task_scores.append(metric_cls(value=worst).normalized_score)
                 continue
             value: float = metric_cls.compute(y_true=y_true, y_pred=y_pred)
             metric_instance: Metric = metric_cls(value=value)
@@ -1520,6 +1532,12 @@ class TextGradLossComputer(LossComputer):
                 )
                 if numeric is not None:
                     feedbacks.append(numeric)
+            empty: Optional[NumericFeedback] = self._empty_task_feedback(
+                predictions=predictions, ground_truths=ground_truths, task=task,
+                loss_fn_config=loss_fn_config,
+            )
+            if empty is not None:
+                feedbacks.append(empty)
 
             prompts: List[str] = []
             for pred_batch, gt_batch in task_batches:
@@ -1632,6 +1650,12 @@ class TextGradLossComputer(LossComputer):
                 )
                 if numeric is not None:
                     task_numeric.append(numeric)
+            empty: Optional[NumericFeedback] = self._empty_task_feedback(
+                predictions=predictions, ground_truths=ground_truths, task=task,
+                loss_fn_config=loss_fn_config,
+            )
+            if empty is not None:
+                task_numeric.append(empty)
             task_numeric.extend(
                 TextualFeedback(
                     task_name=task.task_name,

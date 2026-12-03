@@ -21,7 +21,8 @@ from prompt_moo.algorithm.gpo import GPOTrajectoryElement
 from prompt_moo.algorithm.opro import OPROTrajectoryElement
 from prompt_moo.prompt_algorithm import PromptAlgorithm
 from prompt_moo.data_input import Dataset
-from prompt_moo.data_structures import NumericFeedback, Task
+from prompt_moo.data_structures import DatasetSample, NumericFeedback, PredictionResult, Task
+from prompt_moo.loss_computer import TaskLevelLossComputer
 from prompt_moo.metrics import Metric
 from prompt_moo.prompt_template import PromptTemplate
 from prompt_moo.task_output_spec import TaskOutputSpec
@@ -173,6 +174,60 @@ class TestTrajectoryFinalPrompt:
     def test_empty_trajectory_keeps_current_prompt(self, cls):
         current = self._prompt("only")
         assert self._algo(cls, num_candidates=8)._get_final_prompt(current) is current
+
+
+class TestEmptyTaskScoredAsWorst:
+    """A task with no usable prediction scores its worst value; partial rows are still dropped."""
+
+    @staticmethod
+    def _predictions(outputs: List[Dict[str, int]]) -> List[PredictionResult]:
+        return [PredictionResult(sample_id=f"s{i}", prompt="p", task_outputs=o, raw_response="{}")
+                for i, o in enumerate(outputs)]
+
+    @staticmethod
+    def _samples(n: int) -> List[DatasetSample]:
+        return [DatasetSample(sample_id=f"s{i}", inputs={"text": "x"},
+                              ground_truths={"fluency": 1, "consistency": 3}) for i in range(n)]
+
+    def _scores(self, cls, outputs, losses=TASK_LOSSES, **dataset_attrs):
+        algo = cls(task_llm=None, optimizer_llm=None, tasks=TASKS, steps=1, batch_size=len(outputs),
+                   name="t", task_losses=losses)
+        algo._task_output_specs = dataset_attrs.get("specs", {})
+        algo._task_output_mappings = dataset_attrs.get("mappings", {})
+        configs = {t.task_name: algo._build_loss_fn_config(task_name=t.task_name, use_textual=False)
+                   for t in TASKS}
+        feedbacks = TaskLevelLossComputer().compute(
+            predictions=self._predictions(outputs), ground_truths=self._samples(len(outputs)), tasks=TASKS,
+            prompt_template=TestTrajectoryFinalPrompt._prompt("p"), llm_pool=None,
+            loss_batch_size=len(outputs), verbosity=0,
+            loss_functions=configs,
+        )
+        return {t.task_name: [fb.value for fb in fbs] for t, fbs in feedbacks.items()}, feedbacks
+
+    @pytest.mark.parametrize("cls", [OPRO, GPO])
+    def test_empty_accuracy_task_scores_zero_and_lowers_ranking(self, cls):
+        values, feedbacks = self._scores(cls, [{"fluency": 1}, {"fluency": 1}])
+        assert values == {"fluency": [1.0], "consistency": [0.0]}
+        assert PromptAlgorithm._candidate_ranking_score(feedbacks) == pytest.approx(0.5)
+
+    @pytest.mark.parametrize("cls", [OPRO, GPO])
+    def test_partial_parse_still_drops_missing_rows(self, cls):
+        values, _ = self._scores(cls, [{"fluency": 1, "consistency": 3}, {"fluency": 2}])
+        assert values == {"fluency": [0.5], "consistency": [1.0]}
+
+    def test_empty_mae_task_uses_spec_range(self):
+        values, _ = self._scores(OPRO, [{"fluency": 1}], losses={"fluency": "mae", "consistency": "mae"},
+                                 specs={"consistency": TaskOutputSpec.ordinal_int(min_val=1, max_val=5)})
+        assert values == {"fluency": [0.0], "consistency": [4.0]}
+
+    def test_empty_mae_task_falls_back_to_mapping_codes(self):
+        values, _ = self._scores(OPRO, [{"fluency": 1}], losses={"fluency": "mae", "consistency": "mae"},
+                                 mappings={"consistency": {"low": 0, "mid": 1, "high": 3}})
+        assert values["consistency"] == [3.0]
+
+    def test_empty_mae_task_without_range_raises(self):
+        with pytest.raises(ValueError, match="label range"):
+            self._scores(OPRO, [{"fluency": 1}], losses={"fluency": "mae", "consistency": "mae"})
 
 
 class TestMultiCandidateDefaults:

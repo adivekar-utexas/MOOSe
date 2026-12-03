@@ -29,6 +29,9 @@ __all__ = [
     "validate_loss_feedback_response",
 ]
 
+#: Loss-config keys that steer empty-task scoring and are not metric kwargs.
+EMPTY_TASK_CONFIG_KEYS: Tuple[str, ...] = ("score_empty_as_worst", "value_range")
+
 
 def validate_loss_feedback_response(result: str, **context) -> bool:
     """Validator for loss computer textual feedback - ensures non-empty text.
@@ -164,7 +167,7 @@ class LossComputer(Typed, Registry, ABC):
         metric_kwargs: Dict[str, Any] = {
             k: v
             for k, v in loss_fn_config.items()
-            if k not in ("metric", "use_textual")
+            if k not in ("metric", "use_textual") + EMPTY_TASK_CONFIG_KEYS
         }
 
         y_true: List[Any]
@@ -193,6 +196,54 @@ class LossComputer(Typed, Registry, ABC):
                 f"{self.__class__.__name__}: numeric loss computation "
                 f"failed for task {task.task_name} ({metric_name}):\n{format_exception_msg(e)}"
             ) from e
+
+    def _empty_task_feedback(
+        self,
+        *,
+        predictions: List[PredictionResult],
+        ground_truths: List[DatasetSample],
+        task: Task,
+        loss_fn_config: dict,
+    ) -> Optional[NumericFeedback]:
+        """Worst-value feedback for a task with no usable prediction in the whole batch.
+
+        Opt-in via ``loss_fn_config["score_empty_as_worst"]`` (OPRO, GPO,
+        TextGrad, EmoPrompt). Rows with a missing prediction are otherwise
+        dropped from the denominator, so a task with none would score as a
+        best-case placeholder or vanish from the multi-task average.
+        Returns ``None`` when not enabled, when the task has usable rows, or
+        when no row carries the task's ground truth.
+        """
+        if not loss_fn_config.get("score_empty_as_worst") or "metric" not in loss_fn_config:
+            return None
+        if not any(task.task_name in gt.ground_truths for gt in ground_truths):
+            return None
+        y_true, _ = self._extract_task_arrays(
+            predictions=predictions, ground_truths=ground_truths, task_name=task.task_name,
+        )
+        if len(y_true) > 0:
+            return None
+        metric_name: str = loss_fn_config["metric"]
+        metric_cls: Type[Metric] = Metric.get_subclass(metric_name)
+        metric_kwargs: Dict[str, Any] = {
+            k: v for k, v in loss_fn_config.items()
+            if k not in ("metric", "use_textual") + EMPTY_TASK_CONFIG_KEYS
+        }
+        value_range = loss_fn_config.get("value_range")
+        try:
+            value: float = metric_cls.worst_value(
+                value_range=tuple(value_range) if value_range is not None else None, **metric_kwargs,
+            )
+        except (NotImplementedError, ValueError) as e:
+            raise ValueError(
+                f"{self.__class__.__name__}: task {task.task_name!r} has no usable predictions and "
+                f"{metric_name!r} has no worst value:\n{format_exception_msg(e)}"
+            ) from e
+        return NumericFeedback(
+            task_name=task.task_name,
+            metric=metric_cls(value=value, **metric_kwargs),
+            aggregated_from_samples=[p.sample_id for p in predictions],
+        )
 
     @staticmethod
     def _extract_task_arrays(
@@ -298,6 +349,12 @@ class TaskLevelLossComputer(LossComputer):
                 )
                 if numeric is not None:
                     feedbacks.append(numeric)
+            empty: Optional[NumericFeedback] = self._empty_task_feedback(
+                predictions=predictions, ground_truths=ground_truths, task=task,
+                loss_fn_config=loss_fn_config,
+            )
+            if empty is not None:
+                feedbacks.append(empty)
 
             # Optionally compute textual feedback via LLM (batched)
             if llm_pool is not None and loss_fn_config.get("use_textual") is True:
