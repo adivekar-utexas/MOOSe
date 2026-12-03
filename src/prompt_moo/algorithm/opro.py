@@ -86,7 +86,6 @@ class OPRO(PromptAlgorithm):
     num_task_demonstrations: int = 3
     num_candidates: int = 8  # Paper: 8 candidates per step
     trajectory_order: TrajectoryOrder = TrajectoryOrder.WORST_TO_BEST
-    use_fixed_training_batch: bool = True  # Paper: same subset across all steps
 
     # Paper (exp.tex L33-34): scorer LLM uses temperature 0 for greedy
     # decoding; optimizer LLM uses temperature 1.0 for diverse candidate
@@ -706,9 +705,8 @@ class OproConfigGenerator(AlgorithmConfigGenerator):
         "loss": 0.7,
     }
 
-    # Paper: same training subset across all steps; 8 candidates; 3 demos.
+    # Paper: 8 candidates; 3 demos.
     run_defaults = {
-        "use_fixed_training_batch": True,
         "num_task_demonstrations": 3,
         "num_candidates": 8,
     }
@@ -741,13 +739,6 @@ class OproConfigGenerator(AlgorithmConfigGenerator):
             comment="Trajectory presentation order: worst_to_best puts the "
             "best entry closest to the query.",
         ),
-        ConfigParam(
-            key="algorithm.use_fixed_training_batch",
-            type="bool",
-            default=True,
-            comment="Paper design: same training subset across all steps so "
-            "scores are comparable.",
-        ),
     ]
 
     def build_algorithm(self, config: Union[GeneratedConfig, RuntimeArgs], ctx: RunContext) -> OPRO:
@@ -762,7 +753,6 @@ class OproConfigGenerator(AlgorithmConfigGenerator):
             num_candidates=self.training_value(algo, "num_candidates"),
             num_task_demonstrations=self.training_value(algo, "num_task_demonstrations"),
             trajectory_order=self.training_value(algo, "trajectory_order"),
-            use_fixed_training_batch=self.training_value(algo, "use_fixed_training_batch"),
         )
         kwargs.update(self._temperature_kwargs(config, ("task", "optimizer")).model_dump(exclude_unset=True))
         return OPRO(**kwargs)

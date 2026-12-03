@@ -30,8 +30,8 @@ train:
   loss_batch_size: null
   # Samples per gradient computation; null = batch_size.  TextGrad forces 1.
   gradient_batch_size: null
-  # Reuse one fixed training batch across all steps (cross-step comparability; OPRO/GPO/EmoPrompt force true).
-  use_fixed_training_batch: true
+  # Rows of the fixed validation set (seeded dataset val split) used to compare prompts; never used for training. Training batches change every step.
+  val_size: 100
   # Number of task demonstrations shown to the task model per prompt.
   num_task_demonstrations: 3
   # Number of candidate prompts generated/considered per step.

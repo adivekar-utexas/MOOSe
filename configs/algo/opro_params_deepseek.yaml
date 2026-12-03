@@ -30,8 +30,8 @@ train:
   loss_batch_size: null
   # Samples per gradient computation; null = batch_size.  TextGrad forces 1.
   gradient_batch_size: null
-  # Paper design: same training subset across all steps so scores are comparable.
-  use_fixed_training_batch: true
+  # Rows of the fixed validation set (seeded dataset val split) used to compare prompts; never used for training. Training batches change every step.
+  val_size: 100
   # Exemplar samples shown in the optimizer meta-prompt.
   num_task_demonstrations: 3
   # Candidate instructions generated per step.

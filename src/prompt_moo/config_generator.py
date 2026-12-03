@@ -58,7 +58,7 @@ class TrainingKwargs(Typed):
     gradient_batch_size: Optional[int] = Field(ge=1)
     num_task_demonstrations: int = Field(ge=0)
     num_candidates: int = Field(gt=0)
-    use_fixed_training_batch: bool
+    val_size: int = Field(gt=0)
     name: str
     verbosity: int = Field(ge=0)
     substep_delay: Optional[float] = Field(ge=0)
@@ -367,11 +367,12 @@ def _build_common_params() -> List[ConfigParam]:
                 "batch_size.  TextGrad forces 1.",
             ),
             ConfigParam(
-                key="run.use_fixed_training_batch",
-                type="bool",
-                default=False,
-                comment="Reuse one fixed training batch across all steps "
-                "(cross-step comparability; OPRO/GPO/EmoPrompt default true).",
+                key="run.val_size",
+                type="int",
+                default=100,
+                comment="Rows of the fixed validation set (seeded dataset "
+                "val split) used to compare prompts; never used for training. "
+                "Training batches change every step.",
             ),
             ConfigParam(
                 key="run.start_step",
@@ -1100,7 +1101,7 @@ class AlgorithmConfigGenerator(Typed, Registry):
 
             defaults[param.key] = value
 
-        # run: block overrides (num_candidates, use_fixed_training_batch...)
+        # run: block overrides (num_candidates, num_task_demonstrations...)
         for key, value in cls.run_defaults.items():
             defaults[f"run.{key}"] = copy.deepcopy(value)
 
@@ -2076,7 +2077,7 @@ class AlgorithmConfigGenerator(Typed, Registry):
         train = config.config.train if isinstance(config, RuntimeArgs) else config.run
         run = config.config.run if isinstance(config, RuntimeArgs) else config.run
         fields = ("steps", "batch_size", "loss_batch_size", "gradient_batch_size",
-                  "num_task_demonstrations", "num_candidates", "use_fixed_training_batch")
+                  "num_task_demonstrations", "num_candidates", "val_size")
         return TrainingKwargs(**{"tasks": ctx.tasks,
             **{key: getattr(train, key) for key in fields},
             "name": run.name, "verbosity": run.verbosity, "substep_delay": run.substep_delay})
@@ -2137,8 +2138,7 @@ class AlgorithmConfigGenerator(Typed, Registry):
 
         Subclasses own the quirks (CLI_DESIGN.md sec. 3.3): TextGrad forces
         ``loss_batch_size = gradient_batch_size = 1`` and requires
-        ``validation_metric``; EmoPrompt defaults
-        ``use_fixed_training_batch=True`` (overridable); OPRO/GPO pass only the task and
+        ``validation_metric``; OPRO/GPO/EmoPrompt pass only the task and
         optimizer LLMs.
         """
 

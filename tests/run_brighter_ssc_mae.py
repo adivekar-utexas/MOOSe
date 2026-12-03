@@ -26,7 +26,7 @@ MODE_CONFIG: Dict[str, str] = {
 VAL_METRIC: str = "mae"
 
 COMMON_PARAMS: Dict[str, Any] = {
-    "validation_gate_samples": 100,
+    "val_size": 100,
     "gradient_llm_temperature": 0.3,
     "optimizer_llm_temperature": 0.7,
     "loss_llm_temperature": 0.3,

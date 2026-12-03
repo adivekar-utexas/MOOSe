@@ -617,7 +617,7 @@ class _MockDataset(Dataset):
     def setup(cls, base_dir: str):
         pass
 
-    def train(self) -> pd.DataFrame:
+    def _train_rows(self) -> pd.DataFrame:
         return pd.DataFrame(
             [
                 {

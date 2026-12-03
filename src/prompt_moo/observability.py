@@ -382,6 +382,16 @@ class ObservabilityManager(Typed):
         }
 
     @validate
+    def record_summary(self, *, key: str, value: Any) -> None:
+        """Set a top-level ``run_summary.json`` field (JSON-serializable)."""
+        if not os.path.isfile(self.summary_path):
+            return
+        with open(self.summary_path, encoding="utf-8") as stream:
+            summary = json.load(stream)
+        summary[key] = value
+        with open(self.summary_path, "w", encoding="utf-8") as stream:
+            json.dump(summary, stream, indent=2)
+
     def record(self, *, key: str, value: Any) -> None:
         """Add a key-value pair to the current step page.
 

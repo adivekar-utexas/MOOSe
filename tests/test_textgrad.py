@@ -930,6 +930,30 @@ class TestTextGradEmptyTaskScoredAsWorst:
         assert numeric(empty)["consistency"] == [0.0]
 
 
+class TestTextGradGateUsesValidationSplit:
+    """The gate batch is the first val_size rows of dataset.val(), disjoint from training rows."""
+
+    def test_gate_batch_from_val_split(self, tmp_path):
+        from prompt_moo.algorithm import TextGrad
+        from prompt_moo.runtime_config import DatasetConfig
+        import pandas as pd
+
+        train = tmp_path / "train.csv"
+        pd.DataFrame({"text": [f"row {i}" for i in range(20)], "fluency": [i % 5 + 1 for i in range(20)],
+                      "consistency": [(i + 1) % 5 + 1 for i in range(20)]}).to_csv(train, index=False)
+        spec = {"type": "ordinal_int", "min_val": 1, "max_val": 5}
+        dataset = DatasetConfig(name="gate", input_cols=["text"], format="csv", val_size=6,
+                                path={"train": str(train), "test": str(train)},
+                                tasks={t.task_name: {"task_name": t.task_name, "task_description": "d",
+                                                     "gt_col": t.task_name, "output_spec": spec} for t in TASKS}).build()
+        tg = TextGrad(task_llm=None, optimizer_llm=None, tasks=TASKS, steps=1, batch_size=2, name="t",
+                      validation_metric="accuracy", val_size=4)
+        train_rows = tg._prepare_splits(dataset=dataset)
+        gate_texts = [s.inputs["text"] for s in tg._validation_batch.samples]
+        assert gate_texts == dataset.val()["text"].head(4).tolist()
+        assert not set(gate_texts) & set(train_rows["text"])
+
+
 class TestTextGradCombinedGradientPrompt:
     """Verify combine_all_tasks gradient prompt shows full output."""
 
@@ -1676,7 +1700,7 @@ class TestTextGradValidationGateDisabled:
     - Accept construction without error (no Metric.get_subclass lookup)
     - Report validation_gate_enabled as False
     - Auto-accept every prompt update (return True from _should_accept_prompt_update)
-    - Not set up a validation batch (skip _setup_validation_batch)
+    - Leave _validation_batch unset before train() (train() builds it)
     - Not call _compute_validation_score
     - Log the skip to the observer with accepted=True and skipped=True
     - Report 'disabled' state in _serialize_algorithm_state
@@ -1751,7 +1775,7 @@ class TestTextGradValidationGateDisabled:
         """When the gate is disabled, _compute_validation_score must never be called.
 
         We verify this indirectly: _validation_batch is None when the gate is
-        disabled (since _setup_validation_batch is skipped), so if
+        disabled and train() has not run, so if
         _compute_validation_score were called, it would raise RuntimeError.
         The fact that _should_accept_prompt_update returns True without error
         proves the score computation was never attempted.

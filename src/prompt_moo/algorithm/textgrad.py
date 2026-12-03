@@ -5,7 +5,7 @@ from typing import Any, Callable, ClassVar, Dict, List, Optional, Set, Tuple, Ty
 from morphic import validate
 from morphic.typed import format_exception_msg
 import pandas as pd
-from pydantic import Field, PrivateAttr, conint
+from pydantic import Field, PrivateAttr
 
 from ..config import promptmoo_config
 from ..context_manager import SingleRunContext
@@ -156,17 +156,16 @@ class TextGrad(PromptAlgorithm):
     task_losses: Dict[str, str] = Field(default_factory=dict)
 
     # --- Validation gate (TextGrad paper Section 3.3) ---
-    # After each optimization step, evaluate the new prompt on a held-out
-    # validation batch.  Accept the update only if the validation score does
+    # After each optimization step, evaluate the new prompt on the fixed
+    # validation set (``val_size`` rows of the dataset's val split, built by
+    # the base class).  Accept the update only if the validation score does
     # not regress.  This prevents the cascading-failure mode where a bad
     # update compounds across steps (TextGrad has no trajectory safety net).
-    validation_gate_samples: conint(ge=1) = 100
     # Metric registry name (e.g. "accuracy", "f1", "lce"), or "none" to disable
     validation_metric: str
 
     _validation_metric_cls: Optional[Type[Metric]] = PrivateAttr(default=None)
     _current_validation_score: Optional[float] = PrivateAttr(default=None)
-    _validation_batch: Optional[Batch] = PrivateAttr(default=None)
 
     _previous_instructions: Optional[Dict[str, TaskInstruction]] = PrivateAttr(default=None)
     _last_predictions: Optional[List[PredictionResult]] = PrivateAttr(default=None)
@@ -275,9 +274,8 @@ class TextGrad(PromptAlgorithm):
         dataset: Dataset,
         initial_prompt: PromptTemplate,
     ) -> None:
-        """Set up the fixed validation batch from the training set."""
-        if self.validation_gate_enabled:
-            self._setup_validation_batch(dataset=dataset)
+        """Reset the gate; the fixed validation batch is built by the base class."""
+        self._current_validation_score = None
 
     def _after_predict(
         self,
@@ -330,7 +328,7 @@ class TextGrad(PromptAlgorithm):
             validation_gate_state = {
                 "validation_metric": self.validation_metric,
                 "enabled": True,
-                "validation_gate_samples": self.validation_gate_samples,
+                "val_size": self.val_size,
                 "current_validation_score": self._current_validation_score,
             }
         else:
@@ -346,48 +344,6 @@ class TextGrad(PromptAlgorithm):
     # ------------------------------------------------------------------
     # Validation gate: accept prompt updates only if validation improves
     # ------------------------------------------------------------------
-    def _setup_validation_batch(
-        self,
-        *,
-        dataset: Dataset,
-    ) -> None:
-        """Sample a fixed validation batch from the training set once before training.
-
-        The paper (Section 3.3) runs "a validation loop with the validation
-        set."  Since PromptMOO datasets only have train/test splits (no
-        dedicated validation file), we carve the validation batch from the
-        **tail** of the shuffled training data — rows that come after the
-        ``train_size`` window the optimization loop samples from.  This
-        ensures the validation gate never sees the test set and the
-        validation samples are disjoint from training batches in practice
-        (the training loop samples ``batch_size`` rows from the head of a
-        per-step shuffle, while validation rows come from the tail region).
-
-        The batch is held constant across all steps so the gate signal is
-        stable.
-
-        Args:
-            dataset: Dataset instance providing ``train()`` and column info.
-        """
-        train_data: pd.DataFrame = dataset.train()
-        shuffled: pd.DataFrame = train_data.sample(
-            frac=1,
-            random_state=42,
-        ).reset_index(drop=True)
-        n_validation: int = min(self.validation_gate_samples, len(shuffled))
-        validation_rows: pd.DataFrame = shuffled.tail(n_validation).reset_index(
-            drop=True
-        )
-
-        full_batch: Batch = self._sample_batch(
-            data=validation_rows,
-            dataset=dataset,
-            step=-1,
-            full=True,
-        )
-        self._validation_batch = Batch(step=-1, samples=full_batch.samples)
-        self._current_validation_score = None
-
     def _compute_validation_score(
         self,
         *,
@@ -411,8 +367,8 @@ class TextGrad(PromptAlgorithm):
         """
         if self._validation_batch is None:
             raise RuntimeError(
-                "TextGrad._compute_validation_score called before "
-                "_setup_validation_batch.  This should not happen."
+                "TextGrad._compute_validation_score called before the validation "
+                "set was built (train() builds it).  This should not happen."
             )
 
         from ..task_predictor import TaskPredictor
@@ -523,7 +479,7 @@ class TextGrad(PromptAlgorithm):
             key="validation_gate",
             value={
                 "validation_metric": self.validation_metric,
-                "validation_gate_samples": self.validation_gate_samples,
+                "val_size": len(self._validation_batch.samples),
                 "current_score": self._current_validation_score,
                 "new_score": new_score,
                 "accepted": accepted,
@@ -1941,13 +1897,6 @@ class TextGradConfigGenerator(AlgorithmConfigGenerator):
             comment="Metric registry name used by the validation gate "
             '(e.g. "accuracy", "f1", "mae"); see TextGrad paper Section 3.3.',
         ),
-        ConfigParam(
-            key="algorithm.validation_gate_samples",
-            type="int",
-            default=100,
-            comment="Held-out validation batch size evaluated after each "
-            "optimization step by the validation gate.",
-        ),
     ]
 
     def build_algorithm(
@@ -1979,7 +1928,6 @@ class TextGradConfigGenerator(AlgorithmConfigGenerator):
             "gradient_task_strategy": self.training_value(algorithm, "gradient_task_strategy"),
             "optimizer_task_strategy": self.training_value(algorithm, "optimizer_task_strategy"),
             "validation_metric": self.training_value(algorithm, "validation_metric"),
-            "validation_gate_samples": self.training_value(algorithm, "validation_gate_samples"),
         }
         kwargs.update(
             self._temperature_kwargs(

@@ -568,18 +568,8 @@ class _PromptCapturingMockLLM:
         return _MockFuture(results)
 
 
-class TestOPROFixedTrainingBatch:
-    """Verify that OPRO uses the same training batch across all steps.
-
-    The OPRO paper (exp.tex L84) states: "The same subset is used
-    throughout optimization, so that the task accuracies computed at
-    intermediate optimization steps are approximations of the training
-    accuracy."
-
-    Without ``use_fixed_training_batch=True``, each step samples a
-    different batch using the step number as the random seed, making
-    trajectory scores non-comparable.
-    """
+class TestOPROTrainingBatchAndValidationSplit:
+    """Training batches change every step (seeded), and no validation row enters training."""
 
     def _make_dataset(self, tmp_dir):
         from prompt_moo.data_input import Dataset
@@ -615,114 +605,55 @@ class TestOPROFixedTrainingBatch:
 
         return DS(data_dir=tmp_dir)
 
-    def test_same_samples_across_steps(self):
-        """The training batch content must be identical at every step.
+    @staticmethod
+    def _summaries(prompts: List[str]) -> List[str]:
+        return sorted(p[p.find("## Sample:\n") + len("## Sample:\n"):p.find("## Response:")].strip()
+                      for p in prompts if "## Sample:\n" in p)
 
-        Runs OPRO for 3 steps with batch_size=4 from a pool of 20
-        training samples.  The task LLM's prompts are captured and the
-        sample content extracted.  All three steps must use the same
-        4 samples (though sample_id strings differ per step).
-
-        Steps:
-        1. Create dataset with 20 distinct training samples.
-        2. Run OPRO for 3 steps with use_fixed_training_batch=True.
-        3. Extract the sample content from each step's task LLM prompts.
-        4. Assert that steps 1, 2, and 3 used identical sample content.
-        """
+    def _train(self, tmp_dir, out_name):
         from prompt_moo.algorithm import OPRO
         from prompt_moo.config import temp_config
 
-        optimizer_resp = json.dumps(
-            {"instructions": {"fluency": "new f", "consistency": "new c"}}
-        )
+        optimizer_resp = json.dumps({"instructions": {"fluency": "new f", "consistency": "new c"}})
+        task_mock = _PromptCapturingMockLLM(optimizer_response=optimizer_resp)
+        with temp_config(substep_delay=0.0, batch_invocation_timeout=10.0):
+            opro = OPRO(task_llm=task_mock, optimizer_llm=_MockLLM([optimizer_resp] * 20), tasks=TASKS,
+                        steps=3, batch_size=4, name="batches", task_losses=TASK_LOSSES, k=5,
+                        num_candidates=1, num_task_demonstrations=0, val_size=3, verbosity=0)
+            opro.train(dataset=self._make_dataset(tmp_dir), initial_prompt=_make_prompt(),
+                       output_dir=os.path.join(tmp_dir, out_name))
+        return opro, [self._summaries(call) for call in task_mock.captured_task_prompts if len(call) == 4]
 
-        tmp = tempfile.mkdtemp()
-        try:
-            ds = self._make_dataset(tmp)
-            initial_prompt = _make_prompt()
-            task_mock = _PromptCapturingMockLLM(optimizer_response=optimizer_resp)
+    def test_batches_change_per_step_and_are_reproducible(self, tmp_path):
+        _, first = self._train(str(tmp_path), "a")
+        _, second = self._train(str(tmp_path), "b")
+        assert len(first) == 3 and first == second
+        assert len({tuple(batch) for batch in first}) > 1
 
-            with temp_config(substep_delay=0.0, batch_invocation_timeout=10.0):
-                opro = OPRO(
-                    task_llm=task_mock,
-                    optimizer_llm=_MockLLM([optimizer_resp] * 20),
-                    tasks=TASKS,
-                    steps=3,
-                    batch_size=4,
-                    loss_batch_size=4,
-                    gradient_batch_size=4,
-                    name="fixed_batch",
-                    task_losses=TASK_LOSSES,
-                    k=5,
-                    num_candidates=1,
-                    num_task_demonstrations=0,
-                    verbosity=0,
-                )
-                out = os.path.join(tmp, "out")
-                opro.train(dataset=ds, initial_prompt=initial_prompt, output_dir=out)
+    def test_validation_rows_never_enter_training(self, tmp_path):
+        opro, batches = self._train(str(tmp_path), "a")
+        val = {(s.inputs["machine_summary"], s.inputs["text"]) for s in opro._validation_batch.samples}
+        assert len(val) == 3
+        for batch in batches:
+            for sample in batch:
+                assert not any(summary in sample and text in sample for summary, text in val)
+        summary = json.loads((tmp_path / "a" / "run_summary.json").read_text(encoding="utf-8"))
+        assert summary["validation_set"]["val_size"] == 3 and len(summary["validation_set"]["fingerprint"]) == 12
 
-            assert opro.use_fixed_training_batch is True
-
-            def _extract_sample_content(prompts: List[str]) -> List[str]:
-                """Extract the ## Sample: section from each prompt."""
-                contents: List[str] = []
-                for p in prompts:
-                    marker: str = "## Sample:\n"
-                    start: int = p.find(marker)
-                    end: int = p.find("## Response:")
-                    if start != -1 and end != -1:
-                        contents.append(p[start + len(marker) : end].strip())
-                return sorted(contents)
-
-            # captured_task_prompts includes: step 1 predict, step 1 candidate eval (x2+),
-            # step 2 predict, step 2 candidate eval (x2+), step 3 predict, step 3 candidate eval (x2+),
-            # plus baseline eval (step 0) and final eval (step 3 last_step).
-            # With num_candidates=1, no candidate eval calls happen.
-            # With eval runs at step 0 and step 3.
-            # Task LLM calls: step 0 eval (full test), step 1 predict (batch),
-            # step 2 predict (batch), step 3 predict (batch), step 3 eval (full test).
-            # The predict calls (indices 1, 2, 3) are the ones with batch_size=4.
-            # But eval calls have different sizes (test set = 2 samples).
-            batch_calls: List[List[str]] = [
-                call for call in task_mock.captured_task_prompts if len(call) == 4
-            ]
-            assert len(batch_calls) >= 3, (
-                f"Expected at least 3 batch-size-4 predict calls (one per step), "
-                f"got {len(batch_calls)}"
-            )
-
-            step1_content: List[str] = _extract_sample_content(batch_calls[0])
-            step2_content: List[str] = _extract_sample_content(batch_calls[1])
-            step3_content: List[str] = _extract_sample_content(batch_calls[2])
-
-            assert step1_content == step2_content, (
-                f"Step 1 and Step 2 must use the same training samples.\n"
-                f"Step 1 samples: {step1_content[:2]}...\n"
-                f"Step 2 samples: {step2_content[:2]}..."
-            )
-            assert step2_content == step3_content, (
-                f"Step 2 and Step 3 must use the same training samples.\n"
-                f"Step 2 samples: {step2_content[:2]}...\n"
-                f"Step 3 samples: {step3_content[:2]}..."
-            )
-        finally:
-            shutil.rmtree(tmp, ignore_errors=True)
-
-    def test_use_fixed_training_batch_defaults_true(self):
-        """OPRO must default use_fixed_training_batch=True per the paper."""
+    def test_duplicate_of_validation_row_is_dropped_from_training(self, tmp_path):
         from prompt_moo.algorithm import OPRO
 
-        opro = OPRO(
-            task_llm=None,
-            optimizer_llm=None,
-            tasks=TASKS,
-            steps=1,
-            batch_size=2,
-            name="t",
-            task_losses=TASK_LOSSES,
-        )
-        assert opro.use_fixed_training_batch is True
-
+        ds = self._make_dataset(str(tmp_path))
+        val_row = ds.val().iloc[[0]]
+        frame = pd.concat([pd.read_parquet(ds.train_path()), val_row], ignore_index=True)
+        frame.to_parquet(ds.train_path())
+        opro = OPRO(task_llm=None, optimizer_llm=None, tasks=TASKS, steps=1, batch_size=2, name="t",
+                    task_losses=TASK_LOSSES, val_size=50)
+        with pytest.warns(UserWarning, match="duplicate validation rows"):
+            train_rows = opro._prepare_splits(dataset=ds)
+        val_keys = {tuple(map(str, r)) for r in ds.val()[["machine_summary", "text", "fluency", "consistency"]].values}
+        train_keys = {tuple(map(str, r)) for r in train_rows[["machine_summary", "text", "fluency", "consistency"]].values}
+        assert not (val_keys & train_keys)
 
 # -----------------------------------------------------------------------
 # 6. Multi-candidate E2E (OPRO-specific)
