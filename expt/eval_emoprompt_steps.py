@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional, Sequence
 import pandas as pd
 from morphic import validate
 
-from prompt_moo.cli import main as promptmoo_main
+from prompt_moo.cli import main as moose_main
 from prompt_moo.cli.common import EvalArgs
 from prompt_moo.prompt_artifacts import (FINAL_FRONT, PARETO_FRONT_FILE, load_yaml, prompt_artifact_path,
                                          read_saved_prompt, validate_prompt_id)
@@ -143,9 +143,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                          "--eval.metrics", "accuracy"]
     for selection in (prompt_ids, [FINAL_FRONT]):
         selection: List[str]
-        result: int = promptmoo_main(["eval", *common, "--eval.prompts", json.dumps(selection)])
+        result: int = moose_main(["eval", *common, "--eval.prompts", json.dumps(selection)])
         if result != 0:
-            raise ValueError(f"promptmoo eval failed with exit code {result}")
+            raise ValueError(f"moose eval failed with exit code {result}")
     _write_summary(output_dir, timeline)
     return 0
 

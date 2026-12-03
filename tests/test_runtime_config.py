@@ -117,7 +117,7 @@ def test_decision_model_builds_without_reasoning_effort(monkeypatch, model_name)
     assert len(kwargs['limits']['requests']) == 1
     assert len(kwargs['limits']['budget']) == 1
     assert kwargs['litellm_params'] == {}
-    assert pool._promptmoo_model_config['name'] == model_name
+    assert pool._moose_model_config['name'] == model_name
 
 
 @pytest.mark.parametrize('model_name, expected', [

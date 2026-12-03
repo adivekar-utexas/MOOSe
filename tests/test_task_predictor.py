@@ -704,7 +704,7 @@ class TestDecisionTaskPredictor:
 
 class _StampedPool:
     def __init__(self, *, model_name: str) -> None:
-        self._promptmoo_model_config = {"name": model_name, "api_key_name": "KEY"}
+        self._moose_model_config = {"name": model_name, "api_key_name": "KEY"}
 
 
 @pytest.mark.unit

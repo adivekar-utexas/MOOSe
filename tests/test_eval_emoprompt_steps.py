@@ -21,7 +21,7 @@ def test_multiple_front_ids_are_one_cli_list_argument(tmp_path, monkeypatch):
         assert runtime.config.eval.seed == 42
         return 0
 
-    monkeypatch.setattr(eval_emoprompt_steps, "promptmoo_main", evaluate)
+    monkeypatch.setattr(eval_emoprompt_steps, "moose_main", evaluate)
     assert eval_emoprompt_steps.main([
         str(tmp_path), "--config", str(config), "--steps", "1", "--size", "250"]) == 0
     assert calls == [["abcdef", "aa1df1"], ["final_front"]]

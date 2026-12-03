@@ -4,7 +4,7 @@
   per-step Pareto-front evaluation and final pareto-front.yaml evaluation.
 
 .DESCRIPTION
-  1. promptmoo train  (all run settings below are hardcoded CLI overrides)
+  1. moose train  (all run settings below are hardcoded CLI overrides)
   2. expt\eval_emoprompt_steps.py
        - reads pareto_fronts\pareto_front_<0..4>.parquet, collects the
          surviving rank-0 prompt IDs per step -> step_prompt_ids.json
@@ -28,7 +28,7 @@ $Root = Split-Path -Parent $PSScriptRoot
 Set-Location $Root
 
 $Python    = Join-Path $Root ".venv\Scripts\python.exe"
-$PromptMoo = Join-Path $Root ".venv\Scripts\promptmoo.exe"
+$Moose = Join-Path $Root ".venv\Scripts\moose.exe"
 $Config    = Join-Path $Root "configs\algo\emoprompt_params.yaml"
 
 # ---- Hardcoded run settings ----
@@ -53,7 +53,7 @@ if ($OutputDir -eq "") {
 $OutputDir = [System.IO.Path]::GetFullPath((Join-Path $Root $OutputDir))
 $RunName   = Split-Path -Leaf $OutputDir
 
-foreach ($exe in @($Python, $PromptMoo)) {
+foreach ($exe in @($Python, $Moose)) {
     if (-not (Test-Path $exe)) { throw "Missing executable: $exe" }
 }
 
@@ -65,7 +65,7 @@ if (-not $SkipTrain) {
     }
 
     Write-Host "=== Training EmoPrompt -> $OutputDir ===" -ForegroundColor Cyan
-    & $PromptMoo train $Config `
+    & $Moose train $Config `
         --train.steps $Steps `
         --train.batch-size $BatchSize `
         --no-train.use-fixed-training-batch `
@@ -81,7 +81,7 @@ if (-not $SkipTrain) {
         --train.optimizer-llm.temperature $OptimizerTemperature `
         --run.name $RunName `
         --run.output-dir $OutputDir
-    if ($LASTEXITCODE -ne 0) { throw "promptmoo train failed (exit $LASTEXITCODE)" }
+    if ($LASTEXITCODE -ne 0) { throw "moose train failed (exit $LASTEXITCODE)" }
 }
 
 Write-Host "=== Evaluating per-step Pareto fronts + final pareto-front.yaml ===" -ForegroundColor Cyan

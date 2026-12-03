@@ -19,7 +19,7 @@ from morphic import validate
 from morphic.typed import format_exception_msg
 from pydantic import Field, PrivateAttr
 
-from ..config import promptmoo_config
+from ..config import moose_config
 from ..data_structures import (
     Batch,
     DatasetSample,
@@ -519,7 +519,7 @@ class PE2GradientComputer(GradientComputer):
         prompts: List[str] = apply_prompt_suffix([step1_prompt], llm_pool)
         responses: List[str] = llm_pool.call_llm_batch(
             prompts=prompts, verbosity=verbosity
-        ).result(timeout=promptmoo_config.defaults.batch_invocation_timeout)
+        ).result(timeout=moose_config.defaults.batch_invocation_timeout)
 
         reasoning_text: str = responses[0] if len(responses) > 0 else ""
 

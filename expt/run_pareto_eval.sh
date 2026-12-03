@@ -2,7 +2,7 @@
 # Usage: bash expt/run_pareto_eval.sh [family ...]
 #   family: deepseek-decisions and/or decisions (default: both).
 # Requires exported AG0 (deepseek-decisions) and OPENROUTER_API_KEY (decisions).
-# Uses .venv/bin/promptmoo, then PATH; set PROMPTMOO_BIN to override the executable.
+# Uses .venv/bin/moose, then PATH; set MOOSE_BIN to override the executable.
 #
 # For every (family, algorithm, dataset) run under ./outputs/<family>/<algorithm>/<dataset>:
 #   1. evaluates every saved prompt on the same 250 test rows (seed 42, accuracy),
@@ -23,16 +23,16 @@ cd -- "$root"
 # AAFAQ dataset/prompt YAMLs contain Arabic labels; read configs as UTF-8.
 export PYTHONUTF8=1
 
-promptmoo="${PROMPTMOO_BIN:-}"
-if [[ -z "$promptmoo" ]]; then
-    if [[ -x "$root/.venv/bin/promptmoo" ]]; then
-        promptmoo="$root/.venv/bin/promptmoo"
+moose="${MOOSE_BIN:-}"
+if [[ -z "$moose" ]]; then
+    if [[ -x "$root/.venv/bin/moose" ]]; then
+        moose="$root/.venv/bin/moose"
     else
-        promptmoo=promptmoo
+        moose=moose
     fi
 fi
-if ! command -v -- "$promptmoo" >/dev/null 2>&1; then
-    printf 'Missing executable: %s\n' "$promptmoo" >&2
+if ! command -v -- "$moose" >/dev/null 2>&1; then
+    printf 'Missing executable: %s\n' "$moose" >&2
     exit 1
 fi
 if [[ -x "$root/.venv/bin/python" ]]; then
@@ -100,7 +100,7 @@ trap 'rm -f -- "$err_log"' EXIT
 # Runs one Pareto eval; stderr is shown live and also kept in $err_log for error matching.
 run_eval() {
     local config="$1" output_dir="$2" dataset="$3" status=0
-    { "$promptmoo" eval "$config" \
+    { "$moose" eval "$config" \
         --run.output-dir "$output_dir" \
         --prompt "../prompts/${dataset}_prompts.yaml" \
         --dataset "../data/${dataset}_dataset.yaml" \

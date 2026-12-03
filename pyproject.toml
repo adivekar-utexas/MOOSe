@@ -9,7 +9,7 @@ description = "PromptMOO: Multi-Objective Prompt Optimization Framework"
 requires-python = ">=3.10"
 
 [project.scripts]
-promptmoo = "prompt_moo.cli:main"
+moose = "prompt_moo.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

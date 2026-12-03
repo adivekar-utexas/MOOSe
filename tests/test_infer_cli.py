@@ -162,11 +162,11 @@ def test_output_column_collision_preserves_input(inference_run, column):
 
 def test_metadata_excludes_environment_secrets(inference_run, monkeypatch):
     config, run, ident, _, _, _ = inference_run
-    monkeypatch.setenv("PROMPTMOO_API_KEY", "secret-not-for-artifacts")
+    monkeypatch.setenv("MOOSE_API_KEY", "secret-not-for-artifacts")
     assert main(["infer", "--path", str(config), "--id", ident]) == 0
     metadata = next((run / "infer").glob("*.json")).read_text()
     assert "secret-not-for-artifacts" not in metadata
-    assert "PROMPTMOO_API_KEY" in metadata
+    assert "MOOSE_API_KEY" in metadata
 
 
 def test_rejects_credential_url_before_model_creation(inference_run):

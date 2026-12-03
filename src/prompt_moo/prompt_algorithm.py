@@ -19,7 +19,7 @@ from morphic import Registry, Typed, validate
 from morphic.typed import format_exception_msg
 from pydantic import Field, PrivateAttr
 
-from .config import promptmoo_config
+from .config import moose_config
 from .data_input import Dataset
 from .data_structures import (
     Batch,
@@ -101,7 +101,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
     # Per-role LLM temperatures.  These are algorithm hyperparameters: changing
     # them produces different experimental results (low temperature = deterministic
     # task predictions; high temperature = creative optimizer suggestions).
-    # ``None`` means "defer to promptmoo_config.defaults.*_temperature" at LLM
+    # ``None`` means "defer to moose_config.defaults.*_temperature" at LLM
     # creation time.  Subclasses override with paper-sourced values.
     task_llm_temperature: Optional[float] = Field(default=None, ge=0.0, le=2.0)
     optimizer_llm_temperature: Optional[float] = Field(default=None, ge=0.0, le=2.0)
@@ -230,7 +230,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
 
         _substep_delay: Optional[float] = self.substep_delay
         if _substep_delay is None:
-            _substep_delay = promptmoo_config.defaults.substep_delay
+            _substep_delay = moose_config.defaults.substep_delay
         if output_dir is None:
             output_dir = (
                 f"outputs/{self.class_name}_{dataset.dataset_name}_{self.name}_{run_id}"

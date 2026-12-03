@@ -10,7 +10,7 @@ GUIDES: Dict[str, str] = {
     "train": """Arguments:
   CONFIG is required for execution: main algorithm YAML; no default file.
   All dotted overrides are optional. Without CONFIG, only common fields appear;
-  use promptmoo train CONFIG --help for the selected algorithm's complete fields.
+  use moose train CONFIG --help for the selected algorithm's complete fields.
 
 Resume (--resume or -resume, optional flag):
   Without it, a run.output_dir that already holds run_summary.json is refused
@@ -27,14 +27,14 @@ Configuration precedence:
   to the working directory. Help reads only the algorithm selector, not references.
 
 Examples:
-  promptmoo train main.yaml
-  promptmoo train main.yaml --train.steps 6
+  moose train main.yaml
+  moose train main.yaml --train.steps 6
     --train.steps 6 replaces YAML train.steps, running 6 optimization steps
     (with the default run.start_step of 1).
-  promptmoo train main.yaml --train.task-llm.max-tokens 2048
-  promptmoo train main.yaml --run.output-dir outputs/custom
-  promptmoo train main.yaml --run.output-dir outputs/custom --resume
-  promptmoo train main.yaml --help""",
+  moose train main.yaml --train.task-llm.max-tokens 2048
+  moose train main.yaml --run.output-dir outputs/custom
+  moose train main.yaml --run.output-dir outputs/custom --resume
+  moose train main.yaml --help""",
     "eval": """Arguments:
   CONFIG is required for execution: main algorithm YAML; no default file.
   Dotted options are optional. Use CONFIG --help for all algorithm fields.
@@ -50,13 +50,13 @@ Configuration precedence:
   run's saved task model is reused.
 
 Examples:
-  promptmoo eval main.yaml
-  promptmoo eval main.yaml --eval.prompts '["best_macro","a00000"]'
-  promptmoo eval main.yaml --eval.size 0.5 --eval.seed 13
-  promptmoo eval main.yaml --eval.metrics '["accuracy","mae"]'
-  promptmoo eval main.yaml --eval.task-llm.name openai/other-model
-  promptmoo eval main.yaml --run.output-dir outputs/custom
-  promptmoo eval main.yaml --eval.pareto.pareto-sample-size 5 --eval.pareto.max-sampled-combinations 10000
+  moose eval main.yaml
+  moose eval main.yaml --eval.prompts '["best_macro","a00000"]'
+  moose eval main.yaml --eval.size 0.5 --eval.seed 13
+  moose eval main.yaml --eval.metrics '["accuracy","mae"]'
+  moose eval main.yaml --eval.task-llm.name openai/other-model
+  moose eval main.yaml --run.output-dir outputs/custom
+  moose eval main.yaml --eval.pareto.pareto-sample-size 5 --eval.pareto.max-sampled-combinations 10000
     evaluates every saved prompt (scores cached under evals/), keeps the exact
     Pareto front, samples up to 10000 groups of 5 from it and saves their
     hypervolumes under evals/pareto/.""",
@@ -72,10 +72,10 @@ Configuration precedence:
   Output is saved under run.output_dir/infer (working-directory relative).
 
 Examples:
-  promptmoo infer --path main.yaml --id a00000
-  promptmoo infer --path main.yaml --id a00000 --data inputs.csv
-  promptmoo infer --path main.yaml --id a00000 --infer.infer-size 0.5
-  promptmoo infer --path main.yaml --id a00000 --infer.task-llm.max-tokens 2048""",
+  moose infer --path main.yaml --id a00000
+  moose infer --path main.yaml --id a00000 --data inputs.csv
+  moose infer --path main.yaml --id a00000 --infer.infer-size 0.5
+  moose infer --path main.yaml --id a00000 --infer.task-llm.max-tokens 2048""",
     "init dataset": """Arguments:
   Exactly one of --hf / --file and --path are required.
   --overwrite is optional (false). Complete generated paths, tasks and losses.
@@ -83,8 +83,8 @@ Examples:
   Generation is offline; existing files require --overwrite.
 
 Examples:
-  promptmoo init dataset --file --path dataset.yaml
-  promptmoo init dataset --hf --path dataset.yaml --overwrite""",
+  moose init dataset --file --path dataset.yaml
+  moose init dataset --hf --path dataset.yaml --overwrite""",
     "init prompt": """Arguments:
   --path is required; --overwrite is optional (false). No algorithm selector.
   Edit generated task keys and input labels to match the dataset.
@@ -92,8 +92,8 @@ Examples:
   Generation is offline; existing files require --overwrite.
 
 Examples:
-  promptmoo init prompt --path prompts.yaml
-  promptmoo init prompt --path prompts.yaml --overwrite""",
+  moose init prompt --path prompts.yaml
+  moose init prompt --path prompts.yaml --overwrite""",
     "init expt": """Arguments:
   Exactly one algorithm selector and --path are required.
   --dataset-path, --initial-prompt-path and --overwrite are optional.
@@ -103,8 +103,8 @@ Examples:
   Generation is offline; existing files require --overwrite.
 
 Examples:
-  promptmoo init expt --opro --path main.yaml
-  promptmoo init expt --gpo --path main.yaml --dataset-path dataset.yaml --initial-prompt-path prompts.yaml --overwrite""",
+  moose init expt --opro --path main.yaml
+  moose init expt --gpo --path main.yaml --dataset-path dataset.yaml --initial-prompt-path prompts.yaml --overwrite""",
 }
 
 
@@ -115,7 +115,7 @@ def wants_help(arguments: List[str]) -> bool:
 def show_help(*, schema: Type[Typed], command: str, description: str, usage: str) -> NoReturn:
     """Render native schema options without constructing settings or runtime objects."""
     source: CliSettingsSource = CliSettingsSource(
-        schema, cli_prog_name=f"promptmoo {command}", cli_avoid_json=True,
+        schema, cli_prog_name=f"moose {command}", cli_avoid_json=True,
     )
     parser: argparse.ArgumentParser = source.root_parser
     parser.description = description

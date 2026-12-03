@@ -42,7 +42,7 @@ def is_decision_model(*, model_name: str) -> bool:
 
 class LLMConfig(Typed):
     name: str
-    api_key_name: str = "PROMPTMOO_API_KEY"
+    api_key_name: str = "MOOSE_API_KEY"
     api_base: Optional[str] = None
     reasoning: ReasoningLevel = ReasoningLevel.NONE
     temperature: Optional[float] = 0.7
@@ -108,7 +108,7 @@ class LLMConfig(Typed):
                           on_pricing_unavailable="warn")
         from .algo_builder import _stamp_prompt_suffix
         _stamp_prompt_suffix(pool, model_name=self.name, reasoning=self.reasoning != ReasoningLevel.NONE)
-        object.__setattr__(pool, "_promptmoo_model_config", saved_config)
+        object.__setattr__(pool, "_moose_model_config", saved_config)
         return pool
 
 

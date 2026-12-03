@@ -4,7 +4,7 @@ Global configuration for PromptMOO.
 Provides a single source of truth for all tunable defaults (timeouts, temperatures,
 max_tokens, rate limits, retry config, etc.).
 
-Pattern follows SlowBurn/Concurry: a mutable singleton ``promptmoo_config``
+Pattern follows SlowBurn/Concurry: a mutable singleton ``moose_config``
 whose ``defaults`` field can be mutated at runtime or scoped via ``temp_config()``.
 """
 
@@ -18,7 +18,7 @@ from pydantic import ConfigDict, Field, confloat, conint
 class PromptMOODefaults(MutableTyped):
     """All tunable defaults for PromptMOO, in one place.
 
-    Call sites read from ``promptmoo_config.defaults.<field>`` at call time.
+    Call sites read from ``moose_config.defaults.<field>`` at call time.
     """
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
@@ -89,7 +89,7 @@ class PromptMOODefaults(MutableTyped):
 
 
 class PromptMOOConfig(MutableTyped):
-    """Top-level config object. The global singleton is ``promptmoo_config``."""
+    """Top-level config object. The global singleton is ``moose_config``."""
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
     defaults: PromptMOODefaults = Field(default_factory=PromptMOODefaults)
@@ -99,7 +99,7 @@ class PromptMOOConfig(MutableTyped):
         object.__setattr__(self, "defaults", PromptMOODefaults())
 
 
-promptmoo_config = PromptMOOConfig()
+moose_config = PromptMOOConfig()
 
 
 @contextmanager
@@ -119,7 +119,7 @@ def temp_config(**overrides: Any) -> Generator[PromptMOOConfig, None, None]:
     Raises:
         ValueError: If any key is not a recognized PromptMOODefaults field.
     """
-    defaults = promptmoo_config.defaults
+    defaults = moose_config.defaults
     valid_fields = set(PromptMOODefaults.model_fields.keys())
     unknown = set(overrides.keys()) - valid_fields
     if len(unknown) > 0:
@@ -130,7 +130,7 @@ def temp_config(**overrides: Any) -> Generator[PromptMOOConfig, None, None]:
     try:
         for key, value in overrides.items():
             setattr(defaults, key, value)
-        yield promptmoo_config
+        yield moose_config
     finally:
         for key, value in saved.items():
             setattr(defaults, key, value)

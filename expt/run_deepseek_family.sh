@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Usage: bash expt/run_deepseek_family.sh
-# Requires exported AG0. Uses .venv/bin/promptmoo, then PATH;
-# set PROMPTMOO_BIN to override the executable.
+# Requires exported AG0. Uses .venv/bin/moose, then PATH;
+# set MOOSE_BIN to override the executable.
 # Runs OPRO, GPO, TextGrad and EmoPrompt on AAFAQ with the DeepSeek task model.
 # Every algorithm uses its configs/algo/*_params_deepseek.yaml (tg_* for TextGrad).
 # Completed runs are skipped and unfinished runs resumed; failures are collected at the end.
@@ -14,16 +14,16 @@ cd -- "$root"
 # AAFAQ dataset/prompt YAMLs contain Arabic labels; read configs as UTF-8.
 export PYTHONUTF8=1
 
-promptmoo="${PROMPTMOO_BIN:-}"
-if [[ -z "$promptmoo" ]]; then
-    if [[ -x "$root/.venv/bin/promptmoo" ]]; then
-        promptmoo="$root/.venv/bin/promptmoo"
+moose="${MOOSE_BIN:-}"
+if [[ -z "$moose" ]]; then
+    if [[ -x "$root/.venv/bin/moose" ]]; then
+        moose="$root/.venv/bin/moose"
     else
-        promptmoo=promptmoo
+        moose=moose
     fi
 fi
-if ! command -v -- "$promptmoo" >/dev/null 2>&1; then
-    printf 'Missing executable: %s\n' "$promptmoo" >&2
+if ! command -v -- "$moose" >/dev/null 2>&1; then
+    printf 'Missing executable: %s\n' "$moose" >&2
     exit 1
 fi
 for name in "${key_envs[@]}"; do
@@ -51,7 +51,7 @@ for algorithm in "${algorithms[@]}"; do
         output_dir="./outputs/$family/$algorithm/$dataset"
         printf '=== [%s] %s | %s | %s -> %s ===\n' \
             "$(date '+%Y-%m-%d %H:%M:%S')" "$family" "$algorithm" "$dataset" "$output_dir"
-        if ! "$promptmoo" train "$config" \
+        if ! "$moose" train "$config" \
             --train.steps 6 \
             --run.output-dir "$output_dir" \
             --prompt "../prompts/${dataset}_prompts.yaml" \

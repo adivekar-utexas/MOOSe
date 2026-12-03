@@ -10,7 +10,7 @@ from typing import Any, ClassVar, Dict, List, Optional
 
 from morphic import Registry, Typed, validate
 
-from .config import promptmoo_config
+from .config import moose_config
 from .data_structures import (
     Batch,
     DatasetSample,
@@ -229,7 +229,7 @@ class PromptOptimizer(Typed, Registry, ABC):
             prompts=prompts_to_send,
             verbosity=verbosity,
             validator=_optimizer_validator,
-        ).result(timeout=promptmoo_config.defaults.batch_invocation_timeout)
+        ).result(timeout=moose_config.defaults.batch_invocation_timeout)
         if len(responses) == 0:
             raise ValueError(f"{self.__class__.__name__}: No responses from LLM")
         new_instructions: Dict[str, TaskInstruction] = responses[0]

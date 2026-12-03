@@ -6,7 +6,7 @@ using algorithms like OPRO, GPO, and TextGrad.
 
 Key Components:
 - algorithm: Core optimization algorithms (OPRO, GPO, TextGrad)
-- config: Centralized configuration system (promptmoo_config)
+- config: Centralized configuration system (moose_config)
 - data_structures: Immutable data classes (Task, Batch, PredictionResult, etc.)
 - task_predictor: Generate predictions using task LLM
 - loss_computer: Compute numeric and textual feedback
@@ -34,7 +34,7 @@ from .algorithm import (
 )
 
 # Configuration
-from .config import LLM_CONFIGS, PromptMOOConfig, PromptMOODefaults, promptmoo_config, temp_config
+from .config import LLM_CONFIGS, PromptMOOConfig, PromptMOODefaults, moose_config, temp_config
 
 # Algorithm + prompt construction
 from .algo_builder import AlgorithmBuilder
@@ -95,7 +95,7 @@ __all__ = [
     # "CopleOptimizer",
     # "CopleGradientComputer",
     # Configuration
-    "promptmoo_config",
+    "moose_config",
     "temp_config",
     "PromptMOOConfig",
     "PromptMOODefaults",

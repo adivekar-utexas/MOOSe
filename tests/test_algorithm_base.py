@@ -413,7 +413,7 @@ class _StampedPool:
     """Caller-built pool carrying the model stamp that LLMConfig.build() sets."""
 
     def __init__(self, *, model_name: str) -> None:
-        self._promptmoo_model_config = {"name": model_name, "api_key_name": "KEY"}
+        self._moose_model_config = {"name": model_name, "api_key_name": "KEY"}
 
 
 def _opro(**overrides: Any) -> OPRO:

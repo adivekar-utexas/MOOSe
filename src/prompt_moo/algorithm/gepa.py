@@ -30,7 +30,7 @@ from morphic.typed import format_exception_msg
 from pydantic import Field, PrivateAttr
 from concurry import ProgressBar
 
-from ..config import promptmoo_config
+from ..config import moose_config
 
 from ..gradient_computer import GradientComputer
 from ..instruction_schema import carry_instruction_criteria
@@ -697,7 +697,7 @@ class GEPAMutator(Typed):
 		if data["loss_llm"] is None and is_decision_model_pool(data["task_llm"]):
 			raise ValueError(
 				f"GEPAMutator: task_llm is a decision model "
-				f"({vars(data['task_llm'])['_promptmoo_model_config']['name']!r}) and loss_llm is unset, "
+				f"({vars(data['task_llm'])['_moose_model_config']['name']!r}) and loss_llm is unset, "
 				f"so loss feedback would fall back to the task model. Decision models cannot write "
 				f"textual feedback; pass a text loss_llm."
 			)
@@ -1358,7 +1358,7 @@ class GEPAOptimizer(PromptOptimizer):
         responses: List[str] = llm_pool.call_llm_batch(
             prompts=prompts_to_send,
             verbosity=verbosity,
-        ).result(timeout=promptmoo_config.defaults.batch_invocation_timeout)
+        ).result(timeout=moose_config.defaults.batch_invocation_timeout)
 
         if len(responses) != len(tasks):
             raise ValueError(
@@ -1730,7 +1730,7 @@ class GEPAGradientComputer(GradientComputer):
 					prompts = apply_prompt_suffix(prompts, llm_pool)
 					responses: List[str] = llm_pool.call_llm_batch(
 						prompts=prompts, verbosity=verbosity
-					).result(timeout=promptmoo_config.defaults.batch_invocation_timeout)
+					).result(timeout=moose_config.defaults.batch_invocation_timeout)
 
 					for fb_batch, prompt, response in zip(
 						feedback_batches, prompts, responses
@@ -1803,7 +1803,7 @@ class GEPAGradientComputer(GradientComputer):
 				prompts = apply_prompt_suffix(prompts, llm_pool)
 				responses: List[str] = llm_pool.call_llm_batch(
 					prompts=prompts, verbosity=verbosity
-				).result(timeout=promptmoo_config.defaults.batch_invocation_timeout)
+				).result(timeout=moose_config.defaults.batch_invocation_timeout)
 
 				for fb_group, prompt, response in zip(
 					sample_groups, prompts, responses
@@ -2173,7 +2173,7 @@ class GEPALossComputer(LossComputer):
                     prompts = apply_prompt_suffix(prompts, llm_pool)
                     responses: List[str] = llm_pool.call_llm_batch(
                         prompts=prompts, verbosity=verbosity
-                    ).result(timeout=promptmoo_config.defaults.batch_invocation_timeout)
+                    ).result(timeout=moose_config.defaults.batch_invocation_timeout)
 
                     for (pred_batch, _gt_batch), prompt, response in zip(
                         task_batches, prompts, responses
@@ -2241,7 +2241,7 @@ class GEPALossComputer(LossComputer):
                 prompts = apply_prompt_suffix(prompts, llm_pool)
                 responses: List[str] = llm_pool.call_llm_batch(
                     prompts=prompts, verbosity=verbosity
-                ).result(timeout=promptmoo_config.defaults.batch_invocation_timeout)
+                ).result(timeout=moose_config.defaults.batch_invocation_timeout)
 
                 for (pred_batch, _gt_batch), prompt, response in zip(
                     task_batches, prompts, responses
