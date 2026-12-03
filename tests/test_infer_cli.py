@@ -74,6 +74,26 @@ def test_infer_no_ground_truth_preserves_schema_and_overrides(inference_run):
     assert not (run / "evals").exists()
 
 
+def test_infer_force_decisions_uses_decision_predictor(inference_run, monkeypatch):
+    import prompt_moose.runtime_config as runtime_config
+    from tests.test_saved_prompt_evaluation import DecisionPool
+
+    monkeypatch.setattr(runtime_config, "_FORCED_DECISION_MODELS", set())
+    config, run, ident, _, _, _ = inference_run
+    pools = []
+    def build(self):
+        pool = DecisionPool()
+        pool._moose_model_config = {"name": self.name}
+        pools.append(pool)
+        return pool
+    monkeypatch.setattr(LLMConfig, "build", build)
+    assert main(["infer", "--path", str(config), "--id", ident,
+                 "--infer.task-llm.name", "openrouter/vendor/unlisted-decider", "--force-decisions"]) == 0
+    assert len(pools[0].inputs) == 3 and pools[0].questions[0][0]["type"] == "choice"
+    output = pd.read_parquet(next((run / "infer").glob("*.parquet")))
+    assert output.pred_rating.tolist() == ["yes", "yes", "yes"]
+
+
 def test_infer_without_label_mapping_keeps_numeric_predictions(inference_run):
     config, run, ident, _, _, _ = inference_run
     artifact = next((run / "prompts").glob(f"prompt_*_id_{ident}.yaml"))

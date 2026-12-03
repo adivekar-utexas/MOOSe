@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Usage: bash expt/run_e2e_drex_opro.sh
-# Requires exported NACE_API_KEY_1, NACE_API_KEY_2 and NACE_API_KEY_3 (drex task model; the config's
-# train.task_llm.api_key_name round-robins across them for train and eval) and AG0 (DeepSeek optimizer).
+# Requires exported OPENROUTER_API_KEY (drex task model via OpenRouter) and AG0 (DeepSeek optimizer).
+# LiteLLM does not list openrouter/nace-ai/drex-v2.0 as a decision model, so train and eval pass
+# --force-decisions to use the decision task predictor (temporary).
 # Uses .venv/bin/moose, then PATH; set MOOSE_BIN to override the executable.
 #
 # End-to-end OPRO for the drex-deepseek family on WildGuard and BRIGHTER:
@@ -19,9 +20,9 @@ algorithm=opro
 config_name=opro_params_drex-deepseek.yaml
 datasets=(wildguard brighter)
 # Must match train.task_llm.api_key_name (drex) and optimizer_llm.api_key_name in the config.
-key_envs=(NACE_API_KEY_1 NACE_API_KEY_2 NACE_API_KEY_3 AG0)
+key_envs=(OPENROUTER_API_KEY AG0)
 train_steps=6
-eval_task_model=nace/drex-max-v1.1
+eval_task_model=openrouter/nace-ai/drex-v2.0
 eval_size=250
 eval_seed=42
 pareto_sample_size=5
@@ -72,6 +73,7 @@ for dataset in "${datasets[@]}"; do
         --prompt "../prompts/${dataset}_prompts.yaml" \
         --dataset "../data/${dataset}_dataset.yaml" \
         --run.verbosity 2 \
+        --force-decisions \
         --resume; then
         printf 'train %s / %s failed\n' "$algorithm" "$dataset" >&2
         train_failures+=("$dataset")
@@ -107,7 +109,8 @@ for dataset in "${datasets[@]}"; do
         --eval.pareto.pareto-sample-size "$pareto_sample_size" \
         --eval.pareto.max-sampled-combinations "$max_sampled_combinations" \
         --eval.pareto.metrics '["accuracy"]' \
-        --run.verbosity 1; then
+        --run.verbosity 1 \
+        --force-decisions; then
         completed+=("$dataset")
     else
         printf 'eval %s / %s failed\n' "$algorithm" "$dataset" >&2

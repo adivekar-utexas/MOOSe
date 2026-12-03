@@ -1,6 +1,7 @@
 """Independent saved-prompt prediction without ground truths or metrics."""
 import hashlib
 import json
+import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Set, Union
@@ -19,7 +20,8 @@ from prompt_moose.runtime_config import DatasetConfig, InferenceArgs, LLMConfig,
 from prompt_moose.task_output_spec import TaskOutputSpec
 from prompt_moose.task_predictor import TaskPredictor, resolve_task_predictor_name
 
-from .common import CommandArgs, RunArgs, cli_aliases, run_command, yaml_schema
+from .common import (CommandArgs, RunArgs, cli_aliases, force_task_decisions, run_command,
+                     split_force_decisions_flag, yaml_schema)
 
 
 class InferCommandArgs(CommandArgs):
@@ -96,12 +98,13 @@ def _sample_data(data: pd.DataFrame, settings: InferenceArgs) -> pd.DataFrame:
 
 
 @validate
-def infer(args: InferCommandArgs, overrides: Optional[List[str]] = None) -> str:
+def infer(args: InferCommandArgs, overrides: Optional[List[str]] = None, force_decisions: bool = False) -> str:
     """Predict using one saved prompt and persist lossless rows and safe metadata.
 
     Args:
         args: Validated command arguments.
         overrides: Native dotted inference overrides from the command line.
+        force_decisions: Route the inference task model through the decision predictor.
 
     Returns:
         Path of the written parquet file.
@@ -140,6 +143,8 @@ def infer(args: InferCommandArgs, overrides: Optional[List[str]] = None) -> str:
         raise ValueError(f"Inference output columns collide with original input columns: {sorted(collisions)}")
     if settings.task_llm is None:
         raise ValueError("Inference task_llm was not resolved from train.task_llm")
+    if force_decisions:
+        force_task_decisions(settings.task_llm)
     safe_model: Dict[str, object] = SingleRunContext.safe_model_config(settings.task_llm.model_dump(mode="json"))
     samples: List[DatasetSample] = [DatasetSample(
         sample_id=str(index), inputs={column: row[column] for column in dataset.input_cols}, ground_truths={}
@@ -209,11 +214,14 @@ class _InferInvocation(CommandArgs):
     overrides: CliUnknownArgs
 
 
-def _run_inference(args: _InferInvocation) -> None:
-    infer(InferCommandArgs(path=args.path, id=args.id, data=args.data), args.overrides)
+def _run_inference(args: _InferInvocation, *, force_decisions: bool = False) -> None:
+    infer(InferCommandArgs(path=args.path, id=args.id, data=args.data), args.overrides,
+          force_decisions=force_decisions)
 
 
 @validate
 def main(argv: Optional[List[str]] = None) -> int:
     """Run the standalone inference command with native dotted overrides."""
-    return run_command(_InferInvocation, _run_inference, argv, help_schema=cli_aliases(create_model("InferHelpArgs", __base__=InferCommandArgs)))
+    arguments, force_decisions = split_force_decisions_flag(list(sys.argv[1:] if argv is None else argv))
+    return run_command(_InferInvocation, lambda args: _run_inference(args, force_decisions=force_decisions),
+                       arguments, help_schema=cli_aliases(create_model("InferHelpArgs", __base__=InferCommandArgs)))

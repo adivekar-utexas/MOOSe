@@ -1,5 +1,5 @@
 """Typed, stateless configuration inputs; no CLI parsing or persistent registry."""
-from typing import Any, ClassVar, Dict, List, Optional, Union
+from typing import Any, ClassVar, Dict, List, Optional, Set, Union
 
 import litellm
 from litellm.types.utils import is_decisions_model_mode
@@ -23,13 +23,28 @@ class ReasoningLevel(_SerializedEnum):
     MAX = "max"
 
 
+#: Model names treated as decision models regardless of LiteLLM's registry
+#: (``--force-decisions``; temporary, for decision models LiteLLM does not list).
+_FORCED_DECISION_MODELS: Set[str] = set()
+
+
+def force_decision_models(*model_names: Optional[str]) -> List[str]:
+    """Treat these model names as decision models for the rest of the process; returns the forced names."""
+    names: List[str] = sorted({name for name in model_names if name})
+    _FORCED_DECISION_MODELS.update(names)
+    return names
+
+
 @validate
 def is_decision_model(*, model_name: str) -> bool:
     """Whether ``model_name`` is a LiteLLM decision model (e.g. ``typesafe/jev-latest``).
 
     Decision models are served by ``litellm.adecisions`` instead of chat
-    completions, and can only fill the task role.
+    completions, and can only fill the task role. Names passed to
+    ``force_decision_models`` always count as decision models.
     """
+    if model_name in _FORCED_DECISION_MODELS:
+        return True
     try:
         model_info = litellm.get_model_info(model=model_name)
     except litellm.ModelNotMappedError:
