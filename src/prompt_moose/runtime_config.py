@@ -42,7 +42,8 @@ def is_decision_model(*, model_name: str) -> bool:
 
 class LLMConfig(Typed):
     name: str
-    api_key_name: str = "MOOSE_API_KEY"
+    # One env-var name, or a list of names served round-robin as separate endpoints.
+    api_key_name: Union[str, List[str]] = "MOOSE_API_KEY"
     api_base: Optional[str] = None
     reasoning: ReasoningLevel = ReasoningLevel.NONE
     temperature: Optional[float] = 0.7
@@ -56,13 +57,27 @@ class LLMConfig(Typed):
     input_cost_per_token: Optional[float] = None
     output_cost_per_token: Optional[float] = None
 
+    @field_validator("api_key_name")
+    @classmethod
+    def check_api_key_names(cls, value: Union[str, List[str]]) -> Union[str, List[str]]:
+        names: List[str] = [value] if isinstance(value, str) else list(value)
+        if len(names) == 0 or not all(name.isidentifier() for name in names) or len(set(names)) != len(names):
+            raise ValueError(
+                "api_key_name must be one environment-variable name or a non-empty list of distinct names")
+        # A one-element list is the single-key form; keeps saved configs and eval fingerprints unchanged.
+        return names[0] if len(names) == 1 else names
+
     @model_validator(mode="after")
     def check_values(self) -> "LLMConfig":
-        if not self.name.strip() or not self.api_key_name.isidentifier():
-            raise ValueError("Model name and a single environment-variable name are required")
+        if not self.name.strip():
+            raise ValueError("Model name is required")
         if self.timeout <= 0 or self.max_tokens <= 0 or self.max_concurrent <= 0 or self.num_retries < 0:
             raise ValueError("Invalid LLM timeout, token, concurrency or retry limit")
         return self
+
+    @property
+    def api_key_names(self) -> List[str]:
+        return [self.api_key_name] if isinstance(self.api_key_name, str) else list(self.api_key_name)
 
     def build(self) -> SlowBurnLLM:
         from .algo_builder import _require_env
@@ -70,22 +85,34 @@ class LLMConfig(Typed):
         from concurry import RateLimit, RateLimitAlgorithm
         from .context_manager import SingleRunContext
         saved_config = SingleRunContext.safe_model_config(self.model_dump(mode="json"))
-        key = _require_env(self.api_key_name)
+        keys: Dict[str, str] = {name: _require_env(name) for name in self.api_key_names}
         if self.input_cost_per_token is not None and self.output_cost_per_token is not None:
             litellm.register_model({self.name: {
                 "input_cost_per_token": self.input_cost_per_token,
                 "output_cost_per_token": self.output_cost_per_token,
             }})
-        limits = {"concurrency": self.max_concurrent}
-        requests = [RateLimit(key="requests", capacity=value, window=window,
-                              algorithm=RateLimitAlgorithm.GCRA)
-                    for value, window in ((self.max_calls_5h, 18000), (self.max_calls_1w, 604800))
-                    if value is not None]
-        if requests:
-            limits["requests"] = requests
+
+        def key_limits() -> Dict[str, Any]:
+            """Fresh concurrency/call limits; each key gets its own instances."""
+            limits: Dict[str, Any] = {"concurrency": self.max_concurrent}
+            requests = [RateLimit(key="requests", capacity=value, window=window,
+                                  algorithm=RateLimitAlgorithm.GCRA)
+                        for value, window in ((self.max_calls_5h, 18000), (self.max_calls_1w, 604800))
+                        if value is not None]
+            if requests:
+                limits["requests"] = requests
+            return limits
+
+        limits: Dict[str, Any] = key_limits()
         if self.budget_5h_usd is not None:
             limits["budget"] = [CostLimit(budget_usd=self.budget_5h_usd, window=18000,
                                           algorithm=RateLimitAlgorithm.GCRA)]
+        endpoints: Optional[List[Dict[str, Any]]] = None
+        if len(keys) > 1:
+            # One round-robin endpoint per key: concurrency and call limits apply per key,
+            # while the global budget slot stays shared by the whole role.
+            endpoints = [{"endpoint_id": name, "api_key": key, "limits": key_limits()}
+                         for name, key in keys.items()]
         litellm_params: Dict[str, Any]
         if is_decision_model(model_name=self.name):
             # ``reasoning_effort`` / ``extra_body`` are chat-only parameters;
@@ -100,7 +127,8 @@ class LLMConfig(Typed):
             litellm_params = {"extra_body": {"reasoning_effort": self.reasoning.value}}
         else:
             litellm_params = {"reasoning_effort": self.reasoning.value}
-        pool = create_llm(model=self.name, api_key=key, api_base=self.api_base,
+        pool = create_llm(model=self.name, api_key=None if endpoints else next(iter(keys.values())),
+                          api_base=self.api_base, endpoints=endpoints,
                           backend="Asyncio", limits=limits, temperature=self.temperature,
                           timeout=self.timeout, max_tokens=self.max_tokens,
                           num_retries=self.num_retries,

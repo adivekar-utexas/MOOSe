@@ -198,7 +198,8 @@ Path options use hyphens, not underscores.
 The output uses `name`, `train`, `eval`, `dataset`, `prompt`, and `run`, not
 `algorithm:`. Complete model names and settings for each LLM role before running.
 `api_key_name` is the **name of an environment variable** holding the key, never
-the secret itself.
+the secret itself, or a list of names (`[KEY_1, KEY_2]`, or `--train.task-llm.api-key-name KEY_1,KEY_2`)
+to round-robin calls across several keys.
 
 ### Examples
 

@@ -61,8 +61,10 @@ def test_yaml_runtime(tmp_path, algo, dataset):
 def test_required_models_and_single_key(monkeypatch):
     with pytest.raises(ValueError):
         LLMConfig(name='')
-    with pytest.raises(ValueError):
-        LLMConfig(name='openai/mock', api_key_name=['KEY'])
+    for invalid in ([], ['KEY', 'KEY'], ['KEY', 'not-a-name'], 'not-a-name'):
+        with pytest.raises(ValueError):
+            LLMConfig(name='openai/mock', api_key_name=invalid)
+    assert LLMConfig(name='openai/mock', api_key_name=['KEY']).api_key_name == 'KEY'
     with pytest.raises(ValueError):
         LLMConfig(name='openai/mock', reasoning='unsupported')
     monkeypatch.setenv('MOCK_KEY', 'secret-value')
@@ -76,6 +78,36 @@ def test_required_models_and_single_key(monkeypatch):
     assert factory.call_args.kwargs['api_key'] == 'secret-value'
     assert factory.call_args.kwargs['litellm_params'] == {'reasoning_effort': 'high'}
     assert 'secret-value' not in cfg.model_dump_json()
+
+
+def test_key_list_builds_one_endpoint_per_key(monkeypatch):
+    """Each key is its own round-robin endpoint with private call limits; the budget stays role-wide."""
+    for index in (1, 2, 3):
+        monkeypatch.setenv(f'MOCK_KEY_{index}', f'secret-{index}')
+    pool = Mock()
+    factory = Mock(return_value=pool)
+    monkeypatch.setattr('slowburn.create_llm', factory)
+    cfg = LLMConfig(name='openai/mock', api_key_name=['MOCK_KEY_1', 'MOCK_KEY_2', 'MOCK_KEY_3'],
+                    max_concurrent=4, max_calls_5h=100, budget_5h_usd=2.0)
+    assert cfg.build() is pool
+    kwargs = factory.call_args.kwargs
+    assert kwargs['api_key'] is None
+    endpoints = kwargs['endpoints']
+    assert [e['endpoint_id'] for e in endpoints] == ['MOCK_KEY_1', 'MOCK_KEY_2', 'MOCK_KEY_3']
+    assert [e['api_key'] for e in endpoints] == ['secret-1', 'secret-2', 'secret-3']
+    assert all(e['limits']['concurrency'] == 4 for e in endpoints)
+    assert endpoints[0]['limits']['requests'][0] is not endpoints[1]['limits']['requests'][0]
+    assert len(kwargs['limits']['budget']) == 1
+    assert pool._moose_model_config['api_key_name'] == ['MOCK_KEY_1', 'MOCK_KEY_2', 'MOCK_KEY_3']
+    assert not any(f'secret-{i}' in cfg.model_dump_json() for i in (1, 2, 3))
+
+
+def test_key_list_requires_every_key(monkeypatch):
+    monkeypatch.setenv('MOCK_KEY_1', 'secret-1')
+    monkeypatch.delenv('MOCK_KEY_2', raising=False)
+    monkeypatch.setattr('slowburn.create_llm', Mock())
+    with pytest.raises(ValueError, match='MOCK_KEY_2'):
+        LLMConfig(name='openai/mock', api_key_name=['MOCK_KEY_1', 'MOCK_KEY_2']).build()
 
 
 def test_deepseek_reasoning_via_extra_body(monkeypatch):
