@@ -14,17 +14,17 @@ import pandas as pd
 import pytest
 import yaml
 
-from prompt_moo.algorithm.emoprompt import (
+from prompt_moose.algorithm.emoprompt import (
     EmoPrompt,
     EmoPromptPopulationMember,
 )
-from prompt_moo.cli.eval import evaluate as evaluate_cli
-from prompt_moo.data_input import Dataset
-from prompt_moo.data_structures import Batch, DatasetSample, OptimizerResult, PredictionResult, Task
-from prompt_moo.metrics import Accuracy
-from prompt_moo.observability import ObservabilityManager
-from prompt_moo.prompt_template import PromptTemplate
-from prompt_moo.task_output_spec import TaskOutputSpec
+from prompt_moose.cli.eval import evaluate as evaluate_cli
+from prompt_moose.data_input import Dataset
+from prompt_moose.data_structures import Batch, DatasetSample, OptimizerResult, PredictionResult, Task
+from prompt_moose.metrics import Accuracy
+from prompt_moose.observability import ObservabilityManager
+from prompt_moose.prompt_template import PromptTemplate
+from prompt_moose.task_output_spec import TaskOutputSpec
 
 
 TASKS = [
@@ -114,7 +114,7 @@ class TestEmptyTaskFitness:
 
     def _performance(self, outputs):
         from unittest.mock import Mock
-        from prompt_moo.loss_computer import TaskLevelLossComputer
+        from prompt_moose.loss_computer import TaskLevelLossComputer
 
         algo = _make_algo(task_losses={"coh": "mae", "flu": "accuracy"})
         samples = [DatasetSample(sample_id=f"s{i}", inputs={"text": "x"}, ground_truths={"coh": 3, "flu": 1})
@@ -164,8 +164,8 @@ class TestFitnessOnValidationSet:
             return [], [Accuracy(value=1.0), Accuracy(value=1.0)]
 
         monkeypatch.setattr(EmoPrompt, "_evaluate_prompt_on_batch", fake_evaluate)
-        monkeypatch.setattr("prompt_moo.algorithm.emoprompt.TaskPredictor.of", lambda name: None)
-        monkeypatch.setattr("prompt_moo.algorithm.emoprompt.LossComputer.of", lambda name: None)
+        monkeypatch.setattr("prompt_moose.algorithm.emoprompt.TaskPredictor.of", lambda name: None)
+        monkeypatch.setattr("prompt_moose.algorithm.emoprompt.LossComputer.of", lambda name: None)
         template = PromptTemplate(skeleton="S", instruction={"coh": "a", "flu": "b"}, tasks=TASKS)
         algo._before_train(dataset=None, initial_prompt=template)
         assert seen and all(batch is val for batch in seen)
@@ -183,7 +183,7 @@ class TestMemberIds:
     def test_children_draw_run_unique_ids(self, monkeypatch):
         """Children continue the run-wide counter instead of reusing
         len(population) + index ids."""
-        from prompt_moo.data_structures import PredictionResult
+        from prompt_moose.data_structures import PredictionResult
 
         algo = _make_algo()
         template = PromptTemplate(
@@ -325,7 +325,7 @@ class TestParetoFrontSnapshot:
 
     def test_snapshot_includes_children_with_all_ranks(self, tmp_path):
         """Rows = population + children; rank covers every front (0, 1, ...)."""
-        from prompt_moo.algorithm.emoprompt import EmoPromptState
+        from prompt_moose.algorithm.emoprompt import EmoPromptState
 
         algo = _make_algo()
         population = self._triangle_population()  # (1,0), (.5,.5), (0,1)
@@ -380,7 +380,7 @@ class TestParetoFrontSnapshot:
     def test_snapshot_deduplicates_surviving_children(self, tmp_path):
         """A child that survived truncation appears once, as a population
         row — no member id clash, and survived=True counts == population."""
-        from prompt_moo.algorithm.emoprompt import EmoPromptState
+        from prompt_moose.algorithm.emoprompt import EmoPromptState
 
         algo = _make_algo()
         population = self._triangle_population()  # (1,0), (.5,.5), (0,1)
@@ -420,7 +420,7 @@ class TestParetoFrontSnapshot:
     def test_non_dominated_fronts_eliminate_and_rerank(self):
         """Rank-0 is found by N² comparison; leftovers are re-compared
         for rank 1, and so on."""
-        from prompt_moo.algorithm.emoprompt import _non_dominated_fronts
+        from prompt_moose.algorithm.emoprompt import _non_dominated_fronts
 
         import numpy as np
 
@@ -538,7 +538,7 @@ class TestParetoFrontSnapshot:
 
     def test_load_child_data_reads_row_from_step_parquet(self, tmp_path):
         """load_child_data(step, child_index) filters step_NNNN.parquet rows."""
-        from prompt_moo.algorithm.emoprompt import EmoPromptSingleRunContext
+        from prompt_moose.algorithm.emoprompt import EmoPromptSingleRunContext
 
         run_dir = tmp_path / "run"
         os.makedirs(run_dir, exist_ok=True)
@@ -589,8 +589,8 @@ class TestStructuredMetaPrompts:
         ("mutation", 1, 1), ("mutation", 1, 2), ("mutation", 1, 3), ("crossover", 2, None),
     ])
     def test_schema_lists_frozen_label_keys(self, operation: str, parents: int, index):
-        from prompt_moo.algorithm.emoprompt import MUTATION_PROMPTS, EmoPromptOptimizer
-        from prompt_moo.instruction_schema import FROZEN_LABELS_NOTE
+        from prompt_moose.algorithm.emoprompt import MUTATION_PROMPTS, EmoPromptOptimizer
+        from prompt_moose.instruction_schema import FROZEN_LABELS_NOTE
 
         prompts: List[PromptTemplate] = [self._prompt(coh=f"Rate coherence {i}") for i in range(parents)]
         meta: str = EmoPromptOptimizer().create_meta_prompt(
@@ -628,7 +628,7 @@ class TestChildOperators:
         return PromptTemplate(skeleton="SKEL", instruction={"coh": text, "flu": "Rate fluency"}, tasks=TASKS)
 
     def test_mutate_path_uses_prompt_3_once(self):
-        from prompt_moo.algorithm.emoprompt import MUTATION_PROMPTS, EmoPromptOptimizer
+        from prompt_moose.algorithm.emoprompt import MUTATION_PROMPTS, EmoPromptOptimizer
 
         llm = self._LLM()
         result = EmoPromptOptimizer().optimize_child(
@@ -641,7 +641,7 @@ class TestChildOperators:
 
     @pytest.mark.parametrize("index", [1, 2, 3])
     def test_combine_path_mutates_crossover_output(self, monkeypatch, index):
-        import prompt_moo.algorithm.emoprompt as module
+        import prompt_moose.algorithm.emoprompt as module
 
         monkeypatch.setattr(module._random, "choice", lambda options: index)
         llm = self._LLM()
@@ -658,7 +658,7 @@ class TestChildOperators:
         assert result.mutation_prompt_index == index
 
     def test_failed_mutation_after_crossover_drops_child(self):
-        from prompt_moo.algorithm.emoprompt import EmoPromptOptimizer
+        from prompt_moose.algorithm.emoprompt import EmoPromptOptimizer
 
         llm = self._LLM(fail_on_call=2)
         algo = _make_algo(optimizer_llm=llm)
@@ -668,8 +668,8 @@ class TestChildOperators:
         assert len(llm.prompts) == 2
 
     def test_ledger_logs_crossover_call_and_artifact(self, tmp_path):
-        from prompt_moo.algorithm.emoprompt import EmoPromptChildResult
-        from prompt_moo.prompt_artifacts import list_prompt_ids
+        from prompt_moose.algorithm.emoprompt import EmoPromptChildResult
+        from prompt_moose.prompt_artifacts import list_prompt_ids
 
         algo = _make_algo()
         crossover = OptimizerResult(new_prompt=self._parent("crossed"), meta_prompt="cx request",
@@ -735,10 +735,10 @@ def test_prediction_conversion_and_resolved_loss_context():
 
 @pytest.mark.parametrize("aggregation_mode", ["auto", "majority_vote"])
 def test_final_front_manifest_reopened_evaluation(tmp_path, monkeypatch, aggregation_mode):
-    from prompt_moo.algorithm.emoprompt import EmoPromptSingleRunContext
-    from prompt_moo.cli._prompt_selection import resolve_prompt_ids
-    from prompt_moo.runtime_config import DatasetConfig, LLMConfig
-    from prompt_moo.task_predictor import TaskPredictor
+    from prompt_moose.algorithm.emoprompt import EmoPromptSingleRunContext
+    from prompt_moose.cli._prompt_selection import resolve_prompt_ids
+    from prompt_moose.runtime_config import DatasetConfig, LLMConfig
+    from prompt_moose.task_predictor import TaskPredictor
 
     dataset_config = DatasetConfig(name="front", path={"train": str(tmp_path / "train.csv"), "test": str(tmp_path / "test.csv")},
         format="csv", val_fraction=0, tasks={

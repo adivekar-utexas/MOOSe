@@ -3,18 +3,18 @@ import sys
 
 sys.path.insert(0, r"d:\promptMOOC\src")
 
-from prompt_moo.algorithm.emoprompt import (
+from prompt_moose.algorithm.emoprompt import (
     EmoPrompt,
     EmoPromptOptimizer,
     EmoPromptSampler,
     EmoPromptState,
     EmoPromptPopulationMember,
 )
-from prompt_moo.data_structures import Task
-from prompt_moo.metrics import MAE
-from prompt_moo.prompt_optimizer import PromptOptimizer
-from prompt_moo.prompt_template import PromptTemplate
-from prompt_moo.task_output_spec import TaskOutputSpec
+from prompt_moose.data_structures import Task
+from prompt_moose.metrics import MAE
+from prompt_moose.prompt_optimizer import PromptOptimizer
+from prompt_moose.prompt_template import PromptTemplate
+from prompt_moose.task_output_spec import TaskOutputSpec
 
 tasks = [
     Task(task_name="coh", task_description="coherence",
@@ -121,8 +121,8 @@ print("survivors:", len(survivors))
 assert len(survivors) == 4
 
 # 7. NSGA-II crowding distance (per Pareto front)
-from prompt_moo.algorithm.emoprompt import _crowding_distance_by_front
-from prompt_moo.metrics import Accuracy
+from prompt_moose.algorithm.emoprompt import _crowding_distance_by_front
+from prompt_moose.metrics import Accuracy
 import numpy as np
 
 

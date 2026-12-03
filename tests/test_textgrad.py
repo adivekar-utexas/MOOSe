@@ -20,14 +20,14 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
-from prompt_moo.data_structures import (
+from prompt_moose.data_structures import (
     DatasetSample,
     PredictionResult,
     Task,
     TextGradient,
     TextualFeedback,
 )
-from prompt_moo.prompt_template import PromptTemplate
+from prompt_moose.prompt_template import PromptTemplate
 
 
 TASKS = [
@@ -113,7 +113,7 @@ class TestTextGradBatchSizeValidation:
     """TextGrad must enforce loss_batch_size=1 and gradient_batch_size=1."""
 
     def test_rejects_loss_batch_size_greater_than_1(self):
-        from prompt_moo.algorithm import TextGrad
+        from prompt_moose.algorithm import TextGrad
 
         with pytest.raises(ValueError, match="loss_batch_size=1"):
             TextGrad(
@@ -132,7 +132,7 @@ class TestTextGradBatchSizeValidation:
             )
 
     def test_rejects_gradient_batch_size_greater_than_1(self):
-        from prompt_moo.algorithm import TextGrad
+        from prompt_moose.algorithm import TextGrad
 
         with pytest.raises(ValueError, match="gradient_batch_size=1"):
             TextGrad(
@@ -167,7 +167,7 @@ class TestTextGradLossPrompt:
     """
 
     def _build_loss_prompt(self, *, task_idx: int = 0, sample_idx: int = 0) -> str:
-        from prompt_moo.algorithm.textgrad import TextGradLossComputer
+        from prompt_moose.algorithm.textgrad import TextGradLossComputer
 
         preds = _make_predictions()
         gts = _make_samples()
@@ -276,7 +276,7 @@ class TestTextGradGradientPrompt:
     """Verify the gradient LLM prompt includes the full forward-pass context."""
 
     def _build_gradient_prompt(self, *, task_idx: int = 0, sample_idx: int = 0) -> str:
-        from prompt_moo.algorithm.textgrad import TextGradGradientComputer
+        from prompt_moose.algorithm.textgrad import TextGradGradientComputer
 
         prompt_template = _make_prompt_template()
         preds = _make_predictions()
@@ -434,7 +434,7 @@ class TestTextGradOptimizerPrompt:
     """Verify the optimizer LLM prompt includes VARIABLE, CONTEXT, and FEEDBACK."""
 
     def _build_meta_prompt(self) -> str:
-        from prompt_moo.algorithm.textgrad import TextGradOptimizer
+        from prompt_moose.algorithm.textgrad import TextGradOptimizer
 
         prompt_template = _make_prompt_template()
         preds = _make_predictions()
@@ -531,7 +531,7 @@ class TestTextGradOptimizerParsing:
     """Verify the optimizer correctly parses JSON responses."""
 
     def test_parses_valid_json(self):
-        from prompt_moo.algorithm.textgrad import TextGradOptimizer
+        from prompt_moose.algorithm.textgrad import TextGradOptimizer
 
         optimizer = TextGradOptimizer()
         response = (
@@ -545,7 +545,7 @@ class TestTextGradOptimizerParsing:
         assert result["consistency"].instructions == "new consistency instr"
 
     def test_rejects_empty_json(self):
-        from prompt_moo.algorithm.textgrad import TextGradOptimizer
+        from prompt_moose.algorithm.textgrad import TextGradOptimizer
 
         optimizer = TextGradOptimizer()
         with pytest.raises(ValueError):
@@ -562,9 +562,9 @@ class TestTextGradE2EPromptFlow:
     """
 
     def test_full_pipeline_prompt_construction(self):
-        from prompt_moo.algorithm.textgrad import TextGradLossComputer
-        from prompt_moo.algorithm.textgrad import TextGradGradientComputer
-        from prompt_moo.algorithm.textgrad import TextGradOptimizer
+        from prompt_moose.algorithm.textgrad import TextGradLossComputer
+        from prompt_moose.algorithm.textgrad import TextGradGradientComputer
+        from prompt_moose.algorithm.textgrad import TextGradOptimizer
 
         prompt_template = _make_prompt_template()
         predictions = _make_predictions()
@@ -670,7 +670,7 @@ class TestTextGradMultiTaskStrategyValidation:
     """Validate that combine/separate constraints are enforced."""
 
     def test_default_strategy_is_sep_sep_combine(self):
-        from prompt_moo.algorithm import TextGrad
+        from prompt_moose.algorithm import TextGrad
 
         tg = TextGrad(
             task_llm=None,
@@ -688,7 +688,7 @@ class TestTextGradMultiTaskStrategyValidation:
         assert tg.optimizer_task_strategy == "combine_all_tasks"
 
     def test_all_combine_is_valid(self):
-        from prompt_moo.algorithm import TextGrad
+        from prompt_moose.algorithm import TextGrad
 
         tg = TextGrad(
             task_llm=None,
@@ -707,7 +707,7 @@ class TestTextGradMultiTaskStrategyValidation:
         assert tg.loss_task_strategy == "combine_all_tasks"
 
     def test_all_separate_is_valid(self):
-        from prompt_moo.algorithm import TextGrad
+        from prompt_moose.algorithm import TextGrad
 
         tg = TextGrad(
             task_llm=None,
@@ -726,7 +726,7 @@ class TestTextGradMultiTaskStrategyValidation:
         assert tg.optimizer_task_strategy == "separate_tasks"
 
     def test_loss_combine_gradient_separate_raises(self):
-        from prompt_moo.algorithm import TextGrad
+        from prompt_moose.algorithm import TextGrad
 
         with pytest.raises(ValueError, match="gradient_task_strategy must also be"):
             TextGrad(
@@ -745,7 +745,7 @@ class TestTextGradMultiTaskStrategyValidation:
             )
 
     def test_gradient_combine_optimizer_separate_raises(self):
-        from prompt_moo.algorithm import TextGrad
+        from prompt_moose.algorithm import TextGrad
 
         with pytest.raises(ValueError, match="optimizer_task_strategy must also be"):
             TextGrad(
@@ -768,7 +768,7 @@ class TestTextGradCombinedLossPrompt:
     """Verify combine_all_tasks loss prompt follows paper structure."""
 
     def _build_combined_loss_prompt(self) -> str:
-        from prompt_moo.algorithm.textgrad import TextGradLossComputer
+        from prompt_moose.algorithm.textgrad import TextGradLossComputer
 
         preds = _make_predictions()[:1]
         gts = _make_samples()[:1]
@@ -837,7 +837,7 @@ class TestTextGradMissingTaskPrediction:
         )
 
     def test_combined_loss_prompt_marks_missing_task_incorrect(self):
-        from prompt_moo.algorithm.textgrad import TextGradLossComputer
+        from prompt_moose.algorithm.textgrad import TextGradLossComputer
 
         prompt: str = TextGradLossComputer._build_textgrad_combined_feedback_prompt(
             predictions=[self._partial_prediction()],
@@ -852,7 +852,7 @@ class TestTextGradMissingTaskPrediction:
         assert "consistency: <missing: the model output had no usable consistency value>" in prompt
 
     def test_separate_loss_prompt_marks_missing_task_incorrect(self):
-        from prompt_moo.algorithm.textgrad import TextGradLossComputer
+        from prompt_moose.algorithm.textgrad import TextGradLossComputer
 
         prompt: str = TextGradLossComputer._build_textgrad_feedback_prompt(
             predictions=[self._partial_prediction()],
@@ -869,7 +869,7 @@ class TestTextGradEmptyTaskScoredAsWorst:
 
     @staticmethod
     def _textgrad(validation_metric: str = "accuracy"):
-        from prompt_moo.algorithm import TextGrad
+        from prompt_moose.algorithm import TextGrad
 
         return TextGrad(task_llm=None, optimizer_llm=None, tasks=TASKS, steps=1, batch_size=2,
                         name="t", validation_metric=validation_metric,
@@ -878,13 +878,13 @@ class TestTextGradEmptyTaskScoredAsWorst:
     @staticmethod
     def _gate_score(tg, outputs: List[Dict[str, int]]) -> float:
         from unittest.mock import patch
-        from prompt_moo.data_structures import Batch
+        from prompt_moose.data_structures import Batch
 
         samples = _make_samples()
         tg._validation_batch = Batch(step=-1, samples=samples)
         predictions = [PredictionResult(sample_id=s.sample_id, task_outputs=o, raw_response="{}", prompt="p")
                        for s, o in zip(samples, outputs)]
-        with patch("prompt_moo.task_predictor.TaskPredictor.of") as of, \
+        with patch("prompt_moose.task_predictor.TaskPredictor.of") as of, \
                 patch.object(type(tg), "_predictor_kwargs", return_value={}):
             of.return_value.predict.return_value = predictions
             return tg._compute_validation_score(prompt=_make_prompt_template(), step=1)
@@ -899,15 +899,15 @@ class TestTextGradEmptyTaskScoredAsWorst:
         assert score == pytest.approx(1.0)
 
     def test_gate_mae_empty_task_uses_output_spec_range(self):
-        from prompt_moo.task_output_spec import TaskOutputSpec
+        from prompt_moose.task_output_spec import TaskOutputSpec
 
         tg = self._textgrad("mae")
         tg._task_output_specs = {t.task_name: TaskOutputSpec.ordinal_int(min_val=1, max_val=5) for t in TASKS}
         assert self._gate_score(tg, [{"fluency": 4}, {"fluency": 3}]) == pytest.approx(-2.0)
 
     def test_loss_computer_empty_task_worst_with_per_instance_batches(self):
-        from prompt_moo.algorithm.textgrad import TextGradLossComputer
-        from prompt_moo.data_structures import NumericFeedback
+        from prompt_moose.algorithm.textgrad import TextGradLossComputer
+        from prompt_moose.data_structures import NumericFeedback
 
         tg = self._textgrad()
         partial = [PredictionResult(sample_id="s0", task_outputs={"fluency": 4, "consistency": 5},
@@ -934,8 +934,8 @@ class TestTextGradGateUsesValidationSplit:
     """The gate batch is the first val_size rows of dataset.val(), disjoint from training rows."""
 
     def test_gate_batch_from_val_split(self, tmp_path):
-        from prompt_moo.algorithm import TextGrad
-        from prompt_moo.runtime_config import DatasetConfig
+        from prompt_moose.algorithm import TextGrad
+        from prompt_moose.runtime_config import DatasetConfig
         import pandas as pd
 
         train = tmp_path / "train.csv"
@@ -958,7 +958,7 @@ class TestTextGradCombinedGradientPrompt:
     """Verify combine_all_tasks gradient prompt shows full output."""
 
     def _build_combined_gradient_prompt(self) -> str:
-        from prompt_moo.algorithm.textgrad import TextGradGradientComputer
+        from prompt_moose.algorithm.textgrad import TextGradGradientComputer
 
         prompt_template = _make_prompt_template()
         preds = _make_predictions()
@@ -1018,7 +1018,7 @@ class TestTextGradCombinedGradientPrompt:
         """When combined loss produces identical feedback copied to each task
         key (CCC mode), the combined gradient prompt should show ONE
         <OBJECTIVE_FUNCTION> block, not N identical copies."""
-        from prompt_moo.algorithm.textgrad import TextGradGradientComputer
+        from prompt_moose.algorithm.textgrad import TextGradGradientComputer
 
         prompt_template: PromptTemplate = _make_prompt_template()
         preds: List[PredictionResult] = _make_predictions()
@@ -1067,7 +1067,7 @@ class TestTextGradCombinedGradientPrompt:
         <OBJECTIVE_FUNCTION> block with task labels, not emitted as separate
         <OBJECTIVE_FUNCTION> tags.  The paper uses one <OBJECTIVE_FUNCTION>
         with all gradients concatenated via get_gradient_text()."""
-        from prompt_moo.algorithm.textgrad import TextGradGradientComputer
+        from prompt_moose.algorithm.textgrad import TextGradGradientComputer
 
         prompt_template: PromptTemplate = _make_prompt_template()
         preds: List[PredictionResult] = _make_predictions()
@@ -1120,7 +1120,7 @@ class TestTextGradCombinedGradientPrompt:
     def test_combined_gradient_prompt_deduplicates_samples(self):
         """When feedbacks from different tasks reference the same sample,
         the conversation should appear only once."""
-        from prompt_moo.algorithm.textgrad import TextGradGradientComputer
+        from prompt_moose.algorithm.textgrad import TextGradGradientComputer
 
         prompt_template = _make_prompt_template()
         preds = _make_predictions()
@@ -1160,7 +1160,7 @@ class TestTextGradSeparateOptimizer:
     """Verify the single-task optimizer prompt in separate_tasks mode."""
 
     def test_single_task_meta_prompt_targets_one_task(self):
-        from prompt_moo.algorithm.textgrad import TextGradOptimizer
+        from prompt_moose.algorithm.textgrad import TextGradOptimizer
 
         prompt_template = _make_prompt_template()
         preds = _make_predictions()
@@ -1204,7 +1204,7 @@ class TestTextGradSeparateOptimizer:
         <LM_SYSTEM_PROMPT> must show only the target task's output format
         and instruction — not all tasks.  Cross-task leakage in the
         optimizer's context block violates the separate_tasks contract."""
-        from prompt_moo.algorithm.textgrad import TextGradOptimizer
+        from prompt_moose.algorithm.textgrad import TextGradOptimizer
 
         prompt_template: PromptTemplate = _make_prompt_template()
         preds: List[PredictionResult] = _make_predictions()
@@ -1243,7 +1243,7 @@ class TestTextGradSeparateOptimizer:
         <LM_OUTPUT> must show only the target task's prediction value,
         not all tasks' predictions.  Cross-task leakage here means the
         optimizer LLM for fluency sees consistency's score."""
-        from prompt_moo.algorithm.textgrad import TextGradOptimizer
+        from prompt_moose.algorithm.textgrad import TextGradOptimizer
 
         prompt_template: PromptTemplate = _make_prompt_template()
         preds: List[PredictionResult] = _make_predictions()
@@ -1322,7 +1322,7 @@ class TestTextGradSeparateOptimizerCompute:
     """
 
     def test_separate_makes_one_call_per_task(self):
-        from prompt_moo.algorithm.textgrad import TextGradOptimizer
+        from prompt_moose.algorithm.textgrad import TextGradOptimizer
 
         optimizer = TextGradOptimizer()
         mock_llm = _TextGradMockLLM()
@@ -1363,7 +1363,7 @@ class TestTextGradSeparateOptimizerCompute:
         assert "consistency" in result.new_prompt.instruction
 
     def test_separate_result_has_distinct_per_task_instructions(self):
-        from prompt_moo.algorithm.textgrad import TextGradOptimizer
+        from prompt_moose.algorithm.textgrad import TextGradOptimizer
 
         optimizer = TextGradOptimizer()
         mock_llm = _TextGradMockLLM()
@@ -1423,7 +1423,7 @@ class TestTextGradCombinedLossCompute:
     """Test the full _compute_combined() flow on TextGradLossComputer."""
 
     def test_combined_loss_returns_feedback_for_all_tasks(self):
-        from prompt_moo.algorithm.textgrad import TextGradLossComputer
+        from prompt_moose.algorithm.textgrad import TextGradLossComputer
 
         lc = TextGradLossComputer()
         mock_llm = _TextGradFeedbackMockLLM()
@@ -1448,7 +1448,7 @@ class TestTextGradCombinedLossCompute:
         assert TASKS[1] in feedbacks
         for task in TASKS:
             assert len(feedbacks[task]) > 0
-            from prompt_moo.data_structures import TextualFeedback
+            from prompt_moose.data_structures import TextualFeedback
 
             assert isinstance(feedbacks[task][0], TextualFeedback)
 
@@ -1457,12 +1457,12 @@ class TestTextGradCombinedGradientCompute:
     """Test the full _compute_combined() flow on TextGradGradientComputer."""
 
     def test_combined_gradient_returns_gradient_for_all_tasks(self):
-        from prompt_moo.algorithm.textgrad import TextGradGradientComputer
+        from prompt_moose.algorithm.textgrad import TextGradGradientComputer
 
         gc = TextGradGradientComputer()
         mock_llm = _TextGradFeedbackMockLLM()
 
-        from prompt_moo.data_structures import TextualFeedback
+        from prompt_moose.data_structures import TextualFeedback
 
         feedbacks = {
             TASKS[0]: [
@@ -1519,7 +1519,7 @@ class TestTextGradMetaPromptStructure:
     """
 
     def _build_multi_task_meta_prompt(self, *, prompt_template: Optional[PromptTemplate] = None) -> str:
-        from prompt_moo.algorithm.textgrad import TextGradOptimizer
+        from prompt_moose.algorithm.textgrad import TextGradOptimizer
 
         if prompt_template is None:
             prompt_template = _make_prompt_template()
@@ -1554,7 +1554,7 @@ class TestTextGradMetaPromptStructure:
         )
 
     def _build_single_task_meta_prompt(self, *, prompt_template: Optional[PromptTemplate] = None) -> str:
-        from prompt_moo.algorithm.textgrad import TextGradOptimizer
+        from prompt_moose.algorithm.textgrad import TextGradOptimizer
 
         if prompt_template is None:
             prompt_template = _make_prompt_template()
@@ -1677,8 +1677,8 @@ class TestTextGradMetaPromptStructure:
 
     def test_both_modes_list_frozen_label_keys_in_schema(self):
         """The output schema of both modes names each task's exact frozen labels."""
-        from prompt_moo.instruction_schema import FROZEN_LABELS_NOTE
-        from prompt_moo.task_output_spec import TaskOutputSpec
+        from prompt_moose.instruction_schema import FROZEN_LABELS_NOTE
+        from prompt_moose.task_output_spec import TaskOutputSpec
 
         resolved: PromptTemplate = _make_prompt_template().with_resolved_criteria(
             task_output_specs={t.task_name: TaskOutputSpec.ordinal_int(min_val=1, max_val=5) for t in TASKS}
@@ -1707,7 +1707,7 @@ class TestTextGradValidationGateDisabled:
     """
 
     def _make_textgrad(self, **overrides: Any) -> "TextGrad":
-        from prompt_moo.algorithm import TextGrad
+        from prompt_moose.algorithm import TextGrad
 
         defaults: Dict[str, Any] = {
             "task_llm": None,

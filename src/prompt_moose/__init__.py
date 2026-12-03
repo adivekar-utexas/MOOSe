@@ -34,7 +34,7 @@ from .algorithm import (
 )
 
 # Configuration
-from .config import LLM_CONFIGS, PromptMOOConfig, PromptMOODefaults, moose_config, temp_config
+from .config import LLM_CONFIGS, MOOSeConfig, MOOSeDefaults, moose_config, temp_config
 
 # Algorithm + prompt construction
 from .algo_builder import AlgorithmBuilder
@@ -97,8 +97,8 @@ __all__ = [
     # Configuration
     "moose_config",
     "temp_config",
-    "PromptMOOConfig",
-    "PromptMOODefaults",
+    "MOOSeConfig",
+    "MOOSeDefaults",
     "LLMBuilder",
     "AlgorithmBuilder",
     # Data structures

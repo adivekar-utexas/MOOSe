@@ -25,9 +25,9 @@ from pathlib import Path
 
 import pandas as pd
 
-from prompt_moo.prompt_artifacts import (BEST_MACRO_FILE, PARETO_FRONT_FILE, dump_yaml, load_yaml,
+from prompt_moose.prompt_artifacts import (BEST_MACRO_FILE, PARETO_FRONT_FILE, dump_yaml, load_yaml,
                                          read_saved_prompt, write_saved_prompt)
-from prompt_moo.prompt_template import PromptTemplate
+from prompt_moose.prompt_template import PromptTemplate
 
 _REFERENCE = re.compile(r"(prompts[\\/]+prompt_\d{14}_id_[0-9a-f]{6})\.json")
 _LEGACY_BEST = ("best_prompt.json", "best_prompt.yaml")

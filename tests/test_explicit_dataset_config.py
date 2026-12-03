@@ -1,7 +1,7 @@
 import pandas as pd
 import pytest
 
-from prompt_moo.runtime_config import DatasetConfig
+from prompt_moose.runtime_config import DatasetConfig
 
 
 def test_unknown_dataset_is_config_driven(tmp_path):

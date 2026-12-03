@@ -93,8 +93,8 @@ def run_single(
         get_task_losses,
         initialize_prompt_population,
     )
-    from prompt_moo.algorithm import EvoPrompt
-    from prompt_moo.config import temp_config
+    from prompt_moose.algorithm import EvoPrompt
+    from prompt_moose.config import temp_config
 
     import dataset as ds_module
 
@@ -157,7 +157,7 @@ def extract_metrics(
     max_step: int,
 ) -> Dict[int, Dict[str, float]]:
     """Extract evaluation metrics from per-step eval parquet files."""
-    from prompt_moo.metrics import Metric
+    from prompt_moose.metrics import Metric
 
     results: Dict[int, Dict[str, float]] = {}
 

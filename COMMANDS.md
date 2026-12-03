@@ -1,4 +1,4 @@
-# PromptMOO — Command Reference
+# PromptMOOSe — Command Reference
 
 All commands and their usage for the current YAML-path CLI. `train` and `eval`
 take a main YAML file as a positional argument. The main file contains `name`,
@@ -10,16 +10,16 @@ take a main YAML file as a positional argument. The main file contains `name`,
 The package registers one console script:
 
 ```powershell
-promptmoo <command> [options]
+moose <command> [options]
 ```
 
 When running from source, the equivalent is:
 
 ```powershell
-python -m prompt_moo <command> [options]
+python -m prompt_moose <command> [options]
 ```
 
-Examples below use `promptmoo`; substitute `python -m prompt_moo` if needed.
+Examples below use `moose`; substitute `python -m prompt_moose` if needed.
 Windows PowerShell is assumed.
 
 ## Command overview
@@ -39,13 +39,13 @@ protected unless `--overwrite` is supplied.
 ## Help
 
 ```powershell
-promptmoo --help
-promptmoo init --help
-promptmoo init expt --help
-promptmoo train --help
-promptmoo train main.yaml --help
-promptmoo eval main.yaml --help
-promptmoo infer --help
+moose --help
+moose init --help
+moose init expt --help
+moose train --help
+moose train main.yaml --help
+moose eval main.yaml --help
+moose infer --help
 ```
 
 Every registered command supports `-h` / `--help`, with descriptions, required
@@ -58,7 +58,7 @@ its dataset/prompt references do not exist. Displayed option defaults are schema
 defaults, not resolved YAML values. The usage summaries below show common options,
 not every algorithm-specific training field.
 
-For example, `promptmoo train main.yaml --train.steps 6` replaces YAML
+For example, `moose train main.yaml --train.steps 6` replaces YAML
 `train.steps`, running **6 optimization steps** with the default
 `run.start_step = 1`. Explicit CLI fields take precedence over main YAML fields,
 then schema defaults; nested overrides preserve sibling fields. Help never
@@ -98,7 +98,7 @@ evaluation evidence at `<run>\evals\eval_prompt_id_<id>.parquet`.
 
 The helper resolves the accepted prompt artifact at each step (or the old artifact
 when rejected), writes `carried_forward_prompts.json` in the run directory, and
-invokes the existing `promptmoo eval` implementation once with all unique IDs,
+invokes the existing `moose eval` implementation once with all unique IDs,
 `size=250`, and `seed=42`. All selected prompts use the same test sample;
 if fewer than 250 test records exist, all available records are used. Evaluation
 metrics come from the main YAML; dataset/model reconstruction and evaluation
@@ -114,7 +114,7 @@ GPO/OPRO acceptance logs, not EmoPrompt population ledgers.
 Generate a dataset and task-loss template.
 
 ```text
-usage: promptmoo init dataset [-h] (--hf | --file) --path str [--overwrite]
+usage: moose init dataset [-h] (--hf | --file) --path str [--overwrite]
 ```
 
 | Option | Meaning / default |
@@ -133,10 +133,10 @@ and losses before training.
 
 ```powershell
 # Usage: local CSV/Parquet template, preserving any existing destination.
-promptmoo init dataset --file --path expt\configs\dataset.yaml
+moose init dataset --file --path expt\configs\dataset.yaml
 
 # Variation: Hugging Face template, allowing replacement of the destination.
-promptmoo init dataset --hf --path expt\configs\hf_dataset.yaml --overwrite
+moose init dataset --hf --path expt\configs\hf_dataset.yaml --overwrite
 ```
 
 ---
@@ -146,7 +146,7 @@ promptmoo init dataset --hf --path expt\configs\hf_dataset.yaml --overwrite
 Generate an algorithm-independent initial-prompt template.
 
 ```text
-usage: promptmoo init prompt [-h] --path str [--overwrite]
+usage: moose init prompt [-h] --path str [--overwrite]
 ```
 
 | Option | Meaning / default |
@@ -165,10 +165,10 @@ frozen labels to descriptions (or `null`); see the README prompt section.
 
 ```powershell
 # Usage: create a new prompt template.
-promptmoo init prompt --path expt\configs\prompts.yaml
+moose init prompt --path expt\configs\prompts.yaml
 
 # Variation: explicitly allow replacing an existing template.
-promptmoo init prompt --path expt\configs\prompts.yaml --overwrite
+moose init prompt --path expt\configs\prompts.yaml --overwrite
 ```
 
 ---
@@ -178,7 +178,7 @@ promptmoo init prompt --path expt\configs\prompts.yaml --overwrite
 Generate a main experiment template (algorithm, run, eval and inference settings).
 
 ```text
-usage: promptmoo init expt [-h]
+usage: moose init expt [-h]
            (--opro | --gpo | --textgrad | --tg | --text-g | --emoprompt | --emo-prompt)
            --path str [--overwrite]
            [--dataset-path str] [--initial-prompt-path str]
@@ -204,10 +204,10 @@ the secret itself.
 
 ```powershell
 # Usage: OPRO template with the default dataset and prompt references.
-promptmoo init expt --opro --path expt\configs\main.yaml
+moose init expt --opro --path expt\configs\main.yaml
 
 # Variation: GPO with custom references relative to the main YAML; allow replacement.
-promptmoo init expt --gpo --path expt\configs\main.yaml --dataset-path dataset.yaml --initial-prompt-path prompts.yaml --overwrite
+moose init expt --gpo --path expt\configs\main.yaml --dataset-path dataset.yaml --initial-prompt-path prompts.yaml --overwrite
 ```
 
 ---
@@ -217,7 +217,7 @@ promptmoo init expt --gpo --path expt\configs\main.yaml --dataset-path dataset.y
 Optimize prompts using the main YAML and its referenced dataset/prompt files.
 
 ```text
-usage: promptmoo train main.yaml [--train.steps int]
+usage: moose train main.yaml [--train.steps int]
            [--train.cfg-prompt-ids list] [--train.task-llm.max-tokens int]
            [--dataset str] [--prompt str] [--run.output-dir str]
            [--run.start-step int] [--run.verbosity int] [--resume]
@@ -269,7 +269,7 @@ EmoPrompt-only runners (BRIGHTER and HelpSteer2, no WildGuard):
 
 Both use `p_mutate: 0.5`, `num_candidates: 3`, `population_size: 5`, six
 optimization steps, and `--resume` to resume unfinished runs or skip completed
-ones. Neither runner sleeps between runs. Set `PROMPTMOO_BIN` to override the
+ones. Neither runner sleeps between runs. Set `MOOSE_BIN` to override the
 training executable.
 
 Without overrides, configured YAML values and defaults for omitted fields are
@@ -282,22 +282,22 @@ to the working directory. On success, training prints the run output directory.
 
 ```powershell
 # Usage: train with the settings in the main YAML.
-promptmoo train expt\configs\main.yaml
+moose train expt\configs\main.yaml
 
 # Variation: override the configured step count and output directory for this run.
-promptmoo train expt\configs\main.yaml --train.steps 5 --run.output-dir outputs\custom_run
+moose train expt\configs\main.yaml --train.steps 5 --run.output-dir outputs\custom_run
 
 # Variation: override one nested model setting, retaining its other settings.
-promptmoo train expt\configs\main.yaml --train.task-llm.max-tokens 4096
+moose train expt\configs\main.yaml --train.task-llm.max-tokens 4096
 
 # Variation: choose different dataset/prompt files relative to the main YAML.
-promptmoo train expt\configs\main.yaml --dataset other_dataset.yaml --prompt other_prompts.yaml
+moose train expt\configs\main.yaml --dataset other_dataset.yaml --prompt other_prompts.yaml
 
 # Variation: start at step 4 in the configured run directory with quieter logging.
-promptmoo train expt\configs\main.yaml --run.start-step 4 --run.verbosity 0
+moose train expt\configs\main.yaml --run.start-step 4 --run.verbosity 0
 
 # Variation: resume an interrupted run from its failed step.
-promptmoo train expt\configs\main.yaml --run.output-dir outputs\custom_run --resume
+moose train expt\configs\main.yaml --run.output-dir outputs\custom_run --resume
 ```
 
 ---
@@ -307,7 +307,7 @@ promptmoo train expt\configs\main.yaml --run.output-dir outputs\custom_run --res
 Evaluate saved prompts from `run.output_dir` using a shared test sample.
 
 ```text
-usage: promptmoo eval main.yaml [--eval.prompts list[str]]
+usage: moose eval main.yaml [--eval.prompts list[str]]
            [--eval.metrics list[str]] [--eval.size float|null]
            [--eval.seed int] [--eval.task-llm.FIELD VALUE ...]
            [--run.output-dir str] [--run.verbosity int]
@@ -340,16 +340,16 @@ probabilities; decision models retain the complete provider response.
 
 ```powershell
 # Usage: evaluate using the YAML settings and defaults for omitted values.
-promptmoo eval expt\configs\main.yaml
+moose eval expt\configs\main.yaml
 
 # Variation: select prompts, use 25% of the test split, and change the sampling seed.
-promptmoo eval expt\configs\main.yaml --eval.prompts '["a5defc","best_macro"]' --eval.size 0.25 --eval.seed 7
+moose eval expt\configs\main.yaml --eval.prompts '["a5defc","best_macro"]' --eval.size 0.25 --eval.seed 7
 
 # Variation: evaluate a different saved run with an explicit metric list.
-promptmoo eval expt\configs\main.yaml --run.output-dir outputs\other --eval.metrics '["accuracy","mae"]'
+moose eval expt\configs\main.yaml --run.output-dir outputs\other --eval.metrics '["accuracy","mae"]'
 
 # Variation: evaluate with a different task model than training used.
-promptmoo eval expt\configs\main.yaml --eval.task-llm.name openai/other-model --eval.task-llm.temperature 0
+moose eval expt\configs\main.yaml --eval.task-llm.name openai/other-model --eval.task-llm.temperature 0
 ```
 
 Replace `a5defc` with a saved prompt ID from the selected run. Choose metrics
@@ -380,8 +380,8 @@ The command prints the best group's `sample_id` (the Pareto-front ID), its
 prompts with objective values, and its hypervolume.
 
 ```powershell
-promptmoo eval expt\configs\main.yaml --eval.pareto.pareto-sample-size 5 --eval.pareto.max-sampled-combinations 10000
-promptmoo eval expt\configs\main.yaml --eval.pareto.pareto-sample-size 3 --eval.pareto.metrics '["accuracy","mae"]' --eval.pareto.reference-point '[0,-1]'
+moose eval expt\configs\main.yaml --eval.pareto.pareto-sample-size 5 --eval.pareto.max-sampled-combinations 10000
+moose eval expt\configs\main.yaml --eval.pareto.pareto-sample-size 3 --eval.pareto.metrics '["accuracy","mae"]' --eval.pareto.reference-point '[0,-1]'
 ```
 
 ---
@@ -397,7 +397,7 @@ same shape. Point a main YAML's `prompt:` at either file and select entries with
 `train.cfg_prompt_ids` when needed:
 
 ```powershell
-promptmoo train expt\configs\retrain.yaml --prompt ..\..\outputs\run\best_macro.yaml
+moose train expt\configs\retrain.yaml --prompt ..\..\outputs\run\best_macro.yaml
 ```
 
 Older runs hold `prompts/prompt_<ts>_id_<id>.json`, `best_prompt.json` /
@@ -423,9 +423,9 @@ fails on JSON prompt files, then retries that eval once.
 Generation is offline and refuses to overwrite existing files:
 
 ```powershell
-promptmoo init dataset --file --path expt\configs\dataset.yaml
-promptmoo init prompt --path expt\configs\prompts.yaml
-promptmoo init expt --opro --path expt\configs\main.yaml --dataset-path dataset.yaml --initial-prompt-path prompts.yaml
+moose init dataset --file --path expt\configs\dataset.yaml
+moose init prompt --path expt\configs\prompts.yaml
+moose init expt --opro --path expt\configs\main.yaml --dataset-path dataset.yaml --initial-prompt-path prompts.yaml
 ```
 
 ### 2. Complete the configuration
@@ -441,10 +441,10 @@ train:
   batch_size: 32
   task_llm:
     name: openai/model
-    api_key_name: PROMPTMOO_API_KEY
+    api_key_name: MOOSE_API_KEY
   optimizer_llm:
     name: openai/model
-    api_key_name: PROMPTMOO_API_KEY
+    api_key_name: MOOSE_API_KEY
 eval:
   metrics: [accuracy]
   size: null
@@ -471,14 +471,14 @@ an API key in the YAML or commit it to source control.
 
 ```powershell
 # Use the completed YAML settings.
-promptmoo train expt\configs\main.yaml
-promptmoo eval expt\configs\main.yaml
+moose train expt\configs\main.yaml
+moose eval expt\configs\main.yaml
 
 # Alternatively, change training settings without editing the YAML.
-promptmoo train expt\configs\main.yaml --train.steps 5 --run.output-dir outputs\custom_run
+moose train expt\configs\main.yaml --train.steps 5 --run.output-dir outputs\custom_run
 
 # Evaluation must point to the same overridden run directory.
-promptmoo eval expt\configs\main.yaml --run.output-dir outputs\custom_run --eval.size 100
+moose eval expt\configs\main.yaml --run.output-dir outputs\custom_run --eval.size 100
 ```
 
 ## Notes
@@ -538,7 +538,7 @@ selector. Overlapping IDs are deduplicated in first-occurrence order. Without a
 completed run's saved final selection, use explicit saved hash IDs.
 
 ```powershell
-promptmoo eval expt\configs\main.yaml --eval.prompts '["best_macro","a5defc"]' --eval.size 0.25
+moose eval expt\configs\main.yaml --eval.prompts '["best_macro","a5defc"]' --eval.size 0.25
 ```
 
 Replace `a5defc` with an ID from the run. Integer-ID legacy selections are not
@@ -569,7 +569,7 @@ and can be used directly as training input.
 Run predictions independently of training and evaluation:
 
 ```powershell
-promptmoo infer --path configs\algo\gpo_params.yaml --id abc123 --data inputs.parquet --infer.task-llm.name openai/model --infer.task-llm.temperature 0.2
+moose infer --path configs\algo\gpo_params.yaml --id abc123 --data inputs.parquet --infer.task-llm.name openai/model --infer.task-llm.temperature 0.2
 ```
 
 `--id` is one saved six-character prompt ID in the configured `run.output_dir`.

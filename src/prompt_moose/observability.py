@@ -718,7 +718,7 @@ environment variable named by `api_key_name`.
 Saved prompts are prompt-config YAMLs: to reuse one (or `best_macro.yaml`) in a
 new experiment, set the main YAML `prompt:` to its path and select the ID with
 `--train.cfg-prompt-ids`.
-`python -m prompt_moo <command> ...` is equivalent to `moose <command> ...`.
+`python -m prompt_moose <command> ...` is equivalent to `moose <command> ...`.
 
 ## When something goes wrong
 Every command documents its arguments, defaults and examples offline (no model
@@ -767,7 +767,7 @@ Training never performs baseline or periodic held-out evaluation, irrespective
 of legacy eval cadence fields. Internal scoring for optimization is preserved.
 GEPA uses a fixed training selection batch. EmoPrompt final IDs identify the
 Pareto front individually; standalone evaluation does not ensemble the front.
-Use `prompt_moo.SingleRunContext.of("<algo_name>", run_dir=run_dir).evaluate_prompt(prompt_id, metrics=[...])`;
+Use `prompt_moose.SingleRunContext.of("<algo_name>", run_dir=run_dir).evaluate_prompt(prompt_id, metrics=[...])`;
 its default split is test and metric directions are maximize/minimize.
 Legacy `eval_step_N.parquet` files belong to older runs and are not produced
 by training. Step-based analysis APIs remain legacy readers.

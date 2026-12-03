@@ -15,7 +15,7 @@ Tests cover:
 import pytest
 from typing import List
 
-from prompt_moo.task_output_spec import (
+from prompt_moose.task_output_spec import (
     BinaryOutputSpec,
     CategoricalOutputSpec,
     FloatRangeOutputSpec,
@@ -434,9 +434,9 @@ class TestCriteria:
             TaskOutputSpec.categorical(labels=["cat", "dog"], criteria={"horse": "equine"})
 
     def test_round_trip_through_config_and_reconstruction(self) -> None:
-        from prompt_moo.context_manager import SingleRunContext
-        from prompt_moo.data_structures import Task
-        from prompt_moo.runtime_config import output_spec_from_config
+        from prompt_moose.context_manager import SingleRunContext
+        from prompt_moose.data_structures import Task
+        from prompt_moose.runtime_config import output_spec_from_config
 
         spec = output_spec_from_config(
             {"type": "ordinal_int", "min_val": 0, "max_val": 1, "criteria": ["absent", "present"]}

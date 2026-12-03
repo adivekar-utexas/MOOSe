@@ -111,8 +111,8 @@ def _prompt_with_instruction_overrides(
     initial prompt is structurally identical to the prompts produced during
     optimization.
     """
-    from prompt_moo.data_structures import Task
-    from prompt_moo.prompt_template import PromptTemplate
+    from prompt_moose.data_structures import Task
+    from prompt_moose.prompt_template import PromptTemplate
 
     instructions = dict(prompt.instruction)
     instructions.update(overrides)
@@ -143,9 +143,9 @@ def run_single(
     instruction_overrides: Dict[str, str],
     random_seed: int,
 ) -> str:
-    from prompt_moo.algo_builder import AlgorithmBuilder
-    from prompt_moo.algorithm import COPLE
-    from prompt_moo.config import temp_config
+    from prompt_moose.algo_builder import AlgorithmBuilder
+    from prompt_moose.algorithm import COPLE
+    from prompt_moose.config import temp_config
     from dataset import SummEval
 
     dataset = SummEval(data_dir=DATA_DIR)
@@ -222,7 +222,7 @@ def extract_metrics(
     task_names: List[str],
     max_step: int,
 ) -> Dict[int, Dict[str, float]]:
-    from prompt_moo.metrics import Metric
+    from prompt_moose.metrics import Metric
 
     results: Dict[int, Dict[str, float]] = {}
 

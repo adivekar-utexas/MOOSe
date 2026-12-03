@@ -20,7 +20,7 @@ import hvplot.pandas
 
 hv.extension("bokeh")
 
-from prompt_moo.metrics import Metric
+from prompt_moose.metrics import Metric
 from bokeh.io import save, output_file
 from bokeh.resources import CDN
 

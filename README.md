@@ -7,13 +7,13 @@ The old `algorithm:` layout and flat train/eval flags are no longer accepted.
 See [COMMANDS.md](COMMANDS.md) for the complete current CLI and migration layout.
 
 ```powershell
-promptmoo train expt\configs\algo_params_2.yaml --train.steps 5
-promptmoo eval expt\configs\algo_params_2.yaml --eval.prompts '["a5defc","best_macro"]' --eval.metrics '["accuracy","mae"]'
+moose train expt\configs\algo_params_2.yaml --train.steps 5
+moose eval expt\configs\algo_params_2.yaml --eval.prompts '["a5defc","best_macro"]' --eval.metrics '["accuracy","mae"]'
 ```
 
 The following older walkthroughs describe historical APIs; use the CLI reference above for executable commands.
 
-# PromptMOO: Multi-Objective Prompt Optimization Framework
+# PromptMOOSe: Multi-Objective Prompt Optimization Framework
 
 A flexible, modular framework for optimizing prompts using textual gradients and multi-objective feedback. Built with proper design patterns (Morphic Registry + Typed), Concurry worker pools for parallel execution, and comprehensive observability.
 
@@ -33,7 +33,7 @@ held-out evaluation is a separate saved-prompt operation. GEPA's
 fixed dominance-selection batch now comes from training data, not test data.
 
 ```python
-from prompt_moo import SingleRunContext
+from prompt_moose import SingleRunContext
 
 context = SingleRunContext.of("TextGrad", run_dir="path/to/run")
 result = context.evaluate_prompt(prompt_id="a5defc", metrics=["accuracy", "mae"])
@@ -63,7 +63,7 @@ EmoPrompt instead saves `pareto-front.yaml`: the ordered final rank-0 members,
 member/hash IDs, full reloadable prompt artifacts, task training metrics, lineage,
 and aggregation policy. Training returns its path as `pareto_front_artifact`;
 no scalar best prompt is selected.
-`promptmoo eval configs/algorithm.yaml --eval.prompts best_macro,a5defc,bd5ace` evaluates
+`moose eval configs/algorithm.yaml --eval.prompts best_macro,a5defc,bd5ace` evaluates
 that final selection alongside explicit hash IDs. For EmoPrompt, `final_front` reloads
 and evaluates the entire saved final front as an ensemble: discrete outputs use
 majority vote (ties follow front order), continuous outputs use arithmetic mean,
@@ -87,7 +87,7 @@ array in `run_summary.json` (no `steps_summary.json` file).
 
 Legacy step-based analysis remains available for old `eval_step_N.parquet`
 files. Use `SingleRunContext.load_eval_prompt_data(id)` for new evaluation files.
-The `promptmoo train` and `promptmoo eval` commands run these operations separately;
+The `moose train` and `moose eval` commands run these operations separately;
 see the end-to-end examples below. Use `SingleRunContext.of("<algo_name>", run_dir=...)`
 to select the algorithm-specific context; dataset metadata comes from the saved
 summary. For example, `"EmoPrompt"` selects `EmoPromptSingleRunContext`, allowing
@@ -97,8 +97,8 @@ prompt. CLI evaluation selects the context using the saved algorithm name.
 ## Installation
 
 ```bash
-conda create -n prompt_moo python=3.12 --yes
-conda activate prompt_moo
+conda create -n prompt_moose python=3.12 --yes
+conda activate prompt_moose
 pip install uv
 uv pip install -r requirements.txt
 ```
@@ -110,17 +110,17 @@ opening the algorithm YAML is deferred. Dataset names do not select presets:
 fill in explicit columns, tasks, output specifications, mappings, and losses.
 
 ```powershell
-promptmoo init dataset --hf --path=configs/dataset.yaml
+moose init dataset --hf --path=configs/dataset.yaml
 # Use --file instead for a local CSV/Parquet dataset.
-promptmoo init prompt --path=configs/prompt.yaml
-promptmoo init expt --textgrad --path=configs/algorithm.yaml --dataset-path=dataset.yaml --initial-prompt-path=prompt.yaml
+moose init prompt --path=configs/prompt.yaml
+moose init expt --textgrad --path=configs/algorithm.yaml --dataset-path=dataset.yaml --initial-prompt-path=prompt.yaml
 ```
 
 The console command is installed by installing the project (`pip install -e .`).
-Without reinstalling, use `python -m prompt_moo` instead of `promptmoo` in an
+Without reinstalling, use `python -m prompt_moose` instead of `moose` in an
 environment where the source package is importable. Existing output files are
 protected; pass `--overwrite` only when replacing them intentionally.
-The dataset command is implemented in `src/prompt_moo/cli/init_dataset.py`
+The dataset command is implemented in `src/prompt_moose/cli/init_dataset.py`
 using Morphic `Typed.parse_cli_args` (Morphic 0.2.4 or newer). It validates that
 exactly one of `--hf` or `--file` is selected, creates parent directories, and
 writes a template without downloading data or logging in. Dataset generation
@@ -138,13 +138,13 @@ instantiating an algorithm.
 
 ### Generate from a Jupyter notebook (.ipynb)
 
-Run this cell in a kernel with PromptMOO installed. No downloads or LLM calls
+Run this cell in a kernel with PromptMOOSe installed. No downloads or LLM calls
 are performed. Paths are relative to the kernel working directory.
 
 ```python
 from pathlib import Path
-import prompt_moo.algorithm
-from prompt_moo.config_generator import get_config_generator
+import prompt_moose.algorithm
+from prompt_moose.config_generator import get_config_generator
 
 folder = Path("configs")
 generator = get_config_generator("textgrad")()
@@ -167,12 +167,12 @@ Train with the edited files, then evaluate saved prompt IDs (0 is the initial pr
 
 ```powershell
 python -m pip install -e .
-$env:PROMPTMOO_API_KEY = "your-api-key"
-promptmoo train "configs\algorithm.yaml" --run.output-dir "outputs\my_run"
+$env:MOOSE_API_KEY = "your-api-key"
+moose train "configs\algorithm.yaml" --run.output-dir "outputs\my_run"
 # Optional: select a different instruction ID from the same prompt file.
-# promptmoo train "configs\algorithm.yaml" --train.cfg-prompt-ids 1 --run.output-dir "outputs\alternate"
+# moose train "configs\algorithm.yaml" --train.cfg-prompt-ids 1 --run.output-dir "outputs\alternate"
 # Ensure run.output_dir in the algorithm YAML matches the training output directory.
-promptmoo eval "configs\algorithm.yaml" --eval.prompts a5defc bd5ace --eval.size 0.25 --eval.seed 42 --eval.metrics "[accuracy,mae]"
+moose eval "configs\algorithm.yaml" --eval.prompts a5defc bd5ace --eval.size 0.25 --eval.seed 42 --eval.metrics "[accuracy,mae]"
 ```
 
 Before running, edit the generated YAML: set dataset file paths or HF source,
@@ -181,7 +181,7 @@ provider-prefixed model names for every required LLM role. If a model uses a
 custom `api_key_name`, set that environment variable instead. Keep credentials
 out of YAML; running these examples makes API calls and can incur costs. Use a
 fresh output directory when repeating training. The initial prompt may also be
-a saved prompt JSON artifact. Replace `promptmoo` with `python -m prompt_moo`
+a saved prompt JSON artifact. Replace `moose` with `python -m prompt_moose`
 if the console command is not on PATH.
 
 ### Equivalent Python: train, then evaluate prompt 0
@@ -191,8 +191,8 @@ variable in the shell before invoking `python your_script.py` (or in the noteboo
 kernel's environment). No CLI parsing is needed:
 
 ```python
-from prompt_moo import SingleRunContext
-from prompt_moo.cli.train_eval import load_training_config
+from prompt_moose import SingleRunContext
+from prompt_moose.cli.train_eval import load_training_config
 
 # Select a different output directory from the CLI example.
 generator, config, root = load_training_config(
@@ -254,8 +254,8 @@ version 2 for OPRO, TextGrad and EmoPrompt (also GPO). `default_config()` remain
 version-1 compatibility adapter for existing Python callers.
 
 ```python
-import prompt_moo.algorithm  # imports the colocated generators
-from prompt_moo.config_generator import get_config_generator
+import prompt_moose.algorithm  # imports the colocated generators
+from prompt_moose.config_generator import get_config_generator
 
 generator = get_config_generator("textgrad")()
 path = generator.generate(filepath="configs/tg.yaml")
@@ -273,14 +273,14 @@ path = generator.generate(filepath="configs/tg.yaml")
   These are prompt-owned typed fields, not dataset requirements. Built-in defaults
   live in `prompt_presets.py`; overrides never mutate datasets.
 - Each LLM requires a provider-prefixed model name. `api_key_name` defaults to
-  `PROMPTMOO_API_KEY` and names **one environment variable**, never a secret.
+  `MOOSE_API_KEY` and names **one environment variable**, never a secret.
   `api_base: null` enables provider routing. Reasoning uses Morphic AutoEnum:
   `none`, `low`, `medium`, `high`, `xhigh`, `max`. Pricing and budgets are optional.
 - `dataset.mode` is `file` or `huggingface`. Local `path` maps train/test/optional
   val to CSV/parquet files. Dataset metadata is explicitly supplied in config;
   there is no named dataset preset lookup. HF uses `hf_id`,
   `hf_config`, optional `hf_api_key`, and `split_map` expressions. Both
-  `FileDataset` and `HuggingFaceDataset` live in `prompt_moo.data_input`;
+  `FileDataset` and `HuggingFaceDataset` live in `prompt_moose.data_input`;
   imports from `runtime_config` remain supported. HF `setup()` downloads,
   selects required columns, normalizes labels, drops invalid rows, shuffles,
   and saves full splits as `<data_dir>/<name>/<name>-<split>.parquet`.
@@ -349,10 +349,10 @@ path = generator.generate(filepath="configs/tg.yaml")
   automatic repetition occurs. Unknown/duplicate IDs and task mismatches fail
   before model pools are created.
 - The algorithm YAML's `algorithm.initial_prompt` and `algorithm.dataset` are
-  file references relative to that algorithm YAML. `promptmoo train
+  file references relative to that algorithm YAML. `moose train
   configs/algorithm.yaml --run.output-dir outputs/run` is sufficient. Prompt JSON
   artifacts remain supported. Prompt task/input contracts must match the dataset.
-  Generation commands are `promptmoo init dataset`, `init prompt`, and
+  Generation commands are `moose init dataset`, `init prompt`, and
   `init expt`; the former `gen-*-cfg` names are removed. Prompt generation takes no
   algorithm flag. See [COMMANDS.md](COMMANDS.md) for the schema and selection rules.
 - `PromptTemplate.save_artifact(directory)` remains a portable content-addressed
@@ -727,7 +727,7 @@ If you use this framework in your research, please cite:
 
 ```bibtex
 @software{promptmoo2025,
-  title={PromptMOO: Multi-Objective Prompt Optimization Framework},
+  title={PromptMOOSe: Multi-Objective Prompt Optimization Framework},
   author={Your Name},
   year={2025},
   url={https://github.com/yourusername/PromptMOO}

@@ -5,10 +5,10 @@ from morphic import validate
 from slowburn import create_llm, CostLimit
 from concurry import RateLimit, RateLimitAlgorithm
 
-from prompt_moo.config import LLM_CONFIGS, moose_config
-from prompt_moo.data_input import Dataset
-from prompt_moo.data_structures import Task, TaskInstruction
-from prompt_moo.prompt_template import PromptTemplate
+from prompt_moose.config import LLM_CONFIGS, moose_config
+from prompt_moose.data_input import Dataset
+from prompt_moose.data_structures import Task, TaskInstruction
+from prompt_moose.prompt_template import PromptTemplate
 
 
 WINDOW_5H = 5 * 3600
@@ -220,7 +220,7 @@ def _resolve_role_model_name(config: dict, role: str) -> str:
 def _validate_family_config(config: dict) -> None:
     """Validate an arbitrary LLM family config dict.
 
-    ``LLM_CONFIGS`` in ``prompt_moo.config`` is only a fallback registry of
+    ``LLM_CONFIGS`` in ``prompt_moose.config`` is only a fallback registry of
     known families: any config dict may be passed directly (e.g. to
     ``AlgorithmBuilder(llm_family_config=...)`` or
     ``create_role_llm(family_config=...)``) as long as it carries the
@@ -270,7 +270,7 @@ def create_role_llm(
     The family config is resolved with this precedence:
 
     1. ``family_config`` — an arbitrary config dict passed directly.
-       ``LLM_CONFIGS`` in ``prompt_moo.config`` is only a fallback registry,
+       ``LLM_CONFIGS`` in ``prompt_moose.config`` is only a fallback registry,
        so unknown families never need to be registered in ``config.py``.
     2. ``LLM_CONFIGS[llm]`` — the known-family fallback lookup by name.
 
@@ -522,7 +522,7 @@ class AlgorithmBuilder:
     llm_family_config : Optional[dict]
         Arbitrary family config dict passed directly (e.g. a ``GPT-5.6``
         entry kept outside ``LLM_CONFIGS``).  Takes precedence over
-        ``llm_family``.  ``LLM_CONFIGS`` in ``prompt_moo.config`` is only a
+        ``llm_family``.  ``LLM_CONFIGS`` in ``prompt_moose.config`` is only a
         fallback registry of known families, so unknown families never need
         to be registered in ``config.py``.
     dataset : Optional[Dataset]

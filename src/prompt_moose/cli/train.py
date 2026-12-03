@@ -23,8 +23,8 @@ def train(args, *, resume=False):
         DirectoryContainsPreviousResultException: ``run.output_dir`` already holds
             a ``run_summary.json`` and ``resume`` is False.
     """
-    from prompt_moo.observability import recorded_run_sources
-    from prompt_moo.resume import check_output_dir
+    from prompt_moose.observability import recorded_run_sources
+    from prompt_moose.resume import check_output_dir
 
     generator, config, root = args
     output_dir = config.config.run.output_dir
@@ -59,7 +59,7 @@ def train(args, *, resume=False):
 
 
 def main(argv=None):
-    from prompt_moo.exceptions import DirectoryContainsPreviousResultException
+    from prompt_moose.exceptions import DirectoryContainsPreviousResultException
 
     arguments, resume = split_resume_flag(list(sys.argv[1:] if argv is None else argv))
     try:

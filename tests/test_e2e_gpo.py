@@ -60,7 +60,7 @@ def _register_model_pricing(llm_family: str) -> None:
 
 def _extract_prompts_from_run(*, output_dir: str, num_steps: int) -> str:
     """Read run logs and extract the main LLM prompts into a markdown report."""
-    from prompt_moo.observability import ObservabilityManager
+    from prompt_moose.observability import ObservabilityManager
 
     run_logs = ObservabilityManager.read_run_logs(output_dir)
     lines: List[str] = []
@@ -131,8 +131,8 @@ def _extract_prompts_from_run(*, output_dir: str, num_steps: int) -> str:
 def _run_one_config(*, config_name: str, api_key: str, dataset: Any, tasks: List[Any]) -> str:
     """Run GPO and write a markdown artifact containing the main prompts."""
     from runner import create_optimizer_llm, create_task_llm, get_initial_prompt, get_task_losses
-    from prompt_moo.algorithm import GPO
-    from prompt_moo.config import temp_config
+    from prompt_moose.algorithm import GPO
+    from prompt_moose.config import temp_config
 
     output_dir = str(OUTPUT_BASE / config_name / "run")
     if os.path.exists(output_dir):

@@ -15,7 +15,7 @@ from typing import List, Optional
 
 from morphic import validate
 
-from prompt_moo.cli.infer import main as infer_main
+from prompt_moose.cli.infer import main as infer_main
 
 
 @validate

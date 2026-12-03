@@ -222,7 +222,7 @@ class ConfigParam:
 class DefaultDataset:
     """Minimal facts about the (presumptive) dataset used at generation time.
 
-    The generator does not need the real :class:`~prompt_moo.data_input.Dataset`
+    The generator does not need the real :class:`~prompt_moose.data_input.Dataset`
     — only the pieces that seed the emitted defaults (name, task names, and
     per-task metrics).  ``run`` resolves the actual registered dataset later.
     """
@@ -239,7 +239,7 @@ class DefaultDataset:
 # ---------------------------------------------------------------------------
 # Ordered: the emitter renders sections in declaration order and keys within
 # a section in first-declaration order.  ``llm:`` per-role defaults mirror the
-# DeepSeek entry of ``LLM_CONFIGS`` in ``src/prompt_moo/config.py``.
+# DeepSeek entry of ``LLM_CONFIGS`` in ``src/prompt_moose/config.py``.
 
 _ROLES = ("task_model", "optimizer_model", "gradient_model", "loss_model")
 
@@ -970,16 +970,16 @@ class RunConfigContext:
     environment rather than the YAML config (CLI_DESIGN.md sec. 3.4).
 
     Attributes:
-        builder: The :class:`~prompt_moo.algo_builder.AlgorithmBuilder`
+        builder: The :class:`~prompt_moose.algo_builder.AlgorithmBuilder`
             instance the runner created.
         llms: Role-keyed LLM pools from ``builder.build_llms(...)``
             (keys ``task_model``/``optimizer_model``/``gradient_model``/
             ``loss_model``, as in ``expt/run_demo.py``).
-        tasks: Selected :class:`~prompt_moo.data_structures.Task` list.
+        tasks: Selected :class:`~prompt_moose.data_structures.Task` list.
         dataset: The resolved dataset instance (already ``setup()`` by the
             runner).
         initial_prompt: The single starting
-            :class:`~prompt_moo.prompt_template.PromptTemplate`.
+            :class:`~prompt_moose.prompt_template.PromptTemplate`.
         initial_prompts: Seed population (list of prompt templates) for
             population-based algorithms; empty when unused.
     """

@@ -15,7 +15,7 @@ Observed patterns:
 
 import pytest
 
-from prompt_moo.task_predictor import parse_task_response, validate_task_response
+from prompt_moose.task_predictor import parse_task_response, validate_task_response
 
 
 # -----------------------------------------------------------------------
@@ -250,55 +250,55 @@ class TestExtractNumericOutputs:
     """Tests for the int/float extraction filter used by StandardTaskPredictor."""
 
     def test_integer_values(self):
-        from prompt_moo.task_predictor import _extract_numeric_outputs
+        from prompt_moose.task_predictor import _extract_numeric_outputs
 
         result = _extract_numeric_outputs({"fluency": 4, "consistency": 3})
         assert result == {"fluency": 4, "consistency": 3}
 
     def test_float_values(self):
-        from prompt_moo.task_predictor import _extract_numeric_outputs
+        from prompt_moose.task_predictor import _extract_numeric_outputs
 
         result = _extract_numeric_outputs({"fluency": 4.5, "consistency": 3.2})
         assert result == {"fluency": 4.5, "consistency": 3.2}
 
     def test_string_integer_coerced(self):
         """Models sometimes return "5" instead of 5."""
-        from prompt_moo.task_predictor import _extract_numeric_outputs
+        from prompt_moose.task_predictor import _extract_numeric_outputs
 
         result = _extract_numeric_outputs({"fluency": "5", "consistency": "3"})
         assert result == {"fluency": 5, "consistency": 3}
         assert isinstance(result["fluency"], int)
 
     def test_string_float_coerced(self):
-        from prompt_moo.task_predictor import _extract_numeric_outputs
+        from prompt_moose.task_predictor import _extract_numeric_outputs
 
         result = _extract_numeric_outputs({"fluency": "4.5"})
         assert result == {"fluency": 4.5}
         assert isinstance(result["fluency"], float)
 
     def test_mixed_int_and_string_int(self):
-        from prompt_moo.task_predictor import _extract_numeric_outputs
+        from prompt_moose.task_predictor import _extract_numeric_outputs
 
         result = _extract_numeric_outputs({"fluency": 4, "consistency": "3"})
         assert result == {"fluency": 4, "consistency": 3}
 
     def test_boolean_excluded(self):
         """bool is a subclass of int in Python; True would be 1, False would be 0."""
-        from prompt_moo.task_predictor import _extract_numeric_outputs
+        from prompt_moose.task_predictor import _extract_numeric_outputs
 
         result = _extract_numeric_outputs({"fluency": 4, "consistency": True})
         assert result == {"fluency": 4}
         assert "consistency" not in result
 
     def test_none_excluded(self):
-        from prompt_moo.task_predictor import _extract_numeric_outputs
+        from prompt_moose.task_predictor import _extract_numeric_outputs
 
         result = _extract_numeric_outputs({"fluency": 4, "consistency": None})
         assert result == {"fluency": 4}
 
     def test_string_text_excluded(self):
         """Non-numeric strings (e.g. reasoning text) should be dropped."""
-        from prompt_moo.task_predictor import _extract_numeric_outputs
+        from prompt_moose.task_predictor import _extract_numeric_outputs
 
         result = _extract_numeric_outputs(
             {
@@ -310,25 +310,25 @@ class TestExtractNumericOutputs:
         assert result == {"fluency": 4, "consistency": 3}
 
     def test_dict_value_excluded(self):
-        from prompt_moo.task_predictor import _extract_numeric_outputs
+        from prompt_moose.task_predictor import _extract_numeric_outputs
 
         result = _extract_numeric_outputs({"fluency": 4, "meta": {"score": 5}})
         assert result == {"fluency": 4}
 
     def test_empty_dict(self):
-        from prompt_moo.task_predictor import _extract_numeric_outputs
+        from prompt_moose.task_predictor import _extract_numeric_outputs
 
         result = _extract_numeric_outputs({})
         assert result == {}
 
     def test_all_string_values(self):
-        from prompt_moo.task_predictor import _extract_numeric_outputs
+        from prompt_moose.task_predictor import _extract_numeric_outputs
 
         result = _extract_numeric_outputs({"fluency": "5", "consistency": "4"})
         assert result == {"fluency": 5, "consistency": 4}
 
     def test_string_with_whitespace(self):
-        from prompt_moo.task_predictor import _extract_numeric_outputs
+        from prompt_moose.task_predictor import _extract_numeric_outputs
 
         result = _extract_numeric_outputs({"fluency": " 4 "})
         assert result == {"fluency": 4}
@@ -343,10 +343,10 @@ from typing import Any, Callable, Dict, List, NamedTuple
 
 from litellm.types.decisions import OpenAIDecisionResponse
 
-from prompt_moo.data_structures import Batch, DatasetSample, PredictionResult, Task
-from prompt_moo.prompt_template import PromptTemplate
-from prompt_moo.task_output_spec import TaskOutputSpec
-from prompt_moo.task_predictor import (
+from prompt_moose.data_structures import Batch, DatasetSample, PredictionResult, Task
+from prompt_moose.prompt_template import PromptTemplate
+from prompt_moose.task_output_spec import TaskOutputSpec
+from prompt_moose.task_predictor import (
     DecisionTaskPredictor,
     StandardTaskPredictor,
     TaskPredictor,

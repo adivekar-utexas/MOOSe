@@ -8,7 +8,7 @@ from concurry import BaseFuture
 from morphic import AutoEnum, validate
 from morphic.typed import format_exception_msg
 
-from prompt_moo.exceptions import PromptParsingError
+from prompt_moose.exceptions import PromptParsingError
 
 
 class _SerializedEnum(AutoEnum):

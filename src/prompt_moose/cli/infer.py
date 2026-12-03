@@ -11,13 +11,13 @@ from pydantic import Field, create_model, field_validator, model_validator
 from pydantic_settings import CliUnknownArgs, SettingsConfigDict
 from slowburn import SlowBurnLLM
 
-from prompt_moo.context_manager import SingleRunContext
-from prompt_moo.data_structures import Batch, DatasetSample, PredictionResult
-from prompt_moo.prompt_artifacts import prompt_artifact_path, validate_prompt_id
-from prompt_moo.prompt_template import PromptTemplate
-from prompt_moo.runtime_config import DatasetConfig, InferenceArgs, LLMConfig, output_spec_from_config
-from prompt_moo.task_output_spec import TaskOutputSpec
-from prompt_moo.task_predictor import TaskPredictor, resolve_task_predictor_name
+from prompt_moose.context_manager import SingleRunContext
+from prompt_moose.data_structures import Batch, DatasetSample, PredictionResult
+from prompt_moose.prompt_artifacts import prompt_artifact_path, validate_prompt_id
+from prompt_moose.prompt_template import PromptTemplate
+from prompt_moose.runtime_config import DatasetConfig, InferenceArgs, LLMConfig, output_spec_from_config
+from prompt_moose.task_output_spec import TaskOutputSpec
+from prompt_moose.task_predictor import TaskPredictor, resolve_task_predictor_name
 
 from .common import CommandArgs, RunArgs, cli_aliases, run_command, yaml_schema
 

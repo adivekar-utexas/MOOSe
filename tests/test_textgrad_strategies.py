@@ -19,8 +19,8 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from prompt_moo.algorithm.textgrad import TextGrad
-from prompt_moo.data_structures import Task
+from prompt_moose.algorithm.textgrad import TextGrad
+from prompt_moose.data_structures import Task
 
 
 def _make_tasks() -> List[Task]:

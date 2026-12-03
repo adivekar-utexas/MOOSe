@@ -8,14 +8,14 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from prompt_moo import OPRO, SingleRunContext, temp_config
-from prompt_moo.data_structures import Task
+from prompt_moose import OPRO, SingleRunContext, temp_config
+from prompt_moose.data_structures import Task
 reconstruction_settings = SingleRunContext.reconstruction_settings
 safe_model_config = SingleRunContext.safe_model_config
-from prompt_moo.observability import ObservabilityManager
-from prompt_moo.prompt_artifacts import prompt_artifact_path, read_saved_prompt
-from prompt_moo.prompt_template import PromptTemplate
-from prompt_moo.runtime_config import DatasetConfig
+from prompt_moose.observability import ObservabilityManager
+from prompt_moose.prompt_artifacts import prompt_artifact_path, read_saved_prompt
+from prompt_moose.prompt_template import PromptTemplate
+from prompt_moose.runtime_config import DatasetConfig
 
 
 class Pool:
@@ -147,7 +147,7 @@ def test_standalone_reconstructs_and_prints_directions(tmp_path, capsys, print_m
 
 
 def test_owned_model_reconstructed_and_stopped(tmp_path, monkeypatch):
-    from prompt_moo.runtime_config import LLMConfig
+    from prompt_moose.runtime_config import LLMConfig
     dataset, task, prompt = fixture_data(tmp_path)
     pool = Pool()
     pool._moose_model_config = {"name": "fake", "api_key_name": "TEST_MODEL_KEY"}
@@ -175,8 +175,8 @@ def test_fresh_process_evaluation(tmp_path):
     ident = read_saved_prompt(Path(observer.output_dir) / saved_path)["prompt_id"]
     code = '''
 import sys
-from prompt_moo import SingleRunContext
-from prompt_moo.runtime_config import LLMConfig
+from prompt_moose import SingleRunContext
+from prompt_moose.runtime_config import LLMConfig
 from tests.test_saved_prompt_evaluation import Pool
 LLMConfig.build = lambda self: Pool()
 result = SingleRunContext(run_dir=sys.argv[1]).evaluate_prompt(sys.argv[2], ["accuracy", "mae"])
@@ -228,8 +228,8 @@ def test_model_sanitization():
 
 def test_gepa_training_uses_training_selection_batch(tmp_path, monkeypatch):
     import numpy as np
-    from prompt_moo.algorithm.gepa import GEPA, GEPAMutator, GEPAParetoFrontier, GEPASearchTree
-    from prompt_moo.metrics import Accuracy
+    from prompt_moose.algorithm.gepa import GEPA, GEPAMutator, GEPAParetoFrontier, GEPASearchTree
+    from prompt_moose.metrics import Accuracy
     dataset, task, prompt = fixture_data(tmp_path)
     def forbidden(*args, **kwargs):
         raise AssertionError("test split used for GEPA selection")
@@ -262,7 +262,7 @@ def test_gepa_training_uses_training_selection_batch(tmp_path, monkeypatch):
 
 
 def test_all_train_overrides_have_no_heldout_calls():
-    root = Path(__file__).parents[1] / "src" / "prompt_moo"
+    root = Path(__file__).parents[1] / "src" / "prompt_moose"
     for path in [root / "prompt_algorithm.py", * (root / "algorithm").glob("*.py")]:
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
@@ -276,7 +276,7 @@ def test_all_train_overrides_have_no_heldout_calls():
 
 
 def test_model_config_override_builds_it_and_derives_predictor(tmp_path, monkeypatch):
-    from prompt_moo.runtime_config import LLMConfig
+    from prompt_moose.runtime_config import LLMConfig
     standard = Pool()
     standard._moose_model_config = {"name": "fake", "api_key_name": "SAVED_KEY"}
     run_dir, ident = _saved_run(tmp_path, task_llm=standard, predictor_name="standard")

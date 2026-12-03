@@ -1,5 +1,5 @@
 """
-Comprehensive tests for prompt_moo.metrics.
+Comprehensive tests for prompt_moose.metrics.
 
 Tests cover:
 - Registry lookup (Metric.of) for every alias
@@ -21,8 +21,8 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from prompt_moo.metrics import Accuracy, F1, LCE, Metric, Precision, Recall
-from prompt_moo.data_structures import NumericFeedback
+from prompt_moose.metrics import Accuracy, F1, LCE, Metric, Precision, Recall
+from prompt_moose.data_structures import NumericFeedback
 
 
 # =====================================================================

@@ -10,12 +10,12 @@ import re
 import pytest
 import yaml
 
-from prompt_moo.cli import COMMANDS, main
-from prompt_moo.cli.common import ConfigArgs, RunArgs
-from prompt_moo.cli.infer import InferCommandArgs
-from prompt_moo.config import moose_config
-from prompt_moo.config_generator import ALGORITHM_GENERATORS, get_config_generator
-from prompt_moo.runtime_config import DatasetConfig, LLMConfig
+from prompt_moose.cli import COMMANDS, main
+from prompt_moose.cli.common import ConfigArgs, RunArgs
+from prompt_moose.cli.infer import InferCommandArgs
+from prompt_moose.config import moose_config
+from prompt_moose.config_generator import ALGORITHM_GENERATORS, get_config_generator
+from prompt_moose.runtime_config import DatasetConfig, LLMConfig
 
 
 @pytest.fixture
@@ -34,7 +34,7 @@ def offline_help(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setattr(LLMConfig, "build", forbidden)
     monkeypatch.setattr(DatasetConfig, "build", forbidden)
     for command, (module_name, _) in COMMANDS.items():
-        module = import_module("prompt_moo.cli." + module_name)
+        module = import_module("prompt_moose.cli." + module_name)
         handler: str = {"train": "train", "eval": "evaluate", "infer": "infer"}.get(command, "generate")
         monkeypatch.setattr(module, handler, forbidden)
     configuration: Dict[str, object] = moose_config.model_dump(mode="python")

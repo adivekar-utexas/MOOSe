@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 
 from expt import eval_emoprompt_steps
-from prompt_moo.cli.common import load_config_args
+from prompt_moose.cli.common import load_config_args
 
 
 def test_multiple_front_ids_are_one_cli_list_argument(tmp_path, monkeypatch):

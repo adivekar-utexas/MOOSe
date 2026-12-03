@@ -10,7 +10,7 @@ Each Metric subclass is the single source of truth for:
 
 Usage::
 
-    from prompt_moo.metrics import Metric, Accuracy
+    from prompt_moose.metrics import Metric, Accuracy
 
     # Resolve by name (Registry lookup):
     metric_cls = Metric.get_subclass("accuracy")

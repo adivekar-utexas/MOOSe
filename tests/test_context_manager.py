@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from prompt_moo.context_manager import SingleRunContext
+from prompt_moose.context_manager import SingleRunContext
 
 
 def _write_summary(run_dir, algo_name):

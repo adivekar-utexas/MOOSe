@@ -1,5 +1,5 @@
 """
-Unit tests for prompt_moo.config — centralized configuration system.
+Unit tests for prompt_moose.config — centralized configuration system.
 
 Covers:
 - Default values are correct
@@ -12,65 +12,65 @@ Covers:
 
 import pytest
 
-from prompt_moo.config import (
-    PromptMOOConfig,
-    PromptMOODefaults,
+from prompt_moose.config import (
+    MOOSeConfig,
+    MOOSeDefaults,
     moose_config,
     temp_config,
 )
 
 
 @pytest.mark.unit
-class TestPromptMOODefaults:
+class TestMOOSeDefaults:
     """Verify default values match the migration plan."""
 
     def test_batch_invocation_timeout_default(self):
-        d = PromptMOODefaults()
+        d = MOOSeDefaults()
         assert d.batch_invocation_timeout == 3600.0
 
     def test_per_role_timeout_defaults(self):
-        d = PromptMOODefaults()
+        d = MOOSeDefaults()
         assert d.task_llm_timeout == 60.0
         assert d.optimizer_llm_timeout == 600.0
         assert d.gradient_llm_timeout == 600.0
         assert d.loss_llm_timeout == 60.0
 
     def test_per_role_max_tokens_defaults(self):
-        d = PromptMOODefaults()
+        d = MOOSeDefaults()
         assert d.task_llm_max_tokens == 256
         assert d.optimizer_llm_max_tokens == 4096
         assert d.gradient_llm_max_tokens == 2048
         assert d.loss_llm_max_tokens == 256
 
     def test_per_role_temperature_defaults(self):
-        d = PromptMOODefaults()
+        d = MOOSeDefaults()
         assert d.task_llm_temperature == 0.1
         assert d.optimizer_llm_temperature == 0.7
         assert d.gradient_llm_temperature == 0.7
         assert d.loss_llm_temperature == 0.7
 
     def test_rate_limit_defaults(self):
-        d = PromptMOODefaults()
+        d = MOOSeDefaults()
         assert d.max_parallel_calls == 20
         assert d.max_rpm == 1000
         assert d.max_input_tpm == 10_000_000
         assert d.max_output_tpm == 1_000_000
 
     def test_retry_defaults(self):
-        d = PromptMOODefaults()
+        d = MOOSeDefaults()
         assert d.num_retries == 10
         assert d.retry_algorithm == "Fibonacci"
         assert d.retry_wait == 2.0
         assert d.retry_jitter == 0.7
 
     def test_training_defaults(self):
-        d = PromptMOODefaults()
+        d = MOOSeDefaults()
         assert d.substep_delay == 1.5
         assert d.verbosity == 1
 
 
 @pytest.mark.unit
-class TestPromptMOOConfigMutation:
+class TestMOOSeConfigMutation:
     """Verify config can be mutated and read at call sites."""
 
     def test_mutate_and_read(self):
@@ -92,9 +92,9 @@ class TestPromptMOOConfigMutation:
             moose_config.defaults.task_llm_temperature = 3.0
 
     def test_extra_fields_forbidden(self):
-        """PromptMOODefaults rejects unknown fields at construction time."""
+        """MOOSeDefaults rejects unknown fields at construction time."""
         with pytest.raises(Exception):
-            PromptMOODefaults(nonexistent_field=42)
+            MOOSeDefaults(nonexistent_field=42)
 
 
 @pytest.mark.unit

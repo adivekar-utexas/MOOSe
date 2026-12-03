@@ -6,11 +6,11 @@ from unittest.mock import Mock
 import pytest
 import yaml
 
-import prompt_moo.algorithm
-from prompt_moo.cli import main
-from prompt_moo.config_generator import ALGORITHM_GENERATORS, get_config_generator
-from prompt_moo.prompt_template import PromptTemplate
-from prompt_moo.prompt_artifacts import prompt_artifact_path, read_saved_prompt
+import prompt_moose.algorithm
+from prompt_moose.cli import main
+from prompt_moose.config_generator import ALGORITHM_GENERATORS, get_config_generator
+from prompt_moose.prompt_template import PromptTemplate
+from prompt_moose.prompt_artifacts import prompt_artifact_path, read_saved_prompt
 
 
 def stub_artifacts(run, ids):
@@ -20,7 +20,7 @@ def stub_artifacts(run, ids):
         (directory / f"prompt_20261027230407_id_{ident}.yaml").write_text(
             yaml.safe_dump({"prompt": {"initial_instruction": {ident: {}}}, "artifact": {"prompt_id": ident}}))
 
-from prompt_moo.runtime_config import DatasetConfig
+from prompt_moose.runtime_config import DatasetConfig
 
 
 def write_yaml(path, config):
@@ -59,8 +59,8 @@ def training_files(tmp_path):
 
 @pytest.mark.parametrize("explicit_prompt", [False, True])
 def test_public_load_training_config(training_files, monkeypatch, tmp_path, explicit_prompt):
-    from prompt_moo.cli.train_eval import load_training_config
-    from prompt_moo.runtime_config import LLMConfig
+    from prompt_moose.cli.train_eval import load_training_config
+    from prompt_moose.runtime_config import LLMConfig
 
     generator, dataset, dataset_path, prompt_path, algo, algo_path = training_files
     algo["prompt"] = "../prompt.yaml"
@@ -72,7 +72,7 @@ def test_public_load_training_config(training_files, monkeypatch, tmp_path, expl
     )
     assert isinstance(loaded_generator, type(generator))
     assert root == Path(algo_path).parent
-    assert isinstance(config, __import__("prompt_moo.cli.common", fromlist=["RuntimeArgs"]).RuntimeArgs)
+    assert isinstance(config, __import__("prompt_moose.cli.common", fromlist=["RuntimeArgs"]).RuntimeArgs)
     assert config.dataset.task_losses == dataset["task_losses"]
     assert config.dataset.dataset.path["train"] == str(tmp_path / "data" / "train.csv")
     assert config.prompt_artifact is None
@@ -89,7 +89,7 @@ def test_public_load_training_config(training_files, monkeypatch, tmp_path, expl
 
 
 def install_training_mocks(monkeypatch, generator):
-    from prompt_moo.runtime_config import LLMConfig
+    from prompt_moose.runtime_config import LLMConfig
 
     pools = [Mock() for _ in generator.llm_roles]
     factory = Mock(side_effect=pools)
@@ -106,7 +106,7 @@ def test_train_separated_yaml_and_json_prompt(training_files, monkeypatch, tmp_p
     generator, dataset, dataset_path, prompt_path, _, algo_path = training_files
     algorithm, build, pools, _ = install_training_mocks(monkeypatch, generator)
     if artifact:
-        from prompt_moo.algo_builder import AlgorithmBuilder
+        from prompt_moose.algo_builder import AlgorithmBuilder
 
         prompt = AlgorithmBuilder(dataset=DatasetConfig(**dataset["dataset"]).build()).get_initial_prompt()
         prompt_path = str(tmp_path / "prompt.json")
@@ -204,7 +204,7 @@ def test_train_invalid_input_never_builds_pools(training_files, monkeypatch):
 
 @pytest.mark.parametrize("metrics", [["[accuracy,mae]"], ['["accuracy", "mae"]'], ["accuracy", "mae"], ["accuracy,mae"]])
 def test_eval_list_forms_and_default_split(tmp_path, monkeypatch, capsys, metrics):
-    import prompt_moo.context_manager as module
+    import prompt_moose.context_manager as module
 
     context = Mock()
     context.evaluate_prompt.return_value = {
@@ -248,7 +248,7 @@ def test_eval_list_forms_and_default_split(tmp_path, monkeypatch, capsys, metric
 
 @pytest.mark.parametrize("size,count", [("0.01", 1), ("0.5", 2), ("1", 5), ("3", 3), ("3.0", 3), ("100", 5)])
 def test_eval_explicit_options(tmp_path, monkeypatch, capsys, size, count):
-    import prompt_moo.context_manager as module
+    import prompt_moose.context_manager as module
 
     context = Mock()
     factory = Mock(return_value=context)
@@ -297,7 +297,7 @@ def test_eval_size_overrides_saved_test_size(tmp_path, monkeypatch, capsys, size
                                              expected_test_size, expected_rows, warns):
     """An explicit eval.size (CLI or main YAML) samples the full test file, not the saved test_size."""
     import pandas as pd
-    import prompt_moo.context_manager as module
+    import prompt_moose.context_manager as module
 
     context = Mock()
     context.evaluate_prompt.return_value = {"prompt_id": "a00000", "path": "p.parquet", "metrics": {}}
@@ -332,7 +332,7 @@ def test_eval_size_overrides_saved_test_size(tmp_path, monkeypatch, capsys, size
 
 def _pareto_run(tmp_path, monkeypatch, scores):
     import pandas as pd
-    import prompt_moo.context_manager as module
+    import prompt_moose.context_manager as module
 
     stub_artifacts(tmp_path, list(scores))
     (tmp_path / "run_summary.json").write_text(json.dumps({"config": {
@@ -414,7 +414,7 @@ def test_eval_explicit_prompt_ids_disable_pareto(tmp_path, monkeypatch, capsys):
 
 
 def test_eval_without_ids_or_pareto_defaults_to_best_macro(tmp_path, monkeypatch):
-    from prompt_moo.cli.common import load_config_args
+    from prompt_moose.cli.common import load_config_args
 
     context, algo_path = _pareto_run(tmp_path, monkeypatch, {"a00001": {"first": {"accuracy": 1.0}}})
     args = load_config_args(algo_path, [])[1].config
@@ -446,7 +446,7 @@ def test_eval_pareto_minimize_metric_reference_and_clamp(tmp_path, monkeypatch, 
 
 def test_eval_pareto_metrics_fall_back_to_eval_metrics(tmp_path, monkeypatch):
     import pandas as pd
-    from prompt_moo.cli.common import EvalArgs
+    from prompt_moose.cli.common import EvalArgs
 
     scores = {"a00001": {"first": {"accuracy": 1.0, "mae": 0.25}},
               "a00002": {"first": {"accuracy": 1.0, "mae": 0.5}}}
@@ -470,7 +470,7 @@ def test_eval_pareto_invalid_options(tmp_path, override):
 
 
 def test_sample_combinations_distinct_and_deterministic():
-    from prompt_moo.pareto_sampling import sample_combinations
+    from prompt_moose.pareto_sampling import sample_combinations
 
     first = sample_combinations(30, 5, 200, seed=3)
     assert len(set(first)) == 200
@@ -487,7 +487,7 @@ def _brute_force_front(points):
 @pytest.mark.parametrize("seed", range(20))
 def test_non_dominated_indices_matches_brute_force(seed):
     import numpy as np
-    from prompt_moo.pareto_sampling import non_dominated_indices
+    from prompt_moose.pareto_sampling import non_dominated_indices
 
     rng = np.random.default_rng(seed)
     # Coarse values force ties and duplicate vectors.
@@ -501,7 +501,7 @@ def test_non_dominated_indices_matches_brute_force(seed):
 
 def test_non_dominated_indices_edge_cases():
     import numpy as np
-    from prompt_moo.pareto_sampling import non_dominated_indices
+    from prompt_moose.pareto_sampling import non_dominated_indices
 
     assert non_dominated_indices(np.zeros((0, 2))) == []
     assert non_dominated_indices(np.array([[0.3, 0.7]])) == [0]
@@ -512,7 +512,7 @@ def test_non_dominated_indices_edge_cases():
 
 
 def test_sample_pareto_groups_covers_whole_front_and_skips_dominated():
-    from prompt_moo.pareto_sampling import sample_pareto_groups
+    from prompt_moose.pareto_sampling import sample_pareto_groups
 
     values = {"p1": (0.9, 0.1), "p2": (0.7, 0.6), "p3": (0.6, 0.7), "p4": (0.1, 0.9),
               "d1": (0.6, 0.6), "d2": (0.1, 0.1), "d3": (0.9, 0.05)}
@@ -538,7 +538,7 @@ def test_eval_requires_output_dir(tmp_path, run):
 
 def test_eval_empty_test_split_never_builds_context(tmp_path, monkeypatch):
     import pandas as pd
-    import prompt_moo.context_manager as module
+    import prompt_moose.context_manager as module
 
     dataset = Mock()
     dataset.test.return_value = pd.DataFrame({"text": []})
@@ -575,8 +575,8 @@ def test_invalid_arguments(arguments):
 
 
 def test_actual_cli_train_then_eval_with_fake_pools(tmp_path, monkeypatch):
-    from prompt_moo import SingleRunContext, temp_config
-    from prompt_moo.runtime_config import LLMConfig
+    from prompt_moose import SingleRunContext, temp_config
+    from prompt_moose.runtime_config import LLMConfig
     from tests.test_saved_prompt_evaluation import Pool, fixture_data
 
     dataset, _, prompt = fixture_data(tmp_path)
@@ -650,8 +650,8 @@ def test_actual_cli_train_then_eval_with_fake_pools(tmp_path, monkeypatch):
 
 
 def test_generation_remains_independent(tmp_path, monkeypatch):
-    import prompt_moo.cli.train as train_module
-    import prompt_moo.cli.eval as eval_module
+    import prompt_moose.cli.train as train_module
+    import prompt_moose.cli.eval as eval_module
 
     monkeypatch.setattr(train_module, "train", Mock(side_effect=AssertionError("unexpected training")))
     monkeypatch.setattr(eval_module, "evaluate", Mock(side_effect=AssertionError("unexpected evaluation")))
@@ -724,7 +724,7 @@ def test_invalid_cli_prompt_ids_fail_before_pools(training_files, monkeypatch, i
 
 
 def test_stored_task_losses_reference(training_files):
-    from prompt_moo.cli.train import load_training_config
+    from prompt_moose.cli.train import load_training_config
     _, dataset, dataset_path, _, algo, algo_path = training_files
     dataset["task_losses"] = {"target": "f1"}
     write_yaml(Path(dataset_path), dataset)
@@ -733,11 +733,11 @@ def test_stored_task_losses_reference(training_files):
 
 @pytest.mark.parametrize("best_ids", [["a00002"], ["a00002", "a00003"]])
 def test_eval_best_expands_final_selection_and_deduplicates(tmp_path, monkeypatch, best_ids):
-    from prompt_moo.cli.eval import evaluate
+    from prompt_moose.cli.eval import evaluate
     selector = "final_front" if len(best_ids) > 1 else "best_macro"
-    from prompt_moo.cli.common import load_config_args
+    from prompt_moose.cli.common import load_config_args
     import pandas as pd
-    import prompt_moo.context_manager as module
+    import prompt_moose.context_manager as module
     run = tmp_path / "run"
     (run / "prompts").mkdir(parents=True)
     stub_artifacts(run, ["a00000", "a00001", "a00002", *best_ids])
@@ -766,8 +766,8 @@ def test_eval_best_expands_final_selection_and_deduplicates(tmp_path, monkeypatc
 
 
 def test_eval_best_missing_artifact_fails_before_dataset(tmp_path, monkeypatch):
-    from prompt_moo.cli.eval import evaluate
-    from prompt_moo.cli.common import load_config_args
+    from prompt_moose.cli.eval import evaluate
+    from prompt_moose.cli.common import load_config_args
     (tmp_path / "run_summary.json").write_text(json.dumps({"config": {"algo_name": "OPRO"}}))
     config = write_yaml(tmp_path / "algo.yaml", {"run": {"output_dir": str(tmp_path)}})
     build = Mock(side_effect=AssertionError("Must fail before dataset reconstruction"))
@@ -779,7 +779,7 @@ def test_eval_best_missing_artifact_fails_before_dataset(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("override", [None, ["--eval.task-llm.name", "openai/eval-model", "--eval.task-llm.max-tokens", "77"]])
 def test_eval_task_llm_overrides_train_task_llm(tmp_path, monkeypatch, override):
-    from prompt_moo.cli.common import load_config_args
+    from prompt_moose.cli.common import load_config_args
 
     context, algo_path = _pareto_run(tmp_path, monkeypatch, {"a00001": {"first": {"accuracy": 1.0}}})
     argv = ["eval", algo_path, "--eval.prompts", "a00001", "--run.verbosity", "0", *(override or [])]

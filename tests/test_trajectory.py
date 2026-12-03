@@ -19,11 +19,11 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
-from prompt_moo.algorithm.gpo import GPOTrajectoryElement
-from prompt_moo.algorithm.opro import OPROTrajectoryElement
-from prompt_moo.data_structures import NumericFeedback
-from prompt_moo.metrics import Metric
-from prompt_moo.prompt_trajectory import (
+from prompt_moose.algorithm.gpo import GPOTrajectoryElement
+from prompt_moose.algorithm.opro import OPROTrajectoryElement
+from prompt_moose.data_structures import NumericFeedback
+from prompt_moose.metrics import Metric
+from prompt_moose.prompt_trajectory import (
     PromptTrajectory,
     TrajectoryElement,
 )

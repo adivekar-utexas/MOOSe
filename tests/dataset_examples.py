@@ -1,5 +1,5 @@
 """Explicit dataset metadata for tests, not a production dataset registry."""
-from prompt_moo.runtime_config import DatasetConfig
+from prompt_moose.runtime_config import DatasetConfig
 
 
 def dataset_example(name="BRIGHTER", **overrides):

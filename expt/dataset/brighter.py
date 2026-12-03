@@ -5,9 +5,9 @@ from typing import ClassVar, Dict, List, Optional
 
 from datasets import load_dataset
 
-from prompt_moo.data_input import Dataset
-from prompt_moo.data_structures import Task
-from prompt_moo.task_output_spec import TaskOutputSpec
+from prompt_moose.data_input import Dataset
+from prompt_moose.data_structures import Task
+from prompt_moose.task_output_spec import TaskOutputSpec
 
 class BRIGHTER(Dataset):
     dataset_name: ClassVar[str] = "BRIGHTER"

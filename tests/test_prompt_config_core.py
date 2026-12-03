@@ -5,8 +5,8 @@ import pandas as pd
 import pytest
 import yaml
 
-import prompt_moo.algorithm
-from prompt_moo.config_generator import (
+import prompt_moose.algorithm
+from prompt_moose.config_generator import (
     _CommentingYamlEmitter,
     _flatten,
     _select_instruction_maps,
@@ -104,7 +104,7 @@ def test_conflicting_and_legacy_instruction_fields():
 
 
 def test_cli_prompt_yaml_rejects_plain_string_instructions(tmp_path):
-    from prompt_moo.cli.common import PromptArgs, yaml_schema
+    from prompt_moose.cli.common import PromptArgs, yaml_schema
     path = tmp_path / "prompt.yaml"
     document = prompt_config()
     path.write_text(yaml.safe_dump(document), encoding="utf-8")

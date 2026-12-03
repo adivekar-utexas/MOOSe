@@ -15,7 +15,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
-from prompt_moo.types import extract_instructions_json
+from prompt_moose.types import extract_instructions_json
 
 MULTI_TASKS = ["fluency", "consistency"]
 SINGLE_TASK = ["coherence"]

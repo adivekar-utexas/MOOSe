@@ -16,16 +16,16 @@ import pandas as pd
 
 from typing import Any, ClassVar, Dict, List
 
-from prompt_moo.algorithm import GPO, OPRO, TextGrad
-from prompt_moo.algorithm.gpo import GPOTrajectoryElement
-from prompt_moo.algorithm.opro import OPROTrajectoryElement
-from prompt_moo.prompt_algorithm import PromptAlgorithm
-from prompt_moo.data_input import Dataset
-from prompt_moo.data_structures import DatasetSample, NumericFeedback, PredictionResult, Task
-from prompt_moo.loss_computer import TaskLevelLossComputer
-from prompt_moo.metrics import Metric
-from prompt_moo.prompt_template import PromptTemplate
-from prompt_moo.task_output_spec import TaskOutputSpec
+from prompt_moose.algorithm import GPO, OPRO, TextGrad
+from prompt_moose.algorithm.gpo import GPOTrajectoryElement
+from prompt_moose.algorithm.opro import OPROTrajectoryElement
+from prompt_moose.prompt_algorithm import PromptAlgorithm
+from prompt_moose.data_input import Dataset
+from prompt_moose.data_structures import DatasetSample, NumericFeedback, PredictionResult, Task
+from prompt_moose.loss_computer import TaskLevelLossComputer
+from prompt_moose.metrics import Metric
+from prompt_moose.prompt_template import PromptTemplate
+from prompt_moose.task_output_spec import TaskOutputSpec
 
 
 TASKS = [
@@ -406,7 +406,7 @@ class TestExplicitEvaluation:
 # ---------------------------------------------------------------------------
 # Task predictor auto-selection from the task model
 # ---------------------------------------------------------------------------
-from prompt_moo.task_predictor import DecisionTaskPredictor, StandardTaskPredictor, TaskPredictor
+from prompt_moose.task_predictor import DecisionTaskPredictor, StandardTaskPredictor, TaskPredictor
 
 
 class _StampedPool:
@@ -453,7 +453,7 @@ class TestTaskPredictorAutoSelection:
 
 class TestGEPAMutatorDecisionGuard:
     def _mutator(self, **overrides: Any):
-        from prompt_moo.algorithm.gepa import GEPAMutator
+        from prompt_moose.algorithm.gepa import GEPAMutator
 
         kwargs: Dict[str, Any] = dict(
             optimizer_llm=None, tasks=TASKS, loss_computer={"name": "unused"},
