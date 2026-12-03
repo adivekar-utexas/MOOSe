@@ -372,7 +372,7 @@ class TestExplicitEvaluation:
 
     def test_full_eval_shuffle_is_step_independent(self):
         """full=True uses a fixed shuffle seed even when the training
-        batch is re-sampled per step (GPO/TextGrad default)."""
+        batch is re-sampled per step (TextGrad default; explicit for GPO)."""
         gpo = GPO(
             task_llm=None,
             optimizer_llm=None,
@@ -383,6 +383,7 @@ class TestExplicitEvaluation:
             gradient_batch_size=8,
             name="t",
             task_losses=TASK_LOSSES,
+            use_fixed_training_batch=False,
         )
         assert gpo.use_fixed_training_batch is False
         dataset = _MockEvalDataset(data_dir=".")
