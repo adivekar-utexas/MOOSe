@@ -135,6 +135,12 @@ class TestEmptyTaskFitness:
     def test_empty_mae_task_is_worst_not_perfect(self):
         assert self._performance([{"flu": 1}, {"flu": 1}]) == [("mae", 4.0), ("accuracy", 1.0)]
 
+    def test_fitness_covers_every_row_when_batch_exceeds_loss_batch_size(self):
+        # batch_size=4 sets loss_batch_size=4; 6 rows must still give one value over all rows.
+        assert self._performance([{"coh": 3, "flu": 1}] * 5 + [{"coh": 3, "flu": 0}]) == [
+            ("mae", 0.0), ("accuracy", pytest.approx(5 / 6)),
+        ]
+
     def test_partial_rows_still_dropped(self):
         assert self._performance([{"coh": 3, "flu": 1}, {"flu": 0}]) == [("mae", 0.0), ("accuracy", 0.5)]
 

@@ -1289,13 +1289,16 @@ class PromptAlgorithm(Typed, Registry, ABC):
         }
         force_numeric_context["loss_functions"] = numeric_only_loss_fns
 
+        # One score per task over the whole batch: the validation set can be
+        # larger than loss_batch_size, and splitting it would yield several
+        # unequally sized scores per task.
         feedbacks = loss_comp.compute(
             predictions=predictions,
             ground_truths=batch.samples,
             tasks=self.tasks,
             prompt_template=candidate,
             llm_pool=None,
-            loss_batch_size=self.loss_batch_size,
+            loss_batch_size=max(1, len(batch.samples)),
             verbosity=0,
             **force_numeric_context,
         )
