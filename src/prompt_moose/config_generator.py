@@ -1751,8 +1751,11 @@ class AlgorithmConfigGenerator(Typed, Registry):
                 default = None if info.is_required() else info.default
                 typ = "any"
                 choices = None
-                if field in ("name", "api_key_name", "api_base"):
+                if field in ("name", "api_base"):
                     typ = "str"
+                elif field == "api_key_name":
+                    # One env-var name or a list of names; LLMConfig validates both forms.
+                    typ = "any"
                 elif field == "reasoning":
                     typ, choices, default = "enum", [v.value for v in ReasoningLevel], "none"
                 elif field in ("max_tokens", "max_concurrent", "num_retries", "max_calls_5h", "max_calls_1w"):
@@ -1762,7 +1765,7 @@ class AlgorithmConfigGenerator(Typed, Registry):
                 if field == "temperature":
                     default = cls.temperature_defaults[role]
                 comments = {"name": "REQUIRED: LiteLLM provider-prefixed model name; no stale model default.",
-                            "api_key_name": "REQUIRED: single environment-variable name holding the API key; never store secrets here.",
+                            "api_key_name": "REQUIRED: environment-variable name holding the API key, or a list of names to round-robin across keys; never store secrets here.",
                             "api_base": "Optional API base; null uses LiteLLM provider routing.",
                             "reasoning": "Reasoning effort: none, low, medium, high, xhigh or max."}
                 result.append(ConfigParam(f"{prefix}.{field}", typ, default,

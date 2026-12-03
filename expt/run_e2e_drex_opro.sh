@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Usage: bash expt/run_e2e_drex_opro.sh
-# Requires exported OPENROUTER_API_KEY (drex task model) and AG0 (DeepSeek optimizer).
+# Requires exported NACE_API_KEY_1, NACE_API_KEY_2 and NACE_API_KEY_3 (drex task model; the config's
+# train.task_llm.api_key_name round-robins across them for train and eval) and AG0 (DeepSeek optimizer).
 # Uses .venv/bin/moose, then PATH; set MOOSE_BIN to override the executable.
 #
 # End-to-end OPRO for the drex-deepseek family on WildGuard and BRIGHTER:
@@ -16,10 +17,11 @@ set -euo pipefail
 family=drex-deepseek
 algorithm=opro
 config_name=opro_params_drex-deepseek.yaml
-key_envs=(OPENROUTER_API_KEY AG0)
 datasets=(wildguard brighter)
+# Must match train.task_llm.api_key_name (drex) and optimizer_llm.api_key_name in the config.
+key_envs=(NACE_API_KEY_1 NACE_API_KEY_2 NACE_API_KEY_3 AG0)
 train_steps=6
-eval_task_model=openrouter/nace/drex-max-v1.1
+eval_task_model=nace/drex-max-v1.1
 eval_size=250
 eval_seed=42
 pareto_sample_size=5
@@ -98,7 +100,6 @@ for dataset in "${datasets[@]}"; do
         --prompt "../prompts/${dataset}_prompts.yaml" \
         --dataset "../data/${dataset}_dataset.yaml" \
         --eval.task-llm.name "$eval_task_model" \
-        --eval.task-llm.api-key-name OPENROUTER_API_KEY \
         --eval.task-llm.reasoning none \
         --eval.metrics '["accuracy"]' \
         --eval.size "$eval_size" \

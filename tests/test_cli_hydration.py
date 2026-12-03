@@ -50,6 +50,23 @@ def test_hyphenated_api_key_keeps_typed_model(config_path):
     assert args.config.train.task_llm.name == "offline"
 
 
+@pytest.mark.parametrize("value", ['["KEY_1","KEY_2"]', "KEY_1,KEY_2"])
+def test_api_key_name_list_override(config_path, value):
+    args = parsed(config_path, ["--train.task-llm.api-key-name", value,
+                                "--eval.task-llm.api-key-name", "KEY_3"])
+    assert args.config.train.task_llm.api_key_name == ["KEY_1", "KEY_2"]
+    assert args.config.eval.task_llm.api_key_name == "KEY_3"
+
+
+def test_api_key_name_list_from_yaml(tmp_path, config_path):
+    config = yaml.safe_load(open(config_path, encoding="utf-8"))
+    config["train"]["task_llm"]["api_key_name"] = ["KEY_1", "KEY_2"]
+    (tmp_path / "main.yaml").write_text(yaml.safe_dump(config))
+    args = parsed(str(tmp_path / "main.yaml"), [])
+    assert args.config.train.task_llm.api_key_name == ["KEY_1", "KEY_2"]
+    assert args.config.train.optimizer_llm.api_key_name == config["train"]["optimizer_llm"]["api_key_name"]
+
+
 def test_eval_defaults_and_native_lists(config_path):
     args = parsed(config_path, ["--eval.prompts", '["0","best_macro"]'])
     assert args.config.eval.prompts == ["0", "best_macro"]

@@ -273,7 +273,9 @@ path = generator.generate(filepath="configs/tg.yaml")
   These are prompt-owned typed fields, not dataset requirements. Built-in defaults
   live in `prompt_presets.py`; overrides never mutate datasets.
 - Each LLM requires a provider-prefixed model name. `api_key_name` defaults to
-  `MOOSE_API_KEY` and names **one environment variable**, never a secret.
+  `MOOSE_API_KEY` and names **one environment variable**, never a secret, or a
+  list of them (`[KEY_1, KEY_2]`): each key becomes its own round-robin endpoint
+  with its own `max_concurrent` and call limits, while `budget_5h_usd` stays shared.
   `api_base: null` enables provider routing. Reasoning uses Morphic AutoEnum:
   `none`, `low`, `medium`, `high`, `xhigh`, `max`. Pricing and budgets are optional.
 - `dataset.mode` is `file` or `huggingface`. Local `path` maps train/test/optional
