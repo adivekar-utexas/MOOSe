@@ -128,6 +128,11 @@ class GPO(PromptAlgorithm):
     # Paper: "8 candidate prompts generated per step" (Appendix A, line 38)
     num_candidates: int = 8
 
+    # Not a GPO-paper requirement: one fixed training batch keeps trajectory
+    # scores comparable across steps (retrieval and the final best-entry
+    # pick).  Matches the CLI default (GpoConfigGenerator.run_defaults).
+    use_fixed_training_batch: bool = True
+
     # Paper-faithful default: no LLM-generated textual feedback or gradients.
     # Set True to enable the hybrid mode (Loss LLM + Gradient LLM).
     use_textual_feedback: bool = False
