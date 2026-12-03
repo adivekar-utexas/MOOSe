@@ -318,7 +318,7 @@ usage: promptmoo eval main.yaml [--eval.prompts list[str]]
 | `main.yaml` | **Required.** Main YAML path; no default config file |
 | `--eval.prompts list[str]` | Saved lowercase hash IDs, `best_macro` (OPRO/GPO/TextGrad) and/or `final_front` (EmoPrompt); default: the run's own final selection |
 | `--eval.metrics list[str]` | Metrics in requested order; default: `["accuracy"]` |
-| `--eval.size float\|null` | Positive fraction <= 1 or integral row count; default: `null` (full test split) |
+| `--eval.size float\|null` | Positive fraction <= 1 or integral row count of the full test file, replacing the run's saved `test_size` (capped at the file's rows with a warning); default: `null` (the run's saved test split) |
 | `--eval.seed int` | Nonnegative deterministic sampling seed; default: `42` |
 | `--eval.task-llm.FIELD VALUE` | Evaluation task model; given fields override `train.task_llm` field by field. Default: `null` (reuse the run's saved task model). The task predictor is derived from this model |
 | `--run.output-dir str` | Saved run location; schema default: `outputs/run` |

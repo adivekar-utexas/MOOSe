@@ -231,8 +231,10 @@ Training does not evaluate held-out data. CLI evaluation is test-only (`--split`
 is not supported). `--eval.prompts` accepts six-character lowercase hash prompt IDs, `best_macro` (OPRO/GPO/TextGrad) or `final_front` (EmoPrompt).
 IDs are evaluated sequentially on the same deterministic test sample.
 `--eval.size` accepts a positive fraction <= 1 (floor of fraction × test size,
-minimum one sample) or an integral sample count > 1, capped at the test size.
-Omit it to use the full test split. Sampling defaults to `--eval.seed 42`; logging
+minimum one sample) or an integral sample count > 1. When set (on the CLI or in
+the main YAML `eval:` block) it replaces the run's saved `test_size`: the size
+applies to the full test file, and a count above its rows is capped with a warning.
+Omit it to use the run's saved test split (its `test_size`). Sampling defaults to `--eval.seed 42`; logging
 defaults to `--run.verbosity 1`. Each ID saves `evals/eval_prompt_id_<id>.parquet`
 within that run. Algorithm configuration contains training settings only; evaluation is
 configured separately through the saved-prompt evaluation command. Generator APIs accept `GeneratedConfig` or `RuntimeArgs`,

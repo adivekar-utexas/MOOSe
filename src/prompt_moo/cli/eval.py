@@ -186,12 +186,19 @@ def evaluate(args):
     settings = config.get("evaluation_settings") or {}
     if settings.get("dataset") is None:
         raise ValueError("Run has no reconstructable dataset for evaluation")
-    dataset = DatasetConfig(**settings["dataset"]).build()
+    size = args.eval.size
+    dataset_settings = dict(settings["dataset"])
+    if size is not None:
+        # An explicit eval.size replaces the run's saved test_size: sample from the full test file.
+        dataset_settings["test_size"] = None
+    dataset = DatasetConfig(**dataset_settings).build()
     data = dataset.test()
     if data.empty:
         raise ValueError("Evaluation test split is empty")
-    size = args.eval.size
     count = len(data) if size is None else (max(1, int(len(data) * size)) if size <= 1 else int(size))
+    if count > len(data):
+        print(f"promptmoo eval: eval.size {int(size)} exceeds the {len(data)} test rows; "
+              f"evaluating all {len(data)}.", file=sys.stderr)
     data = data.sample(n=min(count, len(data)), random_state=args.eval.seed)
     context = SingleRunContext.of(algo_name, run_dir=run_dir)
     if pareto_mode:

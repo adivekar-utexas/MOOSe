@@ -1653,7 +1653,8 @@ class AlgorithmConfigGenerator(Typed, Registry):
             "infer.infer_size": "Null selects all rows; positive fractions <= 1 or integral counts > 1.",
             "infer.seed": "Deterministic inference sampling seed.",
             "eval.metrics": "Metrics computed on the shared test sample; defaults to accuracy only.",
-            "eval.size": "Positive fraction <= 1 or integral row count; null evaluates the full test split.",
+            "eval.size": ("Positive fraction <= 1 or integral row count of the full test file; overrides the "
+                          "run's saved test_size. Null evaluates the run's saved test split."),
             "eval.seed": "Deterministic seed used to sample test rows for all selected prompts.",
             "eval.prompts": ("Saved prompt IDs, best_macro (OPRO/GPO/TextGrad) or final_front (EmoPrompt); "
                                      "explicit IDs disable eval.pareto. Null = Pareto sampling if pareto_sample_size "

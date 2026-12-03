@@ -115,7 +115,7 @@ eval:
   metrics: [accuracy]
   # Saved prompt IDs, best_macro or final_front; null = Pareto sampling when pareto.pareto_sample_size is set, else the run's final selection.
   prompts: null
-  # Positive fraction <= 1 or integral row count; null evaluates the full test split.
+  # Positive fraction <= 1 or integral row count of the full test file; overrides the run's saved test_size. Null evaluates the run's saved test split.
   size: 250
   # Deterministic seed used to sample test rows for all selected prompts.
   seed: 42
