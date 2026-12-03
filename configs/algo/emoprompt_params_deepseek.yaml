@@ -33,7 +33,7 @@ train:
   aggregation_mode: auto
   # Seed prompts evaluated before step 1; null = population_size. WildGuard has 4 library seeds.
   seed_population_size: 3
-  # Per-child probability of the mutation path (1 - p_mutate = combine two parents).
+  # Per-child probability of the mutation path (1 - p_mutate = crossover of two parents, then mutation).
   p_mutate: 0.5
   # Hypervolume reference point, one value per task in task order (normalized, higher-is-better); null = zeros.
   reference_point: null
