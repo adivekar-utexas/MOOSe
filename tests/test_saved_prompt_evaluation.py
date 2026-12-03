@@ -44,7 +44,7 @@ class DecisionPool:
     """Stamped decision-model pool (as LLMConfig.build() would return for JEV)."""
 
     def __init__(self, *, choice="yes"):
-        self._promptmoo_model_config = {"name": "typesafe/jev-latest", "api_key_name": "JEV_KEY"}
+        self._moose_model_config = {"name": "typesafe/jev-latest", "api_key_name": "JEV_KEY"}
         self.choice = choice
         self.inputs = []
         self.questions = []
@@ -150,7 +150,7 @@ def test_owned_model_reconstructed_and_stopped(tmp_path, monkeypatch):
     from prompt_moo.runtime_config import LLMConfig
     dataset, task, prompt = fixture_data(tmp_path)
     pool = Pool()
-    pool._promptmoo_model_config = {"name": "fake", "api_key_name": "TEST_MODEL_KEY"}
+    pool._moose_model_config = {"name": "fake", "api_key_name": "TEST_MODEL_KEY"}
     observer = ObservabilityManager(output_dir=str(tmp_path / "run"), verbosity=0)
     observer.log_config({"evaluation_settings": reconstruction_settings(dataset, [task], pool, {"name": "standard"})})
     saved_path = observer.save_prompt(prompt, step=0)
@@ -168,7 +168,7 @@ def test_owned_model_reconstructed_and_stopped(tmp_path, monkeypatch):
 def test_fresh_process_evaluation(tmp_path):
     dataset, task, prompt = fixture_data(tmp_path)
     pool = Pool()
-    pool._promptmoo_model_config = {"name": "fake", "api_key_name": "FRESH_KEY"}
+    pool._moose_model_config = {"name": "fake", "api_key_name": "FRESH_KEY"}
     observer = ObservabilityManager(output_dir=str(tmp_path / "run"), verbosity=0)
     observer.log_config({"evaluation_settings": reconstruction_settings(dataset, [task], pool, {"name": "standard"})})
     saved_path = observer.save_prompt(prompt, step=0)
@@ -278,7 +278,7 @@ def test_all_train_overrides_have_no_heldout_calls():
 def test_model_config_override_builds_it_and_derives_predictor(tmp_path, monkeypatch):
     from prompt_moo.runtime_config import LLMConfig
     standard = Pool()
-    standard._promptmoo_model_config = {"name": "fake", "api_key_name": "SAVED_KEY"}
+    standard._moose_model_config = {"name": "fake", "api_key_name": "SAVED_KEY"}
     run_dir, ident = _saved_run(tmp_path, task_llm=standard, predictor_name="standard")
     decision = DecisionPool()
     built = []

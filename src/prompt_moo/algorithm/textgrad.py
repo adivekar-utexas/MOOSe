@@ -7,7 +7,7 @@ from morphic.typed import format_exception_msg
 import pandas as pd
 from pydantic import Field, PrivateAttr
 
-from ..config import promptmoo_config
+from ..config import moose_config
 from ..context_manager import SingleRunContext
 from ..data_input import Dataset
 from ..data_structures import (
@@ -638,7 +638,7 @@ class TextGradOptimizer(PromptOptimizer):
         all_new_instructions: Dict[str, TaskInstruction] = {}
         for task, future in zip(tasks, pending):
             responses: List[Dict[str, TaskInstruction]] = future.result(
-                timeout=promptmoo_config.defaults.batch_invocation_timeout
+                timeout=moose_config.defaults.batch_invocation_timeout
             )
             if len(responses) != 1:
                 raise ValueError(
@@ -1056,7 +1056,7 @@ class TextGradGradientComputer(GradientComputer):
                     prompts = apply_prompt_suffix(prompts, llm_pool)
                     responses: List[str] = llm_pool.call_llm_batch(
                         prompts=prompts, verbosity=verbosity
-                    ).result(timeout=promptmoo_config.defaults.batch_invocation_timeout)
+                    ).result(timeout=moose_config.defaults.batch_invocation_timeout)
 
                     for fb_batch, prompt, response in zip(
                         feedback_batches, prompts, responses
@@ -1144,7 +1144,7 @@ class TextGradGradientComputer(GradientComputer):
                 prompts = apply_prompt_suffix(prompts, llm_pool)
                 responses: List[str] = llm_pool.call_llm_batch(
                     prompts=prompts, verbosity=verbosity
-                ).result(timeout=promptmoo_config.defaults.batch_invocation_timeout)
+                ).result(timeout=moose_config.defaults.batch_invocation_timeout)
 
                 for fb_group, prompt, response in zip(
                     sample_groups, prompts, responses
@@ -1510,7 +1510,7 @@ class TextGradLossComputer(LossComputer):
                     prompts = apply_prompt_suffix(prompts, llm_pool)
                     responses: List[str] = llm_pool.call_llm_batch(
                         prompts=prompts, verbosity=verbosity
-                    ).result(timeout=promptmoo_config.defaults.batch_invocation_timeout)
+                    ).result(timeout=moose_config.defaults.batch_invocation_timeout)
 
                     for (pred_batch, _gt_batch), prompt, response in zip(
                         task_batches, prompts, responses
@@ -1574,7 +1574,7 @@ class TextGradLossComputer(LossComputer):
                 prompts = apply_prompt_suffix(prompts, llm_pool)
                 responses: List[str] = llm_pool.call_llm_batch(
                     prompts=prompts, verbosity=verbosity
-                ).result(timeout=promptmoo_config.defaults.batch_invocation_timeout)
+                ).result(timeout=moose_config.defaults.batch_invocation_timeout)
 
                 for (pred_batch, _gt_batch), prompt, response in zip(
                     task_batches, prompts, responses

@@ -5,7 +5,7 @@ from morphic import validate
 from slowburn import create_llm, CostLimit
 from concurry import RateLimit, RateLimitAlgorithm
 
-from prompt_moo.config import LLM_CONFIGS, promptmoo_config
+from prompt_moo.config import LLM_CONFIGS, moose_config
 from prompt_moo.data_input import Dataset
 from prompt_moo.data_structures import Task, TaskInstruction
 from prompt_moo.prompt_template import PromptTemplate
@@ -165,7 +165,7 @@ _ROLES = ("task_model", "optimizer_model", "gradient_model", "loss_model")
 
 
 # Field names that can be provided per-role in ``LLM_CONFIGS`` and, when
-# absent or ``None``, fall back to ``promptmoo_config.defaults.<role_short>_<field>``.
+# absent or ``None``, fall back to ``moose_config.defaults.<role_short>_<field>``.
 _LOCAL_ROLE_FIELDS = (
     "max_tokens",
     "timeout",
@@ -182,7 +182,7 @@ def _resolve_role_field(*, config: dict, role_short: str, field: str) -> Any:
 
     Precedence (highest first):
     1. Family-level ``config[f"{role}_model"][field]`` (or ``config[role]``).
-    2. ``promptmoo_config.defaults.<role_short>_<field>``.
+    2. ``moose_config.defaults.<role_short>_<field>``.
 
     The role config value wins when it is present and not ``None``.
     """
@@ -191,7 +191,7 @@ def _resolve_role_field(*, config: dict, role_short: str, field: str) -> Any:
     if isinstance(role_cfg, dict) and role_cfg.get(field) is not None:
         return role_cfg[field]
 
-    defaults = promptmoo_config.defaults
+    defaults = moose_config.defaults
     return getattr(defaults, f"{role_short}_llm_{field}")
 
 
@@ -229,7 +229,7 @@ def _validate_family_config(config: dict) -> None:
 
     Missing or ``None`` per-role tuning fields (max_tokens, timeouts,
     limits, ...) are NOT an error — they fall back to
-    ``promptmoo_config.defaults``.
+    ``moose_config.defaults``.
     """
     if not isinstance(config, dict):
         raise ValueError(
@@ -280,10 +280,10 @@ def create_role_llm(
 
     1. Explicit ``temperature`` argument (algorithm-level override).
     2. The role config in the family config (``{role_short}_model``).
-    3. ``promptmoo_config.defaults.<role_short>_llm_*``.
+    3. ``moose_config.defaults.<role_short>_llm_*``.
 
     If a per-role config field is missing or ``None``, the global
-    ``promptmoo_config.defaults`` value is used (e.g. role configs that are a
+    ``moose_config.defaults`` value is used (e.g. role configs that are a
     plain model-name string get every limit from defaults).
 
     Args:
@@ -359,7 +359,7 @@ def create_role_llm(
         max_concurrent=resolved["max_concurrent"],
     )
     _stamp_prompt_suffix(pool, model_name=model_name, reasoning=reasoning)
-    object.__setattr__(pool, "_promptmoo_model_config", {
+    object.__setattr__(pool, "_moose_model_config", {
         "name": model_name, "api_key_name": config["endpoint_env_vars"][0],
         "api_base": config.get("api_base"), "temperature": resolved_temperature,
         "reasoning": "high" if reasoning else "none", **resolved,

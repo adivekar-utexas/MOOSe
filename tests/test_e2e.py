@@ -19,7 +19,7 @@ import time
 
 import pytest
 
-from prompt_moo.config import promptmoo_config, temp_config
+from prompt_moo.config import moose_config, temp_config
 from prompt_moo.data_structures import Batch, DatasetSample, PredictionResult, Task
 from prompt_moo.task_predictor import parse_task_response, StandardTaskPredictor
 from prompt_moo.prompt_template import PromptTemplate
@@ -430,7 +430,7 @@ class TestSharedLimitsE2E:
         from runner import LLM_CONFIGS, _build_litellm_params, _build_retry_config
         from slowburn import SlowBurnLLM
 
-        cfg = promptmoo_config.defaults
+        cfg = moose_config.defaults
         limits = LimitSet(
             limits=[
                 ResourceLimit(key="parallel_calls", capacity=5),

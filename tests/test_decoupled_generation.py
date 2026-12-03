@@ -70,7 +70,7 @@ def test_dataset_command_reports_generation_errors(monkeypatch, capsys, error_ty
         init_dataset.main(['--hf', '--path', 'dataset.yaml'])
     assert exc.value.code == 2
     assert exc.value.__cause__ is error
-    assert capsys.readouterr().err == f'promptmoo init dataset: error: {error}\n'
+    assert capsys.readouterr().err == f'moose init dataset: error: {error}\n'
 
 
 @pytest.mark.parametrize('alias', sorted(ALGORITHM_GENERATORS))

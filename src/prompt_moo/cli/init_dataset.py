@@ -10,7 +10,7 @@ from .common import CommandArgs, run_command
 class DatasetConfigArgs(CommandArgs):
     command = "init dataset"
     model_config = SettingsConfigDict(
-        cli_prog_name="promptmoo init dataset", env_prefix="PROMPTMOO_INIT_DATASET_",
+        cli_prog_name="moose init dataset", env_prefix="MOOSE_INIT_DATASET_",
     )
 
     hf: CliImplicitFlag[bool] = Field(False, description="Generate a Hugging Face dataset template.")

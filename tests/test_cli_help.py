@@ -13,7 +13,7 @@ import yaml
 from prompt_moo.cli import COMMANDS, main
 from prompt_moo.cli.common import ConfigArgs, RunArgs
 from prompt_moo.cli.infer import InferCommandArgs
-from prompt_moo.config import promptmoo_config
+from prompt_moo.config import moose_config
 from prompt_moo.config_generator import ALGORITHM_GENERATORS, get_config_generator
 from prompt_moo.runtime_config import DatasetConfig, LLMConfig
 
@@ -37,12 +37,12 @@ def offline_help(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
         module = import_module("prompt_moo.cli." + module_name)
         handler: str = {"train": "train", "eval": "evaluate", "infer": "infer"}.get(command, "generate")
         monkeypatch.setattr(module, handler, forbidden)
-    configuration: Dict[str, object] = promptmoo_config.model_dump(mode="python")
+    configuration: Dict[str, object] = moose_config.model_dump(mode="python")
     schemas: List[Dict[str, object]] = [dict(schema.model_config) for schema in
                                       (ConfigArgs, RunArgs, InferCommandArgs)]
     yield
     forbidden.assert_not_called()
-    assert promptmoo_config.model_dump(mode="python") == configuration
+    assert moose_config.model_dump(mode="python") == configuration
     assert [dict(schema.model_config) for schema in (ConfigArgs, RunArgs, InferCommandArgs)] == schemas
 
 
@@ -56,7 +56,7 @@ def test_all_help_is_detailed_and_offline(
         main(arguments)
     assert result.value.code == 0
     output: str = capsys.readouterr().out
-    assert "usage: promptmoo" in output
+    assert "usage: moose" in output
     assert "json" not in output.lower()
     assert all("_" not in flag for flag in re.findall(r"--[\w.-]+", output))
     assert "Examples:" in output

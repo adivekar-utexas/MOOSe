@@ -12,7 +12,7 @@ Covers:
 
 import pytest
 
-from prompt_moo.config import PromptMOODefaults, promptmoo_config, temp_config
+from prompt_moo.config import PromptMOODefaults, moose_config, temp_config
 from prompt_moo.data_structures import Task
 from prompt_moo.prompt_template import PromptTemplate
 
@@ -310,10 +310,10 @@ class TestGlobalConfigTemperatureFallback:
         assert d.loss_llm_temperature == 0.7
 
     def test_temp_config_still_works_for_temperatures(self):
-        original = promptmoo_config.defaults.task_llm_temperature
+        original = moose_config.defaults.task_llm_temperature
         with temp_config(task_llm_temperature=1.5):
-            assert promptmoo_config.defaults.task_llm_temperature == 1.5
-        assert promptmoo_config.defaults.task_llm_temperature == original
+            assert moose_config.defaults.task_llm_temperature == 1.5
+        assert moose_config.defaults.task_llm_temperature == original
 
 
 @pytest.mark.unit

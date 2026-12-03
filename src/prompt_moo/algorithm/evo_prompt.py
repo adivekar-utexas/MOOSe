@@ -71,7 +71,7 @@ from ..data_structures import (
     DETriplet,
     EvoPromptPopulationMember
 )
-from ..config import promptmoo_config
+from ..config import moose_config
 from ..data_input import Dataset
 from ..gradient_computer import GradientComputer
 from ..instruction_schema import carry_instruction_criteria
@@ -701,7 +701,7 @@ class EvoPromptOptimizer(PromptOptimizer):
         responses = llm_pool.call_llm_batch(
             prompts=prompts,
             verbosity=verbosity,
-        ).result(timeout=promptmoo_config.defaults.batch_invocation_timeout)
+        ).result(timeout=moose_config.defaults.batch_invocation_timeout)
         return responses[0] if len(responses) > 0 else "{}"
 
     def mutate_differences(
@@ -728,7 +728,7 @@ class EvoPromptOptimizer(PromptOptimizer):
         responses = llm_pool.call_llm_batch(
             prompts=prompts,
             verbosity=verbosity,
-        ).result(timeout=promptmoo_config.defaults.batch_invocation_timeout)
+        ).result(timeout=moose_config.defaults.batch_invocation_timeout)
         response = responses[0] if len(responses) > 0 else "{}"
         return self._parse_json_diffs(response)
 
@@ -754,7 +754,7 @@ class EvoPromptOptimizer(PromptOptimizer):
         responses = llm_pool.call_llm_batch(
             prompts=prompts,
             verbosity=verbosity,
-        ).result(timeout=promptmoo_config.defaults.batch_invocation_timeout)
+        ).result(timeout=moose_config.defaults.batch_invocation_timeout)
         response = responses[0] if len(responses) > 0 else ""
         return self.parse_meta_prompt_response(
             response=response, tasks=tasks,
@@ -954,7 +954,7 @@ class EvoPrompt(PromptAlgorithm):
 
         _substep_delay: Optional[float] = self.substep_delay
         if _substep_delay is None:
-            _substep_delay = promptmoo_config.defaults.substep_delay
+            _substep_delay = moose_config.defaults.substep_delay
         if output_dir is None:
             output_dir = (
                 f"outputs/{self.class_name}_{dataset.dataset_name}"
@@ -1748,7 +1748,7 @@ class EvoPrompt(PromptAlgorithm):
             prompts=prompts_to_send,
             verbosity=self.verbosity,
             validator=_validator,
-        ).result(timeout=promptmoo_config.defaults.batch_invocation_timeout)
+        ).result(timeout=moose_config.defaults.batch_invocation_timeout)
         if len(responses) == 0:
             raise RuntimeError("EvoPrompt: no responses from optimizer LLM")
         return responses[0]

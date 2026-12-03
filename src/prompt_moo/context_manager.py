@@ -371,9 +371,9 @@ class SingleRunContext(Typed, Registry):
                 spec = dataset.task_output_specs.get(task.task_name)
                 if spec is None:
                     return {"dataset": None, "tasks": [t.model_dump(mode="json") for t in tasks],
-                            "task_model": SingleRunContext.safe_model_config(vars(task_llm).get("_promptmoo_model_config")) if task_llm is not None else None,
+                            "task_model": SingleRunContext.safe_model_config(vars(task_llm).get("_moose_model_config")) if task_llm is not None else None,
                             "task_predictor": predictor, "dataset_override_required": True,
-                            "model_override_required": task_llm is None or not vars(task_llm).get("_promptmoo_model_config")}
+                            "model_override_required": task_llm is None or not vars(task_llm).get("_moose_model_config")}
                 params = spec.model_dump(exclude={"format_fn", "output_noun_override"})
                 kind = {"OrdinalIntOutputSpec": "ordinal_int", "OrdinalStrOutputSpec": "ordinal_str",
                         "CategoricalOutputSpec": "categorical", "FloatRangeOutputSpec": "float_range"}.get(type(spec).__name__)
@@ -388,7 +388,7 @@ class SingleRunContext(Typed, Registry):
                                    seed=dataset.seed, val_fraction=0).model_dump(mode="json")
         config["data_dir"] = os.path.abspath(config["data_dir"])
         config["path"] = {k: os.path.abspath(v) if v is not None else None for k, v in config["path"].items()}
-        model = SingleRunContext.safe_model_config(vars(task_llm).get("_promptmoo_model_config")) if task_llm is not None else None
+        model = SingleRunContext.safe_model_config(vars(task_llm).get("_moose_model_config")) if task_llm is not None else None
         return {"dataset": config, "tasks": [t.model_dump(mode="json") for t in tasks],
                 "task_model": model, "task_predictor": predictor,
                 "model_override_required": model is None}

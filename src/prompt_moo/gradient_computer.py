@@ -11,7 +11,7 @@ from typing import Any, ClassVar, Dict, List, Optional, Union
 from morphic import Registry, Typed, validate
 from morphic.typed import format_exception_msg
 
-from .config import promptmoo_config
+from .config import moose_config
 from .data_structures import (
     DatasetSample,
     NumericFeedback,
@@ -193,7 +193,7 @@ class StandardGradientComputer(GradientComputer):
                     prompts = apply_prompt_suffix(prompts, llm_pool)
                     responses: List[str] = llm_pool.call_llm_batch(
                         prompts=prompts, verbosity=verbosity
-                    ).result(timeout=promptmoo_config.defaults.batch_invocation_timeout)
+                    ).result(timeout=moose_config.defaults.batch_invocation_timeout)
 
                     for fb_batch, prompt, response in zip(
                         feedback_batches, prompts, responses

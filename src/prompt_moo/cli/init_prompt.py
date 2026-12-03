@@ -8,7 +8,7 @@ from .common import CommandArgs, run_command
 class PromptConfigArgs(CommandArgs):
     command = "init prompt"
     model_config = SettingsConfigDict(
-        cli_prog_name="promptmoo init prompt", env_prefix="PROMPTMOO_INIT_PROMPT_",
+        cli_prog_name="moose init prompt", env_prefix="MOOSE_INIT_PROMPT_",
     )
     path: str = Field(description="Destination YAML file.", min_length=1)
     overwrite: CliImplicitFlag[bool] = Field(False, description="Replace an existing file.")

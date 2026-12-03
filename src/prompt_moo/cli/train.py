@@ -30,7 +30,7 @@ def train(args, *, resume=False):
     output_dir = config.config.run.output_dir
     # Checked before building datasets or model pools.
     if check_output_dir(output_dir, resume=resume) == "complete":
-        print(f"promptmoo train: {output_dir} already holds a completed run; nothing to resume.",
+        print(f"moose train: {output_dir} already holds a completed run; nothing to resume.",
               file=sys.stderr)
         return 0
     context = None
@@ -54,7 +54,7 @@ def train(args, *, resume=False):
                 try:
                     pool.stop()
                 except Exception as exc:
-                    print(f"promptmoo train: failed to stop pool: {exc}", file=sys.stderr)
+                    print(f"moose train: failed to stop pool: {exc}", file=sys.stderr)
     return 0
 
 
@@ -65,8 +65,8 @@ def main(argv=None):
     try:
         return train(load_command_args(arguments), resume=resume)
     except DirectoryContainsPreviousResultException as exc:
-        print(f"promptmoo train: error: {type(exc).__name__}: {exc}", file=sys.stderr)
+        print(f"moose train: error: {type(exc).__name__}: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc
     except (OSError, ValueError, KeyError) as exc:
-        print(f"promptmoo train: error: {exc}", file=sys.stderr)
+        print(f"moose train: error: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc

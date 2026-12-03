@@ -62,7 +62,7 @@ from morphic.typed import format_exception_msg
 from pydantic import Field, PrivateAttr
 from pymoo.indicators.hv import HV
 
-from ..config import promptmoo_config
+from ..config import moose_config
 from ..context_manager import SingleRunContext
 from ..data_input import Dataset
 from ..data_structures import (
@@ -2136,7 +2136,7 @@ class EmoPrompt(PromptAlgorithm):
 
         _substep_delay: Optional[float] = self.substep_delay
         if _substep_delay is None:
-            _substep_delay = promptmoo_config.defaults.substep_delay
+            _substep_delay = moose_config.defaults.substep_delay
         if output_dir is None:
             output_dir = (
                 f"outputs/{self.class_name}_{dataset.dataset_name}"

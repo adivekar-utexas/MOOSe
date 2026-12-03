@@ -74,14 +74,14 @@ def suppress_litellm_logging_noise(*, enabled: bool = False) -> bool:
 
 
 #: Absolute source config paths of the current CLI run ("main", "dataset", "prompt").
-_RUN_SOURCES: ContextVar[Optional[Dict[str, str]]] = ContextVar("promptmoo_run_sources", default=None)
+_RUN_SOURCES: ContextVar[Optional[Dict[str, str]]] = ContextVar("moose_run_sources", default=None)
 
 
 @contextmanager
 def recorded_run_sources(**paths: Optional[str]) -> Iterator[None]:
     """Record the run's source config files for ``run_summary.json`` and ``AGENTS.md``.
 
-    Set by ``promptmoo train`` around training; library callers may omit it.
+    Set by ``moose train`` around training; library callers may omit it.
     """
     resolved: Dict[str, str] = {
         role: os.path.abspath(path) for role, path in paths.items() if path is not None
@@ -670,19 +670,19 @@ class ObservabilityManager(Typed):
         """
         command_block: str = "\n".join([
             "# Evaluate the run's final selection (best_macro or final_front) and/or saved IDs on the test split.",
-            "promptmoo eval <main.yaml> --run.output-dir .",
-            "promptmoo eval <main.yaml> --run.output-dir . --eval.prompts '[\"<best_macro|final_front>\",\"<id>\"]' --eval.metrics '[\"accuracy\",\"f1\"]'",
+            "moose eval <main.yaml> --run.output-dir .",
+            "moose eval <main.yaml> --run.output-dir . --eval.prompts '[\"<best_macro|final_front>\",\"<id>\"]' --eval.metrics '[\"accuracy\",\"f1\"]'",
             "",
             "# Predict with one saved prompt (no ground truths or metrics).",
-            "promptmoo infer --path <main.yaml> --id <id> --run.output-dir .",
-            "promptmoo infer --path <main.yaml> --id <id> --run.output-dir . --data <inputs.csv|inputs.parquet>",
+            "moose infer --path <main.yaml> --id <id> --run.output-dir .",
+            "moose infer --path <main.yaml> --id <id> --run.output-dir . --data <inputs.csv|inputs.parquet>",
         ])
         help_block: str = "\n".join(
-            ["promptmoo --help"]
-            + [f"promptmoo {name} --help" for name in ("train", "eval", "infer",
+            ["moose --help"]
+            + [f"moose {name} --help" for name in ("train", "eval", "infer",
                                                         "init dataset", "init prompt", "init expt")]
-            + ["promptmoo train <main.yaml> --help   # algorithm-specific --train.* fields",
-               "promptmoo eval <main.yaml> --help"]
+            + ["moose train <main.yaml> --help   # algorithm-specific --train.* fields",
+               "moose eval <main.yaml> --help"]
         )
         header = f"""# Optimization Run Debugging Guide
 
@@ -718,7 +718,7 @@ environment variable named by `api_key_name`.
 Saved prompts are prompt-config YAMLs: to reuse one (or `best_macro.yaml`) in a
 new experiment, set the main YAML `prompt:` to its path and select the ID with
 `--train.cfg-prompt-ids`.
-`python -m prompt_moo <command> ...` is equivalent to `promptmoo <command> ...`.
+`python -m prompt_moo <command> ...` is equivalent to `moose <command> ...`.
 
 ## When something goes wrong
 Every command documents its arguments, defaults and examples offline (no model

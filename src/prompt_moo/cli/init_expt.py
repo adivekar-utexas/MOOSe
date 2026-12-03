@@ -8,7 +8,7 @@ from ._generation import AlgorithmConfigArgs
 class AlgoConfigArgs(AlgorithmConfigArgs):
     command = "init expt"
     model_config = SettingsConfigDict(
-        cli_prog_name="promptmoo init expt", env_prefix="PROMPTMOO_INIT_EXPT_",
+        cli_prog_name="moose init expt", env_prefix="MOOSE_INIT_EXPT_",
     )
     dataset_path: str = "my_dataset.yaml"
     initial_prompt_path: str = "my_initial_prompts.yaml"

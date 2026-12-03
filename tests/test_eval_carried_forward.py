@@ -49,7 +49,7 @@ def test_eval_dispatch_deduplicates_and_overrides_sampling(tmp_path, monkeypatch
     config = tmp_path / "main.yaml"
     config.write_text("name: opro\n", encoding="utf-8")
     evaluate = Mock(return_value=0)
-    monkeypatch.setattr(script, "promptmoo_main", evaluate)
+    monkeypatch.setattr(script, "moose_main", evaluate)
     assert script.main([str(run), "--config", str(config)]) == 0
     report = json.loads((run / "carried_forward_prompts.json").read_text())
     assert report["prompt_ids"] == ["bbbbbb", "cccccc"]
@@ -67,7 +67,7 @@ def test_eval_dispatch_deduplicates_and_overrides_sampling(tmp_path, monkeypatch
 def test_map_only_writes_mapping_without_evaluation(tmp_path, monkeypatch, flag):
     run = make_run(tmp_path)
     evaluate = Mock(return_value=0)
-    monkeypatch.setattr(script, "promptmoo_main", evaluate)
+    monkeypatch.setattr(script, "moose_main", evaluate)
     assert script.main([str(run), flag]) == 0
     report = json.loads((run / "carried_forward_prompts.json").read_text())
     assert report["prompt_ids"] == ["bbbbbb", "cccccc"]
@@ -83,7 +83,7 @@ def test_eval_requires_evidence_before_json_prompt_is_accepted(tmp_path, monkeyp
         path.unlink()
     config = tmp_path / "main.yaml"
     config.write_text("name: opro\n", encoding="utf-8")
-    monkeypatch.setattr(script, "promptmoo_main", Mock(return_value=0))
+    monkeypatch.setattr(script, "moose_main", Mock(return_value=0))
     with pytest.raises(SystemExit) as exc:
         script.main([str(run), "--config", str(config)])
     assert exc.value.code == 2

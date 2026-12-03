@@ -21,7 +21,7 @@ from morphic import Registry, Typed, validate
 from morphic.typed import format_exception_msg
 from pydantic import SkipValidation
 
-from .config import promptmoo_config
+from .config import moose_config
 from .data_structures import Batch, DatasetSample, PredictionResult, TaskInstruction
 from .llm_utils import apply_prompt_suffix
 from .prompt_template import PromptTemplate
@@ -343,7 +343,7 @@ class StandardTaskPredictor(TaskPredictor):
         responses = llm_pool.call_llm_batch(
             prompts=prompts,
             verbosity=verbosity,
-        ).result(timeout=promptmoo_config.defaults.batch_invocation_timeout)
+        ).result(timeout=moose_config.defaults.batch_invocation_timeout)
 
         # Parse responses into PredictionResult
         results: List[PredictionResult] = []
@@ -475,7 +475,7 @@ class DecisionTaskPredictor(TaskPredictor):
             inputs,
             questions=questions,
             verbosity=verbosity,
-        ).result(timeout=promptmoo_config.defaults.batch_invocation_timeout)
+        ).result(timeout=moose_config.defaults.batch_invocation_timeout)
         if len(responses) != len(inputs):
             raise ValueError(
                 f"Decision pool returned {len(responses)} responses for {len(inputs)} inputs."
@@ -705,21 +705,21 @@ class DecisionTaskPredictor(TaskPredictor):
 
 @validate
 def is_decision_model_pool(llm_pool: Any) -> bool:
-    """Whether a PromptMOO-built pool (stamped with ``_promptmoo_model_config``) serves a decision model.
+    """Whether a PromptMOO-built pool (stamped with ``_moose_model_config``) serves a decision model.
 
     Unstamped, caller-owned pools (test doubles) and ``None`` are not decision
     pools: there is no model name to check.
     """
-    if llm_pool is None or "_promptmoo_model_config" not in vars(llm_pool):
+    if llm_pool is None or "_moose_model_config" not in vars(llm_pool):
         return False
-    return is_decision_model(model_name=vars(llm_pool)["_promptmoo_model_config"]["name"])
+    return is_decision_model(model_name=vars(llm_pool)["_moose_model_config"]["name"])
 
 
 @validate
 def resolve_task_predictor_name(*, task_llm: Any) -> str:
     """The task predictor a task pool needs: ``"decision"`` for decision models, else ``"standard"``.
 
-    The model name comes from the ``_promptmoo_model_config`` stamp set by
+    The model name comes from the ``_moose_model_config`` stamp set by
     ``LLMConfig.build`` and ``algo_builder.create_role_llm``. A pool without the
     stamp (a caller-owned pool such as a test double), or no pool, resolves to
     ``"standard"``: auto-selection applies only to PromptMOO-built pools.
@@ -738,12 +738,12 @@ def check_task_predictor_matches_model(*, task_predictor_name: str, task_llm: An
     are the same predictor. Unstamped (caller-owned) pools and ``None`` carry
     no model to check against, so any explicit predictor is accepted.
     """
-    if task_llm is None or "_promptmoo_model_config" not in vars(task_llm):
+    if task_llm is None or "_moose_model_config" not in vars(task_llm):
         return
     required_name: str = resolve_task_predictor_name(task_llm=task_llm)
     if TaskPredictor.get_subclass(task_predictor_name) is not TaskPredictor.get_subclass(required_name):
         raise ValueError(
             f"task_predictor {task_predictor_name!r} contradicts the task model "
-            f"{vars(task_llm)['_promptmoo_model_config']['name']!r}, which requires {required_name!r}. "
+            f"{vars(task_llm)['_moose_model_config']['name']!r}, which requires {required_name!r}. "
             f"Omit task_predictor to derive it from the task model."
         )

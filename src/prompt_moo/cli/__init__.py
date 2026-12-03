@@ -19,14 +19,14 @@ INIT_SUBCOMMANDS = {name.split(" ", 1)[1]: name for name in COMMANDS if name.sta
 
 def _init_parser():
     parser = argparse.ArgumentParser(
-        prog="promptmoo init", description="Generate configuration YAML templates (offline).",
+        prog="moose init", description="Generate configuration YAML templates (offline).",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""Examples:
-  promptmoo init dataset --file --path dataset.yaml
-  promptmoo init prompt --path prompts.yaml
-  promptmoo init expt --opro --path main.yaml --dataset-path dataset.yaml --initial-prompt-path prompts.yaml
+  moose init dataset --file --path dataset.yaml
+  moose init prompt --path prompts.yaml
+  moose init expt --opro --path main.yaml --dataset-path dataset.yaml --initial-prompt-path prompts.yaml
 
-Required: one subcommand. Use promptmoo init <subcommand> --help for its options.
+Required: one subcommand. Use moose init <subcommand> --help for its options.
 """,
     )
     subcommands = parser.add_subparsers(dest="subcommand", required=True)
@@ -47,18 +47,18 @@ def main(argv=None):
         _init_parser().parse_args(argv[1:])
         return 0
     parser = argparse.ArgumentParser(
-        prog="promptmoo", description="Initialize configs, optimize prompts, evaluate or predict with saved prompts.",
+        prog="moose", description="Initialize configs, optimize prompts, evaluate or predict with saved prompts.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""Usage variants:
-  promptmoo <command> --help           Detailed command options and examples
-  promptmoo init <subcommand> --help   Template options (dataset, prompt, expt)
-  promptmoo train main.yaml --help     Algorithm-specific nested options (offline)
+  moose <command> --help           Detailed command options and examples
+  moose init <subcommand> --help   Template options (dataset, prompt, expt)
+  moose train main.yaml --help     Algorithm-specific nested options (offline)
 
 Examples:
-  promptmoo init expt --opro --path main.yaml
-  promptmoo train main.yaml --train.steps 6
-  promptmoo eval main.yaml --eval.prompts best_macro
-  promptmoo infer --path main.yaml --id a00000 --data inputs.csv
+  moose init expt --opro --path main.yaml
+  moose train main.yaml --train.steps 6
+  moose eval main.yaml --eval.prompts best_macro
+  moose infer --path main.yaml --id a00000 --data inputs.csv
 
 Required: one command. Optional: -h / --help; no configuration is needed for help.
 Train/eval: explicit dotted CLI values > YAML > schema defaults, without editing

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Usage: bash expt/run_openai_family.sh
-# Requires exported OPENROUTER_API_KEY and AG0. Uses .venv/bin/promptmoo, then PATH;
-# set PROMPTMOO_BIN to override the executable.
+# Requires exported OPENROUTER_API_KEY and AG0. Uses .venv/bin/moose, then PATH;
+# set MOOSE_BIN to override the executable.
 # Finds every run of this family that has not completed and resumes it with
-# `promptmoo train --resume`: interrupted runs restart at their failed step,
+# `moose train --resume`: interrupted runs restart at their failed step,
 # runs without a run_summary.json start fresh, and completed runs are skipped.
 # Failures are collected at the end.
 set -euo pipefail
@@ -15,16 +15,16 @@ key_envs=(OPENROUTER_API_KEY AG0)
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd -- "$root"
 
-promptmoo="${PROMPTMOO_BIN:-}"
-if [[ -z "$promptmoo" ]]; then
-    if [[ -x "$root/.venv/bin/promptmoo" ]]; then
-        promptmoo="$root/.venv/bin/promptmoo"
+moose="${MOOSE_BIN:-}"
+if [[ -z "$moose" ]]; then
+    if [[ -x "$root/.venv/bin/moose" ]]; then
+        moose="$root/.venv/bin/moose"
     else
-        promptmoo=promptmoo
+        moose=moose
     fi
 fi
-if ! command -v -- "$promptmoo" >/dev/null 2>&1; then
-    printf 'Missing executable: %s\n' "$promptmoo" >&2
+if ! command -v -- "$moose" >/dev/null 2>&1; then
+    printf 'Missing executable: %s\n' "$moose" >&2
     exit 1
 fi
 for name in "${key_envs[@]}"; do
@@ -80,7 +80,7 @@ for entry in "${pending[@]}"; do
     output_dir="./outputs/$family/$algorithm/$dataset"
     printf '=== [%s] %s | %s | %s -> %s ===\n' \
         "$(date '+%Y-%m-%d %H:%M:%S')" "$family" "$algorithm" "$dataset" "$output_dir"
-    if "$promptmoo" train "$config" \
+    if "$moose" train "$config" \
         --train.steps 6 \
         --run.output-dir "$output_dir" \
         --prompt "../prompts/${dataset}_prompts.yaml" \

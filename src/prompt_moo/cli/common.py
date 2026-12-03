@@ -299,9 +299,9 @@ def load_command_args(argv=None, *, command: str = "train"):
             schema = _config_schema(config_generator.get_config_generator(mapping["name"])())
         show_help(
             schema=cli_aliases(schema), command=command, description=COMMANDS[command][1],
-            usage=(f"promptmoo {command} CONFIG [--FIELD VALUE ...]"
+            usage=(f"moose {command} CONFIG [--FIELD VALUE ...]"
                    f"{' [--resume]' if command == 'train' else ''}\n"
-                   f"       promptmoo {command} [CONFIG] --help"),
+                   f"       moose {command} [CONFIG] --help"),
         )
     file = ConfigFileArgs.parse_cli_args(arguments)
     return load_config_args(file.config_path, file.overrides)
@@ -313,11 +313,11 @@ def run_command(schema, handler, argv=None, *, help_schema: Optional[Type[Typed]
         show_help(
             schema=schema if help_schema is None else help_schema,
             command=schema.command, description=COMMANDS[schema.command][1],
-            usage=f"promptmoo {schema.command} [options]\n       promptmoo {schema.command} --help",
+            usage=f"moose {schema.command} [options]\n       moose {schema.command} --help",
         )
     try:
         handler(schema.parse_cli_args(arguments))
     except (OSError, ValueError, KeyError) as exc:
-        print(f"promptmoo {schema.command}: error: {exc}", file=sys.stderr)
+        print(f"moose {schema.command}: error: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc
     return 0

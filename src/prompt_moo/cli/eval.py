@@ -177,7 +177,7 @@ def evaluate(args):
     if selected is None:
         selected = default_selection(run_dir)
     elif pareto_requested:
-        print("promptmoo eval: eval.prompts is set; eval.pareto is disabled "
+        print("moose eval: eval.prompts is set; eval.pareto is disabled "
               "and only the selected prompts are evaluated.", file=sys.stderr)
     if not pareto_mode:
         prompt_ids = resolve_prompt_ids(run_dir, parse_prompt_ids(selected))
@@ -197,7 +197,7 @@ def evaluate(args):
         raise ValueError("Evaluation test split is empty")
     count = len(data) if size is None else (max(1, int(len(data) * size)) if size <= 1 else int(size))
     if count > len(data):
-        print(f"promptmoo eval: eval.size {int(size)} exceeds the {len(data)} test rows; "
+        print(f"moose eval: eval.size {int(size)} exceeds the {len(data)} test rows; "
               f"evaluating all {len(data)}.", file=sys.stderr)
     data = data.sample(n=min(count, len(data)), random_state=args.eval.seed)
     context = SingleRunContext.of(algo_name, run_dir=run_dir)
@@ -227,5 +227,5 @@ def main(argv=None):
         _, runtime, _ = load_command_args(argv, command="eval")
         return evaluate(runtime.config)
     except (OSError, ValueError, KeyError) as exc:
-        print(f"promptmoo eval: error: {exc}", file=sys.stderr)
+        print(f"moose eval: error: {exc}", file=sys.stderr)
         raise SystemExit(2) from exc
