@@ -1377,7 +1377,6 @@ class COPLE(PromptAlgorithm):
             if task.task_name in dataset.task_output_specs
         }
         self._task_demonstrations = []
-        self._fixed_batch = None
         self._candidate_optimizer = None
         self._tokenizer = None
         self._influential_tokens = {}

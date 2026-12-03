@@ -86,7 +86,7 @@ class _DS(Dataset):
     def setup(cls, base_dir=None, force_download=False):
         pass
 
-    def train(self) -> pd.DataFrame:
+    def _train_rows(self) -> pd.DataFrame:
         return pd.DataFrame({"text": [f"text {i}" for i in range(12)],
                              "fluency": [i % 5 + 1 for i in range(12)],
                              "consistency": [(i + 2) % 5 + 1 for i in range(12)]})
@@ -111,7 +111,7 @@ def _build(name: str, optimizer_llm: _OptimizerLLM, steps: int = 4):
                    trajectory_strategy="importance")
     if name == "textgrad":
         return TextGrad(**common, gradient_llm=optimizer_llm, loss_llm=optimizer_llm,
-                        task_losses=TASK_LOSSES, validation_metric="accuracy", validation_gate_samples=4)
+                        task_losses=TASK_LOSSES, validation_metric="accuracy", val_size=4)
     return EmoPrompt(**common, task_losses=TASK_LOSSES, num_candidates=2, population_size=3,
                      initial_prompts=[_prompt().with_instructions({"fluency": f"seed {i}", "consistency": f"seed {i}"})
                                       for i in range(3)])

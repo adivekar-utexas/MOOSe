@@ -137,15 +137,6 @@ class TestGPOPaperDefaults:
         )
         assert gpo.k == 7
 
-    def test_fixed_training_batch_matches_cli_default(self):
-        from prompt_moo.algorithm import GPO
-        from prompt_moo.algorithm.gpo import GpoConfigGenerator
-
-        gpo = GPO(task_llm=None, optimizer_llm=None, tasks=TASKS, steps=1, batch_size=2,
-                  name="t", task_losses=TASK_LOSSES)
-        assert gpo.use_fixed_training_batch is True
-        assert GpoConfigGenerator.run_defaults["use_fixed_training_batch"] is True
-
     def test_warmup_steps_defaults_to_zero(self):
         from prompt_moo.algorithm import GPO
 
@@ -500,7 +491,7 @@ class _MockDataset(Dataset):
     def setup(cls, base_dir: str):
         pass
 
-    def train(self) -> pd.DataFrame:
+    def _train_rows(self) -> pd.DataFrame:
         return pd.DataFrame(
             [
                 {

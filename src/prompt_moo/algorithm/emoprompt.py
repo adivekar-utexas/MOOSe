@@ -1572,12 +1572,6 @@ class EmoPrompt(PromptAlgorithm):
     # default); 0 is allowed for evaluation-only instances.
     steps: int = Field(ge=0)
 
-    # Default: same training batch across all steps so parent and child
-    # metrics are comparable inside the NSGA-II pool.  Overridable via
-    # train.use_fixed_training_batch; when False, parents keep the metrics
-    # from their birth batch (they are not re-scored on later batches).
-    use_fixed_training_batch: bool = True
-
     # How the Pareto-front ensemble aggregates the per-member predictions
     # of each task (see _aggregate_task_values):
     #   "auto"           — spec-driven: majority vote for discrete outputs
@@ -1650,6 +1644,9 @@ class EmoPrompt(PromptAlgorithm):
 
     supports_resume: ClassVar[bool] = True
     score_empty_task_as_worst: ClassVar[bool] = True
+
+    # Leak-free training rows of the current run (validation rows removed).
+    _train_rows: Optional[pd.DataFrame] = PrivateAttr(default=None)
 
     # ------------------------------------------------------------------
     # Pre/post initialization
@@ -1969,7 +1966,9 @@ class EmoPrompt(PromptAlgorithm):
         )
         predictor: TaskPredictor = TaskPredictor.of(self.task_predictor["name"])
         loss_comp: LossComputer = LossComputer.of(self.loss_computer["name"])
-        train_data: pd.DataFrame = dataset.train()
+        train_data: pd.DataFrame = (
+            self._train_rows if self._train_rows is not None else self._prepare_splits(dataset=dataset)
+        )
         seed_batch: Batch = self._sample_batch(
             data=train_data, dataset=dataset, step=0,
         )
@@ -2166,7 +2165,9 @@ class EmoPrompt(PromptAlgorithm):
             self.prompt_optimizer["name"],
         )
 
-        train_data: pd.DataFrame = dataset.train()
+        train_data: pd.DataFrame = self._prepare_splits(dataset=dataset)
+        self._train_rows = train_data
+        observer.record_summary(key="validation_set", value=self._validation_set_record())
         self._input_col_labels = initial_prompt.input_col_labels
         self._task_output_specs = {
             task.task_name: dataset.task_output_specs[task.task_name]
@@ -3576,7 +3577,6 @@ class EmoPromptConfigGenerator(AlgorithmConfigGenerator):
         "loss": 0.7,
     }
     run_defaults = {
-        "use_fixed_training_batch": True,
         "num_candidates": 3,
     }
 

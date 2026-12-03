@@ -43,9 +43,30 @@ class Dataset(Typed, Registry, ABC):
 
     data_dir: str
 
+    #: Fraction of the train file held out as the validation split when the
+    #: dataset has no dedicated validation source.
+    val_fraction: ClassVar[float] = 0.2
+
     @abstractmethod
     def setup(self, base_dir: Optional[str] = None, force_download: bool = False):
         pass
+
+    def _train_rows(self) -> pd.DataFrame:
+        """Seeded shuffle of the normalized train file (before the train/val split)."""
+        path = self.train_path()
+        try:
+            df = pd.read_parquet(path, engine="pyarrow")
+        except (IOError, OSError, FileNotFoundError) as e:
+            raise IOError(
+                f"Failed to read train parquet at {path!r}:\n{format_exception_msg(e)}"
+            ) from e
+        df = self._normalize_task_output_columns(df)
+        return df.sample(frac=1, random_state=self.seed).reset_index(drop=True)
+
+    def _val_count(self, n_rows: int) -> int:
+        """Validation holdout size: ``val_fraction`` of the rows, at least 1 when 2+ rows exist."""
+        count = int(n_rows * self.val_fraction)
+        return max(count, 1) if n_rows >= 2 and self.val_fraction > 0 else count
 
     @validate
     def train_path(self, base_dir: Optional[str] = None) -> str:
@@ -107,19 +128,14 @@ class Dataset(Typed, Registry, ABC):
         return normalized_df
 
     def train(self) -> pd.DataFrame:
-        path = self.train_path()
-        try:
-            df = pd.read_parquet(path, engine="pyarrow")
-        except (IOError, OSError, FileNotFoundError) as e:
-            raise IOError(
-                f"Failed to read train parquet at {path!r}:\n{format_exception_msg(e)}"
-            ) from e
-        df = self._normalize_task_output_columns(df)
-        return (
-            df.sample(frac=1, random_state=self.seed)
-            .reset_index(drop=True)
-            .head(self.train_size)
-        )
+        """Train rows: the seeded shuffle minus the validation holdout (first ``val_fraction``)."""
+        rows = self._train_rows()
+        return rows.iloc[self._val_count(len(rows)):].reset_index(drop=True).head(self.train_size)
+
+    def val(self) -> pd.DataFrame:
+        """Validation holdout carved from the train file; disjoint from :meth:`train` rows."""
+        rows = self._train_rows()
+        return rows.iloc[:self._val_count(len(rows))].reset_index(drop=True)
 
     def test(self) -> pd.DataFrame:
         path = self.test_path()

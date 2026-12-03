@@ -4,6 +4,8 @@ Main Algorithm Implementation: Core prompt optimization loop.
 This module implements the base algorithm class and specific algorithm implementations like OPRO.
 """
 
+import hashlib
+import json
 import os
 import time
 import warnings
@@ -133,15 +135,10 @@ class PromptAlgorithm(Typed, Registry, ABC):
     # OPRO paper default: 8.  Other algorithms default to 1.
     num_candidates: int = 1
 
-    # When True, the same training batch (sampled once at step 1) is reused
-    # across all optimization steps.  This matches the OPRO paper (exp.tex L84):
-    # "The same subset is used throughout optimization, so that the task
-    # accuracies computed at intermediate optimization steps are approximations
-    # of the training accuracy."  Without this, scores in the trajectory are
-    # computed on different random subsets and are not comparable.
-    # Algorithms that want per-step diversity (e.g., TextGrad, PE2) leave this
-    # as False (the default).
-    use_fixed_training_batch: bool = False
+    # Rows of the fixed validation set (first ``val_size`` rows of the seeded
+    # ``dataset.val()`` split).  Training batches change every step; prompts
+    # are compared on this set, which never enters the training loop.
+    val_size: int = Field(default=100, gt=0)
 
     # --- Mutable per-run state (set at the start of train()) ---
     _input_col_labels: Optional[Dict[str, str]] = PrivateAttr(default=None)
@@ -151,7 +148,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
     )  # Dict[str, TaskOutputSpec]
     _task_output_mappings: Dict[str, Dict[str, int]] = PrivateAttr(default_factory=dict)
     _retrieved_trajectory: Optional[List[Dict[str, Any]]] = PrivateAttr(default=None)
-    _fixed_batch: Optional[Batch] = PrivateAttr(default=None)
+    _validation_batch: Optional[Batch] = PrivateAttr(default=None)
     _output_dir: Optional[str] = PrivateAttr(default=None)
 
     #: Whether ``train(resume=True)`` can restart this algorithm mid-run.
@@ -261,7 +258,8 @@ class PromptAlgorithm(Typed, Registry, ABC):
         optimizer: PromptOptimizer = PromptOptimizer.of(self.prompt_optimizer["name"])
 
         current_prompt: PromptTemplate = initial_prompt
-        train_data: pd.DataFrame = dataset.train()
+        train_data: pd.DataFrame = self._prepare_splits(dataset=dataset)
+        observer.record_summary(key="validation_set", value=self._validation_set_record())
         self._input_col_labels = initial_prompt.input_col_labels
         self._task_output_specs = {
             task.task_name: dataset.task_output_specs[task.task_name]
@@ -1329,43 +1327,23 @@ class PromptAlgorithm(Typed, Registry, ABC):
     ) -> Batch:
         """Sample batch from dataset.
 
-        When ``use_fixed_training_batch`` is True, the first call (step 1)
-        samples a batch and caches it.  All subsequent calls return the
-        same cached batch (with ``step`` updated).  This matches the OPRO
-        paper (exp.tex L84): "The same subset is used throughout
-        optimization."  ``full=True`` calls (evaluation) always sample
-        fresh because evaluation uses the full test set.
-
-        When ``use_fixed_training_batch`` is False (default), each step
-        samples a different batch using ``step`` as the random seed.
-        ``full=True`` calls use a fixed shuffle seed (``random_state=0``).
+        Each step samples a different training batch using ``step`` as the
+        random seed (reproducible across runs).  ``full=True`` calls
+        (evaluation, the fixed validation set) use a fixed shuffle seed
+        (``random_state=0``).
 
         Args:
             data: Full dataset DataFrame
             dataset: Dataset object (for column info)
-            step: Step number (used as random seed when not fixed)
+            step: Step number (used as random seed)
             full: If True, use all data (for evaluation).
 
         Returns:
             Batch object with samples
         """
-        if not full and self.use_fixed_training_batch:
-            if self._fixed_batch is not None:
-                cached_samples: List[DatasetSample] = [
-                    DatasetSample(
-                        sample_id=f"step{step}_sample{i}",
-                        inputs=s.inputs,
-                        ground_truths=s.ground_truths,
-                    )
-                    for i, s in enumerate(self._fixed_batch.samples)
-                ]
-                return Batch(step=step, samples=cached_samples)
-
         shuffled: pd.DataFrame = data.sample(
             frac=1,
-            random_state=(
-                0 if (self.use_fixed_training_batch or full) else abs(int(step))
-            ),
+            random_state=0 if full else abs(int(step)),
         ).reset_index(drop=True)
         batch_data: pd.DataFrame = shuffled if full else shuffled.head(self.batch_size)
 
@@ -1392,10 +1370,50 @@ class PromptAlgorithm(Typed, Registry, ABC):
                 )
             )
 
-        batch: Batch = Batch(step=step, samples=samples)
-        if not full and self.use_fixed_training_batch and self._fixed_batch is None:
-            self._fixed_batch = batch
-        return batch
+        return Batch(step=step, samples=samples)
+
+    def _prepare_splits(self, *, dataset: Dataset) -> pd.DataFrame:
+        """Build the fixed validation batch and return leak-free training rows.
+
+        The validation set is the first ``val_size`` rows of ``dataset.val()``
+        (a seeded split, so identical across runs).  Training rows whose
+        inputs and ground truths match a validation row are dropped with a
+        warning, so no validation example enters the training loop.
+        """
+        val_rows: pd.DataFrame = dataset.val().head(self.val_size).reset_index(drop=True)
+        if val_rows.empty:
+            raise ValueError(f"{self.__class__.__name__}: dataset.val() returned no validation rows.")
+        train_rows: pd.DataFrame = dataset.train()
+        key_cols: List[str] = [c for c in (*dataset.input_cols, *dataset.gt_cols)
+                               if c in train_rows.columns and c in val_rows.columns]
+        if len(key_cols) > 0:
+            def row_keys(frame: pd.DataFrame) -> pd.Series:
+                return frame[key_cols].astype(str).agg("\x1f".join, axis=1)
+            leaked = row_keys(train_rows).isin(set(row_keys(val_rows)))
+            if leaked.any():
+                warnings.warn(
+                    f"{self.__class__.__name__}: dropped {int(leaked.sum())} training row(s) that "
+                    f"duplicate validation rows (same inputs and ground truths).",
+                    stacklevel=2,
+                )
+                train_rows = train_rows.loc[~leaked].reset_index(drop=True)
+        if train_rows.empty:
+            raise ValueError(f"{self.__class__.__name__}: no training rows remain after the validation split.")
+        self._validation_batch = Batch(step=-1, samples=[
+            DatasetSample(
+                sample_id=f"val_sample{i}",
+                inputs={c: row[c] for c in dataset.input_cols if c in row},
+                ground_truths={c: row[c] for c in dataset.gt_cols if c in row},
+            )
+            for i, row in val_rows.iterrows()
+        ])
+        return train_rows
+
+    def _validation_set_record(self) -> Dict[str, Any]:
+        """Size and content fingerprint of the fixed validation set, for comparing runs."""
+        samples = self._validation_batch.samples if self._validation_batch is not None else []
+        payload = json.dumps([[s.inputs, s.ground_truths] for s in samples], sort_keys=True, default=str)
+        return {"val_size": len(samples), "fingerprint": hashlib.sha256(payload.encode("utf-8")).hexdigest()[:12]}
 
     def _sample_task_demonstrations(
         self,

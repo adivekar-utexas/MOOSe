@@ -161,7 +161,7 @@ def test_default_emission_traces_default_config_tree(algo):
                 "num_candidates: 8",
                 "num_task_demonstrations: 3",
                 "trajectory_order: worst_to_best",
-                "use_fixed_training_batch: true",
+                "val_size: 100",
             ],
         ),
         (
@@ -184,7 +184,7 @@ def test_default_emission_traces_default_config_tree(algo):
                 "gradient_task_strategy: separate_tasks",
                 "optimizer_task_strategy: combine_all_tasks",
                 "validation_metric: mae",
-                "validation_gate_samples: 100",
+                "val_size: 100",
                 "loss_batch_size: 1",
                 "gradient_batch_size: 1",
             ],
@@ -197,7 +197,7 @@ def test_default_emission_traces_default_config_tree(algo):
                 "num_candidates: 3",
                 "aggregation_mode: auto",
                 "dataset_name: BRIGHTER",
-                "use_fixed_training_batch: true",
+                "val_size: 100",
             ],
         ),
     ],
@@ -237,7 +237,7 @@ def test_apply_overrides_coerces_cli_strings():
             "run.batch_size": "8",
             "llm.temperatures.task": "0.25",
             "llm.family_config.endpoint_env_vars": "AG0,AG3",
-            "algorithm.use_fixed_training_batch": "false",
+            "run.val_size": "40",
         },
     )
     cfg = cfg.model_dump()
@@ -247,7 +247,7 @@ def test_apply_overrides_coerces_cli_strings():
     )
     assert cfg["llm"]["temperatures"]["task"] == 0.25
     assert cfg["llm"]["family_config"]["endpoint_env_vars"] == ["AG0", "AG3"]
-    assert cfg["algorithm"]["use_fixed_training_batch"] is False
+    assert cfg["run"]["val_size"] == 40
 
 
 @pytest.mark.unit

@@ -70,10 +70,10 @@ class DecisionPool:
 
 def fixture_data(root):
     train, test = root / "train.csv", root / "test.csv"
-    pd.DataFrame({"text": ["training", "training2"], "label": [1, 0]}).to_csv(train, index=False)
+    pd.DataFrame({"text": ["training", "training2", "validation"], "label": [1, 0, 1]}).to_csv(train, index=False)
     pd.DataFrame({"text": ["heldout", "heldout2"], "label": [1, 1]}).to_csv(test, index=False)
     config = DatasetConfig(name="saved", path={"train": str(train), "test": str(test)},
-                           format="csv", val_fraction=0, tasks={"rating": {
+                           format="csv", val_size=1, tasks={"rating": {
                                "task_name": "rating", "task_description": "Rate", "gt_col": "label",
                                "output_spec": {"type": "ordinal_int", "min_val": 0, "max_val": 1}}})
     task = Task(task_name="rating", task_description="Rate", task_instruction="Initial", gt_col="label")
@@ -255,7 +255,7 @@ def test_gepa_training_uses_training_selection_batch(tmp_path, monkeypatch):
                 loss_computer={"name": "unused"}, gradient_computer={"name": "unused"},
                 prompt_optimizer={"name": "unused"})
     result = algo.train(dataset, prompt, str(tmp_path / "gepa"))
-    assert seen and set(seen) <= {"training", "training2"}
+    assert seen and set(seen) <= {"training", "training2", "validation"}
     assert result["final_prompt_artifact"]
     assert not list((tmp_path / "gepa").glob("eval*"))
     assert len(list((tmp_path / "gepa" / "prompts").glob("*.yaml"))) == 1
