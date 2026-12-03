@@ -5,11 +5,11 @@ import pandas as pd
 import pytest
 import yaml
 
-import prompt_moo.algorithm
-from prompt_moo.config_generator import get_config_generator, _CommentingYamlEmitter
-from prompt_moo.data_structures import TaskInstruction
-from prompt_moo.prompt_template import PromptTemplate
-from prompt_moo.runtime_config import DatasetConfig, LLMConfig, ReasoningLevel, is_decision_model
+import prompt_moose.algorithm
+from prompt_moose.config_generator import get_config_generator, _CommentingYamlEmitter
+from prompt_moose.data_structures import TaskInstruction
+from prompt_moose.prompt_template import PromptTemplate
+from prompt_moose.runtime_config import DatasetConfig, LLMConfig, ReasoningLevel, is_decision_model
 from tests.dataset_examples import dataset_example, runtime_example
 
 
@@ -149,8 +149,8 @@ def test_hf_local_mock(monkeypatch, tmp_path):
 
 
 def test_artifact_ledger(tmp_path):
-    from prompt_moo.observability import ObservabilityManager
-    from prompt_moo.algo_builder import AlgorithmBuilder
+    from prompt_moose.observability import ObservabilityManager
+    from prompt_moose.algo_builder import AlgorithmBuilder
     prompt = AlgorithmBuilder(dataset=dataset_example().build()).get_initial_prompt()
     ledger = ObservabilityManager(output_dir=str(tmp_path))
     ledger.log_step_start(1)
@@ -246,8 +246,8 @@ def test_prompt_overrides_and_prefix_roundtrip(tmp_path, algo, dataset):
 
 
 def test_minimal_dataset_has_no_prompt_requirements():
-    from prompt_moo.data_input import Dataset
-    from prompt_moo.data_structures import Task
+    from prompt_moose.data_input import Dataset
+    from prompt_moose.data_structures import Task
     assert Task(task_name='x', task_description='Target', gt_col='x').task_instruction == ''
     for field in ('prompt_prefix', 'evaluation_directive', 'input_col_labels', 'task_output_formats'):
         assert field not in Dataset.__annotations__
@@ -255,8 +255,8 @@ def test_minimal_dataset_has_no_prompt_requirements():
 
 
 def test_optimizer_preserves_prompt_structure_offline():
-    from prompt_moo.algo_builder import AlgorithmBuilder
-    from prompt_moo.prompt_optimizer import LLMBasedOptimizer
+    from prompt_moose.algo_builder import AlgorithmBuilder
+    from prompt_moose.prompt_optimizer import LLMBasedOptimizer
     prompt = AlgorithmBuilder(dataset=dataset_example(name='WildGuard').build()).get_initial_prompt()
     pool = Mock()
     pool._prompt_suffix = ''
@@ -272,7 +272,7 @@ def test_optimizer_preserves_prompt_structure_offline():
 
 
 def test_prompt_population_defaults_without_experiment_imports():
-    from prompt_moo.algo_builder import AlgorithmBuilder
+    from prompt_moose.algo_builder import AlgorithmBuilder
     for name in ('BRIGHTER', 'WildGuard'):
         builder = AlgorithmBuilder(dataset=dataset_example(name=name).build())
         population = builder.initialize_prompt_population(n=6)

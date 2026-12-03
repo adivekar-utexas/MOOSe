@@ -91,7 +91,7 @@ sys.path.insert(0, os.path.join(REPO_ROOT, "src"))
 
 # ---------------------------------------------------------------------------
 # GPT-5.6 family config — a solitary entry kept OUTSIDE LLM_CONFIGS
-# (src/prompt_moo/config.py).  LLM_CONFIGS is only a fallback registry of
+# (src/prompt_moose/config.py).  LLM_CONFIGS is only a fallback registry of
 # known families: this dict is passed DIRECTLY to
 # AlgorithmBuilder(llm_family_config=...) in ``run_single``, so arbitrary
 # families work without ever editing config.py.
@@ -245,9 +245,9 @@ def run_single(
     dataset_class_name: str,
     task_names_subset: Optional[List[str]],
 ) -> str:
-    from prompt_moo.algo_builder import AlgorithmBuilder
-    from prompt_moo.algorithm import EmoPrompt, GPO, OPRO, TextGrad
-    from prompt_moo.config import temp_config
+    from prompt_moose.algo_builder import AlgorithmBuilder
+    from prompt_moose.algorithm import EmoPrompt, GPO, OPRO, TextGrad
+    from prompt_moose.config import temp_config
 
     if dataset_class_name == "BRIGHTER":
         from dataset import BRIGHTER as dataset_cls
@@ -291,8 +291,8 @@ def run_single(
         )
         initial_prompt = builder.get_initial_prompt(tasks=tasks)
         # Seed population comes from prompt-side presets
-        # (BRIGHTER: prompt_moo/prompt_presets.py::_BRIGHTER_SEED_PROMPT,
-        #  WildGuard: prompt_moo/prompt_presets.py::_WILDGUARD_SEED_PROMPT)
+        # (BRIGHTER: prompt_moose/prompt_presets.py::_BRIGHTER_SEED_PROMPT,
+        #  WildGuard: prompt_moose/prompt_presets.py::_WILDGUARD_SEED_PROMPT)
         # via AlgorithmBuilder.initialize_prompt_population.
         seed_population = builder.initialize_prompt_population(
             n=POPULATION_SIZE,
@@ -390,7 +390,7 @@ def extract_metrics(
     task_names: List[str],
     max_step: int,
 ) -> Dict[int, Dict[str, float]]:
-    from prompt_moo.metrics import Metric
+    from prompt_moose.metrics import Metric
 
     results: Dict[int, Dict[str, float]] = {}
 
@@ -465,7 +465,7 @@ def _load_eval_rows(
     ``METRIC_NAMES`` is computed via ``Metric.compute`` — the same logic as
     ``_load_parquet_rows`` in ``tests/plot_textgrad_mode_metrics.py``.
     """
-    from prompt_moo.metrics import Metric
+    from prompt_moose.metrics import Metric
 
     rows: List[Dict[str, Any]] = []
     for step in range(0, max_step + 1):

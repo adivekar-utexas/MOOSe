@@ -1,10 +1,10 @@
 import pytest
 import yaml
 
-import prompt_moo.algorithm
-from prompt_moo.cli import main
-from prompt_moo.config_generator import ALGORITHM_GENERATORS, get_config_generator
-from prompt_moo.runtime_config import DatasetConfig
+import prompt_moose.algorithm
+from prompt_moose.cli import main
+from prompt_moose.config_generator import ALGORITHM_GENERATORS, get_config_generator
+from prompt_moose.runtime_config import DatasetConfig
 
 
 @pytest.mark.parametrize('mode', ['hf', 'file'])
@@ -34,12 +34,12 @@ def test_dataset_cli_rejects_invalid_arguments(tmp_path, arguments):
 
 
 def test_dataset_generation_does_not_select_algorithm(tmp_path, monkeypatch):
-    from prompt_moo.config_generator import generate_dataset_config
+    from prompt_moose.config_generator import generate_dataset_config
 
     def reject_algorithm(*args, **kwargs):
         raise AssertionError('Dataset generation must not select an algorithm')
 
-    monkeypatch.setattr('prompt_moo.config_generator.get_config_generator', reject_algorithm)
+    monkeypatch.setattr('prompt_moose.config_generator.get_config_generator', reject_algorithm)
     path = tmp_path / 'dataset.yaml'
     generate_dataset_config(filepath=path, mode='hf')
     assert main(['init', 'dataset', '--hf', '--path', str(path), '--overwrite']) == 0
@@ -48,7 +48,7 @@ def test_dataset_generation_does_not_select_algorithm(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize('prefix', [[], ['init', 'dataset']])
 def test_dataset_command_module_and_overwrite(tmp_path, prefix):
-    from prompt_moo.cli.init_dataset import main as dataset_main
+    from prompt_moose.cli.init_dataset import main as dataset_main
 
     path = tmp_path / 'nested' / 'dataset.yaml'
     assert dataset_main([*prefix, '--hf', f'--path={path}']) == 0
@@ -58,7 +58,7 @@ def test_dataset_command_module_and_overwrite(tmp_path, prefix):
 
 @pytest.mark.parametrize('error_type', [OSError, ValueError, KeyError])
 def test_dataset_command_reports_generation_errors(monkeypatch, capsys, error_type):
-    from prompt_moo.cli import init_dataset
+    from prompt_moose.cli import init_dataset
 
     error = error_type('generation failed')
 

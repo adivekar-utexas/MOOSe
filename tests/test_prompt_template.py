@@ -11,10 +11,10 @@ Validates:
 
 import pytest
 
-from prompt_moo.data_structures import Task
-from prompt_moo.prompt_template import PromptTemplate
-from prompt_moo.prompt_presets import prompt_preset
-from prompt_moo.task_output_spec import TaskOutputSpec
+from prompt_moose.data_structures import Task
+from prompt_moose.prompt_template import PromptTemplate
+from prompt_moose.prompt_presets import prompt_preset
+from prompt_moose.task_output_spec import TaskOutputSpec
 
 
 COHERENCE_TASK = Task(
@@ -340,8 +340,8 @@ class TestPromptTemplateOutputFormatFiltering:
     """Verify that task_output_formats are filtered by task_filter in render_instructions."""
 
     def _make_multi_task_template(self):
-        from prompt_moo.data_structures import Task
-        from prompt_moo.prompt_template import PromptTemplate
+        from prompt_moose.data_structures import Task
+        from prompt_moose.prompt_template import PromptTemplate
 
         tasks = [
             Task(
@@ -389,8 +389,8 @@ class TestPromptTemplateOutputFormatFiltering:
     def test_render_no_output_formats_uses_skeleton_verbatim(self):
         """When task_output_formats is empty, skeleton is passed through as-is
         (backward compatibility with tests that bake the format into the skeleton)."""
-        from prompt_moo.data_structures import Task
-        from prompt_moo.prompt_template import PromptTemplate
+        from prompt_moose.data_structures import Task
+        from prompt_moose.prompt_template import PromptTemplate
 
         tasks = [
             Task(

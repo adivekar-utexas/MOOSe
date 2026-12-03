@@ -10,7 +10,7 @@ import json
 
 import pytest
 
-from prompt_moo.data_structures import (
+from prompt_moose.data_structures import (
     DatasetSample,
     NumericFeedback,
     PredictionResult,
@@ -18,10 +18,10 @@ from prompt_moo.data_structures import (
     TaskInstruction,
     TextGradient,
 )
-from prompt_moo.algorithm.pe2 import PE2GradientComputer
-from prompt_moo.algorithm.pe2 import PE2LossComputer
-from prompt_moo.algorithm.pe2 import PE2Optimizer
-from prompt_moo.prompt_template import PromptTemplate
+from prompt_moose.algorithm.pe2 import PE2GradientComputer
+from prompt_moose.algorithm.pe2 import PE2LossComputer
+from prompt_moose.algorithm.pe2 import PE2Optimizer
+from prompt_moose.prompt_template import PromptTemplate
 
 # ---------------------------------------------------------------------------
 # Shared fixtures
@@ -121,7 +121,7 @@ class TestPE2LossComputer:
     """PE2LossComputer produces numeric-only feedback, no LLM calls."""
 
     def test_registry_lookup(self):
-        from prompt_moo.loss_computer import LossComputer
+        from prompt_moose.loss_computer import LossComputer
 
         instance = LossComputer.of("pe2")
         assert instance.__class__.__name__ == "PE2LossComputer"
@@ -214,7 +214,7 @@ class TestPE2GradientComputerPromptConstruction:
     """
 
     def test_registry_lookup(self):
-        from prompt_moo.gradient_computer import GradientComputer
+        from prompt_moose.gradient_computer import GradientComputer
 
         instance = GradientComputer.of("pe2")
         assert instance.__class__.__name__ == "PE2GradientComputer"
@@ -505,7 +505,7 @@ class TestPE2OptimizerMetaPrompt:
     """Tests for PE2Optimizer.create_meta_prompt construction."""
 
     def test_registry_lookup(self):
-        from prompt_moo.prompt_optimizer import PromptOptimizer
+        from prompt_moose.prompt_optimizer import PromptOptimizer
 
         instance = PromptOptimizer.of("pe2")
         assert instance.__class__.__name__ == "PE2Optimizer"

@@ -29,8 +29,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
-from prompt_moo.data_input import Dataset
-from prompt_moo.data_structures import (
+from prompt_moose.data_input import Dataset
+from prompt_moose.data_structures import (
     Batch,
     DatasetSample,
     NumericFeedback,
@@ -39,10 +39,10 @@ from prompt_moo.data_structures import (
     TextGradient,
     TextualFeedback,
 )
-from prompt_moo.metrics import Accuracy
-from prompt_moo.prompt_template import PromptTemplate
-from prompt_moo.algorithm.gpo import GPOTrajectoryElement
-from prompt_moo.prompt_trajectory import PromptTrajectory
+from prompt_moose.metrics import Accuracy
+from prompt_moose.prompt_template import PromptTemplate
+from prompt_moose.algorithm.gpo import GPOTrajectoryElement
+from prompt_moose.prompt_trajectory import PromptTrajectory
 
 TASKS = [
     Task(
@@ -122,7 +122,7 @@ class TestGPOPaperDefaults:
     """GPO defaults must match the paper's winning configuration."""
 
     def test_k_equals_7(self):
-        from prompt_moo.algorithm import GPO
+        from prompt_moose.algorithm import GPO
 
         gpo = GPO(
             task_llm=None,
@@ -138,7 +138,7 @@ class TestGPOPaperDefaults:
         assert gpo.k == 7
 
     def test_warmup_steps_defaults_to_zero(self):
-        from prompt_moo.algorithm import GPO
+        from prompt_moose.algorithm import GPO
 
         gpo = GPO(
             task_llm=None,
@@ -154,7 +154,7 @@ class TestGPOPaperDefaults:
         assert gpo.warmup_steps == 0
 
     def test_final_step_size_is_20_percent_of_initial(self):
-        from prompt_moo.algorithm import GPO
+        from prompt_moose.algorithm import GPO
 
         gpo = GPO(
             task_llm=None,
@@ -172,7 +172,7 @@ class TestGPOPaperDefaults:
         assert gpo.final_step_size == pytest.approx(gpo.initial_step_size * 0.20)
 
     def test_use_textual_feedback_defaults_false(self):
-        from prompt_moo.algorithm import GPO
+        from prompt_moose.algorithm import GPO
 
         gpo = GPO(
             task_llm=None,
@@ -188,7 +188,7 @@ class TestGPOPaperDefaults:
         assert gpo.use_textual_feedback is False
 
     def test_num_task_demonstrations_defaults_to_3(self):
-        from prompt_moo.algorithm import GPO
+        from prompt_moose.algorithm import GPO
 
         gpo = GPO(
             task_llm=None,
@@ -204,7 +204,7 @@ class TestGPOPaperDefaults:
         assert gpo.num_task_demonstrations == 3
 
     def test_algorithm_context_propagates_defaults(self):
-        from prompt_moo.algorithm import GPO
+        from prompt_moose.algorithm import GPO
 
         gpo = GPO(
             task_llm=None,
@@ -234,7 +234,7 @@ class TestGPOLossComputation:
     """TaskLevelLossComputer produces ONLY numeric feedback by default (GPO context)."""
 
     def test_numeric_only_no_textual(self):
-        from prompt_moo.loss_computer import TaskLevelLossComputer
+        from prompt_moose.loss_computer import TaskLevelLossComputer
 
         loss_comp = TaskLevelLossComputer()
         feedbacks = loss_comp.compute(
@@ -283,7 +283,7 @@ class TestGPOGradientComputer:
         }
 
     def test_no_llm_call_needed(self):
-        from prompt_moo.algorithm.gpo import GPOGradientComputer
+        from prompt_moose.algorithm.gpo import GPOGradientComputer
 
         gradients = GPOGradientComputer().compute(
             feedbacks=self._make_numeric_feedbacks(),
@@ -298,7 +298,7 @@ class TestGPOGradientComputer:
             assert grad_list[0].gradient_prompt is None
 
     def test_gradient_text_contains_scores(self):
-        from prompt_moo.algorithm.gpo import GPOGradientComputer
+        from prompt_moose.algorithm.gpo import GPOGradientComputer
 
         gradients = GPOGradientComputer().compute(
             feedbacks=self._make_numeric_feedbacks(),
@@ -327,7 +327,7 @@ class TestGPOOptimizerMetaPrompt:
         include_demos: bool = False,
         current_prompt: Optional[PromptTemplate] = None,
     ) -> str:
-        from prompt_moo.algorithm.gpo import GPOOptimizer
+        from prompt_moose.algorithm.gpo import GPOOptimizer
 
         optimizer = GPOOptimizer()
         trajectory = PromptTrajectory(
@@ -392,8 +392,8 @@ class TestGPOOptimizerMetaPrompt:
 
     def test_schema_lists_frozen_label_keys(self):
         """The output schema names each task's exact frozen labels."""
-        from prompt_moo.instruction_schema import FROZEN_LABELS_NOTE
-        from prompt_moo.task_output_spec import TaskOutputSpec
+        from prompt_moose.instruction_schema import FROZEN_LABELS_NOTE
+        from prompt_moose.task_output_spec import TaskOutputSpec
 
         resolved: PromptTemplate = _make_prompt_template().with_resolved_criteria(task_output_specs={
             t.task_name: TaskOutputSpec.ordinal_str(ordered_labels=["Low", "High"]) for t in TASKS
@@ -577,9 +577,9 @@ class TestGPOE2E:
         shutil.rmtree(d, ignore_errors=True)
 
     def test_e2e_default_mode(self, output_dir):
-        from prompt_moo.algorithm import GPO
-        from prompt_moo.config import temp_config
-        from prompt_moo.observability import ObservabilityManager
+        from prompt_moose.algorithm import GPO
+        from prompt_moose.config import temp_config
+        from prompt_moose.observability import ObservabilityManager
 
         dataset = _MockDataset(data_dir=".")
         task_llm = _MockLLMPool(role="task")
@@ -731,9 +731,9 @@ class TestGPOE2E:
 
     def test_e2e_prompt_evolves_across_steps(self, output_dir):
         """The optimizer produces new instructions at each step; verify they change."""
-        from prompt_moo.algorithm import GPO
-        from prompt_moo.config import temp_config
-        from prompt_moo.observability import ObservabilityManager
+        from prompt_moose.algorithm import GPO
+        from prompt_moose.config import temp_config
+        from prompt_moose.observability import ObservabilityManager
 
         dataset = _MockDataset(data_dir=".")
         task_llm = _MockLLMPool(role="task")
@@ -781,7 +781,7 @@ class TestGPOCosineDecay:
     """Verify the cosine-decay edit distance schedule matches the paper."""
 
     def _calc(self, *, step: int, total_steps: int, warmup_steps: int = 0) -> int:
-        from prompt_moo.algorithm.gpo import GPOOptimizer
+        from prompt_moose.algorithm.gpo import GPOOptimizer
 
         return GPOOptimizer()._calculate_step_size(
             step=step,
@@ -819,7 +819,7 @@ class TestGPOCosineDecay:
         assert step0 == 25
 
     def test_minimum_is_1_word(self):
-        from prompt_moo.algorithm.gpo import GPOOptimizer
+        from prompt_moose.algorithm.gpo import GPOOptimizer
 
         result = GPOOptimizer()._calculate_step_size(
             step=999,
@@ -844,7 +844,7 @@ class TestGPOForcesUnusedLLMsToNone:
     """When use_textual_feedback=False, loss_llm and gradient_llm must be None."""
 
     def test_loss_llm_forced_to_none(self):
-        from prompt_moo.algorithm import GPO
+        from prompt_moose.algorithm import GPO
 
         gpo = GPO(
             task_llm="fake_task_llm",
@@ -861,7 +861,7 @@ class TestGPOForcesUnusedLLMsToNone:
         assert gpo.gradient_llm is None
 
     def test_textual_mode_keeps_llms(self):
-        from prompt_moo.algorithm import GPO
+        from prompt_moose.algorithm import GPO
 
         gpo = GPO(
             task_llm="fake_task_llm",
@@ -888,7 +888,7 @@ class TestGPOPostInitializeValidation:
     """post_initialize rejects mismatched batch sizes."""
 
     def test_mismatched_loss_batch_size_raises(self):
-        from prompt_moo.algorithm import GPO
+        from prompt_moose.algorithm import GPO
 
         with pytest.raises(ValueError, match="loss_batch_size == batch_size"):
             GPO(
@@ -904,7 +904,7 @@ class TestGPOPostInitializeValidation:
             )
 
     def test_mismatched_gradient_batch_size_raises(self):
-        from prompt_moo.algorithm import GPO
+        from prompt_moose.algorithm import GPO
 
         with pytest.raises(ValueError, match="gradient_batch_size == batch_size"):
             GPO(
@@ -920,7 +920,7 @@ class TestGPOPostInitializeValidation:
             )
 
     def test_auto_filled_batch_sizes_pass(self):
-        from prompt_moo.algorithm import GPO
+        from prompt_moose.algorithm import GPO
 
         gpo = GPO(
             task_llm=None,
@@ -944,7 +944,7 @@ class TestTaskLevelLossComputerValidation:
     """TaskLevelLossComputer raises on missing loss_functions."""
 
     def test_missing_loss_functions_raises(self):
-        from prompt_moo.loss_computer import TaskLevelLossComputer
+        from prompt_moose.loss_computer import TaskLevelLossComputer
 
         with pytest.raises(ValueError, match="requires 'loss_functions'"):
             TaskLevelLossComputer().compute(
@@ -958,7 +958,7 @@ class TestTaskLevelLossComputerValidation:
             )
 
     def test_raises_for_tasks_not_in_loss_functions(self):
-        from prompt_moo.loss_computer import TaskLevelLossComputer
+        from prompt_moose.loss_computer import TaskLevelLossComputer
 
         with pytest.raises(ValueError, match="not found in loss_functions"):
             TaskLevelLossComputer().compute(
@@ -983,7 +983,7 @@ class TestGPOOptimizerValidation:
     """GPOOptimizer raises on missing required fields."""
 
     def test_missing_batch_raises(self):
-        from prompt_moo.algorithm.gpo import GPOOptimizer
+        from prompt_moose.algorithm.gpo import GPOOptimizer
 
         with pytest.raises(ValueError, match="Missing required 'batch'"):
             GPOOptimizer().create_meta_prompt(
@@ -1008,7 +1008,7 @@ class TestGPOOptimizerValidation:
             )
 
     def test_missing_trajectory_raises(self):
-        from prompt_moo.algorithm.gpo import GPOOptimizer
+        from prompt_moose.algorithm.gpo import GPOOptimizer
 
         with pytest.raises(ValueError, match="Missing required 'trajectory'"):
             GPOOptimizer().create_meta_prompt(
@@ -1031,7 +1031,7 @@ class TestGPOOptimizerValidation:
             )
 
     def test_invalid_trajectory_strategy_raises(self):
-        from prompt_moo.algorithm.gpo import GPOOptimizer
+        from prompt_moose.algorithm.gpo import GPOOptimizer
 
         with pytest.raises(ValueError, match="Unknown trajectory_strategy"):
             GPOOptimizer().create_meta_prompt(

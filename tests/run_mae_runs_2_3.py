@@ -130,8 +130,8 @@ def run_single(
         create_task_llm,
         get_initial_prompt,
     )
-    from prompt_moo.algorithm import TextGrad
-    from prompt_moo.config import temp_config
+    from prompt_moose.algorithm import TextGrad
+    from prompt_moose.config import temp_config
     import dataset as ds_module
 
     dataset_cls = getattr(ds_module, dataset_class_name)
@@ -196,7 +196,7 @@ def extract_metrics(
     task_names: List[str],
     max_step: int,
 ) -> Dict[int, Dict[str, float]]:
-    from prompt_moo.metrics import Metric
+    from prompt_moose.metrics import Metric
 
     results: Dict[int, Dict[str, float]] = {}
     for step in range(0, max_step + 1):

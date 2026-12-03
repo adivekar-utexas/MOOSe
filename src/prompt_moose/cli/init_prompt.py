@@ -15,7 +15,7 @@ class PromptConfigArgs(CommandArgs):
 
 
 def generate(args: PromptConfigArgs):
-    from prompt_moo.config_generator import generate_prompt_config
+    from prompt_moose.config_generator import generate_prompt_config
 
     return generate_prompt_config(filepath=args.path, overwrite=args.overwrite)
 

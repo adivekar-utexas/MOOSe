@@ -10,7 +10,7 @@ Each ``TaskOutputSpec`` subclass knows:
 
 Usage::
 
-    from prompt_moo.task_output_spec import TaskOutputSpec
+    from prompt_moose.task_output_spec import TaskOutputSpec
 
     spec = TaskOutputSpec.ordinal_int(min_val=1, max_val=5)
     spec.format_str       # "1|2|3|4|5"

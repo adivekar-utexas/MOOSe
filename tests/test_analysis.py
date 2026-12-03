@@ -10,12 +10,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from prompt_moo.data_structures import (
+from prompt_moose.data_structures import (
     AlgoMetricSeries,
     StepMetricResult,
 )
-from prompt_moo.context_manager import SingleRunContext
-from prompt_moo.analysis import ExptEvaluator, Accuracy, F1
+from prompt_moose.context_manager import SingleRunContext
+from prompt_moose.analysis import ExptEvaluator, Accuracy, F1
 
 
 DATASET_CONFIG = {

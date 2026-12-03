@@ -7,11 +7,11 @@ import pandas as pd
 import pytest
 import yaml
 
-from prompt_moo.cli import main
-from prompt_moo.cli.infer import InferenceArgs, _InferenceConfig, _input_path, _sample_data
-from prompt_moo.observability import ObservabilityManager
-from prompt_moo.prompt_artifacts import read_saved_prompt, write_saved_prompt
-from prompt_moo.runtime_config import DatasetConfig, LLMConfig
+from prompt_moose.cli import main
+from prompt_moose.cli.infer import InferenceArgs, _InferenceConfig, _input_path, _sample_data
+from prompt_moose.observability import ObservabilityManager
+from prompt_moose.prompt_artifacts import read_saved_prompt, write_saved_prompt
+from prompt_moose.runtime_config import DatasetConfig, LLMConfig
 from tests.test_saved_prompt_evaluation import Pool, fixture_data
 
 

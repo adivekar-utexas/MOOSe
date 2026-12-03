@@ -3,7 +3,7 @@ import runpy
 import sys
 from pathlib import Path
 
-import prompt_moo.cli.infer as infer_cli
+import prompt_moose.cli.infer as infer_cli
 
 
 POC = Path(__file__).resolve().parents[1] / "expt" / "decisions_poc.py"

@@ -30,7 +30,7 @@ Configuration via environment variables::
     E2E_LLM_FAMILY      LLM family key (default: DeepSeek)
     E2E_GEPA_METRIC     Metric subclass name used per objective for Pareto
                         dominance (default: SpearmanCorrelation). Must match a
-                        class returned by prompt_moo.metrics.Metric.subclasses().
+                        class returned by prompt_moose.metrics.Metric.subclasses().
 
 Usage::
 
@@ -41,7 +41,7 @@ Requires OPENROUTER_API_KEY in .env.
 
 See also:
     - tests/test_e2e_textgrad_modes.py for the linear-algorithm analogue.
-    - src/prompt_moo/algorithm/gepa.py for the GEPA class and GEPAMutator.
+    - src/prompt_moose/algorithm/gepa.py for the GEPA class and GEPAMutator.
 """
 
 import json
@@ -76,7 +76,7 @@ VALID_CONFIGS: List[Tuple[str, str, str, str]] = [
 
 def _resolve_metric_classes(*, tasks: List[Any], metric_name: str) -> List[type]:
     """Resolve one Metric subclass per objective (same metric for all columns)."""
-    from prompt_moo.metrics import Metric
+    from prompt_moose.metrics import Metric
 
     by_name = {m.__name__: m for m in Metric.subclasses()}
     if metric_name not in by_name:
@@ -170,14 +170,14 @@ def _run_one_config(
         get_initial_prompt,
         get_task_losses,
     )
-    from prompt_moo.algorithm.gepa import (
+    from prompt_moose.algorithm.gepa import (
         GEPA,
         GEPAMutator,
         GEPAParetoFrontier,
         GEPASearchTree,
         default_accuracy_correct_fn,
     )
-    from prompt_moo.config import temp_config
+    from prompt_moose.config import temp_config
 
     output_dir = str(OUTPUT_BASE / config_name / "run")
     if os.path.exists(output_dir):

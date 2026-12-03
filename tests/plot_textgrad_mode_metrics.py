@@ -28,7 +28,7 @@ from bokeh.models import Range1d, NumeralTickFormatter, BasicTicker
 hv.extension("bokeh")
 pn.extension()
 
-from prompt_moo.metrics import Metric
+from prompt_moose.metrics import Metric
 
 BASE: str = os.path.join(os.path.dirname(__file__), "e2e_outputs", "unified", "4")
 print(BASE)

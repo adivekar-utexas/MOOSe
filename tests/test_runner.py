@@ -7,8 +7,8 @@ Mix of unit tests (no API calls) and integration tests (require API key).
 import pytest
 
 from dataset import SummEval
-from prompt_moo.data_structures import Task
-from prompt_moo.prompt_template import PromptTemplate
+from prompt_moose.data_structures import Task
+from prompt_moose.prompt_template import PromptTemplate
 
 
 FLUENCY_TASK = Task(
@@ -58,7 +58,7 @@ class TestPromptSkeleton:
 
     def test_initial_prompt_returns_prompt_template(self):
         from runner import get_initial_prompt
-        from prompt_moo.prompt_template import PromptTemplate
+        from prompt_moose.prompt_template import PromptTemplate
 
         prompt: PromptTemplate = get_initial_prompt(
             dataset=SUMMEVAL_DATASET,
@@ -253,7 +253,7 @@ class TestAlgorithmInstantiation:
 
     def test_opro_instantiation(self, api_key, shared_limits):
         from runner import create_task_llm, create_optimizer_llm, get_task_losses
-        from prompt_moo.algorithm import OPRO
+        from prompt_moose.algorithm import OPRO
 
         task_llm = create_task_llm(
             llm="llama3.1"

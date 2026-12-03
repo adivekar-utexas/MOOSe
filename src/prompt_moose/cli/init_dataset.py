@@ -26,7 +26,7 @@ class DatasetConfigArgs(CommandArgs):
 
 
 def generate(args: DatasetConfigArgs):
-    from prompt_moo.config_generator import generate_dataset_config
+    from prompt_moose.config_generator import generate_dataset_config
 
     return generate_dataset_config(
         filepath=args.path, mode="huggingface" if args.hf else "file",

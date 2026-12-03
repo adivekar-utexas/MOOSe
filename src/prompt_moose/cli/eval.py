@@ -5,14 +5,14 @@ import os
 import sys
 from pathlib import Path
 
-from prompt_moo.algorithm.emoprompt import EmoPromptSingleRunContext
-from prompt_moo.prompt_artifacts import FINAL_FRONT
+from prompt_moose.algorithm.emoprompt import EmoPromptSingleRunContext
+from prompt_moose.prompt_artifacts import FINAL_FRONT
 
 from .common import load_command_args
 
 
 def _print_evaluation_table(results, metrics):
-    from prompt_moo.metrics import Metric
+    from prompt_moose.metrics import Metric
 
     headers = ["ID", "Task"]
     for name in metrics:
@@ -83,8 +83,8 @@ def _cached_result(entry, metrics):
 
 def _evaluate_pareto(args, *, context, run_dir, settings, dataset, data, metrics):
     """Evaluate every saved prompt (through the cache), then score groups sampled from the Pareto front."""
-    from prompt_moo.pareto_sampling import sample_pareto_groups
-    from prompt_moo.prompt_artifacts import list_prompt_ids
+    from prompt_moose.pareto_sampling import sample_pareto_groups
+    from prompt_moose.prompt_artifacts import list_prompt_ids
 
     pareto = args.eval.pareto
     objectives = args.eval.pareto_metrics()
@@ -159,7 +159,7 @@ def _evaluate_pareto(args, *, context, run_dir, settings, dataset, data, metrics
 
 
 def evaluate(args):
-    from prompt_moo.context_manager import SingleRunContext
+    from prompt_moose.context_manager import SingleRunContext
 
     metrics = args.eval.metrics
     run_dir = args.run.output_dir
@@ -181,7 +181,7 @@ def evaluate(args):
               "and only the selected prompts are evaluated.", file=sys.stderr)
     if not pareto_mode:
         prompt_ids = resolve_prompt_ids(run_dir, parse_prompt_ids(selected))
-    from prompt_moo.runtime_config import DatasetConfig
+    from prompt_moose.runtime_config import DatasetConfig
 
     settings = config.get("evaluation_settings") or {}
     if settings.get("dataset") is None:

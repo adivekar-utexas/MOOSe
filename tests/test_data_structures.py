@@ -1,12 +1,12 @@
 """
-Unit tests for prompt_moo.data_structures.
+Unit tests for prompt_moose.data_structures.
 
 These are pure unit tests — no network calls, no API keys needed.
 """
 
 import pytest
 
-from prompt_moo.data_structures import (
+from prompt_moose.data_structures import (
     Batch,
     CombinedFeedback,
     DatasetSample,
@@ -17,8 +17,8 @@ from prompt_moo.data_structures import (
     TextGradient,
     TextualFeedback,
 )
-from prompt_moo.metrics import Accuracy
-from prompt_moo.prompt_template import PromptTemplate
+from prompt_moose.metrics import Accuracy
+from prompt_moose.prompt_template import PromptTemplate
 
 
 @pytest.mark.unit

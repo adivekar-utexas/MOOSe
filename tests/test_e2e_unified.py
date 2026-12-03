@@ -175,7 +175,7 @@ def _build_markdown_report(
     Returns:
         Markdown string with every intermediate artifact.
     """
-    from prompt_moo.observability import ObservabilityManager
+    from prompt_moose.observability import ObservabilityManager
 
     lines: List[str] = []
     lines.append(f"# {algo_name.upper()} E2E Artifact Dump ({task_mode}-task)")
@@ -485,8 +485,8 @@ def _run_algorithm_e2e(
         get_task_losses,
     )
 
-    from prompt_moo.algorithm import GPO, OPRO, PE2, TextGrad
-    from prompt_moo.config import temp_config
+    from prompt_moose.algorithm import GPO, OPRO, PE2, TextGrad
+    from prompt_moose.config import temp_config
 
     if algo_name not in ("opro", "gpo", "textgrad", "pe2"):
         raise ValueError(
@@ -652,7 +652,7 @@ def _validate_run_artifacts(
     Raises:
         AssertionError: If any structural validation fails.
     """
-    from prompt_moo.observability import ObservabilityManager
+    from prompt_moose.observability import ObservabilityManager
 
     run_logs = ObservabilityManager.read_run_logs(output_dir)
     assert len(run_logs) == num_steps, (

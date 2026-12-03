@@ -5,10 +5,10 @@ from unittest.mock import Mock
 from morphic import Typed
 import pytest
 
-from prompt_moo.cli import COMMANDS, main
-from prompt_moo.cli.common import EvalArgs, TrainArgs
-from prompt_moo.cli.init_expt import AlgoConfigArgs
-from prompt_moo.cli.init_prompt import PromptConfigArgs
+from prompt_moose.cli import COMMANDS, main
+from prompt_moose.cli.common import EvalArgs, TrainArgs
+from prompt_moose.cli.init_expt import AlgoConfigArgs
+from prompt_moose.cli.init_prompt import PromptConfigArgs
 
 
 @pytest.mark.parametrize("schema", [TrainArgs, EvalArgs, AlgoConfigArgs, PromptConfigArgs])
@@ -18,7 +18,7 @@ def test_command_schemas_are_typed(schema):
 
 @pytest.mark.parametrize("command", COMMANDS)
 def test_dispatch_passes_only_command_arguments(command, monkeypatch):
-    module = import_module("prompt_moo.cli." + COMMANDS[command][0])
+    module = import_module("prompt_moose.cli." + COMMANDS[command][0])
     handler = Mock(return_value=17)
     monkeypatch.setattr(module, "main", handler)
     assert main([*command.split(), "--help"]) == 17

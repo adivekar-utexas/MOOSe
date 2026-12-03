@@ -24,9 +24,9 @@ from pathlib import Path
 
 import pandas as pd
 
-from prompt_moo.metrics import F1, Accuracy
-from prompt_moo.observability import ObservabilityManager
-from prompt_moo.prompt_artifacts import read_saved_prompt, validate_prompt_id
+from prompt_moose.metrics import F1, Accuracy
+from prompt_moose.observability import ObservabilityManager
+from prompt_moose.prompt_artifacts import read_saved_prompt, validate_prompt_id
 
 ROOT = Path(__file__).resolve().parent.parent
 CSV_NAME = "carried_forward_metrics.csv"

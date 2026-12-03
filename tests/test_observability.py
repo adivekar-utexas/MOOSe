@@ -16,7 +16,7 @@ import os
 import pandas as pd
 import pytest
 import yaml
-from prompt_moo.observability import ObservabilityManager
+from prompt_moose.observability import ObservabilityManager
 
 
 def _read_jsonl(path: str):

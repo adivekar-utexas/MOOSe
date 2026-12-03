@@ -6,7 +6,7 @@
 """
 from pathlib import Path
 
-from prompt_moo.prompt_artifacts import (BEST_MACRO, BEST_MACRO_FILE, FINAL_FRONT, PARETO_FRONT_FILE,
+from prompt_moose.prompt_artifacts import (BEST_MACRO, BEST_MACRO_FILE, FINAL_FRONT, PARETO_FRONT_FILE,
                                          load_yaml, prompt_artifact_path, validate_prompt_id)
 
 SELECTORS = (BEST_MACRO, FINAL_FRONT)

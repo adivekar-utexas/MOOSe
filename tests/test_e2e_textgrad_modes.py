@@ -57,7 +57,7 @@ Requires OMNIROUTE_API_KEY in .env.
 See also:
     - ``tests/test_textgrad_strategies.py`` for unit tests of valid/invalid
       strategy validation (no LLM calls, runs in <30s).
-    - ``src/prompt_moo/algorithm/textgrad.py`` TextGrad class docstring for
+    - ``src/prompt_moose/algorithm/textgrad.py`` TextGrad class docstring for
       the strategy constraint rules.
 """
 
@@ -92,7 +92,7 @@ VALID_CONFIGS: List[Tuple[str, str, str, str]] = [
 
 def _extract_prompts_from_run(*, output_dir: str, num_steps: int) -> str:
     """Read run_logs and extract the LLM prompts at each stage into markdown."""
-    from prompt_moo.observability import ObservabilityManager
+    from prompt_moose.observability import ObservabilityManager
 
     run_logs = ObservabilityManager.read_run_logs(output_dir)
     lines: List[str] = []
@@ -212,8 +212,8 @@ def _run_one_config(
         create_task_llm,
         get_initial_prompt,
     )
-    from prompt_moo.algorithm import TextGrad
-    from prompt_moo.config import temp_config
+    from prompt_moose.algorithm import TextGrad
+    from prompt_moose.config import temp_config
 
     output_dir = str(OUTPUT_BASE / config_name / "run")
     if os.path.exists(output_dir):

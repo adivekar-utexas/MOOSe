@@ -2,7 +2,7 @@
 
 Usage:
     cd PromptMOO
-    /Users/adivekar/miniconda3/envs/prompt_moo/bin/python tests/run_brighter_ssc_mae.py
+    /Users/adivekar/miniconda3/envs/prompt_moose/bin/python tests/run_brighter_ssc_mae.py
 """
 
 import os
@@ -42,8 +42,8 @@ def main() -> None:
         create_gradient_llm, create_loss_llm, create_optimizer_llm,
         create_task_llm, get_initial_prompt,
     )
-    from prompt_moo.algorithm import TextGrad
-    from prompt_moo.config import temp_config
+    from prompt_moose.algorithm import TextGrad
+    from prompt_moose.config import temp_config
     from dataset import BRIGHTER
 
     dataset = BRIGHTER(data_dir="expt")

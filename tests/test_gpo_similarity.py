@@ -29,21 +29,21 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
-from prompt_moo.data_input import Dataset
-from prompt_moo.data_structures import (
+from prompt_moose.data_input import Dataset
+from prompt_moose.data_structures import (
     Batch,
     DatasetSample,
     NumericFeedback,
     PredictionResult,
     Task,
 )
-from prompt_moo.metrics import Accuracy
-from prompt_moo.prompt_template import PromptTemplate
-from prompt_moo.algorithm.gpo import (
+from prompt_moose.metrics import Accuracy
+from prompt_moose.prompt_template import PromptTemplate
+from prompt_moose.algorithm.gpo import (
     GPOOptimizer,
     GPOTrajectoryElement,
 )
-from prompt_moo.prompt_trajectory import (
+from prompt_moose.prompt_trajectory import (
     PromptTrajectory,
     _instructions_to_text,
 )
@@ -422,7 +422,7 @@ class TestGPOEmbedInstructions:
 
     @pytest.fixture(scope="class")
     def gpo_instance(self):
-        from prompt_moo.algorithm import GPO
+        from prompt_moose.algorithm import GPO
 
         return GPO(
             task_llm=None,
@@ -480,7 +480,7 @@ class TestGPOEmbedInstructions:
 
     def test_model_is_lazy_loaded(self):
         """The embedding model should NOT be loaded until first _embed call."""
-        from prompt_moo.algorithm import GPO
+        from prompt_moose.algorithm import GPO
 
         gpo = GPO(
             task_llm=None,
@@ -510,7 +510,7 @@ class TestGPOOptimizerTrajectoryStrategy:
         *,
         strategy: str,
     ) -> Dict[str, Any]:
-        from prompt_moo.algorithm.gpo import GPOOptimizer
+        from prompt_moose.algorithm.gpo import GPOOptimizer
 
         traj = PromptTrajectory(
             k=None, order="worst_to_best", metric_priority="accuracy"
@@ -559,7 +559,7 @@ class TestGPOOptimizerTrajectoryStrategy:
         return kwargs
 
     def test_relevance_meta_prompt_contains_similar_element(self):
-        from prompt_moo.algorithm.gpo import GPOOptimizer
+        from prompt_moose.algorithm.gpo import GPOOptimizer
 
         optimizer = GPOOptimizer()
         kwargs = self._build_trajectory_and_kwargs(strategy="relevance")
@@ -570,7 +570,7 @@ class TestGPOOptimizerTrajectoryStrategy:
         )
 
     def test_importance_meta_prompt_contains_highest_scored(self):
-        from prompt_moo.algorithm.gpo import GPOOptimizer
+        from prompt_moose.algorithm.gpo import GPOOptimizer
 
         optimizer = GPOOptimizer()
         kwargs = self._build_trajectory_and_kwargs(strategy="importance")
@@ -581,7 +581,7 @@ class TestGPOOptimizerTrajectoryStrategy:
         )
 
     def test_relevance_requires_embed_fn(self):
-        from prompt_moo.algorithm.gpo import GPOOptimizer
+        from prompt_moose.algorithm.gpo import GPOOptimizer
 
         optimizer = GPOOptimizer()
         kwargs = self._build_trajectory_and_kwargs(strategy="relevance")
@@ -700,8 +700,8 @@ class TestGPOE2EImportanceStrategy:
         shutil.rmtree(d, ignore_errors=True)
 
     def test_e2e_importance_runs_without_embedding_model(self, output_dir):
-        from prompt_moo.algorithm import GPO
-        from prompt_moo.config import temp_config
+        from prompt_moose.algorithm import GPO
+        from prompt_moose.config import temp_config
 
         dataset = _MockDataset(data_dir=".")
         task_llm = _MockLLMPool(role="task")
@@ -740,9 +740,9 @@ class TestLoggedTrajectoryMatchesRetrieval:
     """retrieved_trajectory logs what the optimizer saw; algorithm_context includes the current push."""
 
     def _run(self, tmp_path, strategy: str, monkeypatch):
-        from prompt_moo.algorithm import GPO
-        from prompt_moo.config import temp_config
-        from prompt_moo.observability import ObservabilityManager
+        from prompt_moose.algorithm import GPO
+        from prompt_moose.config import temp_config
+        from prompt_moose.observability import ObservabilityManager
 
         if strategy == "relevance":
             # Deterministic fake embedding: similarity depends on text, not on score.
@@ -762,8 +762,8 @@ class TestLoggedTrajectoryMatchesRetrieval:
 
     @pytest.mark.parametrize("strategy", ["relevance", "importance"])
     def test_retrieved_trajectory_is_in_meta_prompt(self, tmp_path, monkeypatch, strategy):
-        from prompt_moo.algorithm.gpo import GPOTrajectoryElement
-        from prompt_moo.resume import trajectory_elements
+        from prompt_moose.algorithm.gpo import GPOTrajectoryElement
+        from prompt_moose.resume import trajectory_elements
 
         logs = self._run(tmp_path, strategy, monkeypatch)
         for _, row in logs.iterrows():
@@ -789,8 +789,8 @@ class TestGPOE2ERelevanceStrategy:
         shutil.rmtree(d, ignore_errors=True)
 
     def test_e2e_relevance_loads_embedding_model(self, output_dir):
-        from prompt_moo.algorithm import GPO
-        from prompt_moo.config import temp_config
+        from prompt_moose.algorithm import GPO
+        from prompt_moose.config import temp_config
 
         dataset = _MockDataset(data_dir=".")
         task_llm = _MockLLMPool(role="task")
@@ -833,7 +833,7 @@ class TestGPOE2ERelevanceStrategy:
         )
 
     def test_default_strategy_is_relevance(self):
-        from prompt_moo.algorithm import GPO
+        from prompt_moose.algorithm import GPO
 
         gpo = GPO(
             task_llm=None,
@@ -849,7 +849,7 @@ class TestGPOE2ERelevanceStrategy:
         assert gpo.trajectory_strategy == "relevance"
 
     def test_default_embedding_model_is_mxbai(self):
-        from prompt_moo.algorithm import GPO
+        from prompt_moose.algorithm import GPO
 
         gpo = GPO(
             task_llm=None,

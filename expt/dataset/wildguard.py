@@ -7,9 +7,9 @@ from datasets import load_dataset
 from dotenv import load_dotenv
 from huggingface_hub import login
 
-from prompt_moo.data_input import Dataset
-from prompt_moo.data_structures import Task
-from prompt_moo.task_output_spec import TaskOutputSpec
+from prompt_moose.data_input import Dataset
+from prompt_moose.data_structures import Task
+from prompt_moose.task_output_spec import TaskOutputSpec
 
 def _find_repo_root(start_path: str) -> str:
     current = os.path.abspath(start_path)

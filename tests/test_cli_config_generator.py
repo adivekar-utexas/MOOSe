@@ -22,7 +22,7 @@ import re
 
 import pytest
 
-from prompt_moo.config_generator import (
+from prompt_moose.config_generator import (
     ALGORITHM_GENERATORS,
     VALID_TYPES,
     get_config_generator,
@@ -50,7 +50,7 @@ def generator(name: str):
 
 def render_default(g, run_name: str = "probe") -> str:
     """Emit the default config of *g* as YAML text (no file IO)."""
-    from prompt_moo.config_generator import _CommentingYamlEmitter
+    from prompt_moose.config_generator import _CommentingYamlEmitter
 
     cfg = g.default_config(run_name=run_name).model_dump()
     return _CommentingYamlEmitter(g, cfg).render()
@@ -211,7 +211,7 @@ def test_paper_defaults_are_emitted(algo, expected):
 @pytest.mark.unit
 @pytest.mark.parametrize("algo", ALGOS)
 def test_emitted_meta_and_output_follow_run_name(algo):
-    from prompt_moo.config_generator import _quote_string
+    from prompt_moose.config_generator import _quote_string
 
     text = render_default(generator(algo), run_name="my_awesome_run")
     lines = {line.strip() for line in text.splitlines()}
@@ -280,7 +280,7 @@ def test_shared_enums_round_trip_json(enum_cls, raw):
     """Enum round-trip (``json -> object -> json``) for every serialized enum."""
     import json
 
-    from prompt_moo import types as moo_types
+    from prompt_moose import types as moo_types
 
     from morphic import AutoEnum, Typed
 
@@ -308,8 +308,8 @@ def test_shared_enums_round_trip_json(enum_cls, raw):
 def test_evo_sampler_preserves_strategy_dispatch(strategy):
     from types import SimpleNamespace
 
-    from prompt_moo.algorithm.evo_prompt import EvoPromptSampler
-    from prompt_moo.types import EvoStrategy
+    from prompt_moose.algorithm.evo_prompt import EvoPromptSampler
+    from prompt_moose.types import EvoStrategy
 
     population = [SimpleNamespace(fitness_score=float(i)) for i in range(3)]
     sampler = EvoPromptSampler.model_validate_json(
@@ -323,8 +323,8 @@ def test_evo_sampler_preserves_strategy_dispatch(strategy):
 @pytest.mark.unit
 def test_prompt_trajectory_order_round_trips_through_typed():
     """Typed model coerces ``order`` from string and serializes back to it."""
-    from prompt_moo.prompt_trajectory import PromptTrajectory
-    from prompt_moo.types import TrajectoryOrder
+    from prompt_moose.prompt_trajectory import PromptTrajectory
+    from prompt_moose.types import TrajectoryOrder
 
     traj = PromptTrajectory(
         k=5, order="worst_to_best", metric_priority="accuracy"
@@ -338,7 +338,7 @@ def test_prompt_trajectory_order_round_trips_through_typed():
 @pytest.mark.unit
 def test_morphic_cli_contract_documents_nested_overrides():
     """The schema source documents the executable positional CLI contract."""
-    from prompt_moo.config_generator import MORPHIC_CLI_CONTRACT
+    from prompt_moose.config_generator import MORPHIC_CLI_CONTRACT
 
     assert "main.yaml" in MORPHIC_CLI_CONTRACT
     assert "--train.steps 5" in MORPHIC_CLI_CONTRACT

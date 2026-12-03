@@ -26,7 +26,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
-from prompt_moo.data_structures import (
+from prompt_moose.data_structures import (
     Batch,
     DatasetSample,
     NumericFeedback,
@@ -35,14 +35,14 @@ from prompt_moo.data_structures import (
     TextGradient,
     TextualFeedback,
 )
-from prompt_moo.metrics import Metric
-from prompt_moo.metrics import Metric
-from prompt_moo.prompt_template import PromptTemplate
-from prompt_moo.prompt_trajectory import (
+from prompt_moose.metrics import Metric
+from prompt_moose.metrics import Metric
+from prompt_moose.prompt_template import PromptTemplate
+from prompt_moose.prompt_trajectory import (
     PromptTrajectory,
     TrajectoryElement,
 )
-from prompt_moo.algorithm.opro import OPROTrajectoryElement
+from prompt_moose.algorithm.opro import OPROTrajectoryElement
 
 TASKS = [
     Task(
@@ -121,7 +121,7 @@ def _fb(*, task: str, metric: str, value: float) -> NumericFeedback:
 
 class TestOPROPaperDefaults:
     def test_k_equals_20(self):
-        from prompt_moo.algorithm import OPRO
+        from prompt_moose.algorithm import OPRO
 
         opro = OPRO(
             task_llm=None,
@@ -137,7 +137,7 @@ class TestOPROPaperDefaults:
         assert opro.k == 20
 
     def test_num_task_demonstrations_equals_3(self):
-        from prompt_moo.algorithm import OPRO
+        from prompt_moose.algorithm import OPRO
 
         opro = OPRO(
             task_llm=None,
@@ -153,7 +153,7 @@ class TestOPROPaperDefaults:
         assert opro.num_task_demonstrations == 3
 
     def test_no_gradient_or_loss_llm(self):
-        from prompt_moo.algorithm import OPRO
+        from prompt_moose.algorithm import OPRO
 
         opro = OPRO(
             task_llm="task",
@@ -170,7 +170,7 @@ class TestOPROPaperDefaults:
         assert opro.loss_llm is None
 
     def test_trajectory_order_worst_to_best(self):
-        from prompt_moo.algorithm import OPRO
+        from prompt_moose.algorithm import OPRO
 
         opro = OPRO(
             task_llm=None,
@@ -186,7 +186,7 @@ class TestOPROPaperDefaults:
         assert opro.trajectory.order == "worst_to_best"
 
     def test_trajectory_metric_priority_from_task_losses(self):
-        from prompt_moo.algorithm import OPRO
+        from prompt_moose.algorithm import OPRO
 
         opro = OPRO(
             task_llm=None,
@@ -212,7 +212,7 @@ class TestOPROLoss:
     use_textual=False, producing only numeric feedback."""
 
     def test_produces_only_numeric_feedback(self):
-        from prompt_moo.loss_computer import TaskLevelLossComputer
+        from prompt_moose.loss_computer import TaskLevelLossComputer
 
         lc = TaskLevelLossComputer()
         feedbacks = lc.compute(
@@ -233,7 +233,7 @@ class TestOPROLoss:
                 assert isinstance(fb, NumericFeedback)
 
     def test_accuracy_values(self):
-        from prompt_moo.loss_computer import TaskLevelLossComputer
+        from prompt_moose.loss_computer import TaskLevelLossComputer
 
         lc = TaskLevelLossComputer()
         feedbacks = lc.compute(
@@ -260,7 +260,7 @@ class TestOPROLoss:
 
 class TestOPROGradient:
     def test_deterministic_no_llm(self):
-        from prompt_moo.algorithm.opro import OPROGradientComputer
+        from prompt_moose.algorithm.opro import OPROGradientComputer
 
         gc = OPROGradientComputer()
         feedbacks = {
@@ -342,7 +342,7 @@ class TestOPROMetaPrompt:
         }
 
     def test_contains_trajectory(self):
-        from prompt_moo.algorithm.opro import OPROOptimizer
+        from prompt_moose.algorithm.opro import OPROOptimizer
 
         meta = OPROOptimizer().create_meta_prompt(
             gradients={},
@@ -354,7 +354,7 @@ class TestOPROMetaPrompt:
         assert "Be precise." in meta
 
     def test_worst_first(self):
-        from prompt_moo.algorithm.opro import OPROOptimizer
+        from prompt_moose.algorithm.opro import OPROOptimizer
 
         meta = OPROOptimizer().create_meta_prompt(
             gradients={},
@@ -365,7 +365,7 @@ class TestOPROMetaPrompt:
         assert meta.find("Rate carefully.") < meta.find("Be precise.")
 
     def test_contains_exemplars(self):
-        from prompt_moo.algorithm.opro import OPROOptimizer
+        from prompt_moose.algorithm.opro import OPROOptimizer
 
         meta = OPROOptimizer().create_meta_prompt(
             gradients={},
@@ -377,7 +377,7 @@ class TestOPROMetaPrompt:
         assert "fluency: 4" in meta
 
     def test_no_float_scores(self):
-        from prompt_moo.algorithm.opro import OPROOptimizer
+        from prompt_moose.algorithm.opro import OPROOptimizer
 
         meta = OPROOptimizer().create_meta_prompt(
             gradients={},
@@ -389,7 +389,7 @@ class TestOPROMetaPrompt:
         assert "0.7000" not in meta
 
     def test_meta_instructions_quality(self):
-        from prompt_moo.algorithm.opro import OPROOptimizer
+        from prompt_moose.algorithm.opro import OPROOptimizer
 
         meta = OPROOptimizer().create_meta_prompt(
             gradients={},
@@ -443,7 +443,7 @@ class _MockLLM:
 
 class TestOPROE2E:
     def _make_dataset(self, tmp_dir):
-        from prompt_moo.data_input import Dataset
+        from prompt_moose.data_input import Dataset
 
         train = {
             "machine_summary": ["Cat sat.", "Dog ran.", "Bird flew.", "Fish swam."] * 2,
@@ -487,8 +487,8 @@ class TestOPROE2E:
           (i.e., the prompt the task LLM actually saw), paired with the
           scores computed from that evaluation.
         """
-        from prompt_moo.algorithm import OPRO
-        from prompt_moo.config import temp_config
+        from prompt_moose.algorithm import OPRO
+        from prompt_moose.config import temp_config
 
         initial_instr = {t.task_name: t.task_instruction for t in TASKS}
         step0_new = {"fluency": "new f", "consistency": "new c"}
@@ -573,7 +573,7 @@ class TestOPROTrainingBatchAndValidationSplit:
     """Training batches change every step (seeded), and no validation row enters training."""
 
     def _make_dataset(self, tmp_dir):
-        from prompt_moo.data_input import Dataset
+        from prompt_moose.data_input import Dataset
 
         train = {
             "machine_summary": [f"Summary {i}." for i in range(20)],
@@ -612,8 +612,8 @@ class TestOPROTrainingBatchAndValidationSplit:
                       for p in prompts if "## Sample:\n" in p)
 
     def _train(self, tmp_dir, out_name):
-        from prompt_moo.algorithm import OPRO
-        from prompt_moo.config import temp_config
+        from prompt_moose.algorithm import OPRO
+        from prompt_moose.config import temp_config
 
         optimizer_resp = json.dumps({"instructions": {"fluency": "new f", "consistency": "new c"}})
         task_mock = _PromptCapturingMockLLM(optimizer_response=optimizer_resp)
@@ -643,8 +643,8 @@ class TestOPROTrainingBatchAndValidationSplit:
 
     def test_validation_larger_than_batch_gives_one_score_per_task(self, tmp_path):
         """val_size > batch_size: each trajectory entry has one score per task covering every validation row."""
-        from prompt_moo.algorithm import OPRO
-        from prompt_moo.config import temp_config
+        from prompt_moose.algorithm import OPRO
+        from prompt_moose.config import temp_config
 
         optimizer_resp = json.dumps({"instructions": {"fluency": "new f", "consistency": "new c"}})
         with temp_config(substep_delay=0.0, batch_invocation_timeout=10.0):
@@ -662,7 +662,7 @@ class TestOPROTrainingBatchAndValidationSplit:
             assert str(element).count("- Score:") == len(TASKS)
 
     def test_duplicate_of_validation_row_is_dropped_from_training(self, tmp_path):
-        from prompt_moo.algorithm import OPRO
+        from prompt_moose.algorithm import OPRO
 
         ds = self._make_dataset(str(tmp_path))
         val_row = ds.val().iloc[[0]]
@@ -767,7 +767,7 @@ class TestMultiCandidateE2E:
     """
 
     def _make_dataset(self, tmp_dir):
-        from prompt_moo.data_input import Dataset
+        from prompt_moose.data_input import Dataset
 
         train = {
             "machine_summary": ["Cat sat.", "Dog ran.", "Bird flew.", "Fish swam."] * 2,
@@ -810,8 +810,8 @@ class TestMultiCandidateE2E:
         - 3 from the evaluated candidates
         = 4 total
         """
-        from prompt_moo.algorithm import OPRO
-        from prompt_moo.config import temp_config
+        from prompt_moose.algorithm import OPRO
+        from prompt_moose.config import temp_config
 
         tmp = tempfile.mkdtemp()
         try:
@@ -864,8 +864,8 @@ class TestMultiCandidateE2E:
         validation, and the candidate on validation.  Both enter the
         trajectory with validation scores.
         """
-        from prompt_moo.algorithm import OPRO
-        from prompt_moo.config import temp_config
+        from prompt_moose.algorithm import OPRO
+        from prompt_moose.config import temp_config
 
         optimizer_resp = json.dumps(
             {
@@ -920,8 +920,8 @@ class TestMultiCandidateE2E:
         After training, the final prompt should contain the winning
         candidate's instruction text.
         """
-        from prompt_moo.algorithm import OPRO
-        from prompt_moo.config import temp_config
+        from prompt_moose.algorithm import OPRO
+        from prompt_moose.config import temp_config
 
         ground_truths = {"fluency": 4, "consistency": 5}
         scoring_llm = _ScoringMockLLM(
@@ -974,8 +974,8 @@ class TestMultiCandidateE2E:
         Steps: 1 step, num_candidates=4, k=20.
         Expected: 5 trajectory entries (1 current_prompt + 4 candidates).
         """
-        from prompt_moo.algorithm import OPRO
-        from prompt_moo.config import temp_config
+        from prompt_moose.algorithm import OPRO
+        from prompt_moose.config import temp_config
 
         tmp = tempfile.mkdtemp()
         try:
@@ -1018,10 +1018,10 @@ class TestMultiCandidateE2E:
 
     def test_logged_trajectory_is_what_the_optimizer_saw(self, tmp_path):
         """retrieved_trajectory and algorithm_context include the current prompt pushed before Step 4."""
-        from prompt_moo.algorithm import OPRO
-        from prompt_moo.config import temp_config
-        from prompt_moo.observability import ObservabilityManager
-        from prompt_moo.resume import trajectory_elements
+        from prompt_moose.algorithm import OPRO
+        from prompt_moose.config import temp_config
+        from prompt_moose.observability import ObservabilityManager
+        from prompt_moose.resume import trajectory_elements
 
         with temp_config(substep_delay=0.0, batch_invocation_timeout=10.0):
             opro = OPRO(task_llm=_MockLLM(), optimizer_llm=_CountingMockLLM(), tasks=TASKS, steps=2,
@@ -1049,7 +1049,7 @@ class TestOPROBatchSizeValidation:
     """OPRO requires loss_batch_size == batch_size and gradient_batch_size == batch_size."""
 
     def test_loss_batch_size_mismatch_raises(self):
-        from prompt_moo.algorithm import OPRO
+        from prompt_moose.algorithm import OPRO
 
         with pytest.raises(ValueError, match="loss_batch_size == batch_size"):
             OPRO(
@@ -1065,7 +1065,7 @@ class TestOPROBatchSizeValidation:
             )
 
     def test_gradient_batch_size_mismatch_raises(self):
-        from prompt_moo.algorithm import OPRO
+        from prompt_moose.algorithm import OPRO
 
         with pytest.raises(ValueError, match="gradient_batch_size == batch_size"):
             OPRO(
@@ -1081,7 +1081,7 @@ class TestOPROBatchSizeValidation:
             )
 
     def test_pre_initialize_auto_fills_from_batch_size(self):
-        from prompt_moo.algorithm import OPRO
+        from prompt_moose.algorithm import OPRO
 
         opro = OPRO(
             task_llm=None,
@@ -1108,13 +1108,13 @@ class TestOPROUsesTaskLevelLossComputer:
 
     def test_opro_loss_computer_is_task_level(self):
         """OPRO's loss_computer config resolves to TaskLevelLossComputer."""
-        from prompt_moo.loss_computer import LossComputer, TaskLevelLossComputer
+        from prompt_moose.loss_computer import LossComputer, TaskLevelLossComputer
 
         resolved = LossComputer.of("task-level")
         assert isinstance(resolved, TaskLevelLossComputer)
 
     def test_requires_loss_functions(self):
-        from prompt_moo.loss_computer import TaskLevelLossComputer
+        from prompt_moose.loss_computer import TaskLevelLossComputer
 
         lc = TaskLevelLossComputer()
         with pytest.raises(ValueError, match="requires 'loss_functions'"):
@@ -1129,7 +1129,7 @@ class TestOPROUsesTaskLevelLossComputer:
             )
 
     def test_empty_predictions_returns_empty_feedbacks(self):
-        from prompt_moo.loss_computer import TaskLevelLossComputer
+        from prompt_moose.loss_computer import TaskLevelLossComputer
 
         lc = TaskLevelLossComputer()
         feedbacks = lc.compute(
@@ -1158,13 +1158,13 @@ class TestOPROIntegerScores:
     """OPRO scores must be integer percentages per the paper."""
 
     def test_accuracy_to_score_str_with_decimals_0(self):
-        from prompt_moo.metrics import Accuracy
+        from prompt_moose.metrics import Accuracy
 
         metric = Accuracy(value=0.6667, display_decimals=0)
         assert metric.display_score == "67"
 
     def test_accuracy_to_score_str_with_decimals_1(self):
-        from prompt_moo.metrics import Accuracy
+        from prompt_moose.metrics import Accuracy
 
         metric = Accuracy(value=0.6667, display_decimals=1)
         assert metric.display_score == "66.7"
@@ -1181,7 +1181,7 @@ class TestOPROIntegerScores:
         assert "0.6667" not in text
 
     def test_trajectory_element_with_decimals_0_shows_integer(self):
-        from prompt_moo.metrics import Accuracy
+        from prompt_moose.metrics import Accuracy
 
         metric = Accuracy(value=0.6667, display_decimals=0)
         fb = NumericFeedback(
@@ -1207,7 +1207,7 @@ class TestOPROMetaPromptStructure:
     def _build_meta_prompt(
         self, *, order: str = "worst_to_best", current_prompt: Optional[PromptTemplate] = None,
     ) -> str:
-        from prompt_moo.algorithm.opro import OPROOptimizer
+        from prompt_moose.algorithm.opro import OPROOptimizer
 
         traj = PromptTrajectory(k=20, order=order, metric_priority="accuracy")
         traj.push(
@@ -1254,8 +1254,8 @@ class TestOPROMetaPromptStructure:
 
     def test_schema_lists_frozen_label_keys(self):
         """The output schema names each task's exact frozen labels."""
-        from prompt_moo.instruction_schema import FROZEN_LABELS_NOTE
-        from prompt_moo.task_output_spec import TaskOutputSpec
+        from prompt_moose.instruction_schema import FROZEN_LABELS_NOTE
+        from prompt_moose.task_output_spec import TaskOutputSpec
 
         resolved: PromptTemplate = _make_prompt().with_resolved_criteria(task_output_specs={
             "fluency": TaskOutputSpec.ordinal_int(min_val=1, max_val=3),
@@ -1371,7 +1371,7 @@ class TestTrajectoryElementDisplay:
 
 class TestOPROGradientEdgeCases:
     def test_empty_feedbacks(self):
-        from prompt_moo.algorithm.opro import OPROGradientComputer
+        from prompt_moose.algorithm.opro import OPROGradientComputer
 
         gc = OPROGradientComputer()
         grads = gc.compute(
@@ -1385,7 +1385,7 @@ class TestOPROGradientEdgeCases:
         assert len(grads[TASKS[0]]) == 0
 
     def test_only_textual_feedbacks_produces_empty(self):
-        from prompt_moo.algorithm.opro import OPROGradientComputer
+        from prompt_moose.algorithm.opro import OPROGradientComputer
 
         gc = OPROGradientComputer()
         grads = gc.compute(
@@ -1408,7 +1408,7 @@ class TestOPROGradientEdgeCases:
         assert len(grads[TASKS[0]]) == 0
 
     def test_gradient_prompt_is_none(self):
-        from prompt_moo.algorithm.opro import OPROGradientComputer
+        from prompt_moose.algorithm.opro import OPROGradientComputer
 
         gc = OPROGradientComputer()
         grads = gc.compute(

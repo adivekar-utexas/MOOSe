@@ -3,7 +3,7 @@ from unittest.mock import Mock
 import pandas as pd
 import pytest
 
-from prompt_moo.data_input import FileDataset, HuggingFaceDataset
+from prompt_moose.data_input import FileDataset, HuggingFaceDataset
 from tests.dataset_examples import dataset_example
 
 
@@ -14,10 +14,10 @@ def brighter_frame():
 
 
 def test_classes_moved_with_compatible_imports():
-    from prompt_moo.runtime_config import FileDataset as old_file, HuggingFaceDataset as old_hf
+    from prompt_moose.runtime_config import FileDataset as old_file, HuggingFaceDataset as old_hf
     assert old_file is FileDataset
     assert old_hf is HuggingFaceDataset
-    assert FileDataset.__module__ == HuggingFaceDataset.__module__ == "prompt_moo.data_input"
+    assert FileDataset.__module__ == HuggingFaceDataset.__module__ == "prompt_moose.data_input"
 
 
 def test_brighter_setup_reuse_force_and_base_dir(tmp_path, monkeypatch):

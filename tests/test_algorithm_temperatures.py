@@ -12,9 +12,9 @@ Covers:
 
 import pytest
 
-from prompt_moo.config import PromptMOODefaults, moose_config, temp_config
-from prompt_moo.data_structures import Task
-from prompt_moo.prompt_template import PromptTemplate
+from prompt_moose.config import MOOSeDefaults, moose_config, temp_config
+from prompt_moose.data_structures import Task
+from prompt_moose.prompt_template import PromptTemplate
 
 
 TASKS = [
@@ -44,7 +44,7 @@ def _make_prompt() -> PromptTemplate:
 
 
 def _make_opro(**overrides):
-    from prompt_moo.algorithm import OPRO
+    from prompt_moose.algorithm import OPRO
 
     defaults = dict(
         task_llm=None,
@@ -62,7 +62,7 @@ def _make_opro(**overrides):
 
 
 def _make_gpo(**overrides):
-    from prompt_moo.algorithm import GPO
+    from prompt_moose.algorithm import GPO
 
     defaults = dict(
         task_llm=None,
@@ -78,7 +78,7 @@ def _make_gpo(**overrides):
 
 
 def _make_textgrad(**overrides):
-    from prompt_moo.algorithm import TextGrad
+    from prompt_moose.algorithm import TextGrad
 
     defaults = dict(
         task_llm=None,
@@ -96,7 +96,7 @@ def _make_textgrad(**overrides):
 
 
 def _make_pe2(**overrides):
-    from prompt_moo.algorithm import PE2
+    from prompt_moose.algorithm import PE2
 
     defaults = dict(
         task_llm=None,
@@ -284,7 +284,7 @@ class TestBaseClassTemperatureDefaults:
     """PromptAlgorithm base class has None defaults (defer to global config)."""
 
     def test_base_class_fields_default_to_none(self):
-        from prompt_moo.prompt_algorithm import PromptAlgorithm
+        from prompt_moose.prompt_algorithm import PromptAlgorithm
 
         for field_name in [
             "task_llm_temperature",
@@ -303,7 +303,7 @@ class TestGlobalConfigTemperatureFallback:
     """Global config defaults match the paper values and serve as fallback."""
 
     def test_config_defaults_match_paper(self):
-        d = PromptMOODefaults()
+        d = MOOSeDefaults()
         assert d.task_llm_temperature == 0.1
         assert d.optimizer_llm_temperature == 0.7
         assert d.gradient_llm_temperature == 0.7
@@ -321,14 +321,14 @@ class TestAlgorithmRunnerTemperatureResolution:
     """Verify the runner reads algorithm class-level temperature defaults."""
 
     def test_resolve_temperature_from_class_default(self):
-        from prompt_moo.algorithm import GPO
+        from prompt_moose.algorithm import GPO
 
         field_info = GPO.model_fields.get("task_llm_temperature")
         assert field_info is not None
         assert field_info.default == 0.0
 
     def test_resolve_temperature_from_algo_params_override(self):
-        from prompt_moo.algorithm import GPO
+        from prompt_moose.algorithm import GPO
 
         class_default = GPO.model_fields["task_llm_temperature"].default
         assert class_default == 0.0
@@ -340,14 +340,14 @@ class TestAlgorithmRunnerTemperatureResolution:
         assert resolved == 0.5
 
     def test_opro_class_has_none_gradient_temperature(self):
-        from prompt_moo.algorithm import OPRO
+        from prompt_moose.algorithm import OPRO
 
         field_info = OPRO.model_fields.get("gradient_llm_temperature")
         assert field_info is not None
         assert field_info.default is None
 
     def test_textgrad_class_has_all_four_temperatures(self):
-        from prompt_moo.algorithm import TextGrad
+        from prompt_moose.algorithm import TextGrad
 
         assert TextGrad.model_fields["task_llm_temperature"].default == 0.1
         assert TextGrad.model_fields["optimizer_llm_temperature"].default == 0.7

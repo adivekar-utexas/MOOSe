@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Optional, Type
 
 from . import COMMANDS
 from ._help import show_help, wants_help
-from prompt_moo import config_generator
+from prompt_moose import config_generator
 
 from morphic import Typed
 from pydantic import Field, create_model, field_validator, model_validator
@@ -14,8 +14,8 @@ from pydantic_settings import (CliPositionalArg, CliUnknownArgs, SettingsConfigD
 import yaml
 
 if TYPE_CHECKING:
-    from prompt_moo.config_generator import AlgorithmConfigGenerator
-from prompt_moo.runtime_config import DatasetConfig, InferenceArgs, LLMConfig
+    from prompt_moose.config_generator import AlgorithmConfigGenerator
+from prompt_moose.runtime_config import DatasetConfig, InferenceArgs, LLMConfig
 
 
 def require_yaml_path(path):
@@ -59,7 +59,7 @@ class ParetoArgs(Typed):
 
     @model_validator(mode="after")
     def check_pareto(self):
-        from prompt_moo.metrics import Metric
+        from prompt_moose.metrics import Metric
 
         unknown = [name for name in self.metrics or [] if Metric.get_subclass(name, raise_error=False) is None]
         if unknown:
@@ -254,7 +254,7 @@ def _config_schema(generator: "AlgorithmConfigGenerator") -> Type[ConfigArgs]:
 
 
 def load_config_args(config_path, argv=None):
-    import prompt_moo.algorithm
+    import prompt_moose.algorithm
 
     path = Path(config_path).resolve()
     class Selector(Typed):

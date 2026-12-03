@@ -11,14 +11,14 @@ from typing import Any, ClassVar, Dict, List
 import pandas as pd
 import pytest
 
-from prompt_moo.algorithm import GPO, OPRO, TextGrad
-from prompt_moo.algorithm.emoprompt import EmoPrompt
-from prompt_moo.config import temp_config
-from prompt_moo.data_input import Dataset
-from prompt_moo.data_structures import Task
-from prompt_moo.exceptions import DirectoryContainsPreviousResultException
-from prompt_moo.prompt_template import PromptTemplate
-from prompt_moo.resume import check_output_dir, find_resume_point
+from prompt_moose.algorithm import GPO, OPRO, TextGrad
+from prompt_moose.algorithm.emoprompt import EmoPrompt
+from prompt_moose.config import temp_config
+from prompt_moose.data_input import Dataset
+from prompt_moose.data_structures import Task
+from prompt_moose.exceptions import DirectoryContainsPreviousResultException
+from prompt_moose.prompt_template import PromptTemplate
+from prompt_moose.resume import check_output_dir, find_resume_point
 
 TASKS = [
     Task(task_name="fluency", task_description="Evaluate fluency",

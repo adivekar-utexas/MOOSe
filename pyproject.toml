@@ -3,13 +3,13 @@ requires = ["setuptools"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "prompt-moo"
+name = "PromptMOOSe"
 version = "0.1.0"
-description = "PromptMOO: Multi-Objective Prompt Optimization Framework"
+description = "PromptMOOSe: Multi-Objective Prompt Optimization Framework"
 requires-python = ">=3.10"
 
 [project.scripts]
-moose = "prompt_moo.cli:main"
+moose = "prompt_moose.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

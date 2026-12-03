@@ -9,10 +9,10 @@ import numpy as np
 import pytest
 from transformers import AutoTokenizer, PreTrainedTokenizerBase
 
-from prompt_moo.algorithm import COPLE, CopleInfluentialTokens, CopleOptimizer
-from prompt_moo.data_structures import NumericFeedback, Task
-from prompt_moo.metrics import MAE, Accuracy
-from prompt_moo.prompt_template import PromptTemplate
+from prompt_moose.algorithm import COPLE, CopleInfluentialTokens, CopleOptimizer
+from prompt_moose.data_structures import NumericFeedback, Task
+from prompt_moose.metrics import MAE, Accuracy
+from prompt_moose.prompt_template import PromptTemplate
 
 
 @pytest.fixture
@@ -231,7 +231,7 @@ def test_cople_acceptance_compares_best_candidate_to_current_score() -> None:
 
 
 def test_word_spans_exclude_punctuation_and_symbols() -> None:
-    from prompt_moo.algorithm.cople import _word_spans
+    from prompt_moose.algorithm.cople import _word_spans
 
     text = 'Please identify whether "the" two sentences have the same meaning.'
     spans = _word_spans(text)
@@ -268,7 +268,7 @@ def test_word_spans_exclude_punctuation_and_symbols() -> None:
 
 
 def test_replace_word_preserves_whitespace_and_punctuation() -> None:
-    from prompt_moo.algorithm.cople import _replace_word, _word_spans
+    from prompt_moose.algorithm.cople import _replace_word, _word_spans
 
     text = "Please identify whether the two sentences have the same meaning."
     spans = _word_spans(text)

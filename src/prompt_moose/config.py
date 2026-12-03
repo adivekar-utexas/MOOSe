@@ -15,7 +15,7 @@ from morphic import MutableTyped
 from pydantic import ConfigDict, Field, confloat, conint
 
 
-class PromptMOODefaults(MutableTyped):
+class MOOSeDefaults(MutableTyped):
     """All tunable defaults for PromptMOO, in one place.
 
     Call sites read from ``moose_config.defaults.<field>`` at call time.
@@ -88,39 +88,39 @@ class PromptMOODefaults(MutableTyped):
     verbosity: conint(ge=0) = 1
 
 
-class PromptMOOConfig(MutableTyped):
+class MOOSeConfig(MutableTyped):
     """Top-level config object. The global singleton is ``moose_config``."""
 
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
-    defaults: PromptMOODefaults = Field(default_factory=PromptMOODefaults)
+    defaults: MOOSeDefaults = Field(default_factory=MOOSeDefaults)
 
     def reset_to_defaults(self) -> None:
         """Restore all defaults to their original values."""
-        object.__setattr__(self, "defaults", PromptMOODefaults())
+        object.__setattr__(self, "defaults", MOOSeDefaults())
 
 
-moose_config = PromptMOOConfig()
+moose_config = MOOSeConfig()
 
 
 @contextmanager
-def temp_config(**overrides: Any) -> Generator[PromptMOOConfig, None, None]:
+def temp_config(**overrides: Any) -> Generator[MOOSeConfig, None, None]:
     """Temporarily override config defaults within a ``with`` block.
 
-    All keyword arguments must be valid field names on ``PromptMOODefaults``.
+    All keyword arguments must be valid field names on ``MOOSeDefaults``.
     On exit (normal or exception), the original values are restored.
 
     Usage::
 
-        from prompt_moo.config import temp_config
+        from prompt_moose.config import temp_config
 
         with temp_config(batch_invocation_timeout=300, verbosity=0):
             results = algo.train(dataset, initial_prompt)
 
     Raises:
-        ValueError: If any key is not a recognized PromptMOODefaults field.
+        ValueError: If any key is not a recognized MOOSeDefaults field.
     """
     defaults = moose_config.defaults
-    valid_fields = set(PromptMOODefaults.model_fields.keys())
+    valid_fields = set(MOOSeDefaults.model_fields.keys())
     unknown = set(overrides.keys()) - valid_fields
     if len(unknown) > 0:
         raise ValueError(

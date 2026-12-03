@@ -19,10 +19,10 @@ import time
 
 import pytest
 
-from prompt_moo.config import moose_config, temp_config
-from prompt_moo.data_structures import Batch, DatasetSample, PredictionResult, Task
-from prompt_moo.task_predictor import parse_task_response, StandardTaskPredictor
-from prompt_moo.prompt_template import PromptTemplate
+from prompt_moose.config import moose_config, temp_config
+from prompt_moose.data_structures import Batch, DatasetSample, PredictionResult, Task
+from prompt_moose.task_predictor import parse_task_response, StandardTaskPredictor
+from prompt_moose.prompt_template import PromptTemplate
 
 from tests.conftest import skip_no_api_key
 

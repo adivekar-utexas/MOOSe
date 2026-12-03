@@ -2,13 +2,13 @@
 import json
 import pytest
 import yaml
-import prompt_moo.algorithm
-from prompt_moo.cli.common import load_config_args
+import prompt_moose.algorithm
+from prompt_moose.cli.common import load_config_args
 
 def parsed(path, argv):
     return load_config_args(path, argv)[1]
 
-from prompt_moo.config_generator import ALGORITHM_GENERATORS, get_config_generator
+from prompt_moose.config_generator import ALGORITHM_GENERATORS, get_config_generator
 
 
 @pytest.fixture
@@ -42,7 +42,7 @@ def test_underscore_cli_flags_are_rejected(config_path, flag):
 
 
 def test_hyphenated_api_key_keeps_typed_model(config_path):
-    from prompt_moo.runtime_config import LLMConfig
+    from prompt_moose.runtime_config import LLMConfig
 
     args = parsed(config_path, ["--train.task-llm.api-key", "CUSTOM_KEY"])
     assert isinstance(args.config.train.task_llm, LLMConfig)
@@ -80,7 +80,7 @@ def test_invalid_overrides(config_path, override):
 
 
 def test_repository_example_loads_without_model_pools(monkeypatch):
-    from prompt_moo.runtime_config import LLMConfig
+    from prompt_moose.runtime_config import LLMConfig
     def reject(self):
         raise AssertionError("parsing must not build model pools")
     monkeypatch.setattr(LLMConfig, "build", reject)
@@ -110,7 +110,7 @@ def test_all_selected_algorithm_schemas_hydrate(tmp_path, name):
 
 def test_parser_is_inherited_and_canonical_fields():
     from morphic import Typed
-    from prompt_moo.cli.common import ConfigArgs, DatasetArgs, TrainArgs, EvalArgs
+    from prompt_moose.cli.common import ConfigArgs, DatasetArgs, TrainArgs, EvalArgs
     assert list(ConfigArgs.model_fields) == ["name", "train", "dataset", "prompt", "run", "eval", "infer"]
     for schema in (ConfigArgs, DatasetArgs, TrainArgs, EvalArgs):
         assert schema.parse_cli_args.__func__ is Typed.parse_cli_args.__func__
@@ -136,7 +136,7 @@ def test_generated_algo_config_is_typed_and_validated():
 @pytest.mark.parametrize("name", sorted({g.algo_name for g in ALGORITHM_GENERATORS.values()}))
 def test_typed_configuration_reaches_real_algorithm_constructor(tmp_path, name):
     from unittest.mock import Mock
-    from prompt_moo.cli.common import RuntimeArgs, TrainArgs, DatasetArgs
+    from prompt_moose.cli.common import RuntimeArgs, TrainArgs, DatasetArgs
     generator = get_config_generator(name)()
     config = generator.algo_config(dataset_path="dataset.yaml", initial_prompt_path="prompt.yaml").model_dump(mode="json")
     for role in generator.llm_roles:
@@ -189,7 +189,7 @@ def test_emoprompt_sampler_reference_and_seed_defaults(tmp_path):
 
 def test_emoprompt_default_reference_point_is_origin():
     import numpy as np
-    from prompt_moo.algorithm.emoprompt import EmoPromptState
+    from prompt_moose.algorithm.emoprompt import EmoPromptState
     assert EmoPromptState()._resolve_reference_point(np.array([[0.4, 0.7]])).tolist() == [0.0, 0.0]
 
 

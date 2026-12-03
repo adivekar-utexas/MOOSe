@@ -8,9 +8,9 @@ from typing import Any, Dict, List, Optional, Sequence
 import pandas as pd
 from morphic import validate
 
-from prompt_moo.cli import main as moose_main
-from prompt_moo.cli.common import EvalArgs
-from prompt_moo.prompt_artifacts import (FINAL_FRONT, PARETO_FRONT_FILE, load_yaml, prompt_artifact_path,
+from prompt_moose.cli import main as moose_main
+from prompt_moose.cli.common import EvalArgs
+from prompt_moose.prompt_artifacts import (FINAL_FRONT, PARETO_FRONT_FILE, load_yaml, prompt_artifact_path,
                                          read_saved_prompt, validate_prompt_id)
 
 

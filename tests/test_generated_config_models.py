@@ -4,11 +4,11 @@ from unittest.mock import Mock
 import pytest
 from morphic import Typed
 
-from prompt_moo.config_generator import (
+from prompt_moose.config_generator import (
     GeneratedConfig, RunConfigContext, TaskLosses, TemperatureKwargs, TrainingKwargs,
     get_config_generator,
 )
-from prompt_moo.data_structures import Task
+from prompt_moose.data_structures import Task
 
 
 @pytest.mark.parametrize("name", ["opro", "gpo", "textgrad", "emoprompt"])
@@ -91,7 +91,7 @@ def test_generation_and_override_boundaries_keep_models(name):
 def test_generator_config_annotations_exclude_mapping_fallbacks():
     import ast
     import inspect
-    from prompt_moo import config_generator
+    from prompt_moose import config_generator
 
     module = ast.parse(inspect.getsource(config_generator))
     for node in ast.walk(module):

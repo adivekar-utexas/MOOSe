@@ -7,11 +7,11 @@ from unittest.mock import Mock
 
 import pytest
 
-from prompt_moo.observability import ObservabilityManager
-from prompt_moo.prompt_artifacts import (canonical_prompt_content, prompt_artifact_path, read_saved_prompt,
+from prompt_moose.observability import ObservabilityManager
+from prompt_moose.prompt_artifacts import (canonical_prompt_content, prompt_artifact_path, read_saved_prompt,
                                          write_saved_prompt)
-from prompt_moo.cli._prompt_selection import parse_prompt_ids, resolve_prompt_ids
-from prompt_moo.prompt_template import PromptTemplate
+from prompt_moose.cli._prompt_selection import parse_prompt_ids, resolve_prompt_ids
+from prompt_moose.prompt_template import PromptTemplate
 from tests.test_saved_prompt_evaluation import fixture_data
 
 
@@ -28,7 +28,7 @@ def test_deterministic_identity_and_all_references(saved, monkeypatch):
     now = datetime(2026, 10, 27, 23, 59, 58)
     clock = Mock()
     clock.now.return_value = now
-    monkeypatch.setattr("prompt_moo.observability.datetime", clock)
+    monkeypatch.setattr("prompt_moose.observability.datetime", clock)
     ident = hashlib.sha256(canonical_prompt_content(prompt).encode("utf-8")).hexdigest()[:6]
     path = observer.save_prompt(prompt, step=0)
     assert Path(path).name == f"prompt_20261027235958_id_{ident}.yaml"
@@ -81,7 +81,7 @@ def test_collision_uses_incrementing_salt_and_reuses_file(saved, monkeypatch):
         # Two occupied candidates force salt 2 for the third distinct prompt.
         value = "cccccc" if content.endswith(b"\n2") else "bbbbbb" if content.endswith(b"\n1") else "aaaaaa"
         return Mock(hexdigest=lambda: value + "0" * 58)
-    monkeypatch.setattr("prompt_moo.observability.hashlib.sha256", digest)
+    monkeypatch.setattr("prompt_moose.observability.hashlib.sha256", digest)
     paths = [observer.save_prompt(prompt.model_copy(update={"prefix": str(i)}), step=i) for i in range(3)]
     assert [Path(p).stem[-6:] for p in paths] == ["aaaaaa", "bbbbbb", "cccccc"]
     assert observer.save_prompt(prompt.model_copy(update={"prefix": "2"}), step=9) == paths[2]
@@ -116,7 +116,7 @@ def test_identity_mismatch_rejected(saved):
 
 
 def test_fixed_selector_cannot_register_extra_algorithms():
-    import prompt_moo.config_generator as config
+    import prompt_moose.config_generator as config
     assert not hasattr(config, "register_config_generator")
     with pytest.raises(TypeError):
         config.ALGORITHM_GENERATORS["extra"] = object
@@ -140,7 +140,7 @@ def test_each_distinct_prompt_gets_its_own_local_save_time(saved, monkeypatch):
     observer, prompt = saved
     clock = Mock()
     clock.now.side_effect = [datetime(2026, 1, 1, 9), datetime(2026, 1, 1, 10)]
-    monkeypatch.setattr("prompt_moo.observability.datetime", clock)
+    monkeypatch.setattr("prompt_moose.observability.datetime", clock)
     first = observer.save_prompt(prompt, step=0)
     second = observer.save_prompt(prompt.model_copy(update={"prefix": "New"}), step=1)
     assert Path(first).name.startswith("prompt_20260101090000_id_")
@@ -148,7 +148,7 @@ def test_each_distinct_prompt_gets_its_own_local_save_time(saved, monkeypatch):
 
 
 def test_legacy_artifact_content_and_context_rejected(saved):
-    from prompt_moo.context_manager import SingleRunContext
+    from prompt_moose.context_manager import SingleRunContext
     observer, prompt = saved
     with pytest.raises(ValueError, match="legacy integer"):
         PromptTemplate.from_artifact({**prompt.artifact(), "prompt_id": 0})
@@ -161,8 +161,8 @@ def test_legacy_artifact_content_and_context_rejected(saved):
 
 @pytest.mark.parametrize("selector", ["opro", "textgrad", "text-g", "tg", "gpo", "emoprompt", "emo_prompt"])
 def test_fixed_selector_cli_flags(selector):
-    from prompt_moo.cli._generation import AlgorithmConfigArgs
-    from prompt_moo.config_generator import get_config_generator
+    from prompt_moose.cli._generation import AlgorithmConfigArgs
+    from prompt_moose.config_generator import get_config_generator
     args = AlgorithmConfigArgs.parse_cli_args(["--" + selector, "--path", "unused.yaml"])
     assert args.selected_algorithms() == [selector]
     assert isinstance(args.generator(), get_config_generator(selector))
@@ -180,8 +180,8 @@ def test_dedup_survives_manager_reconstruction(saved):
 
 def test_saved_prompt_yaml_is_a_reusable_prompt_config(saved, tmp_path):
     import yaml
-    from prompt_moo.cli.common import PromptArgs, yaml_schema
-    from prompt_moo.config_generator import validate_instruction_library
+    from prompt_moose.cli.common import PromptArgs, yaml_schema
+    from prompt_moose.config_generator import validate_instruction_library
     observer, prompt = saved
     multiline = prompt.with_instructions({t.task_name: {"instructions": "Line one\nLine two: ok", "criteria": {}}
                                           for t in prompt.tasks})

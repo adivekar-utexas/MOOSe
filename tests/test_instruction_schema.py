@@ -5,15 +5,15 @@ from typing import Dict, List
 
 import pytest
 
-from prompt_moo.data_structures import Task, TaskInstruction
-from prompt_moo.instruction_schema import (
+from prompt_moose.data_structures import Task, TaskInstruction
+from prompt_moose.instruction_schema import (
     FROZEN_LABELS_NOTE,
     carry_instruction_criteria,
     parse_structured_instructions,
     render_output_schema,
 )
-from prompt_moo.prompt_template import PromptTemplate
-from prompt_moo.task_output_spec import TaskOutputSpec
+from prompt_moose.prompt_template import PromptTemplate
+from prompt_moose.task_output_spec import TaskOutputSpec
 
 _HARM: Task = Task(task_name="harm", task_description="Harm label", gt_col="harm")
 _QUALITY: Task = Task(task_name="quality", task_description="Quality score", gt_col="quality")

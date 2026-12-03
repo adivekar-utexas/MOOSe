@@ -110,9 +110,9 @@ def run_single(
     mode_config: Dict[str, str],
     task_names_subset: Optional[List[str]],
 ) -> str:
-    from prompt_moo.algo_builder import AlgorithmBuilder
-    from prompt_moo.algorithm import EvoPrompt
-    from prompt_moo.config import temp_config
+    from prompt_moose.algo_builder import AlgorithmBuilder
+    from prompt_moose.algorithm import EvoPrompt
+    from prompt_moose.config import temp_config
     from dataset import WildGuard
 
     try:
@@ -191,7 +191,7 @@ def extract_metrics(
     task_names: List[str],
     max_step: int,
 ) -> Dict[int, Dict[str, float]]:
-    from prompt_moo.metrics import Metric
+    from prompt_moose.metrics import Metric
 
     results: Dict[int, Dict[str, float]] = {}
 
