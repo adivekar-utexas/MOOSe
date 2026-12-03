@@ -12,3 +12,4 @@ outputs/
 tests/e2e_outputs/*
 JEV_INTEGRATION.md
 Transcripts/
+*.egg-info/

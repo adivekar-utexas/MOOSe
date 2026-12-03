@@ -1,7 +1,0 @@
-Metadata-Version: 2.4
-Name: PromptMOOSe
-Version: 0.1.0
-Summary: PromptMOOSe: Multi-Objective Prompt Optimization Framework
-Requires-Python: >=3.10
-License-File: LICENSE
-Dynamic: license-file
