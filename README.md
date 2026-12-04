@@ -96,6 +96,9 @@ prompt. CLI evaluation selects the context using the saved algorithm name.
 
 ## Installation
 
+Use Python 3.11–3.13. The current dependency pins do not provide a complete
+wheel-based install on Python 3.14.
+
 ```bash
 conda create -n prompt_moose python=3.12 --yes
 conda activate prompt_moose
