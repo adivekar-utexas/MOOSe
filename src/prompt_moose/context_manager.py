@@ -339,7 +339,10 @@ class SingleRunContext(Typed, Registry):
                 if verbosity and print_metrics:
                     display = cls(value=value).display_score if value is not None else "N/A"
                     print(f"{task.task_name}: {name}={display} ({cls.optimization_direction})")
-        path = os.path.join(run_dir, "evals", f"eval_prompt_id_{prompt_id}.parquet")
+        # Test evidence keeps its historical name; other splits get their own file so
+        # validation selection and test reporting never overwrite each other.
+        split_suffix: str = "" if split == "test" else f"_split_{split}"
+        path = os.path.join(run_dir, "evals", f"eval_prompt_id_{prompt_id}{split_suffix}.parquet")
         os.makedirs(os.path.dirname(path), exist_ok=True)
         frame.to_parquet(path, engine="pyarrow", index=False)
         return {"prompt_id": prompt_id, "split": split, "metrics": scores,

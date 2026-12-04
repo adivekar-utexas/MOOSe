@@ -4,6 +4,7 @@ import json
 import os
 import sys
 from pathlib import Path
+from typing import List, Optional
 
 from prompt_moose.algorithm.emoprompt import EmoPromptSingleRunContext
 from prompt_moose.prompt_artifacts import FINAL_FRONT
@@ -56,11 +57,17 @@ def _task_value_ranges(dataset_settings):
     return ranges
 
 
-def _evaluation_fingerprint(settings, args, data):
+def _sample_rows(frame, *, size, seed):
+    """Deterministic eval sample: a positive fraction <= 1, an integral count, or all rows."""
+    count = len(frame) if size is None else (max(1, int(len(frame) * size)) if size <= 1 else int(size))
+    return frame.sample(n=min(count, len(frame)), random_state=seed)
+
+
+def _evaluation_fingerprint(settings, args, data, *, split):
     """Identity of the shared evaluation sample; cached scores are reused only on a match."""
     task_model = _model_config(args) or settings.get("task_model")
     identity = {"dataset": settings.get("dataset"), "task_model": task_model,
-                "task_predictor": settings.get("task_predictor"), "split": "test",
+                "task_predictor": settings.get("task_predictor"), "split": split,
                 "size": args.eval.size, "seed": args.eval.seed,
                 "rows": [str(index) for index in data.index]}
     text = json.dumps(identity, sort_keys=True, default=str)
@@ -92,9 +99,43 @@ def _cached_result(entry, metrics):
     return {key: entry[key] for key in ("prompt_id", "metrics", "path")}
 
 
-def _evaluate_pareto(args, *, context, run_dir, settings, dataset, data, metrics):
-    """Evaluate every saved prompt (through the cache), then score groups sampled from the Pareto front."""
-    from prompt_moose.pareto_sampling import sample_pareto_groups
+def _cache_entry(cache_path, result, *, fingerprint, split, args, num_samples):
+    """Append one evaluated prompt to the JSONL cache."""
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    with cache_path.open("a", encoding="utf-8") as stream:
+        stream.write(json.dumps({
+            **result, "fingerprint": fingerprint, "stamp": _file_stamp(result["path"]),
+            "split": split, "size": args.eval.size, "seed": args.eval.seed,
+            "num_samples": num_samples,
+        }, default=str) + "\n")
+
+
+def _evaluate_split(*, context, cache_path, cache, prompt_ids, needed, split, frame, dataset, args, settings):
+    """Evaluate *prompt_ids* on one split, reusing cached evidence and updating the cache."""
+    fingerprint = _evaluation_fingerprint(settings, args, frame, split=split)
+    results = []
+    for prompt_id in prompt_ids:
+        result = _cached_result(cache.get((prompt_id, fingerprint)), needed)
+        if result is None:
+            result = context.evaluate_prompt(
+                prompt_id, needed, split=split, dataset=dataset, model_config=_model_config(args),
+                evaluation_data=frame, verbosity=args.run.verbosity, print_metrics=False,
+            )
+            result = {key: result[key] for key in ("prompt_id", "metrics", "path")}
+            _cache_entry(cache_path, result, fingerprint=fingerprint, split=split, args=args,
+                         num_samples=len(frame))
+            cache[(prompt_id, fingerprint)] = {
+                **result, "fingerprint": fingerprint, "stamp": _file_stamp(result["path"]),
+            }
+        results.append(result)
+    return results, fingerprint
+
+
+def _evaluate_pareto(args, *, context, run_dir, settings, dataset, test_data, metrics):
+    """Select the reported group on validation, then report it once on the test split."""
+    import numpy as np
+
+    from prompt_moose.pareto_sampling import hypervolume, objective_vector, sample_pareto_groups
     from prompt_moose.prompt_artifacts import list_prompt_ids
 
     pareto = args.eval.pareto
@@ -103,31 +144,28 @@ def _evaluate_pareto(args, *, context, run_dir, settings, dataset, data, metrics
     prompt_ids = list_prompt_ids(run_dir)
     if len(prompt_ids) == 0:
         raise ValueError("Run has no saved prompts for Pareto sampling")
+
+    val_data = dataset.val()
+    if len(val_data) == 0:
+        raise ValueError(
+            "Pareto selection needs a validation split, but dataset.val() is empty. Set val_fraction or "
+            "val_size in the dataset YAML, or provide a val source, so the reported group is chosen without "
+            "looking at the test split."
+        )
+    val_data = _sample_rows(val_data, size=args.eval.size, seed=args.eval.seed)
+
     evals_dir = Path(run_dir) / "evals"
     cache_path = evals_dir / CACHE_NAME
-    fingerprint = _evaluation_fingerprint(settings, args, data)
     cache = _load_cache(cache_path)
-    results = []
-    for prompt_id in prompt_ids:
-        result = _cached_result(cache.get((prompt_id, fingerprint)), needed)
-        if result is None:
-            result = context.evaluate_prompt(
-                prompt_id, needed, split="test", dataset=dataset, model_config=_model_config(args),
-                evaluation_data=data, verbosity=args.run.verbosity, print_metrics=False,
-            )
-            result = {key: result[key] for key in ("prompt_id", "metrics", "path")}
-            evals_dir.mkdir(parents=True, exist_ok=True)
-            with cache_path.open("a", encoding="utf-8") as stream:
-                stream.write(json.dumps({
-                    **result, "fingerprint": fingerprint, "stamp": _file_stamp(result["path"]),
-                    "split": "test", "size": args.eval.size, "seed": args.eval.seed,
-                    "num_samples": len(data),
-                }, default=str) + "\n")
-        results.append(result)
-    _print_evaluation_table(results, needed)
+
+    selection, selection_fingerprint = _evaluate_split(
+        context=context, cache_path=cache_path, cache=cache, prompt_ids=prompt_ids, needed=needed,
+        split="val", frame=val_data, dataset=dataset, args=args, settings=settings,
+    )
+    _print_evaluation_table(selection, needed)
     frame, info = sample_pareto_groups(
         [{"prompt_id": r["prompt_id"], "eval_path": str(Path(r["path"]).resolve()), "metrics": r["metrics"]}
-         for r in results],
+         for r in selection],
         pareto_sample_size=pareto.pareto_sample_size, max_sampled_combinations=pareto.max_sampled_combinations,
         metrics=objectives, reference_point=pareto.reference_point, seed=args.eval.seed,
         task_value_ranges=_task_value_ranges(settings.get("dataset") or {}),
@@ -138,13 +176,38 @@ def _evaluate_pareto(args, *, context, run_dir, settings, dataset, data, metrics
     samples_path = pareto_dir / f"{stem}.parquet"
     frame.to_parquet(samples_path, engine="pyarrow", index=False)
     best = frame.loc[frame["hv"].idxmax()]
+    selected_ids: List[str] = [p["id"] for p in best["prompt_ids"]["prompts"]]
+
+    reported, report_fingerprint = _evaluate_split(
+        context=context, cache_path=cache_path, cache=cache, prompt_ids=selected_ids, needed=needed,
+        split="test", frame=test_data, dataset=dataset, args=args, settings=settings,
+    )
+    reference = np.asarray(info["reference_point"], dtype=float)
+    tasks: List[str] = list(selection[0]["metrics"])
+    test_points = [
+        vector for vector in (objective_vector(r["metrics"], tasks, objectives) for r in reported)
+        if vector is not None
+    ]
+    test_hv: Optional[float] = (
+        hypervolume(np.asarray(test_points, dtype=float), reference) if len(test_points) > 0 else None
+    )
     summary = {
-        "best_sample_id": int(best["sample_id"]), "hv": float(best["hv"]),
-        "prompts": best["prompt_ids"]["prompts"], "num_samples": len(frame),
+        "selection_split": "val", "report_split": "test",
+        "selection_fingerprint": selection_fingerprint, "report_fingerprint": report_fingerprint,
+        "best_sample_id": int(best["sample_id"]), "hv": float(best["hv"]), "test_hv": test_hv,
+        "prompts": best["prompt_ids"]["prompts"],
+        "test_prompts": [
+            {"id": r["prompt_id"],
+             "metrics": {task: {name: scores[name]["value"] for name in objectives}
+                         for task, scores in r["metrics"].items()}}
+            for r in reported
+        ],
+        "num_samples": len(frame),
+        "validation_rows": len(val_data), "test_rows": len(test_data),
         "max_sampled_combinations": pareto.max_sampled_combinations,
         "requested_pareto_sample_size": pareto.pareto_sample_size, "metrics": objectives,
         "eval_cache": str(cache_path.resolve()), "samples_path": str(samples_path.resolve()),
-        "fingerprint": fingerprint, "seed": args.eval.seed, **info,
+        "seed": args.eval.seed, **info,
     }
     summary_path = pareto_dir / f"{stem}.json"
     with summary_path.open("w", encoding="utf-8") as stream:
@@ -155,7 +218,7 @@ def _evaluate_pareto(args, *, context, run_dir, settings, dataset, data, metrics
     print(f"Pareto front ID (sample_id): {summary['best_sample_id']} "
           f"of {len(frame)} sampled groups (size {info['pareto_sample_size']}, "
           f"Pareto front {info['front_size']} of {info['pool_size']} evaluated prompts)")
-    print(f"Hypervolume: {summary['hv']:.6g}")
+    print(f"Validation hypervolume (selection): {summary['hv']:.6g}")
     print(f"Objectives: {', '.join(info['objectives'])}; reference point: {info['reference_point']}")
     headers = ["ID", *info["objectives"], "EvalPath"]
     rows = [[p["id"], *(f"{v:.6g}" for v in info["prompt_objectives"][p["id"]]), p["eval-path"]]
@@ -167,6 +230,13 @@ def _evaluate_pareto(args, *, context, run_dir, settings, dataset, data, metrics
         print(" | ".join(text.ljust(width) for text, width in zip(row, widths)))
     print(f"Samples: {samples_path}")
     print(f"Summary: {summary_path}")
+    print()
+    print(f"Selected group on the test split ({len(test_data)} rows, {len(reported)} prompts):")
+    _print_evaluation_table(reported, needed)
+    if test_hv is None:
+        print("Test hypervolume: N/A (a selected prompt lacks an objective value)")
+    else:
+        print(f"Test hypervolume: {test_hv:.6g}")
     return 0
 
 
@@ -211,11 +281,11 @@ def evaluate(args):
     if count > len(data):
         print(f"moose eval: eval.size {int(size)} exceeds the {len(data)} test rows; "
               f"evaluating all {len(data)}.", file=sys.stderr)
-    data = data.sample(n=min(count, len(data)), random_state=args.eval.seed)
+    data = _sample_rows(data, size=size, seed=args.eval.seed)
     context = SingleRunContext.of(algo_name, run_dir=run_dir)
     if pareto_mode:
         return _evaluate_pareto(args, context=context, run_dir=run_dir, settings=settings,
-                                dataset=dataset, data=data, metrics=metrics)
+                                dataset=dataset, test_data=data, metrics=metrics)
     results = []
     if FINAL_FRONT in selected and isinstance(context, EmoPromptSingleRunContext):
         result = context.evaluate_final_front(
