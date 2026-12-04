@@ -1,6 +1,6 @@
 [build-system]
-requires = ["setuptools>=77"]
-build-backend = "setuptools.build_meta"
+requires = ["hatchling"]
+build-backend = "hatchling.build"
 
 [project]
 name = "prompt-moose"
@@ -44,18 +44,24 @@ analysis = [
 ]
 
 [project.urls]
-Repository = "https://github.com/adivekar-utexas/PromptMOO"
+Repository = "https://github.com/adivekar-utexas/MOOSe"
 
 [project.scripts]
 moose = "prompt_moose.cli:main"
 
-[tool.setuptools.packages.find]
-where = ["src"]
-include = ["prompt_moose", "prompt_moose.*"]
-namespaces = false
+[tool.hatch.build.targets.wheel]
+packages = ["src/prompt_moose"]
 
-[tool.setuptools.package-data]
-"prompt_moose.cli" = ["COMMANDS.md"]
+# Ship only the package and its release metadata. Without this, hatchling's
+# default sdist includes the whole working tree (datasets, notebooks, media),
+# which exceeds PyPI's per-file size limit.
+[tool.hatch.build.targets.sdist]
+include = [
+    "/src/prompt_moose",
+    "/README.md",
+    "/LICENSE",
+    "/pyproject.toml",
+]
 
 [tool.pytest.ini_options]
 pythonpath = ["src", "expt"]
