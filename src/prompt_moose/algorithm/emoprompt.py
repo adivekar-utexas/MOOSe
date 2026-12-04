@@ -344,17 +344,12 @@ class EmoPromptChildSpec(TypedDict):
 
     A plain dict with exactly three keys:
 
-    - "prompts" — the sampled parent PromptTemplate(s): **1**
-      prompt when "decision" is "mutate", **2** when it is
-      "combine".
-    - "decision" — "mutate" (single parent: the binary-tournament
-      winner, mutated) or "combine" (both parents are crossed over and
-      the result is mutated).
-    - "parent_ids" — the run-unique member ids of the sampled
-      parents, in the same order as "prompts" (1 id for "mutate",
-      2 for "combine").  Carried so the child's lineage (which
-      members it descended from, and via which operator) can be
-      logged.
+    - "prompts" — the 2 sampled parent PromptTemplates, crossed over by the
+      optimizer before the result is mutated.
+    - "decision" — "combine": both parents are crossed over and the result is
+      mutated. The paper always applies crossover, so this is the only value.
+    - "parent_ids" — the run-unique member ids of the sampled parents, in the
+      same order as "prompts", carried so the child's lineage can be logged.
     """
 
     prompts: List[PromptTemplate]
@@ -372,7 +367,8 @@ MUTATION_PROMPTS: Dict[int, str] = {
     2: "Modify this prompt to generate a concise instruction and a one-line description per label:",
     3: "Generate a variation of the following prompt while keeping the semantic meaning:",
 }
-#: Mutation prompt used on the mutate path (one parent, no crossover).
+#: Fallback mutation-prompt index for the result field's default; every child
+#: records the index actually drawn.
 DEFAULT_MUTATION_PROMPT_INDEX: int = 3
 
 
@@ -1183,22 +1179,15 @@ class EmoPromptState(Typed):
 
 
 class EmoPromptOptimizer(PromptOptimizer):
-    """EmoPrompt-specific optimizer: mutate or combine based on a child spec.
+    """EmoPrompt-specific optimizer: crossover followed by mutation.
 
     Unlike the linear optimizers (which transform gradients into a new
     prompt), the EmoPrompt optimizer consumes the **parent-selection
-    outcome** of one child — an :class:`EmoPromptChildSpec` — and asks the
-    LLM to perform the evolutionary operator encoded in
-    spec["decision"]:
-
-    - "mutate" — mutation prompt #3, "Generate a variation of the
-      following prompt while keeping the semantic meaning."  A single
-      parent prompt (the binary-tournament winner) is varied.
-    - "combine" — crossover, "One prompt is: ..., another prompt is: ...
-      Analyze the prompts and generate a better prompt based on this
-      analysis.", then one of the three paper mutation prompts
-      (:data:`MUTATION_PROMPTS`, drawn uniformly) applied to the
-      crossover result (paper.tex:158).
+    outcome** of one child — an :class:`EmoPromptChildSpec` — and applies the
+    paper's operator: crossover, "One prompt is: ..., another prompt is: ...
+    Analyze the prompts and generate a better prompt based on this analysis.",
+    then one of the three paper mutation prompts (:data:`MUTATION_PROMPTS`,
+    drawn uniformly) applied to the crossover result (paper.tex:158).
 
     All meta-prompts ask for the shared structured JSON (each task's
     instruction plus one description per frozen label), so
@@ -1343,22 +1332,18 @@ class EmoPromptOptimizer(PromptOptimizer):
         tasks: List[Task],
         verbosity: int = 1,
     ) -> EmoPromptChildResult:
-        """Generate ONE child prompt from the sampled parent(s).
+        """Generate ONE child prompt from the sampled parents.
 
-        - "mutate": mutation prompt #3 applied to the single parent
-          (1 LLM call).
-        - "combine": crossover of both parents, then a mutation prompt
-          drawn uniformly from the paper's three applied to the crossover
-          result (2 LLM calls; paper.tex:158, Fig. 1).  The child is the
-          mutated prompt.
+        Crosses over both parents, then applies a mutation prompt drawn
+        uniformly from the paper's three to the crossover result (2 LLM calls;
+        paper.tex:158, Fig. 1). The child is the mutated prompt.
 
         New prompts inherit the structural template (skeleton, input
         column labels) from the first parent prompt.  A failure in either
         call raises, so the caller drops the child.
 
         Args:
-            child_spec: EmoPromptChildSpec with 1 parent prompt
-                ("mutate") or 2 ("combine").
+            child_spec: EmoPromptChildSpec with 2 parent prompts.
             llm_pool: Optimizer LLM pool.
             tasks: Tasks to produce instructions for.
             verbosity: Logging level.
