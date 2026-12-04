@@ -1,0 +1,37 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+      - name: Install package and test dependencies
+        run: python -m pip install -e '.[dev]'
+      # Expand this gate as legacy tests are brought up to date. No API keys.
+      - name: Run supported CLI and evaluation regression suites
+        env:
+          LITELLM_LOCAL_MODEL_COST_MAP: "True"
+        run: >-
+          pytest --tb=short -rf -m 'not integration'
+          tests/test_cli_commands.py tests/test_cli_help.py
+          tests/test_cli_hydration.py tests/test_cli_config_generator.py
+          tests/test_train_eval_cli.py tests/test_context_manager.py
+          tests/test_saved_prompt_evaluation.py tests/test_emoprompt.py
