@@ -72,3 +72,18 @@ markers = [
 ]
 timeout = 120
 timeout_method = "thread"
+
+[tool.ruff]
+line-length = 110
+# gepa.py is tab-indented and its prompt strings contain tabs, so a mechanical
+# re-indent would change prompt text. It is not reachable from the CLI.
+extend-exclude = ["src/prompt_moose/algorithm/gepa.py"]
+
+[tool.ruff.lint]
+# Correctness checks only: undefined names, unused imports/variables, syntax
+# errors and whitespace. Line length and formatting are not gated yet.
+select = ["E9", "E101", "F", "W"]
+ignore = ["E731", "E741"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["prompt_moose"]
