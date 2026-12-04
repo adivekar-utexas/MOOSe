@@ -824,6 +824,38 @@ class TestTextGradCombinedLossPrompt:
         assert "A story about a cat" not in prompt
 
 
+class TestTextGradCombinedGradientFormatting:
+    """combine_all_tasks must not repeat one combined gradient under every task."""
+
+    @staticmethod
+    def _gradient(task_name: str, text: str) -> TextGradient:
+        return TextGradient(
+            task_name=task_name, gradient_text=text,
+            based_on_feedbacks=["s0"], gradient_prompt="p",
+        )
+
+    def test_identical_gradients_render_once_for_all_tasks(self):
+        from prompt_moose.algorithm.textgrad import TextGradOptimizer
+
+        text: str = TextGradOptimizer._format_gradients_for_meta_prompt({
+            TASKS[0]: [self._gradient(TASKS[0].task_name, "be clearer")],
+            TASKS[1]: [self._gradient(TASKS[1].task_name, "be clearer")],
+        })
+        assert text == "Feedback for all tasks:\n  - be clearer"
+        assert text.count("be clearer") == 1
+
+    def test_distinct_gradients_render_per_task(self):
+        from prompt_moose.algorithm.textgrad import TextGradOptimizer
+
+        text: str = TextGradOptimizer._format_gradients_for_meta_prompt({
+            TASKS[0]: [self._gradient(TASKS[0].task_name, "fluency fix")],
+            TASKS[1]: [self._gradient(TASKS[1].task_name, "consistency fix")],
+        })
+        assert "Feedback for all tasks" not in text
+        assert f"Feedback for task '{TASKS[0].task_name}':" in text
+        assert f"Feedback for task '{TASKS[1].task_name}':" in text
+
+
 class TestTextGradMissingTaskPrediction:
     """A task the predictor dropped (e.g. ``{"List": true}``) must not crash the loss prompts."""
 
