@@ -192,15 +192,15 @@ The release workflow checks that the declared minimum supports this API.
 
 1. Release and verify decision support in Slowburn, then set its minimum version
    in `pyproject.toml`. Smoke-check the installed MOOSe wheel with a decision model.
-2. Confirm the public repository URL in `pyproject.toml`. On PyPI, configure a
-   pending Trusted Publisher for `prompt-moose` using that repository,
-   `release.yml`, and the GitHub Actions environment `pypi`. Protect that environment
-   with a maintainer approval requirement.
+2. Add a repository secret named `PYPI_API_TOKEN` holding a PyPI API token scoped
+   to the `prompt-moose` project. The first upload of a new project needs an
+   account-scoped token, because a project-scoped token can only be created once
+   the project exists; replace it afterwards.
 3. Wait for `linting` and `tests` to pass on the reviewed commit. Push an annotated
    tag matching the package version, such as `v0.1.0`. Publish a GitHub release
    titled `[v0.1.0] Initial MOOSe release` on that tag to start the `release`
    workflow. It checks both archives and verifies the installed CLI at the
-   declared Slowburn minimum before requesting approval to publish to PyPI.
+   declared Slowburn minimum before uploading.
 4. Verify `python -m pip install prompt-moose` in a fresh environment outside the
    checkout, then run `moose --version` and `moose agents init`.
 
