@@ -375,11 +375,14 @@ def _pareto_run(tmp_path, monkeypatch, scores):
     }}))
     dataset = Mock()
     dataset.test.return_value = pd.DataFrame({"text": list("abcd")})
+    dataset.val.return_value = pd.DataFrame({"text": list("wxyz")})
     monkeypatch.setattr(DatasetConfig, "build", Mock(return_value=dataset))
     context = Mock()
 
     def evaluate_prompt(ident, metrics, **kwargs):
-        path = tmp_path / "evals" / f"eval_prompt_id_{ident}.parquet"
+        split = kwargs.get("split", "test")
+        suffix = "" if split == "test" else f"_split_{split}"
+        path = tmp_path / "evals" / f"eval_prompt_id_{ident}{suffix}.parquet"
         path.parent.mkdir(exist_ok=True)
         path.write_bytes(b"evidence")
         return {"prompt_id": ident, "path": str(path), "metrics": {
@@ -404,7 +407,11 @@ def test_eval_pareto_samples_groups_and_caches_evaluations(tmp_path, monkeypatch
     argv = ["eval", algo_path, "--eval.pareto.pareto-sample-size", "2", "--eval.pareto.max-sampled-combinations", "1000",
             "--run.verbosity", "0"]
     assert main(argv) == 0
-    assert sorted(c.args[0] for c in context.evaluate_prompt.call_args_list) == sorted(scores)
+    # Every prompt is scored on validation for selection; the chosen group is then
+    # scored once on test for reporting.
+    assert {c.args[0] for c in context.evaluate_prompt.call_args_list} == set(scores)
+    splits = {c.kwargs["split"] for c in context.evaluate_prompt.call_args_list}
+    assert splits == {"val", "test"}
     frame = pd.read_parquet(tmp_path / "evals" / "pareto" / "pareto_sample_size_2_samples_1000.parquet")
     assert frame["sample_id"].tolist() == [1, 2, 3]
     groups = [tuple(p["id"] for p in value["prompts"]) for value in frame["prompt_ids"]]
@@ -413,10 +420,13 @@ def test_eval_pareto_samples_groups_and_caches_evaluations(tmp_path, monkeypatch
     by_group = dict(zip(groups, frame["hv"]))
     assert by_group[("a00001", "a00002")] == pytest.approx(0.9 * 0.1 * 2 - 0.1 * 0.1)
     assert by_group[("a00001", "a00003")] == pytest.approx(0.29)
-    assert all(p["eval-path"].endswith(f"eval_prompt_id_{p['id']}.parquet")
+    assert all(p["eval-path"].endswith(f"eval_prompt_id_{p['id']}_split_val.parquet")
                for value in frame["prompt_ids"] for p in value["prompts"])
     summary = json.loads((tmp_path / "evals" / "pareto" / "pareto_sample_size_2_samples_1000.json").read_text())
     assert summary["hv"] == pytest.approx(0.29)
+    assert summary["selection_split"] == "val" and summary["report_split"] == "test"
+    assert summary["test_hv"] == pytest.approx(0.29)
+    assert [p["id"] for p in summary["test_prompts"]] == [p["id"] for p in summary["prompts"]]
     assert [p["id"] for p in summary["prompts"]] in (["a00001", "a00003"], ["a00002", "a00003"])
     assert summary["pool_size"] == 4 and summary["front_size"] == 3
     assert summary["pareto_front"] == [{"prompt_id": "a00001", "objectives": [0.9, 0.1]},
@@ -425,16 +435,23 @@ def test_eval_pareto_samples_groups_and_caches_evaluations(tmp_path, monkeypatch
     output = capsys.readouterr().out
     assert f"Pareto front ID (sample_id): {summary['best_sample_id']}" in output
     assert "Pareto front 3 of 4 evaluated prompts" in output
-    assert "Hypervolume: 0.29" in output
+    assert "Validation hypervolume (selection): 0.29" in output
     cache = (tmp_path / "evals" / "prompts-eval.jsonl").read_text().splitlines()
-    assert len(cache) == 4
+    assert len(cache) == 6
     context.evaluate_prompt.reset_mock()
     assert main([*argv[:-2], "--eval.pareto.max-sampled-combinations", "2", "--run.verbosity", "0"]) == 0
-    context.evaluate_prompt.assert_not_called()
+    # Validation scores are reused from the cache; only a newly selected group needs
+    # a test evaluation, because a smaller cap can pick a different group.
+    assert all(call.kwargs["split"] == "test" for call in context.evaluate_prompt.call_args_list)
     frame = pd.read_parquet(tmp_path / "evals" / "pareto" / "pareto_sample_size_2_samples_2.parquet")
     assert frame["sample_id"].tolist() == [1, 2]
+    context.evaluate_prompt.reset_mock()
     assert main([*argv[:-2], "--eval.seed", "7", "--run.verbosity", "0"]) == 0
-    assert context.evaluate_prompt.call_count == 4
+    # A new seed resamples both splits: every prompt is re-scored on validation and
+    # the selected group is re-scored on test.
+    calls = context.evaluate_prompt.call_args_list
+    assert sum(call.kwargs["split"] == "val" for call in calls) == 4
+    assert 1 <= sum(call.kwargs["split"] == "test" for call in calls) <= 2
 
 
 def test_eval_explicit_prompt_ids_disable_pareto(tmp_path, monkeypatch, capsys):
