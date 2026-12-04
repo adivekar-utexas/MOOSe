@@ -45,6 +45,17 @@ def _model_config(args):
     return None if task_llm is None else task_llm.model_dump(mode="json")
 
 
+def _task_value_ranges(dataset_settings):
+    """``(min, max)`` label range per task, used to derive a Pareto reference point."""
+    ranges = {}
+    for key, task in (dataset_settings.get("tasks") or {}).items():
+        spec = task.get("output_spec") or {}
+        name = task.get("task_name") or key
+        minimum, maximum = spec.get("min_val"), spec.get("max_val")
+        ranges[name] = None if minimum is None or maximum is None else (float(minimum), float(maximum))
+    return ranges
+
+
 def _evaluation_fingerprint(settings, args, data):
     """Identity of the shared evaluation sample; cached scores are reused only on a match."""
     task_model = _model_config(args) or settings.get("task_model")
@@ -119,6 +130,7 @@ def _evaluate_pareto(args, *, context, run_dir, settings, dataset, data, metrics
          for r in results],
         pareto_sample_size=pareto.pareto_sample_size, max_sampled_combinations=pareto.max_sampled_combinations,
         metrics=objectives, reference_point=pareto.reference_point, seed=args.eval.seed,
+        task_value_ranges=_task_value_ranges(settings.get("dataset") or {}),
     )
     pareto_dir = evals_dir / "pareto"
     pareto_dir.mkdir(parents=True, exist_ok=True)
