@@ -805,7 +805,17 @@ The JSON structure should be:
         Per the paper (Appendix, Batch Optimization): "gradients propagating
         from multiple instances are concatenated together."  Task groups are
         separated by ``---`` dividers for readability in the multi-task case.
+
+        ``combine_all_tasks`` assigns the same combined gradient to every task,
+        so identical non-empty groups are printed once under one header instead
+        of being repeated under each task name.
         """
+        groups: List[List[str]] = [
+            [g.gradient_text for g in grad_list] for grad_list in gradients.values()
+        ]
+        if len(groups) > 1 and len(groups[0]) > 0 and all(group == groups[0] for group in groups):
+            per_instance: List[str] = [f"  - {text}" for text in groups[0]]
+            return "Feedback for all tasks:\n" + "\n".join(per_instance)
         formatted: List[str] = []
         for task, grad_list in gradients.items():
             task_header: str = f"Feedback for task '{task.task_name}':"

@@ -316,10 +316,20 @@ Current prompt template:
         prompt += render_current_instructions(prompt=current_prompt, tasks=tasks)
         prompt += "\n\nImprovement suggestions:\n"
 
-        for task, grad_list in gradients.items():
-            prompt += f"\nFor task '{task.task_name}':\n"
-            for grad in grad_list:
-                prompt += f"- {grad.gradient_text}\n"
+        gradient_groups: List[List[str]] = [
+            [grad.gradient_text for grad in grad_list] for grad_list in gradients.values()
+        ]
+        if (len(gradient_groups) > 1 and len(gradient_groups[0]) > 0
+                and all(group == gradient_groups[0] for group in gradient_groups)):
+            # combine_all_tasks assigns the same combined gradient to every task.
+            prompt += "\nFor all tasks (combined gradient):\n"
+            for text in gradient_groups[0]:
+                prompt += f"- {text}\n"
+        else:
+            for task, grad_list in gradients.items():
+                prompt += f"\nFor task '{task.task_name}':\n"
+                for grad in grad_list:
+                    prompt += f"- {grad.gradient_text}\n"
 
         task_names: List[str] = [t.task_name for t in tasks]
         prompt += f"""
