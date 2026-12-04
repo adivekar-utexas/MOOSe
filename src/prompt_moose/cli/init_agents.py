@@ -87,9 +87,18 @@ def generate(args: InitAgentsArgs) -> None:
         ValueError: The target or a destination conflicts with the scaffold.
         OSError: The project cannot be read or written.
     """
-    project: Path = Path(args.path).expanduser().resolve(strict=True)
+    requested: Path = Path(args.path).expanduser()
+    if not requested.exists():
+        raise ValueError(
+            f"--path {args.path!r} does not exist ({requested.resolve()}). "
+            "Create the project directory first, or omit --path to use the current directory."
+        )
+    project: Path = requested.resolve()
     if not project.is_dir():
-        raise ValueError(f"{project}: expected an existing project directory")
+        raise ValueError(
+            f"--path {args.path!r} is not a directory ({project}). "
+            "Pass an existing project directory, or omit --path to use the current directory."
+        )
 
     contents: Dict[Path, bytes] = _scaffold()
     changes: Dict[Path, Optional[bytes]] = {}
