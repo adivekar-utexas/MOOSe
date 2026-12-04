@@ -286,7 +286,7 @@ EmoPrompt-only runners (BRIGHTER and HelpSteer2, no WildGuard):
   `http://localhost:20128/v1`) and writes under
   `./outputs/decisions/emoprompt/<dataset>/`.
 
-Both use `p_mutate: 0.5`, `num_candidates: 3`, `population_size: 5`, six
+Both use `num_candidates: 3`, `population_size: 5`, six
 optimization steps, and `--resume` to resume unfinished runs or skip completed
 ones. Neither runner sleeps between runs. Set `MOOSE_BIN` to override the
 training executable.

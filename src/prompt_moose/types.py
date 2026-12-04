@@ -84,9 +84,12 @@ class EmoSamplerStrategy(_SerializedEnum):
 
 
 class EmoChildDecision(_SerializedEnum):
-    """Per-child operator decision for EmoPrompt child specs."""
+    """Per-child operator decision for EmoPrompt child specs.
 
-    MUTATE = "mutate"
+    The paper always crosses over two parents and then mutates the result, so
+    ``combine`` is the only decision a sampler produces.
+    """
+
     COMBINE = "combine"
 
 

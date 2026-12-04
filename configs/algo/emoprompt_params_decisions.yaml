@@ -33,8 +33,9 @@ train:
   aggregation_mode: auto
   # Seed prompts evaluated before step 1; null = population_size. WildGuard has 4 library seeds.
   seed_population_size: 3
-  # Per-child probability of the mutation path (1 - p_mutate = crossover of two parents, then mutation).
-  p_mutate: 0.5
+  # Seed for parent sampling and mutation-prompt choice; the same seed reproduces the same
+  # population trajectory.
+  seed: 0
   # Hypervolume reference point, one value per task in task order (normalized, higher-is-better); null = zeros.
   reference_point: null
   # Per-task fitness metric overrides {task_name: metric_name}; wins over task_losses and the dataset default.
