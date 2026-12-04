@@ -102,8 +102,13 @@ wheel-based install on Python 3.14.
 ```bash
 conda create -n prompt_moose python=3.12 --yes
 conda activate prompt_moose
-# From this checkout, until the package is published on PyPI:
+
+# From PyPI, once 0.1.0 is released:
+python -m pip install prompt-moose
+
+# Or install from this checkout:
 python -m pip install .
+
 moose --version
 ```
 
@@ -407,7 +412,7 @@ merging, and `TypedPath` for nested typed file fields. Root files use the native
 pydantic-settings `YamlConfigSettingsSource` (Morphic has no root YAML-file
 keyword and disables additional sources by default). Main, dataset, and prompt
 inputs remain typed through runtime construction; legacy dictionary callers
-remain supported separately. See [CLI_DESIGN.md](CLI_DESIGN.md).
+remain supported separately.
 
 ## Architecture
 
@@ -441,304 +446,6 @@ Each LLM has its own worker pool with configurable:
 - Model and temperature settings
 
 
-## Quick Start
-
-### 1. Define Tasks
-
-```python
-from src.data_structures import Task
-
-task_flu = Task(
-    task_name="fluency",
-    task_description="1-5, grammar and readability",
-    task_instruction="Check grammar, clarity, and readability"
-)
-
-task_coh = Task(
-    task_name="coherence",
-    task_description="1-5, clarity and narrative flow",
-    task_instruction="Assess the logical flow and connectedness"
-)
-
-tasks = [task_flu, task_coh]
-```
-
-### 2. Create LLM Worker Pools
-
-```python
-from src.llm_workers import LLMWorkerPool
-import os
-
-# Task LLM: 100 workers, high throughput
-task_llm = LLMWorkerPool(
-    name="task_llm",
-    worker_class="openrouter",
-    model_name="meta-llama/llama-3.1-8b-instruct",
-    api_key=os.getenv("OPENROUTER_API_KEY"),
-    max_workers=100,
-    calls_per_minute=1000,
-    input_tokens_per_minute=100_000,
-    output_tokens_per_minute=10_000,
-    temperature=0.2
-)
-
-# Optimizer LLM: 10 workers, careful generation
-optimizer_llm = LLMWorkerPool(
-    name="optimizer_llm",
-    worker_class="openrouter",
-    model_name="meta-llama/llama-3.1-8b-instruct",
-    api_key=os.getenv("OPENROUTER_API_KEY"),
-    max_workers=10,
-    calls_per_minute=100,
-    input_tokens_per_minute=10_000,
-    output_tokens_per_minute=1_000,
-    temperature=0.7
-)
-```
-
-### 3. Create Initial Prompt
-
-```python
-from src.prompt_template_utils import PromptTemplate
-
-skeleton = """
-Evaluation Prompt for LLM Summary Quality
-
-Evaluates a summary based on multiple criteria with 1-5 scoring.
-Your output must be strictly a JSON format like this:
-
-{
-  "scores": {
-    "fluency": 1|2|3|4|5,
-    "coherence": 1|2|3|4|5
-  }
-}
-
-Do NOT include any other component other than the JSON format.
-"""
-
-instructions = {task.task_name: task.task_instruction for task in tasks}
-
-initial_prompt = PromptTemplate.of(
-    "multi",
-    tasks=tasks,
-    instruction=instructions,
-    skeleton=skeleton
-)
-```
-
-### 4. Configure and Run Algorithm
-
-```python
-from src.algorithm import OPRO
-from src.data_input import Dataset
-
-# Create OPRO algorithm
-opro = OPRO(
-    task_llm=task_llm,
-    optimizer_llm=optimizer_llm,
-    loss_llm=None,  # OPRO doesn't use textual feedback
-    tasks=tasks,
-    steps=5,
-    batch_size=100,
-    loss_batch_size=25,
-    gradient_batch_size=2,
-    k=3,  # Top-3 trajectory tracking
-    task_losses={
-        "fluency": "accuracy",
-        "coherence": "accuracy"
-    }
-)
-
-# Load dataset
-dataset = Dataset.get_subclass("SummEval")
-
-# Run optimization
-results = opro.train(dataset, initial_prompt, output_dir="my_experiment")
-
-# Access results
-print(f"Final prompt: {results['final_prompt'].to_str()}")
-print(f"Results saved to: {results['output_dir']}")
-```
-
-### 5. Analyze Results
-
-After training, outputs are saved to the specified directory:
-
-```
-outputs/20250118_143022/
-├── run.jsonl              # Step-by-step logs (one JSON per line)
-├── summary.json           # Run summary with config and metadata
-└── prompts/              # All prompts as text files
-    ├── step_0_old.txt
-    ├── step_0_new.txt
-    ├── step_1_old.txt
-    └── ...
-```
-
-## Extending the Framework
-
-### Creating Custom Loss Computers
-
-```python
-from src.loss_computer import LossComputer
-
-class CustomLossComputer(LossComputer):
-    aliases = ["custom", "my-loss"]
-    
-    def compute(self, predictions, ground_truths, tasks, llm_pool, batch_size, **kwargs):
-        # Your custom logic here
-        result = {}
-        for task in tasks:
-            # Compute feedback for this task
-            feedback = self._compute_feedback(predictions, ground_truths, task)
-            result[task.task_name] = [feedback]
-        return result
-```
-
-### Creating Custom Gradient Computers
-
-```python
-from src.gradient_computer import GradientComputer
-
-class CustomGradientComputer(GradientComputer):
-    aliases = ["custom-grad"]
-    
-    def compute(self, feedbacks, prompt_template, tasks, llm_pool, batch_size, **kwargs):
-        # Your custom gradient generation logic
-        result = {}
-        for task_key, feedback_list in feedbacks.items():
-            # Generate gradients from feedbacks
-            gradient = self._generate_gradient(feedback_list)
-            result[task_key] = [gradient]
-        return result
-```
-
-### Creating Custom Optimizers
-
-```python
-from src.prompt_optimizer import PromptOptimizer
-
-class CustomOptimizer(PromptOptimizer):
-    aliases = ["custom-opt"]
-    
-    def optimize(self, gradients, current_prompt, tasks, llm_pool, **kwargs):
-        # Your custom optimization logic
-        new_instructions = self._update_instructions(gradients, current_prompt)
-        return self._create_new_prompt(new_instructions, tasks, current_prompt)
-```
-
-### Creating Custom Algorithms
-
-```python
-from src.algorithm import PromptAlgorithm
-
-class MyAlgorithm(PromptAlgorithm):
-    aliases = ["my-algo"]
-    
-    # Configure components
-    loss_computer = {"name": "custom"}
-    gradient_computer = {"name": "custom-grad"}
-    prompt_optimizer = {"name": "custom-opt"}
-    
-    def _get_algorithm_context(self, step):
-        # Return algorithm-specific context
-        return {"custom_state": self.custom_state}
-    
-    def _update_state(self, step, feedbacks, gradients, new_prompt):
-        # Update algorithm-specific state
-        self.custom_state.update(feedbacks)
-```
-
-## Configuration
-
-### Component Configuration
-
-All components are configured via dictionaries with a `"name"` key:
-
-```python
-opro = OPRO(
-    task_predictor={"name": "standard"},
-    loss_computer={"name": "opro"},
-    gradient_computer={"name": "opro"},
-    prompt_optimizer={"name": "opro"},
-    # ... other config
-)
-```
-
-### Parallel Configurations
-
-Run multiple configurations in parallel:
-
-```python
-configs = [
-    {
-        "batch_size": 50,
-        "loss_batch_size": 10,
-        "gradient_batch_size": 2
-    },
-    {
-        "batch_size": 100,
-        "loss_batch_size": 25,
-        "gradient_batch_size": 5
-    }
-]
-
-# Run all configurations
-results = []
-for config in configs:
-    opro = OPRO(**config, task_llm=task_llm, ...)
-    result = opro.train(dataset, initial_prompt)
-    results.append(result)
-```
-
-## Testing
-
-Run all tests:
-
-```bash
-pytest test/ -v
-```
-
-Run specific test suites:
-
-```bash
-# Data structures
-pytest test/test_data_structures.py -v
-
-# Integration tests (requires OPENROUTER_API_KEY)
-pytest test/test_opro_integration.py -v
-```
-
-## Project Structure
-
-```
-PromptMOO/
-├── src/
-│   ├── data_structures.py      # Immutable data classes
-│   ├── llm_workers.py           # LLM worker pools with Concurry
-│   ├── task_predictor.py        # Step 1: Prediction
-│   ├── loss_computer.py         # Step 2: Loss/feedback computation
-│   ├── gradient_computer.py     # Step 3: Gradient generation
-│   ├── prompt_optimizer.py      # Step 4: Prompt optimization
-│   ├── observability.py         # Logging and output
-│   ├── algorithm.py             # Main algorithm loop
-│   ├── prompt_template_utils.py # Prompt templates
-│   ├── prompt_trajectory.py     # OPRO trajectory tracking
-│   └── data_input.py            # Dataset loading
-├── test/
-│   ├── test_data_structures.py
-│   ├── test_opro_integration.py
-│   └── ...
-├── expt/
-│   ├── dataset/                # Dataset implementations (SummEval, WildGuard, BRIGHTER)
-│   ├── SummEval/               # Prepared SummEval train/test parquet files
-│   ├── WildGuard/              # Prepared WildGuard train/test parquet files
-│   └── BRIGHTER/               # Prepared BRIGHTER train/test parquet files
-├── outputs/                     # Generated during runs
-└── pyproject.toml               # Packaging and dependencies
-```
-
 ## Design Principles
 
 1. **Immutable Data Objects**: All data structures use Morphic's `Typed` pattern for immutability and validation
@@ -766,11 +473,11 @@ See LICENSE file.
 If you use this framework in your research, please cite:
 
 ```bibtex
-@software{promptmoo2025,
-  title={PromptMOOSe: Multi-Objective Prompt Optimization Framework},
-  author={Your Name},
-  year={2025},
-  url={https://github.com/yourusername/PromptMOO}
+@software{moose2026,
+  title={MOOSe: Multi-Objective Prompt Optimization with Observable Gradients},
+  author={Divekar, Abhishek and Darshan, Parth},
+  year={2026},
+  url={https://github.com/adivekar-utexas/MOOSe}
 }
 ```
 
