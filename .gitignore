@@ -52,3 +52,14 @@ tests/run_3_parallel.py
 tests/run_8_parallel_brighter.py
 tests/run_8_parallel_modes.py
 tests/run_cherrypick_summeval.py
+tests/plot_gradient_specificity.py
+tests/plot_hparam_metrics.py
+tests/plot_textgrad_hparam_metrics.py
+tests/plot_textgrad_mode_metrics.py
+tests/run_brighter_ssc_mae.py
+tests/run_evo_prompt_runs.py
+tests/run_mae_runs_1_2.py
+tests/run_mae_runs_2_3.py
+tests/run_nogate_and_singletask.py
+tests/run_nogate_runs_2_3.py
+tests/smoke_emoprompt_components.py
