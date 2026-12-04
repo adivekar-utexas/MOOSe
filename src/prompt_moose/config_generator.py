@@ -1764,9 +1764,9 @@ class AlgorithmConfigGenerator(Typed, Registry):
                     typ = "float"
                 if field == "temperature":
                     default = cls.temperature_defaults[role]
-                comments = {"name": "REQUIRED: LiteLLM provider-prefixed model name; no stale model default.",
+                comments = {"name": "REQUIRED: LiteLLM model name. For a direct provider use <provider>/<vendor>/<model>, e.g. openrouter/deepseek/deepseek-v4.1-flash with api_base null. For a gateway or self-hosted endpoint use openai/<gateway-id>, e.g. openai/deepseek-v4.1-flash-max, and set api_base to that endpoint.",
                             "api_key_name": "REQUIRED: environment-variable name holding the API key, or a list of names to round-robin across keys; never store secrets here.",
-                            "api_base": "Optional API base; null uses LiteLLM provider routing.",
+                            "api_base": "Optional API base; null uses LiteLLM provider routing. Set it only for a gateway or self-hosted OpenAI-compatible endpoint.",
                             "reasoning": "Reasoning effort: none, low, medium, high, xhigh or max."}
                 result.append(ConfigParam(f"{prefix}.{field}", typ, default,
                                          comments.get(field, f"Per-role {field.replace('_', ' ')}; null disables optional limits/pricing."),

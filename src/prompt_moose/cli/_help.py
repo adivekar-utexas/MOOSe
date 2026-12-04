@@ -84,15 +84,15 @@ Examples:
   moose infer --path main.yaml --id a00000 --data inputs.csv
   moose infer --path main.yaml --id a00000 --infer.infer-size 0.5
   moose infer --path main.yaml --id a00000 --infer.task-llm.max-tokens 2048""",
-    "init agents": """Arguments:
+    "agents init": """Arguments:
   No arguments are required. --path defaults to the current directory and must exist.
   Writes AGENTS.md and .agents/skills/prompt-moose/ with the bundled command reference.
   Identical files are left alone. --overwrite refreshes only MOOSe-generated files.
   This command is offline; it does not launch an agent or require credentials.
 
 Examples:
-  moose init agents
-  moose init agents --path ./my-project --overwrite""",
+  moose agents init
+  moose agents init --path ./my-project --overwrite""",
     "init dataset": """Arguments:
   Exactly one of --hf / --file and --path are required.
   --overwrite is optional (false). Complete generated paths, tasks and losses.

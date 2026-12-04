@@ -33,7 +33,7 @@ jobs:
           test "$(moose --version)" = "moose ${GITHUB_REF_NAME#v}"
           python -c 'from slowburn import SlowBurnLLM; assert callable(getattr(SlowBurnLLM, "call_decision_batch", None)), "Release blocked: the declared Slowburn minimum does not support decision batches"'
           mkdir "agent workspace"
-          moose init agents --path "agent workspace"
+          moose agents init --path "agent workspace"
           test -s 'agent workspace/.agents/skills/prompt-moose/references/COMMANDS.md'
       - uses: actions/upload-artifact@v4
         with:
