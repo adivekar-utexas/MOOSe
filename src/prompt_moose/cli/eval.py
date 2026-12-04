@@ -47,11 +47,22 @@ def _model_config(args):
 
 
 def _task_value_ranges(dataset_settings):
-    """``(min, max)`` label range per task, used to derive a Pareto reference point."""
+    """``(min, max)`` label range per task, used to derive a Pareto reference point.
+
+    The dataset YAML keys tasks by task name, while the saved evaluation settings
+    serialize them as a list, so both shapes are accepted.
+    """
+    tasks = dataset_settings.get("tasks") or {}
+    entries = tasks.values() if isinstance(tasks, dict) else tasks
     ranges = {}
-    for key, task in (dataset_settings.get("tasks") or {}).items():
+    for task in entries:
+        name = task.get("task_name")
+        if name is None:
+            raise ValueError(
+                f"A dataset task has no task_name, so its label range cannot be used for the Pareto "
+                f"reference point. Task keys: {list(task)}."
+            )
         spec = task.get("output_spec") or {}
-        name = task.get("task_name") or key
         minimum, maximum = spec.get("min_val"), spec.get("max_val")
         ranges[name] = None if minimum is None or maximum is None else (float(minimum), float(maximum))
     return ranges
