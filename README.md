@@ -1,30 +1,55 @@
-## Current CLI configuration
+# MOOSe
 
-Training and evaluation now take the main YAML as their first positional argument.
-Use `train` for training parameters, `eval.metrics` for evaluation
-metrics (default `[accuracy]`), and main-level `dataset` / `prompt` **file paths**.
-The old `algorithm:` layout and flat train/eval flags are no longer accepted.
-See [COMMANDS.md](src/prompt_moose/cli/COMMANDS.md) for the complete current CLI and migration layout.
+**Multi-objective prompt optimization for decision models and LLM judges**
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![Python 3.11-3.13](https://img.shields.io/badge/python-3.11--3.13-blue.svg)](https://www.python.org/downloads/)
+[![PyPI](https://img.shields.io/pypi/v/prompt-moose.svg)](https://pypi.org/project/prompt-moose/)
+
+<!-- Demo video: replace this block with the YouTube embed once the recording is ready. -->
+> **Demo video:** coming soon.
+
+## Overview
+
+Real applications rarely have a single objective. An LLM-as-a-judge prompt has
+to score coherence, fluency, relevance and consistency at once, and a decision
+model has to trade agreement against calibration. Most prompt optimization
+algorithms are single-objective and published as standalone, incompatible
+implementations.
+
+MOOSe puts them behind one modular pipeline:
+
+- **One 4-step loop**: predict, compute loss, compute gradient, optimize prompt.
+- **Multi-task by construction**: per-task losses and gradients with a joint prompt update.
+- **Six algorithms**: OPRO, GPO, TextGrad, EmoPrompt, PE2 and EvoPrompt. Config generation covers OPRO, GPO, TextGrad and EmoPrompt.
+- **Decision models and LLM judges**: a decision-task predictor for models that return structured choices.
+- **Observability first**: predictions, feedbacks, gradients, meta-prompts and raw responses are logged per step.
+- **Gradient conflict analysis**: cosine similarity across per-task textual gradients.
+- **Offline config generation**: dataset, prompt and experiment YAML, written without a model call.
+
+## Algorithm comparison
+
+| Component | OPRO | GPO | TextGrad | EmoPrompt |
+|---|---|---|---|---|
+| Loss | Per-task numeric | Per-task numeric | Textual | Per-task numeric |
+| Gradient | Score summary, no LLM | LLM-generated | LLM-generated | None, no gradient step |
+| Optimizer | Top-k trajectory in the meta-prompt | Trajectory with an edit budget | Current instructions plus gradients | Population search with a Pareto front |
+| Final selection | `best_macro` | `best_macro` | `best_macro` | `final_front` |
+
+Every component is a `Typed` + `Registry` subclass, so changing algorithms is a
+name in YAML rather than a code change.
+
+## CLI at a glance
+
+`train` and `eval` take the main YAML as their first positional argument. The
+main file holds `name`, `train`, `eval`, `dataset`, `prompt` and `run`; the old
+`algorithm:` layout and flat train/eval flags are not accepted. See
+[COMMANDS.md](src/prompt_moose/cli/COMMANDS.md) for the complete reference.
 
 ```powershell
 moose train expt\configs\algo_params_2.yaml --train.steps 5
 moose eval expt\configs\algo_params_2.yaml --eval.prompts '["a5defc","best_macro"]' --eval.metrics '["accuracy","mae"]'
 ```
-
-The following older walkthroughs describe historical APIs; use the CLI reference above for executable commands.
-
-# PromptMOOSe: Multi-Objective Prompt Optimization Framework
-
-A flexible, modular framework for optimizing prompts using textual gradients and multi-objective feedback. Built with proper design patterns (Morphic Registry + Typed), Concurry worker pools for parallel execution, and comprehensive observability.
-
-## Features
-
-- **Modular Architecture**: Clean 4-step optimization loop with pluggable components
-- **Parallel Execution**: Concurry worker pools with proper rate limiting for LLM calls
-- **Immutable Data Structures**: Type-safe, validated data objects using Morphic's Typed pattern
-- **Registry Pattern**: Extensible components via Morphic's Registry system
-- **Comprehensive Observability**: Complete logging of all steps for research analysis
-- **Multiple Algorithms**: OPRO implementation with easy extension to other algorithms
 
 ## Training and explicit evaluation
 
@@ -115,9 +140,26 @@ moose --version
 `pyproject.toml` is the source of truth for runtime and optional dependencies.
 For development and tests, use `python -m pip install -e '.[dev]'`, which also
 includes plotting dependencies used by the test suite. If you only need plotting
-and notebook analysis, use `python -m pip install '.[analysis]'`. After the first
-PyPI release, `python -m pip install prompt-moose` will install the same `moose`
-command and runtime dependencies without a checkout.
+and notebook analysis, use `python -m pip install '.[analysis]'`.
+
+## Models and cost
+
+Every LLM role is configured in YAML with a provider-prefixed model name, so any
+model reachable through LiteLLM works. Two presets ship in `config.py`, plus a
+`Custom` template:
+
+| Preset | Task model | Optimizer model |
+|---|---|---|
+| `DeepSeek` | `openai/openrouter/deepseek/deepseek-v4-flash` | `openai/openrouter/deepseek/deepseek-v4-pro` |
+| `claude4.6` | `openai/openrouter/anthropic/claude-sonnet-4.6` | `openai/openrouter/anthropic/claude-sonnet-4.6` |
+
+`api_key_name` names the **environment variable** holding a key, never the key
+itself. It may be one name or a list (`[KEY_1, KEY_2]`) to round-robin across
+endpoints.
+
+**Cost.** A full run (3 algorithms x 100 steps on SummEval, small task model and
+a larger optimizer model) costs roughly **$5-10** through OpenRouter. A two-step
+smoke run with `batch_size: 3` costs under **$0.10**.
 
 ## Set up an agent workspace
 
@@ -416,6 +458,8 @@ remain supported separately.
 
 ## Architecture
 
+![MOOSe architecture: dataset and prompt YAML feed the 4-step loop, with per-step artifacts logged for analysis.](figures/architecture.svg)
+
 ### Core Components
 
 The framework uses a clean 4-step optimization loop:
@@ -445,6 +489,29 @@ Each LLM has its own worker pool with configurable:
 - Prompts for different roles
 - Model and temperature settings
 
+
+## Project structure
+
+```
+.
+├── src/prompt_moose/
+│   ├── algorithm/            # OPRO, GPO, TextGrad, EmoPrompt, PE2, EvoPrompt
+│   ├── cli/                  # train, eval, infer, init dataset/prompt/expt/agents
+│   ├── prompt_algorithm.py   # the 4-step training loop
+│   ├── task_predictor.py     # step 1: predictions
+│   ├── loss_computer.py      # step 2: per-task feedback
+│   ├── gradient_computer.py  # step 3: per-task textual gradients
+│   ├── prompt_optimizer.py   # step 4: prompt update
+│   ├── observability.py      # per-step Parquet artifacts
+│   ├── data_structures.py    # Typed data objects
+│   └── config_generator.py   # offline dataset/prompt/experiment YAML
+├── configs/                  # example dataset, prompt and experiment YAML
+├── expt/                     # datasets, analysis notebooks, family runners
+├── tests/                    # unit and integration tests
+├── figures/                  # README assets
+├── .github/workflows/        # gated release workflow
+└── pyproject.toml            # packaging and dependencies
+```
 
 ## Design Principles
 
