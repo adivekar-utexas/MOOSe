@@ -9,7 +9,7 @@ description = "Multi-objective prompt optimization for decision models and LLM j
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-requires-python = ">=3.11"
+requires-python = ">=3.11,<3.14"
 dependencies = [
     "concurry>=0.13.2",
     "datasets==4.0.0",
