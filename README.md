@@ -153,6 +153,21 @@ model reachable through LiteLLM works. Two presets ship in `config.py`, plus a
 | `DeepSeek` | `openai/openrouter/deepseek/deepseek-v4-flash` | `openai/openrouter/deepseek/deepseek-v4-pro` |
 | `claude4.6` | `openai/openrouter/anthropic/claude-sonnet-4.6` | `openai/openrouter/anthropic/claude-sonnet-4.6` |
 
+### Model names
+
+Two conventions exist and they are not interchangeable:
+
+| Setup | `name` | `api_base` |
+|---|---|---|
+| Direct provider (OpenRouter, OpenAI, Anthropic, ...) | `openrouter/deepseek/deepseek-v4.1-flash` | `null` |
+| Gateway or self-hosted OpenAI-compatible endpoint | `openai/deepseek-v4.1-flash-max` | the endpoint URL |
+
+With a direct provider, the first segment selects the LiteLLM provider and the
+rest is the provider's own model id. With a gateway, the `openai/` prefix sends
+the remaining id to `api_base` unchanged. Mixing them fails: the gateway form
+without an `api_base` raises `ModelNotMappedError`, and the direct form against
+a gateway raises "is not a valid model ID".
+
 `api_key_name` names the **environment variable** holding a key, never the key
 itself. It may be one name or a list (`[KEY_1, KEY_2]`) to round-robin across
 endpoints.
@@ -163,7 +178,7 @@ smoke run with `batch_size: 3` costs under **$0.10**.
 
 ## Set up an agent workspace
 
-Run `moose init agents` in your project, or `moose init agents --path ./my-project`
+Run `moose agents init` in your project, or `moose agents init --path ./my-project`
 from elsewhere (the project directory must exist). This writes `AGENTS.md` and a
 skill with the bundled CLI reference. It does not launch an agent or require a
 model key. Identical files are left alone; `--overwrite` refreshes only files
@@ -186,7 +201,7 @@ The release workflow checks that the declared minimum supports this API.
    and checks both archives and validates the installed CLI and the declared Slowburn
    minimum before uploading via Trusted Publishing.
 4. Verify `python -m pip install prompt-moose` in a fresh environment outside the
-   checkout, then run `moose --version` and `moose init agents`.
+   checkout, then run `moose --version` and `moose agents init`.
 
 ## Generate three reusable YAML files
 

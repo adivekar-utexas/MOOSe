@@ -29,7 +29,7 @@ Windows PowerShell is assumed.
 | `init dataset` | Generate a dataset and task-loss YAML template |
 | `init prompt` | Generate an algorithm-independent prompt library |
 | `init expt` | Generate a main experiment (algorithm/run/eval/infer) YAML template |
-| `init agents` | Install project-local agent instructions and the command reference |
+| `agents init` | Install project-local agent instructions and the command reference |
 | `train` | Optimize prompts using a main YAML and its dataset/prompt references |
 | `eval` | Evaluate saved prompts from a previous run |
 | `infer` | Predict with one saved prompt without ground truths or metrics |
@@ -37,12 +37,12 @@ Windows PowerShell is assumed.
 Generation requires no dataset downloads or LLM calls. The YAML generators
 protect existing files unless `--overwrite` is supplied.
 
-### `init agents`
+### `agents init`
 
 ```bash
-moose init agents
-moose init agents --path ./my-project
-moose init agents --path ./my-project --overwrite
+moose agents init
+moose agents init --path ./my-project
+moose agents init --path ./my-project --overwrite
 ```
 
 The directory must exist (`.` by default). This offline command writes
@@ -57,7 +57,8 @@ This setup guide is separate from the `AGENTS.md` that training writes inside a 
 ```powershell
 moose --help
 moose init --help
-moose init agents --help
+moose agents --help
+moose agents init --help
 moose init expt --help
 moose train --help
 moose train main.yaml --help
@@ -500,6 +501,22 @@ moose eval expt\configs\main.yaml --run.output-dir outputs\custom_run --eval.siz
 ```
 
 ## Notes
+
+### Model names
+
+`name` uses one of two conventions, and they are not interchangeable:
+
+- **Direct provider:** `openrouter/deepseek/deepseek-v4.1-flash` with
+  `api_base: null`. The first segment selects the LiteLLM provider; the rest is
+  the provider's own model id.
+- **Gateway or self-hosted OpenAI-compatible endpoint:**
+  `openai/deepseek-v4.1-flash-max` with `api_base` set to that endpoint. The
+  `openai/` prefix sends the remaining id to `api_base` unchanged.
+
+The gateway form without an `api_base` raises `ModelNotMappedError`; the direct
+form against a gateway raises "is not a valid model ID". A reasoning model also
+returns empty content when `max_tokens` is too small to cover its reasoning, so
+check `finish_reason` before assuming a model is broken.
 
 ### Overrides and list syntax
 
