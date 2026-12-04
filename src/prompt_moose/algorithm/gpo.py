@@ -914,13 +914,13 @@ class GPOGradientComputer(GradientComputer):
     ) -> Dict[Task, List[TextGradient]]:
         """Deterministic score summary — no LLM call.  Matches the GPO paper.
 
-        The GPO paper has no gradient step at all; the optimizer LLM infers
-        improvement direction entirely from the (prompt, score) trajectory.
-        This method exists to satisfy the 4-step pipeline interface: it
-        produces a lightweight, non-LLM TextGradient that is logged for
-        observability but never included in the optimizer meta-prompt (the
-        GPOOptimizer checks ``has_llm_gradients`` and omits the gradient
-        section when all gradients have ``gradient_prompt is None``).
+          The GPO paper has no gradient step at all; the optimizer LLM infers
+          improvement direction entirely from the (prompt, score) trajectory.
+          This method exists to satisfy the 4-step pipeline interface: it
+          produces a lightweight, non-LLM TextGradient that is logged for
+          observability and never enters the optimizer meta-prompt, because that
+          meta-prompt's gradient section is gated on ``use_textual_feedback``,
+          where GPO's gradient computer produces LLM gradients instead.
 
         Score formatting uses ``NumericFeedback.display_score`` which
         delegates to the ``Metric`` instance's ``decimals`` setting.  GPO
@@ -1192,7 +1192,7 @@ class GpoConfigGenerator(AlgorithmConfigGenerator):
     algo_name: ClassVar[str] = "gpo"
     aliases: ClassVar[Tuple[str, ...]] = ("gpo",)
     algorithm_title = "GPO"
-    description = "Gradient-Based Prompt Optimization via textual gradient feedback."
+    description = "Gradient-Based Prompt Optimization over a (prompt, score) trajectory."
     llm_roles: ClassVar[Tuple[str, ...]] = ("task", "optimizer")
     temperature_defaults: ClassVar[Dict[str, float]] = {
         "task": 0.0,
@@ -1234,7 +1234,7 @@ class GpoConfigGenerator(AlgorithmConfigGenerator):
             key="algorithm.num_task_demonstrations",
             type="int",
             default=3,
-            comment="Number of task demonstrations shown to the task model per prompt.",
+            comment="Number of task demonstrations shown to the optimizer LLM in the meta-prompt.",
         ),
         ConfigParam(
             key="algorithm.num_candidates",

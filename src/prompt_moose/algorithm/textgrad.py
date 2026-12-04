@@ -143,9 +143,9 @@ class TextGrad(PromptAlgorithm):
     gradient_task_strategy: TaskStrategy = TaskStrategy.SEPARATE_TASKS
     optimizer_task_strategy: TaskStrategy = TaskStrategy.COMBINE_ALL_TASKS
 
-    # Paper: task LLM uses low temperature for deterministic predictions;
-    # loss, gradient, and optimizer LLMs use higher temperature for
-    # critique generation and creative prompt rewriting.
+    # Adaptation: the task LLM runs at low temperature for stable predictions,
+    # while the loss, gradient and optimizer LLMs run higher for critique and
+    # rewriting. The paper does not fix these values.
     task_llm_temperature: Optional[float] = Field(default=0.1, ge=0.0, le=2.0)
     optimizer_llm_temperature: Optional[float] = Field(default=0.7, ge=0.0, le=2.0)
     gradient_llm_temperature: Optional[float] = Field(default=0.7, ge=0.0, le=2.0)
