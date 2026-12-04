@@ -256,8 +256,8 @@ def _config_schema(generator: "AlgorithmConfigGenerator") -> Type[ConfigArgs]:
             typ = Literal[tuple(param.choices)]
         if key in ("steps", "batch_size", "num_candidates", "seed_population_size", "population_size"):
             constraints["gt"] = 0
-        if key == "p_mutate":
-            constraints.update(ge=0, le=1)
+        if key == "seed":
+            constraints["ge"] = 0
         fields[key] = (typ | None if default is None else typ,
                        Field(default, description=param.comment, **constraints))
     training = create_model(generator.algo_name + "TrainArgs", __base__=TrainArgs, **fields)

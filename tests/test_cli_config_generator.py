@@ -192,8 +192,8 @@ def test_default_emission_traces_default_config_tree(algo):
         (
             "emoprompt",
             [
-                "population_size: 5",
-                "p_mutate: 0.5",
+                  "population_size: 5",
+                  "seed: 0",
                 "num_candidates: 3",
                 "aggregation_mode: auto",
                 "dataset_name: BRIGHTER",
@@ -272,7 +272,7 @@ def test_apply_overrides_dotted_algorithm_k_coerces_via_schema_type():
         ("TaskStrategy", "separate_tasks"),
         ("EvoStrategy", "ga"),
         ("EmoSamplerStrategy", "nsga2"),
-        ("EmoChildDecision", "mutate"),
+        ("EmoChildDecision", "combine"),
         ("GepaTaskStrategy", "separate_tasks"),
     ],
 )

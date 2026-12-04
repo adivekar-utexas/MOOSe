@@ -191,17 +191,17 @@ def test_emoprompt_sampler_reference_and_seed_defaults(tmp_path):
         (tmp_path / (stem + ".yaml")).write_text(yaml.safe_dump(document))
     pools = {role + "_model": Mock() for role in generator.llm_roles}
     _, runtime, _ = load_config_args(tmp_path / "main.yaml", [
-        "--train.population-size", "4", "--train.steps", "2", "--train.p-mutate", "0.8"])
+        "--train.population-size", "4", "--train.steps", "2", "--train.seed", "7"])
     algorithm, context = generator.instantiate(runtime, llms=pools)
-    assert algorithm.steps == 2 and algorithm.sampler.p_mutate == 0.8
+    assert algorithm.steps == 2 and algorithm.seed == 7
     assert len(context.initial_prompts) == 4 and algorithm.reference_point is None
     _, runtime, _ = load_config_args(tmp_path / "main.yaml", [
         "--train.population-size", "4", "--train.seed-population-size", "2",
         "--train.cfg-prompt-ids", "[0,1]", "--train.reference-point", "[0.1]"])
     algorithm, context = generator.instantiate(runtime, llms=pools)
     assert len(context.initial_prompts) == 2 and algorithm.reference_point == [0.1]
-    with pytest.raises((SystemExit, ValueError), match="p_mutate"):
-        load_config_args(tmp_path / "main.yaml", ["--train.p-mutate", "1.5"])
+    with pytest.raises((SystemExit, ValueError), match="seed"):
+        load_config_args(tmp_path / "main.yaml", ["--train.seed", "-1"])
 
 
 def test_emoprompt_default_reference_point_is_origin():

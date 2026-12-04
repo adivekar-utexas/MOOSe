@@ -36,7 +36,7 @@ $Steps                 = 4
 $BatchSize             = 32
 $NumCandidates         = 3
 $PopulationSize        = 6
-$PMutate               = "0.5"    # 1 - PMutate = combine probability
+$Seed                  = "0"      # parent sampling + mutation-prompt seed
 $EvalSize              = "null"   # full configured WildGuard test split
 
 $TaskModel             = "openrouter/~typesafe/jev-latest"
@@ -68,10 +68,9 @@ if (-not $SkipTrain) {
     & $Moose train $Config `
         --train.steps $Steps `
         --train.batch-size $BatchSize `
-        --no-train.use-fixed-training-batch `
         --train.num-candidates $NumCandidates `
         --train.population-size $PopulationSize `
-        --train.p-mutate $PMutate `
+        --train.seed $Seed `
         --train.task-llm.name $TaskModel `
         --train.task-llm.api-key-name $TaskKeyEnv `
         --train.task-llm.api-base null `

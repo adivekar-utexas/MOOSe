@@ -95,6 +95,13 @@ from ..resume import ResumePoint, plain
 from ..runtime_config import DatasetConfig, LLMConfig
 from ..task_predictor import TaskPredictor, resolve_task_predictor_name
 
+#: Process-scoped RNG for EmoPrompt parent sampling and mutation-prompt
+#: choice. ``EmoPrompt._before_train`` reseeds it from ``EmoPrompt.seed``, so
+#: the same configuration reproduces the same population trajectory. The
+#: shipped runners execute one algorithm per process; two concurrent EmoPrompt
+#: instances in one process would share this stream.
+_RNG = _random.Random()
+
 __all__ = [
     "EmoPromptPopulationMember",
     "EmoPromptChildSpec",
@@ -542,31 +549,19 @@ class EmoPromptSampler(Typed):
     num_children child specs are produced.  For each child:
 
     1. Draw 2 distinct parents uniformly at random from the population.
-    2. With probability p_mutate take the **mutation** path: keep the
-       winner of the NSGA-II binary tournament between the 2 parents —
-       lower rank first, then higher crowding distance, then uniform
-       random on an exact tie (ranks and crowding computed by
-       :meth:`EmoPromptState.tournament_info` and passed in by the
-       caller) — and discard the other.  The result is
-       {"prompts": [winner_prompt], "decision": "mutate"}.
-    3. With probability p_combine = 1 - p_mutate take the **combine**
-       path: keep both parents; the optimizer LLM crosses them over and
-       then mutates the crossover result.  The result is
+    2. Keep both parents: the optimizer LLM crosses them over and then
+       mutates the crossover result with one of the paper's three mutation
+       prompts, chosen at random.  The result is
        {"prompts": [prompt_1, prompt_2], "decision": "combine"}.
+
+    This matches the EmoPrompt paper, which always applies crossover and then
+    mutation; there is no mutation-only path.
 
     Attributes:
         strategy: "nsga2" (implemented) or "moead" (not yet).
-        p_mutate: Probability of the mutation path for each child.
-            p_combine = 1 - p_mutate.
     """
 
     strategy: EmoSamplerStrategy = EmoSamplerStrategy.NSGA2
-    p_mutate: float = Field(default=0.5, ge=0.0, le=1.0)
-
-    @property
-    def p_combine(self) -> float:
-        """Probability of the combine path (1 - p_mutate)."""
-        return 1.0 - self.p_mutate
 
     def _check_strategy(self) -> None:
         """Raise unless the implemented "nsga2" strategy is selected."""
@@ -603,37 +598,23 @@ class EmoPromptSampler(Typed):
                 f"EmoPromptSampler.sample_parents: need {n} parents but "
                 f"population has only {len(population)} member(s)."
             )
-        indices: List[int] = _random.sample(range(len(population)), n)
+        indices: List[int] = _RNG.sample(range(len(population)), n)
         return [population[i] for i in indices]
 
     def sample_for_child(
         self,
         population: List[EmoPromptPopulationMember],
-        ranks: List[int],
-        crowding: List[float],
     ) -> EmoPromptChildSpec:
-        """Sample the 2 parents for one child and decide mutate vs combine.
+        """Sample the 2 parents for one child.
 
-        Draws 2 distinct parents uniformly at random:
-
-        - **Mutate** (probability :attr:`p_mutate`): the winner of the
-          NSGA-II binary tournament between the 2 parents survives —
-          lower rank first, higher crowding distance on equal ranks,
-          uniform random on an exact tie — one prompt is returned.
-        - **Combine** (probability :attr:`p_combine`): both parents'
-          prompts are returned.
+        Draws 2 distinct parents uniformly at random and keeps both: the
+        optimizer crosses them over and then mutates the result, which is the
+        operator the EmoPrompt paper defines.
 
         Args:
             population: Current population.
-            ranks: Per-member front ranks, position-aligned with
-                *population* (e.g. from
-                :meth:`EmoPromptState.tournament_info`).
-            crowding: Per-member crowding distances, position-aligned
-                with *population*.
 
         Returns:
-            {"prompts": [PromptTemplate], "decision": "mutate",
-            "parent_ids": [winner_member_id]} or
             {"prompts": [PromptTemplate, PromptTemplate], "decision":
             "combine", "parent_ids": [parent_1_id, parent_2_id]}.
 
@@ -641,101 +622,36 @@ class EmoPromptSampler(Typed):
             ValueError: If the population has fewer than 2 members.
         """
         self._check_strategy()
-        return self._sample_for_child(population, ranks, crowding)
+        return self._sample_for_child(population)
 
     def sample_children(
         self,
         population: List[EmoPromptPopulationMember],
         num_children: int,
-        ranks: List[int],
-        crowding: List[float],
     ) -> List[EmoPromptChildSpec]:
         """Sample num_children child specs (one dict per child).
-
-        The caller (typically :meth:`EmoPromptState.sample_children`)
-        computes the ranks and crowding distances once and passes them
-        in, so sampling *k* children costs one tournament-info pass
-        plus *k* draws.
 
         Raises:
             ValueError: If the population has fewer than 2 members.
         """
         self._check_strategy()
-        return [
-            self._sample_for_child(population, ranks, crowding)
-            for _ in range(num_children)
-        ]
-
-    @staticmethod
-    def _better_parent(
-        i: int,
-        j: int,
-        ranks: List[int],
-        crowding: List[float],
-    ) -> int:
-        """NSGA-II binary tournament between members *i* and *j*.
-
-        Lower front rank wins; on equal ranks the higher crowding
-        distance wins; on an exact tie the winner is chosen uniformly
-        at random (the reference better_parent tournament).  The
-        rank-first comparison is the NSGA-II sampling metric — the
-        sampler currently only implements "nsga2" (guarded by
-        _check_strategy).
-        """
-        if ranks[i] != ranks[j]:
-            return i if ranks[i] < ranks[j] else j
-        if crowding[i] != crowding[j]:
-            return i if crowding[i] > crowding[j] else j
-        return _random.choice([i, j])
+        return [self._sample_for_child(population) for _ in range(num_children)]
 
     def _sample_for_child(
         self,
         population: List[EmoPromptPopulationMember],
-        ranks: List[int],
-        crowding: List[float],
     ) -> EmoPromptChildSpec:
-        """Core per-child parent-selection step (shared by both entry points).
+        """Draw 2 parents for one child and keep both for crossover.
 
-        The caller computes the ranks and crowding distances once per
-        call and passes them in; this method only performs the parent
-        draw and the mutate/combine decision.  See
-        :meth:`sample_children` for the paper-level description of the
-        two paths.
+        Raises:
+            ValueError: If the population has fewer than 2 members.
         """
         if len(population) < 2:
             raise ValueError(
                 f"EmoPromptSampler: need 2 parents but population has only "
                 f"{len(population)} member(s)."
             )
-
-        # 1. PARENT SELECTION — draw the 2 candidate parents uniformly at
-        #    random from the population.  Every member has an equal chance
-        #    of being drawn, regardless of rank, front, or crowding
-        #    distance (rank and distance matter only in step 2 below).
-        indices: List[int] = _random.sample(range(len(population)), 2)
-
-        # 2. OPERATOR DECISION — this is the random coin flip that decides
-        #    which evolutionary operator generates THIS child: with
-        #    probability p_mutate the child is a **mutation** of a
-        #    single parent, otherwise (probability p_combine) it is a
-        #    **combination** of both parents.
-        if _random.random() < self.p_mutate:
-            # MUTATE path — only ONE of the 2 sampled parents survives.
-            # The winner is decided by the NSGA-II binary tournament
-            # (_better_parent): lower front rank wins; crowding
-            # distance is compared ONLY on equal ranks (the NSGA-II
-            # sampling metric); an exact tie falls back to uniform random.
-            winner: int = self._better_parent(
-                indices[0], indices[1], ranks, crowding,
-            )
-            return EmoPromptChildSpec(
-                prompts=[population[winner].prompt_template],
-                decision=EmoChildDecision.MUTATE,
-                parent_ids=[population[winner].member_id],
-            )
-
-        # COMBINE path — keep BOTH sampled parents so the optimizer LLM
-        # can combine their prompt-instructions into one new prompt.
+        indices: List[int] = _RNG.sample(range(len(population)), 2)
         return EmoPromptChildSpec(
             prompts=[population[i].prompt_template for i in indices],
             decision=EmoChildDecision.COMBINE,
@@ -788,12 +704,11 @@ class EmoPromptState(Typed):
             children = generate_and_evaluate_children(child_specs)
             state.advance(children)
 
-    Attributes:
-        num_children: Number of children sampled and admitted per step
-            (EmoPrompt sets it from its num_candidates).  The
-            mutate/combine split of those children is the sampler's
-            random per-child p_mutate coin flip — there is no fixed
-            crossover/mutation budget.
+        Attributes:
+            num_children: Number of children sampled and admitted per step
+                (EmoPrompt sets it from its num_candidates).  Every child is
+                produced by crossing over two parents and then mutating the
+                result, as in the paper.
         pop_size: Target population size — the size the population is
             truncated back to after each generation (reference
             pop_size).
@@ -1209,20 +1124,10 @@ class EmoPromptState(Typed):
     ) -> List[EmoPromptChildSpec]:
         """Sample num_children child specs via the co-located sampler.
 
-        Computes the NSGA-II tournament inputs (ranks + crowding
-        distances) of *population* once via :meth:`tournament_info`,
-        then asks :attr:`sampler` to produce the child specs (the
-        sampler itself performs no population math).
-
         Raises:
             ValueError: If the population has fewer than 2 members.
         """
-        ranks: List[int]
-        crowding: List[float]
-        ranks, crowding = self.tournament_info(population)
-        return self.sampler.sample_children(
-            population, num_children, ranks, crowding,
-        )
+        return self.sampler.sample_children(population, num_children)
 
     # ------------------------------------------------------------------
     # NSGA-II generation step (reference main loop, one iteration)
@@ -1468,19 +1373,17 @@ class EmoPromptOptimizer(PromptOptimizer):
                 "parent prompts."
             )
         decision = EmoChildDecision(child_spec["decision"])
-        crossover: Optional[OptimizerResult] = None
-        if decision == EmoChildDecision.MUTATE:
-            parent: PromptTemplate = child_spec["prompts"][0]
-            mutation_prompt_index: int = DEFAULT_MUTATION_PROMPT_INDEX
-        elif decision == EmoChildDecision.COMBINE:
-            crossover = self.optimize(
-                gradients={}, current_prompt=child_spec["prompts"][0], tasks=tasks,
-                llm_pool=llm_pool, verbosity=verbosity, operation="crossover", child_spec=child_spec,
+        if decision != EmoChildDecision.COMBINE:
+            raise ValueError(
+                f"EmoPromptOptimizer: unknown decision {decision!r}; the paper's operator is "
+                f"crossover followed by mutation."
             )
-            parent = crossover.new_prompt
-            mutation_prompt_index = _random.choice(sorted(MUTATION_PROMPTS))
-        else:
-            raise ValueError(f"EmoPromptOptimizer: unknown decision {decision!r}.")
+        crossover: OptimizerResult = self.optimize(
+            gradients={}, current_prompt=child_spec["prompts"][0], tasks=tasks,
+            llm_pool=llm_pool, verbosity=verbosity, operation="crossover", child_spec=child_spec,
+        )
+        parent: PromptTemplate = crossover.new_prompt
+        mutation_prompt_index: int = _RNG.choice(sorted(MUTATION_PROMPTS))
         mutation: OptimizerResult = self.optimize(
             gradients={}, current_prompt=parent, tasks=tasks, llm_pool=llm_pool,
             verbosity=verbosity, operation="mutation", mutation_prompt_index=mutation_prompt_index,
@@ -1549,7 +1452,7 @@ class EmoPrompt(PromptAlgorithm):
         steps: Number of evolution steps the train loop runs
             (required, no default).
         num_candidates: Number of children generated per step (base field).
-        sampler.p_mutate: Mutation-path probability per child (default 0.5).
+        seed: Parent-sampling and mutation-prompt seed (default 0).
         reference_point: Hypervolume reference point (default: zeros).
 
     Aliases: "emo_prompt", "emoprompt".
@@ -1571,6 +1474,11 @@ class EmoPrompt(PromptAlgorithm):
     # Number of evolution steps the train() loop runs.  Required (no
     # default); 0 is allowed for evaluation-only instances.
     steps: int = Field(ge=0)
+
+    # Seed for parent sampling and mutation-prompt choice. train() reseeds the
+    # process-scoped RNG from this value, so a configuration reproduces the
+    # same population trajectory.
+    seed: int = Field(default=0, ge=0)
 
     # How the Pareto-front ensemble aggregates the per-member predictions
     # of each task (see _aggregate_task_values):
@@ -1609,10 +1517,8 @@ class EmoPrompt(PromptAlgorithm):
     task_llm_temperature: Optional[float] = Field(default=0.0, ge=0.0, le=2.0)
     optimizer_llm_temperature: Optional[float] = Field(default=1.0, ge=0.0, le=2.0)
 
-    # NSGA-II sampling configuration (p_mutate = mutation-path
-    # probability).  The sampler only draws parents/child specs; all
-    # population math (crowding, hypervolume, selection) lives on
-    # _state (see reference_point below).
+    # NSGA-II sampling configuration.  The sampler only draws parent pairs;
+    # all population math (crowding, selection) lives on _state.
     sampler: EmoPromptSampler = Field(default_factory=EmoPromptSampler)
 
     # Fixed hypervolume reference point (max orientation, one value per
@@ -1961,6 +1867,7 @@ class EmoPrompt(PromptAlgorithm):
         :class:`EmoPromptPopulationMember`; the NSGA-II bookkeeping state
         is then initialized from the seeded population.
         """
+        _RNG.seed(self.seed)
         seeds: List[PromptTemplate] = (
             list(self.initial_prompts)
             if len(self.initial_prompts) > 0
@@ -3595,11 +3502,11 @@ class EmoPromptConfigGenerator(AlgorithmConfigGenerator):
             "population_size.",
         ),
         ConfigParam(
-            key="algorithm.p_mutate",
-            type="float",
-            default=0.5,
-            comment="Per-child probability of the mutation path "
-            "(1 - p_mutate = crossover of two parents, then mutation).",
+            key="algorithm.seed",
+            type="int",
+            default=0,
+            comment="Seed for parent sampling and mutation-prompt choice; the "
+            "same seed reproduces the same population trajectory.",
         ),
         ConfigParam(
             key="algorithm.reference_point",
@@ -3653,7 +3560,8 @@ class EmoPromptConfigGenerator(AlgorithmConfigGenerator):
             "task_losses": self._resolve_task_losses(config, ctx).losses,
             "population_size": self.training_value(algorithm, "population_size"),
             "num_candidates": self.training_value(algorithm, "num_candidates"),
-            "sampler": EmoPromptSampler(p_mutate=self.training_value(algorithm, "p_mutate")),
+            "seed": self.training_value(algorithm, "seed"),
+            "sampler": EmoPromptSampler(),
             "reference_point": self.training_value(algorithm, "reference_point"),
             "aggregation_mode": self.training_value(algorithm, "aggregation_mode"),
             "dataset_name": (config.dataset.dataset.name if hasattr(config, "config") else self.training_value(algorithm, "dataset_name")),

@@ -627,23 +627,24 @@ class TestChildOperators:
     def _parent(text: str) -> PromptTemplate:
         return PromptTemplate(skeleton="SKEL", instruction={"coh": text, "flu": "Rate fluency"}, tasks=TASKS)
 
-    def test_mutate_path_uses_prompt_3_once(self):
-        from prompt_moose.algorithm.emoprompt import MUTATION_PROMPTS, EmoPromptOptimizer
+    def test_sampler_always_combines_two_parents(self):
+        from prompt_moose.algorithm.emoprompt import EmoPromptSampler, EmoChildDecision
 
-        llm = self._LLM()
-        result = EmoPromptOptimizer().optimize_child(
-            child_spec={"prompts": [self._parent("p")], "decision": "mutate", "parent_ids": [1]},
-            llm_pool=llm, tasks=TASKS, verbosity=0,
-        )
-        assert len(llm.prompts) == 1 and MUTATION_PROMPTS[3] in llm.prompts[0]
-        assert result.crossover is None and result.mutation_prompt_index == 3
-        assert result.new_prompt.instruction["coh"].instructions == "coh call 1"
+        sampler = EmoPromptSampler()
+        population = [
+            SimpleNamespace(prompt_template=self._parent("a"), member_id=1),
+            SimpleNamespace(prompt_template=self._parent("b"), member_id=2),
+        ]
+        for _ in range(20):
+            spec = sampler.sample_for_child(population)
+            assert spec["decision"] == EmoChildDecision.COMBINE
+            assert len(spec["prompts"]) == 2 and len(spec["parent_ids"]) == 2
 
     @pytest.mark.parametrize("index", [1, 2, 3])
     def test_combine_path_mutates_crossover_output(self, monkeypatch, index):
         import prompt_moose.algorithm.emoprompt as module
 
-        monkeypatch.setattr(module._random, "choice", lambda options: index)
+        monkeypatch.setattr(module._RNG, "choice", lambda options: index)
         llm = self._LLM()
         result = module.EmoPromptOptimizer().optimize_child(
             child_spec={"prompts": [self._parent("a"), self._parent("b")], "decision": "combine",
