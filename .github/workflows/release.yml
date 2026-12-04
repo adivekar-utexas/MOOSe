@@ -1,0 +1,57 @@
+name: Release prompt-moose
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build and check release archives
+        run: |
+          python -m pip install build twine
+          python -m build
+          python -m twine check --strict dist/*
+      - name: Verify installed CLI and the declared Slowburn minimum
+        env:
+          LITELLM_LOCAL_MODEL_COST_MAP: 'True'
+        run: |
+          python -m venv "$RUNNER_TEMP/moose-release"
+          source "$RUNNER_TEMP/moose-release/bin/activate"
+          minimum=$(python -c 'import tomllib; from pathlib import Path; print(next(req.split(">=", 1)[1] for req in tomllib.loads(Path("pyproject.toml").read_text())["project"]["dependencies"] if req.startswith("slowburn>=")))')
+          python -m pip install dist/*.whl "slowburn==$minimum"
+          python -m pip check
+          cd "$RUNNER_TEMP"
+          test "$(moose --version)" = "moose ${GITHUB_REF_NAME#v}"
+          python -c 'from slowburn import SlowBurnLLM; assert callable(getattr(SlowBurnLLM, "call_decision_batch", None)), "Release blocked: the declared Slowburn minimum does not support decision batches"'
+          mkdir "agent workspace"
+          moose init agents --path "agent workspace"
+          test -s 'agent workspace/.agents/skills/prompt-moose/references/COMMANDS.md'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-distributions
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-distributions
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/
