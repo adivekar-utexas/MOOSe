@@ -26,7 +26,21 @@ dependencies = [
     "scikit-learn==1.7.0",
     "scipy",
     "sentence-transformers>=3",
-    "slowburn>=0.6.1",
+    "slowburn>=0.7.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "prompt-moose[analysis]",
+    "pytest==8.4.2",
+    "pytest-timeout",
+    "python-dotenv>=1.2.2",
+    "transformers>=4.45.0",
+]
+analysis = [
+    "bokeh",
+    "holoviews",
+    "hvplot",
 ]
 
 [project.urls]
