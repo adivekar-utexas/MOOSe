@@ -53,9 +53,8 @@ moose eval expt\configs\algo_params_2.yaml --eval.prompts '["a5defc","best_macro
 
 ## Training and explicit evaluation
 
-All `.train()` implementations optimize and score candidates internally only;
-held-out evaluation is a separate saved-prompt operation. GEPA's
-fixed dominance-selection batch now comes from training data, not test data.
+All `.train()` implementations optimize and score candidates internally; held-out
+evaluation is a separate saved-prompt operation.
 
 ```python
 from prompt_moose import SingleRunContext
@@ -64,60 +63,62 @@ context = SingleRunContext.of("TextGrad", run_dir="path/to/run")
 result = context.evaluate_prompt(prompt_id="a5defc", metrics=["accuracy", "mae"])
 ```
 
-Evaluation defaults to `split="test"`, prints metric values with
-maximize/minimize directions, and writes `evals/eval_prompt_id_a5defc.parquet`.
-Optional `dataset`, `task_llm`, or `model_config` overrides support custom
-runtime objects. Caller-owned pools are not stopped. Fresh-process evaluation
-reconstructs standard datasets and models from sanitized `evaluation_settings`
-in `run_summary.json`; credentials are resolved from environment-variable names.
-Custom pools without configuration require a model override, and custom datasets
-without output specs require a dataset override. No automatic downloads occur.
-Invalid/missing predictions remain in parquet but are excluded from metric pairs;
-`valid_pairs` is returned per metric. Metric computation errors are surfaced.
+`evaluate_prompt` defaults to `split="test"` and writes
+`evals/eval_prompt_id_<id>.parquet`. Other splits carry a suffix, so validation
+selection never overwrites test evidence. Predictions that cannot be parsed stay in
+the parquet but are excluded from metric pairs, and `valid_pairs` reports how many
+rows each metric used. Metric errors are raised, not swallowed.
 
-`prompts/prompt_<YYYYMMDDHHMMSS>_id_<id>.yaml` stores each distinct complete prompt as a
-prompt-config YAML (`prompt:` rendering fields + one-entry `initial_instruction`,
-`artifact:` identity metadata);
-`config.initial_prompt_artifact` in the run summary identifies
-the initial prompt, generation step, prefix/input labels/output mappings and
-`compiled_prompt` without sample inputs. Identical prompts reuse IDs. Final
-selections are indexed by `final_prompt_ids` and marked `is_final`. Completed
-single-prompt runs save `best_macro.yaml` as a reusable prompt-config library:
-shared rendering fields plus `initial_instruction` keyed by final run-local IDs.
-EmoPrompt instead saves `pareto-front.yaml`: the ordered final rank-0 members,
-member/hash IDs, full reloadable prompt artifacts, task training metrics, lineage,
-and aggregation policy. Training returns its path as `pareto_front_artifact`;
-no scalar best prompt is selected.
-`moose eval configs/algorithm.yaml --eval.prompts best_macro,a5defc,bd5ace` evaluates
-that final selection alongside explicit hash IDs. For EmoPrompt, `final_front` reloads
-and evaluates the entire saved final front as an ensemble: discrete outputs use
-majority vote (ties follow front order), continuous outputs use arithmetic mean,
-and parse failures are excluded from sample votes. The saved aggregation mode
-is preserved. Individual evidence is written to
-`pareto_front_evals/eval_step_<step>_prompt_<index>.parquet` (zero-based indices),
-and ensemble evidence to `eval_step_<step>.parquet`. Both contain requested
-per-task metric columns; the library result also returns `member_metrics`.
-Library callers can use
-`EmoPromptSingleRunContext.evaluate_final_front(["mae"])` after reopening a run.
-Explicit hash IDs still evaluate individually; no prediction caching is added.
-Child ledgers preserve the optimizer's full `meta_prompt` and `raw_response`,
-including generated prompts whose training evaluation failed. Training records
-retain the original task prediction input and raw response (including suffixes),
-not a reconstructed input. Algorithm context includes resolved per-task loss
-settings; demonstrations are unused by EmoPrompt. As in the common OPRO/GPO/TextGrad
-pipeline, generation failures remain warnings/skips rather than a new persistent
-attempt ledger; terminal training errors retain the existing run error record. `run_logs/` stays step-based;
-`steps_summary.jsonl` is the crash-safe index, merged into the `steps_summary`
-array in `run_summary.json` (no `steps_summary.json` file).
+Fresh-process evaluation rebuilds standard datasets and models from the sanitized
+`evaluation_settings` in `run_summary.json`, resolving credentials by
+environment-variable name; it never downloads data. Custom pools without
+configuration need a `model_config` override, and custom datasets without output
+specs need a `dataset` override. Caller-owned pools are not stopped.
 
-Legacy step-based analysis remains available for old `eval_step_N.parquet`
-files. Use `SingleRunContext.load_eval_prompt_data(id)` for new evaluation files.
-The `moose train` and `moose eval` commands run these operations separately;
-see the end-to-end examples below. Use `SingleRunContext.of("<algo_name>", run_dir=...)`
-to select the algorithm-specific context; dataset metadata comes from the saved
-summary. For example, `"EmoPrompt"` selects `EmoPromptSingleRunContext`, allowing
-Pareto-front-specific evaluation behavior rather than assuming a single final
-prompt. CLI evaluation selects the context using the saved algorithm name.
+### Prompt artifacts
+
+Each distinct prompt is saved as `prompts/prompt_<YYYYMMDDHHMMSS>_id_<id>.yaml`: a
+`prompt:` block with rendering fields and a one-entry `initial_instruction`, plus an
+`artifact:` block with identity metadata. Identical content reuses its ID, and
+`config.initial_prompt_artifact` in the run summary points at the initial prompt.
+
+- **OPRO, GPO, TextGrad** save `best_macro.yaml`, the final selection as a reusable
+  prompt-config library.
+- **EmoPrompt** saves `pareto-front.yaml` instead: the ordered final rank-0 members
+  with full reloadable artifacts, training metrics, lineage and the aggregation
+  policy. Training returns it as `pareto_front_artifact`; no single best prompt is
+  chosen.
+
+`--eval.prompts` accepts saved hash IDs plus the selectors `best_macro` and
+`final_front`. `final_front` evaluates the whole saved EmoPrompt front as an
+ensemble: majority vote for discrete outputs (ties follow front order), arithmetic
+mean for continuous outputs. Per-member evidence goes to
+`pareto_front_evals/eval_step_<step>_prompt_<index>.parquet` and ensemble evidence to
+`eval_step_<step>.parquet`; the library result also returns `member_metrics`.
+`EmoPromptSingleRunContext.evaluate_final_front(["mae"])` does the same for library
+callers.
+
+### Pareto evaluation
+
+`eval.pareto.pareto_sample_size` scores every saved prompt on the validation split,
+builds the exact non-dominated front, and samples groups from it. Only the
+best-validation group is then evaluated on test, so the reported number is not a
+maximum over test draws. Both values are recorded: `hv` for selection and `test_hv`
+for reporting. Scores are cached in `evals/prompts-eval.jsonl`, keyed by prompt,
+split, and a fingerprint of the sampled rows, so changing the data or the sample
+invalidates them.
+
+### Run artifacts
+
+`run_logs/step_NNNN.parquet` holds one row per step: the batch, predictions,
+feedbacks, gradients, optimizer prompts and responses, and the algorithm state.
+`steps_summary.jsonl` is the crash-safe index, merged into `steps_summary` in
+`run_summary.json`; there is no `steps_summary.json`.
+
+Legacy `eval_step_N.parquet` files remain readable. Use
+`SingleRunContext.load_eval_prompt_data(id, split="test")` for new evidence.
+`moose train` and `moose eval` are separate operations, and the CLI selects the
+algorithm-specific context from the run's saved algorithm name.
 
 ## Installation
 
@@ -239,7 +240,7 @@ instantiating an algorithm.
 
 ### Generate from a Jupyter notebook (.ipynb)
 
-Run this cell in a kernel with PromptMOOSe installed. No downloads or LLM calls
+Run this cell in a kernel with MOOSe installed. No downloads or LLM calls
 are performed. Paths are relative to the kernel working directory.
 
 ```python
