@@ -16,13 +16,18 @@ This module contains:
 - OptimizerResult: Result from prompt optimizer
 """
 
-from typing import Any, Dict, List, Optional
-from pydantic import Field, PrivateAttr, model_validator
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from morphic import Typed
+from pydantic import Field, PrivateAttr, model_validator
 
 from .context_manager import SingleRunContext
 from .metrics import Metric
+
+if TYPE_CHECKING:
+    # prompt_template imports this module, so OptimizerResult's PromptTemplate
+    # annotation is resolved by OptimizerResult.model_rebuild in prompt_template.
+    from .prompt_template import PromptTemplate
 
 
 class Task(Typed):  # Subclassing Typed makes Task immutable
@@ -106,7 +111,7 @@ class TaskInstruction(Typed):
 
 # ---------------------------------------------------------------------------
 #  EvoPrompt Data Structures
-# --------------------------------------------------------------------------    
+# --------------------------------------------------------------------------
 class EvoPromptPopulationMember(Typed):
     """A single member of the EvoPrompt evolutionary population.
 
@@ -207,7 +212,7 @@ class EvoPromptPopulationMember(Typed):
             f"n_objectives={self.n_objectives})"
         )
 
-    
+
 class DETriplet(Typed):
     """Three distinct population members for a DE mutation step.
 

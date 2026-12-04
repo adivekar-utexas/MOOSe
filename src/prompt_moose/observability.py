@@ -14,7 +14,7 @@ import warnings
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime
-from typing import Any, Dict, Iterator, List, Tuple, Optional
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 import pandas as pd
 from morphic import Typed, validate
@@ -151,9 +151,14 @@ class ObservabilityManager(Typed):
 
     def save_prompt(self, prompt, *, step: int, final: bool = False) -> str:
         """Save complete content once, with a local first-save timestamp and hash ID."""
+        from .prompt_artifacts import (
+            canonical_prompt_content,
+            check_prompt_directory,
+            prompt_artifact_path,
+            read_saved_prompt,
+            write_saved_prompt,
+        )
         from .prompt_template import PromptTemplate
-        from .prompt_artifacts import (canonical_prompt_content, check_prompt_directory,
-                                       prompt_artifact_path, read_saved_prompt, write_saved_prompt)
         if not isinstance(prompt, PromptTemplate):
             prompt = PromptTemplate.from_artifact(prompt)
         directory = os.path.join(self.output_dir, "prompts")
@@ -636,8 +641,13 @@ class ObservabilityManager(Typed):
 
         final_ids = summary.get("final_prompt_ids", [])
         if final_ids and "pareto_front_artifact" not in summary:
-            from .prompt_artifacts import (BEST_MACRO_FILE, RENDERING_FIELDS, dump_yaml, prompt_artifact_path,
-                                           read_saved_prompt)
+            from .prompt_artifacts import (
+                BEST_MACRO_FILE,
+                RENDERING_FIELDS,
+                dump_yaml,
+                prompt_artifact_path,
+                read_saved_prompt,
+            )
             shared = None
             instructions = {}
             for prompt_id in final_ids:

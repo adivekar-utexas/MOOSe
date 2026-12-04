@@ -60,19 +60,19 @@ from morphic import Typed, validate
 from morphic.typed import format_exception_msg
 from pydantic import Field, PrivateAttr
 
+from ..config import moose_config
+from ..data_input import Dataset
 from ..data_structures import (
     Batch,
     DatasetSample,
+    DETriplet,
+    EvoPromptPopulationMember,
     NumericFeedback,
     PredictionResult,
     Task,
     TextGradient,
     TextualFeedback,
-    DETriplet,
-    EvoPromptPopulationMember
 )
-from ..config import moose_config
-from ..data_input import Dataset
 from ..gradient_computer import GradientComputer
 from ..instruction_schema import carry_instruction_criteria
 from ..llm_utils import apply_prompt_suffix
@@ -82,11 +82,10 @@ from ..observability import ObservabilityManager
 from ..prompt_algorithm import PromptAlgorithm
 from ..prompt_optimizer import PromptOptimizer
 from ..prompt_template import PromptTemplate
-from ..task_predictor import TaskPredictor
 from ..prompt_trajectory import (
     PromptTrajectory,
-    TrajectoryElement,
 )
+from ..task_predictor import TaskPredictor
 from ..types import EvoStrategy, extract_instructions_json
 
 # ---------------------------------------------------------------------
@@ -541,8 +540,9 @@ class EvoPromptOptimizer(PromptOptimizer):
         as a single diff if JSON parsing fails.
         """
         try:
-            from ..types import clean_json_response
             import json
+
+            from ..types import clean_json_response
 
             cleaned = clean_json_response(response)
             parsed = json.loads(cleaned)
@@ -1847,7 +1847,7 @@ class EvoPrompt(PromptAlgorithm):
         raw_response: str = str(crossover_instructions)
 
         if self.verbosity >= 2:
-            print(f"  [GA] Crossover produced new prompt")
+            print("  [GA] Crossover produced new prompt")
 
         # Optional mutation (50% probability)
         if _random.random() < 0.5:
@@ -1873,7 +1873,7 @@ class EvoPrompt(PromptAlgorithm):
                 meta_prompt = mutation_prompt
                 raw_response = str(mutation_instructions)
                 if self.verbosity >= 2:
-                    print(f"  [GA] Mutation applied on top of crossover")
+                    print("  [GA] Mutation applied on top of crossover")
             except (ValueError, RuntimeError) as exc:
                 if self.verbosity >= 2:
                     print(f"  [GA] Mutation failed, keeping crossover result: {exc}")
@@ -1965,7 +1965,7 @@ class EvoPrompt(PromptAlgorithm):
         raw_response: str = str(incorporation_instructions)
 
         if self.verbosity >= 2:
-            print(f"  [DE] Incorporated into base prompt")
+            print("  [DE] Incorporated into base prompt")
 
         # Store selection info for snp_log + run_log tracking
         self._last_selected_parents = None

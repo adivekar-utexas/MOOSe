@@ -381,22 +381,21 @@ appropriate for the task; a `size` greater than 1 is an integral row count.
 | `--eval.pareto.pareto-sample-size int\|null` | Prompts per sampled group (a subset sampled for hypervolume), not the Pareto-front size; default `null` (disabled). Clamped to the Pareto-front size |
 | `--eval.pareto.max-sampled-combinations int` | Maximum number of distinct sampled groups; default `10000` (all groups when fewer exist) |
 | `--eval.pareto.metrics list[str]\|null` | Registered metrics (`accuracy`, `mae`, ...) forming one hypervolume objective per task; default `null` (falls back to `eval.metrics`) |
-| `--eval.pareto.reference-point list[float]\|null` | Maximize-oriented reference, one value per task × metric (minimize metrics negated); default zeros |
+| `--eval.pareto.reference-point list[float]\|null` | Maximize-oriented reference, one value per task × metric; `null` derives worst attainable scores (negated for minimize metrics), using task bounds where required |
 
-Setting `eval.pareto.pareto_sample_size` ignores `eval.prompts` and evaluates
-**every** saved prompt in `prompts/` on the shared test sample (eval size/seed
-as above). Scores are cached in `evals/prompts-eval.jsonl`, keyed by prompt ID
-and the evaluation-sample fingerprint (dataset, model, predictor, size, seed,
-sampled rows); cached prompts are not re-evaluated. The exact Pareto front
-(every prompt not dominated by another on the hypervolume objectives) is then
-computed, and groups are sampled **only from that front** with `eval.seed`;
-dominated prompts never appear in a group. Each group's hypervolume is written to
-`evals/pareto/pareto_sample_size_<k>_samples_<n>.parquet` with columns `sample_id`
-(1..n), `prompt_ids` (`{"prompts": [{"id", "eval-path"}, ...]}`), `hv`,
-`objectives` and `reference_point`. A sibling `.json` records the best group and
-the front (`pareto_front`: prompt IDs with objective vectors, `front_size`, `pool_size`).
-The command prints the best group's `sample_id` (the Pareto-front ID), its
-prompts with objective values, and its hypervolume.
+Pareto sampling runs when `eval.pareto.pareto_sample_size` is set and
+`eval.prompts` is unset. Explicit prompt IDs or selectors take precedence.
+The command scores **every** saved prompt in `prompts/` on a shared validation
+sample, builds the exact non-dominated front, and samples groups from that front.
+Only the group with highest validation hypervolume is evaluated on the test split.
+`eval.size` and `eval.seed` control sampling on both splits. Scores are cached by
+prompt ID and split-specific sample fingerprint in `evals/prompts-eval.jsonl`.
+
+`evals/pareto/pareto_sample_size_<k>_samples_<n>.parquet` records the sampled
+groups and their validation hypervolume (`hv`). The sibling JSON records the
+selected group, the validation front, and `test_hv`. Test hypervolume is unavailable
+if any selected prompt lacks a test objective value. Validation predictions use
+`eval_prompt_id_<id>_split_val.parquet`, separate from test predictions.
 
 ```powershell
 moose eval expt\configs\main.yaml --eval.pareto.pareto-sample-size 5 --eval.pareto.max-sampled-combinations 10000

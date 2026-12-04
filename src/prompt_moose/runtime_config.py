@@ -3,10 +3,9 @@ from typing import Any, ClassVar, Dict, List, Optional, Set, Union
 
 import litellm
 from litellm.types.utils import is_decisions_model_mode
-from slowburn import SlowBurnLLM
-
 from morphic import Typed, validate
 from pydantic import Field, field_validator, model_validator
+from slowburn import SlowBurnLLM
 
 from .data_input import FileDataset, HuggingFaceDataset
 from .data_structures import Task
@@ -95,9 +94,10 @@ class LLMConfig(Typed):
         return [self.api_key_name] if isinstance(self.api_key_name, str) else list(self.api_key_name)
 
     def build(self) -> SlowBurnLLM:
-        from .algo_builder import _require_env
-        from slowburn import create_llm, CostLimit
         from concurry import RateLimit, RateLimitAlgorithm
+        from slowburn import CostLimit, create_llm
+
+        from .algo_builder import _require_env
         from .context_manager import SingleRunContext
         saved_config = SingleRunContext.safe_model_config(self.model_dump(mode="json"))
         keys: Dict[str, str] = {name: _require_env(name) for name in self.api_key_names}

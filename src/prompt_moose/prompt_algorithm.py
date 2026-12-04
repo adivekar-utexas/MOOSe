@@ -46,6 +46,30 @@ from .task_predictor import (
 
 # @validate omitted: Morphic lifecycle helper that edits the raw pre-validation
 # data dict in place (validation would copy it, losing the edit).
+def _task_ground_truths(*, row: pd.Series, dataset: Dataset) -> Dict[str, Any]:
+    """Ground truths keyed by task name, which is how every consumer looks them up.
+
+    ``dataset.gt_cols`` holds column names, and a task's column may differ from its
+    task name. Keying by column silently dropped such tasks from loss, gradient and
+    exemplar prompts, so map each task's column onto its task name. Columns with no
+    matching task keep their column name.
+    """
+    by_column: Dict[str, Any] = {col: row[col] for col in dataset.gt_cols if col in row}
+    tasks: List[Task] = list(getattr(dataset, "tasks", []) or [])
+    if len(tasks) == 0:
+        return by_column
+    mapped: Dict[str, Any] = {
+        task.task_name: by_column[task.gt_col]
+        for task in tasks
+        if task.gt_col in by_column
+    }
+    mapped_columns: Set[str] = {task.gt_col for task in tasks}
+    for column, value in by_column.items():
+        if column not in mapped_columns:
+            mapped[column] = value
+    return mapped
+
+
 def _derive_task_predictor(data: Dict[str, Any]) -> None:
     """Set or check ``data["task_predictor"]`` against ``data["task_llm"]`` before validation.
 
@@ -1383,10 +1407,8 @@ class PromptAlgorithm(Typed, Registry, ABC):
                 if col in row:
                     inputs[col] = row[col]
 
-            # Extract ground truth columns
-            for col in dataset.gt_cols:
-                if col in row:
-                    ground_truths[col] = row[col]
+            # Ground truths are keyed by task name, not by column name.
+            ground_truths = _task_ground_truths(row=row, dataset=dataset)
 
             samples.append(
                 DatasetSample(
@@ -1430,7 +1452,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
             DatasetSample(
                 sample_id=f"val_sample{i}",
                 inputs={c: row[c] for c in dataset.input_cols if c in row},
-                ground_truths={c: row[c] for c in dataset.gt_cols if c in row},
+                ground_truths=_task_ground_truths(row=row, dataset=dataset),
             )
             for i, row in val_rows.iterrows()
         ])
@@ -1486,9 +1508,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
             inputs: Dict[str, Any] = {
                 col: row[col] for col in dataset.input_cols if col in row
             }
-            ground_truths: Dict[str, Any] = {
-                col: row[col] for col in dataset.gt_cols if col in row
-            }
+            ground_truths: Dict[str, Any] = _task_ground_truths(row=row, dataset=dataset)
             demos.append(
                 DatasetSample(
                     sample_id=sample_id,

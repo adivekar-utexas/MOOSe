@@ -382,8 +382,6 @@ class OPROOptimizer(PromptOptimizer):
         if record_retrieved is not None:
             record_retrieved(trajectory.get_topk())
 
-        task_names: List[str] = [t.task_name for t in tasks]
-
         evaluation_directive: str = current_prompt.skeleton.split("\n")[0].rstrip(".")
         demos_section: str = self._format_task_exemplars(
             demonstrations=task_demonstrations,
@@ -665,14 +663,14 @@ class OPROSingleRunContext(SingleRunContext):
 # CLI config generator (CLI_DESIGN.md sec. 4.2.1)
 # ---------------------------------------------------------------------------
 
+from ..cli.common import RuntimeArgs
 from ..config_generator import (  # noqa: E402  (colocated config generator)
     COMMON_CONFIG_PARAMS,
     AlgorithmConfigGenerator,
-    GeneratedConfig,
     ConfigParam,
+    GeneratedConfig,
     RunContext,
 )
-from ..cli.common import RuntimeArgs
 
 
 class OproConfigGenerator(AlgorithmConfigGenerator):

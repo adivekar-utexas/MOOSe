@@ -166,6 +166,7 @@ class PromptTemplate(Typed):
         """Content-addressed prompt YAML: identical complete prompts share one file."""
         import hashlib
         import os
+
         from .prompt_artifacts import canonical_prompt_content, write_saved_prompt
         digest = hashlib.sha256(canonical_prompt_content(self).encode("utf-8")).hexdigest()
         os.makedirs(directory, exist_ok=True)

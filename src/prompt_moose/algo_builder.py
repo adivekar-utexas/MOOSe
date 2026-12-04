@@ -1,15 +1,14 @@
 import os
 from typing import Any, Dict, List, Optional
 
-from morphic import validate
-from slowburn import create_llm, CostLimit
 from concurry import RateLimit, RateLimitAlgorithm
+from morphic import validate
+from slowburn import CostLimit, create_llm
 
 from prompt_moose.config import LLM_CONFIGS, moose_config
 from prompt_moose.data_input import Dataset
 from prompt_moose.data_structures import Task, TaskInstruction
 from prompt_moose.prompt_template import PromptTemplate
-
 
 WINDOW_5H = 5 * 3600
 WINDOW_1W = 7 * 86400

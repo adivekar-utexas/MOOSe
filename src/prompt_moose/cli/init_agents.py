@@ -89,11 +89,9 @@ def _scaffold() -> Dict[Path, bytes]:
         "See `.agents/skills/prompt-moose/SKILL.md` for the short version and\n"
         "`references/COMMANDS.md` for the full command reference.\n\n"
         "## Unattended runs\n\n"
-        "- Codex: needs `--dangerously-bypass-approvals-and-sandbox`, or a sandbox\n"
-        "  policy that allows writes and network.\n"
-        "- OpenCode: needs a project `opencode.json` with\n"
-        '  `{"permission": {"bash": "allow", "edit": "allow"}}`.\n'
-        "- Claude Code: needs `--dangerously-skip-permissions`.\n\n"
+        "Use the harness's normal sandbox and approvals. Grant project-local writes\n"
+        "and access to the configured provider only as needed. If permission is\n"
+        "denied, report the blocker; do not bypass safeguards or change settings.\n\n"
         "A run's own `AGENTS.md`, written by `moose train` inside the output\n"
         "directory, describes that run's artifacts. This file is project setup.\n"
     )
@@ -122,8 +120,8 @@ def _scaffold() -> Dict[Path, bytes]:
         "   budget. Inspect `run_summary.json` and the run's `AGENTS.md` for prompt IDs\n"
         "   and output locations.\n"
         "5. Use `moose eval CONFIG --eval.prompts ...` with a prompt selected without\n"
-        "   test scores. Treat test-ranked Pareto groups as exploratory. Use\n"
-        "   `moose infer` for unlabeled inputs.\n\n"
+        "   test scores. Pareto mode selects on validation and reports on test.\n"
+        "   Use `moose infer` for unlabeled inputs.\n\n"
         "See the [full command reference](references/COMMANDS.md) for examples. Use the\n"
         "installed CLI's `--help` for exact flags. Never read or print API keys.\n"
     )

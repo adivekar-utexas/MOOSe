@@ -19,11 +19,11 @@ from .emoprompt import (
     EmoPromptSingleRunContext,
     EmoPromptState,
 )
+from .evo_prompt import EvoPrompt
 from .gpo import GPO, GPOSingleRunContext
 from .opro import OPRO, OPROSingleRunContext
 from .pe2 import PE2
 from .textgrad import TextGrad, TextGradSingleRunContext
-from .evo_prompt import EvoPrompt
 
 __all__ = [
     "OPRO",

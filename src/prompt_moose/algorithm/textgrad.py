@@ -1,10 +1,20 @@
 """TextGrad algorithm, optimizer, gradient computer, and loss computer."""
 
-from typing import Any, Callable, ClassVar, Dict, List, Optional, Set, Tuple, Type, Union
+from typing import (
+    Any,
+    Callable,
+    ClassVar,
+    Dict,
+    List,
+    Optional,
+    Set,
+    Tuple,
+    Type,
+    Union,
+)
 
 from morphic import validate
 from morphic.typed import format_exception_msg
-import pandas as pd
 from pydantic import Field, PrivateAttr
 
 from ..config import moose_config
@@ -806,14 +816,20 @@ The JSON structure should be:
         from multiple instances are concatenated together."  Task groups are
         separated by ``---`` dividers for readability in the multi-task case.
 
-        ``combine_all_tasks`` assigns the same combined gradient to every task,
-        so identical non-empty groups are printed once under one header instead
-        of being repeated under each task name.
+        ``combine_all_tasks`` assigns the same combined gradient to every task, so
+        groups that share both text and originating gradient prompt are printed
+        once under one header. Identical text from independent per-task calls has
+        distinct prompts, so it still prints per task.
         """
         groups: List[List[str]] = [
             [g.gradient_text for g in grad_list] for grad_list in gradients.values()
         ]
-        if len(groups) > 1 and len(groups[0]) > 0 and all(group == groups[0] for group in groups):
+        prompts: List[List[str]] = [
+            [g.gradient_prompt for g in grad_list] for grad_list in gradients.values()
+        ]
+        if (len(groups) > 1 and len(groups[0]) > 0
+                and all(group == groups[0] for group in groups)
+                and all(prompt == prompts[0] for prompt in prompts)):
             per_instance: List[str] = [f"  - {text}" for text in groups[0]]
             return "Feedback for all tasks:\n" + "\n".join(per_instance)
         formatted: List[str] = []
@@ -1745,8 +1761,8 @@ class TextGradLossComputer(LossComputer):
 
         for pred, gt in zip(predictions, ground_truths):
             prompt += (
-                f"Function purpose: Check if the model's predictions match "
-                f"the ground truth for each task.\n\n"
+                "Function purpose: Check if the model's predictions match "
+                "the ground truth for each task.\n\n"
             )
 
             prompt += "<INPUTS_TO_FUNCTION>\n"
@@ -1835,14 +1851,14 @@ class TextGradSingleRunContext(SingleRunContext):
 # CLI config generator (CLI_DESIGN.md sec. 4.2.3)
 # ---------------------------------------------------------------------------
 
+from ..cli.common import RuntimeArgs
 from ..config_generator import (  # noqa: E402  (colocated config generator)
     COMMON_CONFIG_PARAMS,
     AlgorithmConfigGenerator,
-    GeneratedConfig,
     ConfigParam,
+    GeneratedConfig,
     RunContext,
 )
-from ..cli.common import RuntimeArgs
 
 
 class TextGradConfigGenerator(AlgorithmConfigGenerator):

@@ -48,10 +48,10 @@ from typing import (
     Dict,
     List,
     Optional,
-    Union,
     Set,
     Tuple,
     TypedDict,
+    Union,
 )
 
 import numpy as np
@@ -74,7 +74,6 @@ from ..data_structures import (
     Task,
     TaskInstruction,
     TextGradient,
-    TextualFeedback,
 )
 from ..instruction_schema import (
     parse_structured_instructions,
@@ -85,15 +84,21 @@ from ..loss_computer import LossComputer
 from ..metrics import Metric
 from ..observability import ObservabilityManager
 from ..prompt_algorithm import PromptAlgorithm
+from ..prompt_artifacts import (
+    FINAL_FRONT,
+    PARETO_FRONT_FILE,
+    dump_yaml,
+    load_yaml,
+    prompt_artifact_path,
+    read_saved_prompt,
+)
 from ..prompt_optimizer import PromptOptimizer
-from ..types import AggregationMode, EmoChildDecision, EmoSamplerStrategy
 from ..prompt_template import PromptTemplate
 from ..prompt_trajectory import PromptTrajectory
-from ..prompt_artifacts import (FINAL_FRONT, PARETO_FRONT_FILE, dump_yaml, load_yaml, prompt_artifact_path,
-                                read_saved_prompt)
 from ..resume import ResumePoint, plain
 from ..runtime_config import DatasetConfig, LLMConfig
 from ..task_predictor import TaskPredictor, resolve_task_predictor_name
+from ..types import AggregationMode, EmoChildDecision, EmoSamplerStrategy
 
 #: Process-scoped RNG for EmoPrompt parent sampling and mutation-prompt
 #: choice. ``EmoPrompt._before_train`` reseeds it from ``EmoPrompt.seed``, so
@@ -2095,7 +2100,6 @@ class EmoPrompt(PromptAlgorithm):
                 style="notebook",
             ):
                 current_step = step
-                step_prefix: str = f"[Step {step}/{self.steps}]"
                 if self.verbosity >= 2:
                     print(f"\n===== Step {step}/{self.steps} =====")
                 observer.log_step_start(step)
@@ -2125,9 +2129,13 @@ class EmoPrompt(PromptAlgorithm):
                 if _substep_delay > 0:
                     time.sleep(_substep_delay)
 
-                # ---- 1. Sample child specs (mutate vs combine) ----
+                # ---- 1. Sample child specs (crossover then mutation) ----
                 # The state computes the crowding distances and drives
                 # its sampler; the sampler performs no population math.
+                # Reseed per step so a resumed run reproduces this step's parent
+                # and mutation-prompt draws instead of continuing an unrelated
+                # process-wide stream.
+                _RNG.seed(f"emoprompt:{self.seed}:{step}")
                 child_specs: List[EmoPromptChildSpec] = (
                     self._state.sample_children(
                         self._state.population, self._state.num_children,
@@ -3421,14 +3429,14 @@ class EmoPromptSingleRunContext(SingleRunContext):
 # CLI config generator (CLI_DESIGN.md sec. 4.2.4)
 # ---------------------------------------------------------------------------
 
+from ..cli.common import RuntimeArgs
 from ..config_generator import (  # noqa: E402  (colocated config generator)
     COMMON_CONFIG_PARAMS,
     AlgorithmConfigGenerator,
-    GeneratedConfig,
     ConfigParam,
+    GeneratedConfig,
     RunContext,
 )
-from ..cli.common import RuntimeArgs
 
 
 class EmoPromptConfigGenerator(AlgorithmConfigGenerator):

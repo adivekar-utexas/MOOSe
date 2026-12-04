@@ -1,6 +1,12 @@
 """Train prompts from a positional main YAML and native nested overrides."""
 import sys
-from .common import force_task_decisions, load_config_args, load_command_args, split_force_decisions_flag
+
+from .common import (
+    force_task_decisions,
+    load_command_args,
+    load_config_args,
+    split_force_decisions_flag,
+)
 
 #: Spellings of the resume flag; ``-resume`` is accepted alongside ``--resume``.
 RESUME_FLAGS = ("--resume", "-resume")

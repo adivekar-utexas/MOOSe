@@ -45,7 +45,6 @@ from typing import Any, ClassVar, Dict, List, Optional, Tuple, Union
 import numpy as np
 import pandas as pd
 from concurry import ProgressBar
-
 from morphic import Typed, validate
 from morphic.typed import format_exception_msg
 from pydantic import Field, PrivateAttr
