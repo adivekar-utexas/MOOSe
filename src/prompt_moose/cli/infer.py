@@ -20,7 +20,8 @@ from prompt_moose.runtime_config import DatasetConfig, InferenceArgs, LLMConfig,
 from prompt_moose.task_output_spec import TaskOutputSpec
 from prompt_moose.task_predictor import TaskPredictor, resolve_task_predictor_name
 
-from .common import (CommandArgs, RunArgs, cli_aliases, force_task_decisions, run_command,
+from ._command import CommandArgs, run_command
+from .common import (RunArgs, cli_aliases, force_task_decisions,
                      split_force_decisions_flag, yaml_schema)
 
 
@@ -223,5 +224,9 @@ def _run_inference(args: _InferInvocation, *, force_decisions: bool = False) -> 
 def main(argv: Optional[List[str]] = None) -> int:
     """Run the standalone inference command with native dotted overrides."""
     arguments, force_decisions = split_force_decisions_flag(list(sys.argv[1:] if argv is None else argv))
-    return run_command(_InferInvocation, lambda args: _run_inference(args, force_decisions=force_decisions),
-                       arguments, help_schema=cli_aliases(create_model("InferHelpArgs", __base__=InferCommandArgs)))
+    return run_command(
+        schema=_InferInvocation,
+        handler=lambda args: _run_inference(args, force_decisions=force_decisions),
+        argv=arguments,
+        help_schema=cli_aliases(create_model("InferHelpArgs", __base__=InferCommandArgs)),
+    )

@@ -11,7 +11,7 @@ from typing import Dict, List, Optional
 from morphic import Typed, validate
 from pydantic import Field
 
-from .data_structures import DatasetSample, Task, TaskInstruction
+from .data_structures import DatasetSample, OptimizerResult, Task, TaskInstruction
 from .task_output_spec import TaskOutputSpec, resolve_task_criteria
 
 # Artifacts store each task instruction as {instructions, criteria}; this is the
@@ -310,3 +310,7 @@ class PromptTemplate(Typed):
             f"(input data will be inserted here)\n"
             f"\n## Response:\n"
         )
+
+
+# Resolve the forward reference now that the template class exists.
+OptimizerResult.model_rebuild(_types_namespace={"PromptTemplate": PromptTemplate})

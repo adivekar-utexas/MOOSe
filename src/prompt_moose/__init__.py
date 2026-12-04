@@ -15,72 +15,38 @@ Key Components:
 - observability: Structured logging and output management
 """
 
-# Base algorithm class
-# Concrete algorithm classes + their co-located components
-from .algorithm import (
-    # COPLE,
-    # Cople,
-    # CopleGradientComputer,
-    # CopleInfluentialTokens,
-    # CopleOptimizer,
-    EmoPromptSingleRunContext,
-    GPO,
-    GPOSingleRunContext,
-    OPRO,
-    OPROSingleRunContext,
-    PE2,
-    TextGrad,
-    TextGradSingleRunContext,
-)
+from importlib import import_module
+from typing import Dict, Tuple
 
-# Configuration
-from .config import LLM_CONFIGS, MOOSeConfig, MOOSeDefaults, moose_config, temp_config
+# Keep initialization and CLI help independent of the network-capable model stack.
+_EXPORT_GROUPS: Dict[str, Tuple[str, ...]] = {
+    "algorithm": (
+        "OPRO", "GPO", "PE2", "TextGrad", "EmoPromptSingleRunContext",
+        "GPOSingleRunContext", "OPROSingleRunContext", "TextGradSingleRunContext",
+    ),
+    "config": ("LLM_CONFIGS", "MOOSeConfig", "MOOSeDefaults", "moose_config", "temp_config"),
+    "algo_builder": ("AlgorithmBuilder",),
+    "context_manager": ("SingleRunContext",),
+    "data_input": ("Dataset",),
 
-# Algorithm + prompt construction
-from .algo_builder import AlgorithmBuilder
-
-# Backward-compatible alias: AlgorithmBuilder was formerly LLMBuilder.
-LLMBuilder = AlgorithmBuilder
-
-# Supporting modules
-from .context_manager import SingleRunContext
-from .data_input import Dataset
-
-# Data structures
-from .data_structures import (
-    AlgoMetricSeries,
-    Batch,
-    CombinedFeedback,
-    DatasetSample,
-    NumericFeedback,
-    OptimizerResult,
-    PredictionResult,
-    StepMetricResult,
-    Task,
-    TextGradient,
-    TextualFeedback,
-)
-from .gradient_computer import (
-    GradientComputer,
-    StandardGradientComputer,
-)
-from .loss_computer import (
-    LossComputer,
-    TaskLevelLossComputer,
-)
-from .metrics import F1, LCE, Accuracy, Metric, Precision, Recall
-from .observability import ObservabilityManager
-from .prompt_algorithm import PromptAlgorithm
-from .prompt_optimizer import (
-    LLMBasedOptimizer,
-    PromptOptimizer,
-)
-from .prompt_template import PromptTemplate
-from .prompt_trajectory import PromptTrajectory, TrajectoryElement
-from .task_output_spec import TaskOutputSpec
-
-# Pipeline base classes and shared implementations
-from .task_predictor import DecisionTaskPredictor, StandardTaskPredictor, TaskPredictor
+    "data_structures": (
+        "AlgoMetricSeries", "Batch", "CombinedFeedback", "DatasetSample", "NumericFeedback",
+        "OptimizerResult", "PredictionResult", "StepMetricResult", "Task", "TextGradient", "TextualFeedback",
+    ),
+    "gradient_computer": ("GradientComputer", "StandardGradientComputer"),
+    "loss_computer": ("LossComputer", "TaskLevelLossComputer"),
+    "metrics": ("F1", "LCE", "Accuracy", "Metric", "Precision", "Recall"),
+    "observability": ("ObservabilityManager",),
+    "prompt_algorithm": ("PromptAlgorithm",),
+    "prompt_optimizer": ("LLMBasedOptimizer", "PromptOptimizer"),
+    "prompt_template": ("PromptTemplate",),
+    "prompt_trajectory": ("PromptTrajectory", "TrajectoryElement"),
+    "task_output_spec": ("TaskOutputSpec",),
+    "task_predictor": ("DecisionTaskPredictor", "StandardTaskPredictor", "TaskPredictor"),
+}
+_EXPORT_MODULES: Dict[str, str] = {
+    name: module for module, names in _EXPORT_GROUPS.items() for name in names
+}
 
 __all__ = [
     # Algorithms
@@ -142,8 +108,13 @@ __all__ = [
     "EmoPromptSingleRunContext",
 ]
 
-# Resolve deferred forward references now that all types are defined.
-# OptimizerResult.new_prompt uses a string annotation "PromptTemplate"
-# because prompt_template.py imports from data_structures.py
-# (circular at module level). With all modules loaded, rebuild resolves it.
-OptimizerResult.model_rebuild(_types_namespace={"PromptTemplate": PromptTemplate})
+def __getattr__(name: str) -> object:
+    if name == "LLMBuilder":
+        return __getattr__("AlgorithmBuilder")
+    if name not in _EXPORT_MODULES:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    if name == "OptimizerResult":
+        import_module(".prompt_template", __name__)
+    exported: object = getattr(import_module(f".{_EXPORT_MODULES[name]}", __name__), name)
+    globals()[name] = exported
+    return exported

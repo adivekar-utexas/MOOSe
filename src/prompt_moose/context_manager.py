@@ -1,5 +1,6 @@
 import json
 import os
+from importlib import import_module
 from typing import Any, ClassVar, Dict, Optional
 from urllib.parse import urlsplit
 
@@ -60,6 +61,13 @@ class SingleRunContext(Typed, Registry):
     summary_path: str
     steps_jsonl_path: str
     agents_md_path: str
+
+    @classmethod
+    def of(cls, registry_key: Optional[str] = None, /, **data: Any) -> "SingleRunContext":
+        """Resolve a run context, registering built-in contexts for named lookups."""
+        if registry_key is not None:
+            import_module(".algorithm", __package__)
+        return super().of(registry_key, **data)
 
     @classmethod
     def pre_initialize(cls, data: dict) -> None:

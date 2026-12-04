@@ -1,18 +1,47 @@
 [build-system]
-requires = ["setuptools"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "PromptMOOSe"
+name = "prompt-moose"
 version = "0.1.0"
-description = "PromptMOOSe: Multi-Objective Prompt Optimization Framework"
-requires-python = ">=3.10"
+description = "Multi-objective prompt optimization for decision models and LLM judges"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+dependencies = [
+    "concurry>=0.13.2",
+    "datasets==4.0.0",
+    "litellm>=1.109.1,<2",
+    "morphic>=0.2.4,<0.3",
+    "numpy==2.3.4",
+    "openai>=2.20.0",
+    "pandas==2.3.3",
+    "pyarrow>=15,<21",
+    "pydantic==2.12.3",
+    "pydantic-settings",
+    "pymoo",
+    "PyYAML>=6.0,<7",
+    "scikit-learn==1.7.0",
+    "scipy",
+    "sentence-transformers>=3",
+    "slowburn>=0.6.1",
+]
+
+[project.urls]
+Repository = "https://github.com/adivekar-utexas/PromptMOO"
 
 [project.scripts]
 moose = "prompt_moose.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+include = ["prompt_moose", "prompt_moose.*"]
+namespaces = false
+
+[tool.setuptools.package-data]
+"prompt_moose.cli" = ["COMMANDS.md"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src", "expt"]
