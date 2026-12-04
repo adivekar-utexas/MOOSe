@@ -67,7 +67,8 @@ class ParetoArgs(Typed):
         "null falls back to eval.metrics."))
     reference_point: list[float] | None = Field(None, description=(
         "Maximize-oriented reference point, one value per task x metric objective "
-        "(minimize metrics are negated); null uses zeros."))
+        "(minimize metrics are negated); null derives each value from that metric's "
+        "worst attainable score, using the task's min_val/max_val."))
 
     @model_validator(mode="after")
     def check_pareto(self):

@@ -10,10 +10,11 @@ import itertools
 import math
 import random
 import sys
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Type
 
 import numpy as np
 import pandas as pd
+from morphic.typed import format_exception_msg
 
 
 def objective_names(tasks: Sequence[str], metrics: Sequence[str]) -> List[str]:
@@ -35,6 +36,48 @@ def objective_vector(scores: Dict[str, Dict[str, Any]], tasks: Sequence[str],
             direction = Metric.get_subclass(metric).optimization_direction
             vector.append(float(value) if direction == "maximize" else -float(value))
     return vector
+
+
+def derived_reference_point(*, tasks: Sequence[str], metrics: Sequence[str],
+                            task_value_ranges: Optional[Dict[str, Optional[Tuple[float, float]]]] = None,
+                            ) -> np.ndarray:
+    """Maximize-oriented reference point from each objective's worst attainable value.
+
+    A maximize metric contributes its worst raw value. A minimize metric
+    contributes the negation of its worst raw value, because its objective is
+    ``-value``. Every attainable point is therefore at or above the reference,
+    so a dominated hypervolume is positive whenever the points differ.
+
+    Args:
+        tasks: Task names, in objective order.
+        metrics: Metric names forming one objective per task.
+        task_value_ranges: ``(min, max)`` label range per task; required by
+            range-dependent metrics such as ``mae``.
+
+    Returns:
+        One reference value per ``(task, metric)`` objective.
+
+    Raises:
+        ValueError: If a metric defines no worst value, or a range-dependent
+            metric has no task range to derive it from.
+    """
+    from .metrics import Metric
+
+    reference: List[float] = []
+    for task in tasks:
+        for metric in metrics:
+            metric_cls: Type[Metric] = Metric.get_subclass(metric)
+            value_range = None if task_value_ranges is None else task_value_ranges.get(task)
+            try:
+                worst: float = metric_cls.worst_value(value_range=value_range)
+            except (NotImplementedError, ValueError) as e:
+                raise ValueError(
+                    f"Cannot derive a reference point for objective {task}:{metric}: {metric} needs the "
+                    f"task's (min, max) label range. Set min_val/max_val on that task's output_spec, or pass "
+                    f"eval.pareto.reference_point explicitly.\n{format_exception_msg(e)}"
+                ) from e
+            reference.append(worst if metric_cls.optimization_direction == "maximize" else -worst)
+    return np.asarray(reference, dtype=float)
 
 
 def non_dominated_indices(points: np.ndarray) -> List[int]:
@@ -103,6 +146,7 @@ def sample_combinations(n: int, k: int, count: int, seed: int) -> List[Tuple[int
 def sample_pareto_groups(entries: Sequence[Dict[str, Any]], *, pareto_sample_size: int,
                          max_sampled_combinations: int, metrics: Sequence[str],
                          reference_point: Optional[Sequence[float]], seed: int,
+                         task_value_ranges: Optional[Dict[str, Optional[Tuple[float, float]]]] = None,
                          ) -> Tuple[pd.DataFrame, Dict[str, Any]]:
     """Sample prompt groups from the exact Pareto front and compute each group's hypervolume.
 
@@ -113,8 +157,12 @@ def sample_pareto_groups(entries: Sequence[Dict[str, Any]], *, pareto_sample_siz
         max_sampled_combinations: Maximum number of distinct groups.
         metrics: Metric names forming objectives for every task.
         reference_point: Maximize-oriented reference point, one value per
-            objective; None uses zeros.
+            objective. ``None`` derives it from each metric's worst attainable
+            value; range-dependent metrics such as ``mae`` then need
+            ``task_value_ranges``.
         seed: Deterministic group-sampling seed.
+        task_value_ranges: ``(min, max)`` label range per task, used only when
+            ``reference_point`` is ``None``.
 
     Returns:
         (frame, info): one row per group with ``sample_id``, ``prompt_ids``,
@@ -142,7 +190,11 @@ def sample_pareto_groups(entries: Sequence[Dict[str, Any]], *, pareto_sample_siz
             usable.append({**entry, "objectives": vector})
     if len(usable) == 0:
         raise ValueError("No evaluated prompt has a value for every Pareto objective")
-    reference = np.zeros(len(names)) if reference_point is None else np.asarray(reference_point, dtype=float)
+    reference = (
+        derived_reference_point(tasks=tasks, metrics=metrics, task_value_ranges=task_value_ranges)
+        if reference_point is None
+        else np.asarray(reference_point, dtype=float)
+    )
     if reference.shape != (len(names),):
         raise ValueError(f"eval.pareto.reference_point has length {reference.size}, expected {len(names)} "
                          f"(one value per objective: {', '.join(names)})")
