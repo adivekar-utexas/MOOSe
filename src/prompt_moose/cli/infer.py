@@ -16,13 +16,23 @@ from prompt_moose.context_manager import SingleRunContext
 from prompt_moose.data_structures import Batch, DatasetSample, PredictionResult
 from prompt_moose.prompt_artifacts import prompt_artifact_path, validate_prompt_id
 from prompt_moose.prompt_template import PromptTemplate
-from prompt_moose.runtime_config import DatasetConfig, InferenceArgs, LLMConfig, output_spec_from_config
+from prompt_moose.runtime_config import (
+    DatasetConfig,
+    InferenceArgs,
+    LLMConfig,
+    output_spec_from_config,
+)
 from prompt_moose.task_output_spec import TaskOutputSpec
 from prompt_moose.task_predictor import TaskPredictor, resolve_task_predictor_name
 
 from ._command import CommandArgs, run_command
-from .common import (RunArgs, cli_aliases, force_task_decisions,
-                     split_force_decisions_flag, yaml_schema)
+from .common import (
+    RunArgs,
+    cli_aliases,
+    force_task_decisions,
+    split_force_decisions_flag,
+    yaml_schema,
+)
 
 
 class InferCommandArgs(CommandArgs):

@@ -1,22 +1,26 @@
 """Typed CLI schemas with native Morphic parsing and YAML settings sources."""
-from pathlib import Path
 import sys
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Type
+
+import yaml
+from morphic import Typed
+from pydantic import Field, create_model, field_validator, model_validator
+from pydantic_settings import (
+    CliPositionalArg,
+    CliUnknownArgs,
+    SettingsConfigDict,
+    YamlConfigSettingsSource,
+)
+
+from prompt_moose import config_generator
 
 from . import COMMANDS
 from ._help import show_help, wants_help
-from prompt_moose import config_generator
-
-from morphic import Typed
-from pydantic import Field, create_model, field_validator, model_validator
-from pydantic_settings import (CliPositionalArg, CliUnknownArgs, SettingsConfigDict,
-                               YamlConfigSettingsSource)
-import yaml
 
 if TYPE_CHECKING:
     from prompt_moose.config_generator import AlgorithmConfigGenerator
 from prompt_moose.runtime_config import DatasetConfig, InferenceArgs, LLMConfig
-
 
 #: Temporary flag: treat the task model as a decision model even when LiteLLM does not list it as one.
 FORCE_DECISIONS_FLAG = "--force-decisions"
@@ -267,7 +271,7 @@ def _config_schema(generator: "AlgorithmConfigGenerator") -> Type[ConfigArgs]:
 
 
 def load_config_args(config_path, argv=None):
-    import prompt_moose.algorithm
+    import prompt_moose.algorithm  # noqa: F401 (register algorithm components on first use)
 
     path = Path(config_path).resolve()
     class Selector(Typed):

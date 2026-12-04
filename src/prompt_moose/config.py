@@ -48,7 +48,7 @@ class MOOSeDefaults(MutableTyped):
 
     # Per-LLM-role endpoint/cost limits. These are the fallback values used
     # by the LLM factories when a role's ``LLM_CONFIGS`` entry is missing or
-    # leaves a field as ``None``. 
+    # leaves a field as ``None``.
     task_llm_max_calls_5h: conint(ge=1) = 30000
     task_llm_max_calls_1w: conint(ge=1) = 78000
     task_llm_budget_5h_usd: confloat(gt=0.0) = 7.0

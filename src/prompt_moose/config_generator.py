@@ -29,18 +29,31 @@ import json
 import math
 import os
 import re
-from abc import ABC, abstractmethod
+from abc import abstractmethod
 from dataclasses import dataclass
 from datetime import datetime
 from numbers import Integral, Real
-from typing import (Any, Callable, ClassVar, Dict, List, Literal, Optional,
-                    Sequence, Set, Tuple, Type, Union)
-from morphic import Registry, Typed, normalize
+from typing import (
+    Any,
+    Callable,
+    ClassVar,
+    Dict,
+    List,
+    Literal,
+    Optional,
+    Sequence,
+    Set,
+    Tuple,
+    Type,
+    Union,
+)
+
+from morphic import Registry, Typed
 from pydantic import Field, StrictInt, StrictStr, create_model
 
+from .cli import common
 from .config import LLM_CONFIGS
 from .data_structures import Task
-from .cli import common
 from .runtime_config import InferenceArgs
 
 
@@ -1701,6 +1714,7 @@ class AlgorithmConfigGenerator(Typed, Registry):
     def runtime_params(cls):
         """Version-2 schema derived from the existing commented descriptors."""
         from dataclasses import replace
+
         from .runtime_config import LLMConfig, ReasoningLevel
         result = []
         for param in cls.params:
@@ -1970,9 +1984,9 @@ class AlgorithmConfigGenerator(Typed, Registry):
         """Materialize an algorithm and context, without registry setup or API calls when pools are supplied."""
         if isinstance(config, common.RuntimeArgs):
             return self.instantiate_typed(config, llms=llms)
-        from .runtime_config import DatasetConfig, LLMConfig
         from .algo_builder import AlgorithmBuilder
         from .prompt_template import PromptTemplate
+        from .runtime_config import DatasetConfig, LLMConfig
         if config.config_version != 2:
             raise ValueError("instantiate requires a version-2 runtime config")
         config = self.validate_runtime(config)

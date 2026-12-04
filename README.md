@@ -196,10 +196,11 @@ The release workflow checks that the declared minimum supports this API.
    pending Trusted Publisher for `prompt-moose` using that repository,
    `release.yml`, and the GitHub Actions environment `pypi`. Protect that environment
    with a maintainer approval requirement.
-3. Once approved for release, push the reviewed commit and a `v` tag matching the
-   package version. Manually dispatch the release workflow on that tag. It builds
-   and checks both archives and validates the installed CLI and the declared Slowburn
-   minimum before uploading via Trusted Publishing.
+3. Wait for `linting` and `tests` to pass on the reviewed commit. Push an annotated
+   tag matching the package version, such as `v0.1.0`. Publish a GitHub release
+   titled `[v0.1.0] Initial MOOSe release` on that tag to start the `release`
+   workflow. It checks both archives and verifies the installed CLI at the
+   declared Slowburn minimum before requesting approval to publish to PyPI.
 4. Verify `python -m pip install prompt-moose` in a fresh environment outside the
    checkout, then run `moose --version` and `moose agents init`.
 

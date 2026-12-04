@@ -181,7 +181,8 @@ for label in labels:
         "family": family, "algorithm": algorithm, "dataset": dataset,
         "evaluated_prompts": summary["pool_size"], "front_size": summary["front_size"],
         "group_size": summary["pareto_sample_size"], "sampled_groups": summary["num_samples"],
-        "best_sample_id": summary["best_sample_id"], "hv": summary["hv"],
+        "best_sample_id": summary["best_sample_id"],
+        "validation_hv": summary["hv"], "test_hv": summary["test_hv"],
         "best_prompt_ids": " ".join(prompt["id"] for prompt in summary["prompts"]),
         "front_prompt_ids": " ".join(member["prompt_id"] for member in summary["pareto_front"]),
         "summary_path": str(matches[-1]),
@@ -193,8 +194,10 @@ if rows:
         writer.writerows(rows)
     print(f"\nBest Pareto groups ({len(rows)} runs): {target}")
     for row in rows:
+        test_hv: str = "N/A" if row["test_hv"] is None else f"{row['test_hv']:.6g}"
         print(f"  {row['family']:<19} {row['algorithm']:<9} {row['dataset']:<10} "
-              f"front {row['front_size']:>3}/{row['evaluated_prompts']:<3} hv {row['hv']:.6g}  [{row['best_prompt_ids']}]")
+              f"front {row['front_size']:>3}/{row['evaluated_prompts']:<3} "
+              f"validation HV {row['validation_hv']:.6g}, test HV {test_hv}  [{row['best_prompt_ids']}]")
 PY
 fi
 

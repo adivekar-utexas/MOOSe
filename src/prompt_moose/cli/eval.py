@@ -6,15 +6,29 @@ import sys
 from pathlib import Path
 from typing import List, Optional
 
+from pandas.util import hash_pandas_object
+
 from prompt_moose.algorithm.emoprompt import EmoPromptSingleRunContext
 from prompt_moose.prompt_artifacts import FINAL_FRONT
 
 from .common import force_task_decisions, load_command_args, split_force_decisions_flag
 
 
-def _print_evaluation_table(results, metrics):
+def _format_metric_value(*, metric_name: str, value):
+    """Format a stored score for the table without re-validating the metric.
+
+    Some metrics (``lce``) require fields beyond ``value`` that evaluation does not
+    retain, so build the instance without validation: ``display_score`` reads only
+    ``value`` and the display settings, which keep their defaults.
+    """
+    if value is None:
+        return "N/A"
     from prompt_moose.metrics import Metric
 
+    return Metric.get_subclass(metric_name).model_construct(value=value).display_score
+
+
+def _print_evaluation_table(results, metrics):
     headers = ["ID", "Task"]
     for name in metrics:
         headers.extend([name, "Direction"])
@@ -25,9 +39,7 @@ def _print_evaluation_table(results, metrics):
             row = [str(result["prompt_id"]), task]
             for name in metrics:
                 score = scores[name]
-                value = score["value"]
-                display = Metric.get_subclass(name)(value=value).display_score if value is not None else "N/A"
-                row.extend([display, score["direction"]])
+                row.extend([_format_metric_value(metric_name=name, value=score["value"]), score["direction"]])
             row.append(str(result["path"]))
             rows.append(row)
     widths = [max(len(row[i]) for row in [headers, *rows]) for i in range(len(headers))]
@@ -53,17 +65,27 @@ def _task_value_ranges(dataset_settings):
     serialize them as a list, so both shapes are accepted.
     """
     tasks = dataset_settings.get("tasks") or {}
-    entries = tasks.values() if isinstance(tasks, dict) else tasks
+    entries = list(tasks.items()) if isinstance(tasks, dict) else [(None, task) for task in tasks]
     ranges = {}
-    for task in entries:
-        name = task.get("task_name")
+    for key, task in entries:
+        name = task.get("task_name") or key
         if name is None:
             raise ValueError(
-                f"A dataset task has no task_name, so its label range cannot be used for the Pareto "
-                f"reference point. Task keys: {list(task)}."
+                f"A dataset task has neither a task_name nor a mapping key, so its label range cannot be "
+                f"used for the Pareto reference point. Task keys: {list(task)}."
             )
         spec = task.get("output_spec") or {}
         minimum, maximum = spec.get("min_val"), spec.get("max_val")
+        if minimum is None or maximum is None:
+            # A mapped ordinal task carries its numeric span in mappings instead.
+            numeric = [v for v in (task.get("mappings") or {}).values() if isinstance(v, (int, float))]
+            if len(numeric) > 0:
+                minimum, maximum = min(numeric), max(numeric)
+        if minimum is not None and maximum is not None and not float(minimum) < float(maximum):
+            raise ValueError(
+                f"Task {name!r} has an invalid label range ({minimum}, {maximum}); the Pareto reference "
+                f"point needs min_val < max_val."
+            )
         ranges[name] = None if minimum is None or maximum is None else (float(minimum), float(maximum))
     return ranges
 
@@ -80,7 +102,8 @@ def _evaluation_fingerprint(settings, args, data, *, split):
     identity = {"dataset": settings.get("dataset"), "task_model": task_model,
                 "task_predictor": settings.get("task_predictor"), "split": split,
                 "size": args.eval.size, "seed": args.eval.seed,
-                "rows": [str(index) for index in data.index]}
+                "columns": list(data.columns), "dtypes": [str(dtype) for dtype in data.dtypes],
+                "rows": hash_pandas_object(data, index=True).tolist()}
     text = json.dumps(identity, sort_keys=True, default=str)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
@@ -146,7 +169,11 @@ def _evaluate_pareto(args, *, context, run_dir, settings, dataset, test_data, me
     """Select the reported group on validation, then report it once on the test split."""
     import numpy as np
 
-    from prompt_moose.pareto_sampling import hypervolume, objective_vector, sample_pareto_groups
+    from prompt_moose.pareto_sampling import (
+        hypervolume,
+        objective_vector,
+        sample_pareto_groups,
+    )
     from prompt_moose.prompt_artifacts import list_prompt_ids
 
     pareto = args.eval.pareto
@@ -159,9 +186,12 @@ def _evaluate_pareto(args, *, context, run_dir, settings, dataset, test_data, me
     val_data = dataset.val()
     if len(val_data) == 0:
         raise ValueError(
-            "Pareto selection needs a validation split, but dataset.val() is empty. Set val_fraction or "
-            "val_size in the dataset YAML, or provide a val source, so the reported group is chosen without "
-            "looking at the test split."
+            "Pareto selection needs a validation split, but dataset.val() is empty. "
+            "The run's saved evaluation_settings.dataset has val_fraction="
+            f"{(settings.get('dataset') or {}).get('val_fraction')!r} and val_size="
+            f"{(settings.get('dataset') or {}).get('val_size')!r}. Set a positive val_fraction or val_size "
+            "in that saved dataset block (run_summary.json), or provide a val source, so the reported group "
+            "is chosen without looking at the test split."
         )
     val_data = _sample_rows(val_data, size=args.eval.size, seed=args.eval.seed)
 
@@ -179,7 +209,10 @@ def _evaluate_pareto(args, *, context, run_dir, settings, dataset, test_data, me
          for r in selection],
         pareto_sample_size=pareto.pareto_sample_size, max_sampled_combinations=pareto.max_sampled_combinations,
         metrics=objectives, reference_point=pareto.reference_point, seed=args.eval.seed,
-        task_value_ranges=_task_value_ranges(settings.get("dataset") or {}),
+        task_value_ranges=(
+            None if pareto.reference_point is not None
+            else _task_value_ranges(settings.get("dataset") or {})
+        ),
     )
     pareto_dir = evals_dir / "pareto"
     pareto_dir.mkdir(parents=True, exist_ok=True)
@@ -187,6 +220,13 @@ def _evaluate_pareto(args, *, context, run_dir, settings, dataset, test_data, me
     samples_path = pareto_dir / f"{stem}.parquet"
     frame.to_parquet(samples_path, engine="pyarrow", index=False)
     best = frame.loc[frame["hv"].idxmax()]
+    if len(frame) > 1 and float(frame["hv"].max()) == 0.0:
+        print(
+            "moose eval: every sampled group has zero validation hypervolume, so the reported group is "
+            "the first sampled one. A prompt that scores the worst attainable value on an objective "
+            "contributes no volume; set eval.pareto.reference_point below that value to separate them.",
+            file=sys.stderr,
+        )
     selected_ids: List[str] = [p["id"] for p in best["prompt_ids"]["prompts"]]
 
     reported, report_fingerprint = _evaluate_split(
@@ -200,7 +240,8 @@ def _evaluate_pareto(args, *, context, run_dir, settings, dataset, test_data, me
         if vector is not None
     ]
     test_hv: Optional[float] = (
-        hypervolume(np.asarray(test_points, dtype=float), reference) if len(test_points) > 0 else None
+        hypervolume(np.asarray(test_points, dtype=float), reference)
+        if len(test_points) == len(selected_ids) else None
     )
     summary = {
         "selection_split": "val", "report_split": "test",
@@ -264,7 +305,11 @@ def evaluate(args):
     pareto = getattr(args.eval, "pareto", None)
     pareto_requested = pareto is not None and pareto.pareto_sample_size is not None
     selected = args.eval.prompts
-    from ._prompt_selection import default_selection, parse_prompt_ids, resolve_prompt_ids
+    from ._prompt_selection import (
+        default_selection,
+        parse_prompt_ids,
+        resolve_prompt_ids,
+    )
     # Explicit prompt IDs always win: only those prompts are evaluated.
     pareto_mode = selected is None and pareto_requested
     if selected is None:

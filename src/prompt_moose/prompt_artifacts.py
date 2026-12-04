@@ -11,7 +11,6 @@ from pathlib import Path
 
 import yaml
 
-
 #: Final selection of single-prompt algorithms: a prompt-config YAML keyed by final IDs.
 BEST_MACRO_FILE = "best_macro.yaml"
 #: EmoPrompt's ordered final rank-0 front manifest (members, metrics, aggregation policy).

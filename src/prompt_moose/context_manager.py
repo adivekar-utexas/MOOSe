@@ -5,7 +5,6 @@ from typing import Any, ClassVar, Dict, Optional
 from urllib.parse import urlsplit
 
 import pandas as pd
-
 from morphic import Registry, Typed, normalize
 
 
@@ -169,14 +168,19 @@ class SingleRunContext(Typed, Registry):
         """
         return os.path.join(self.run_dir, f"eval_step_{step}.parquet")
 
-    def eval_prompt_path(self, prompt_id: str) -> str:
-        """Path of explicit saved-prompt evaluation evidence."""
+    def eval_prompt_path(self, prompt_id: str, *, split: str = "test") -> str:
+        """Path of explicit saved-prompt evaluation evidence for one split.
+
+        Test evidence keeps its historical name; other splits carry a suffix, so
+        validation selection and test reporting never overwrite each other.
+        """
         from .prompt_artifacts import validate_prompt_id
         validate_prompt_id(prompt_id)
-        return os.path.join(self.run_dir, "evals", f"eval_prompt_id_{prompt_id}.parquet")
+        suffix: str = "" if split == "test" else f"_split_{split}"
+        return os.path.join(self.run_dir, "evals", f"eval_prompt_id_{prompt_id}{suffix}.parquet")
 
-    def load_eval_prompt_data(self, prompt_id: str) -> Optional[pd.DataFrame]:
-        return self._load_parquet_or_report(self.eval_prompt_path(prompt_id))
+    def load_eval_prompt_data(self, prompt_id: str, *, split: str = "test") -> Optional[pd.DataFrame]:
+        return self._load_parquet_or_report(self.eval_prompt_path(prompt_id, split=split))
 
     def step_log_path(self, step: int) -> str:
         """Absolute path of ``run_logs/step_NNNN.parquet`` (NNNN = step
@@ -263,11 +267,14 @@ class SingleRunContext(Typed, Registry):
         from .metrics import Metric
         from .prompt_template import PromptTemplate
         from .runtime_config import DatasetConfig, LLMConfig
-        from .task_predictor import (TaskPredictor, check_task_predictor_matches_model,
-                                     resolve_task_predictor_name)
+        from .task_predictor import (
+            TaskPredictor,
+            check_task_predictor_matches_model,
+            resolve_task_predictor_name,
+        )
 
         run_dir = self.run_dir
-        from .prompt_artifacts import validate_prompt_id, prompt_artifact_path
+        from .prompt_artifacts import prompt_artifact_path, validate_prompt_id
         validate_prompt_id(prompt_id)
         if split not in ("train", "val", "test"):
             raise ValueError("split must be train, val or test")
@@ -396,7 +403,9 @@ class SingleRunContext(Typed, Registry):
                                    input_cols=dataset.input_cols, tasks=entries,
                                    path={"train": dataset.train_path(), "test": dataset.test_path()},
                                    train_size=dataset.train_size, test_size=dataset.test_size,
-                                   seed=dataset.seed, val_fraction=0).model_dump(mode="json")
+                                   seed=dataset.seed,
+                                   val_fraction=getattr(dataset, "val_fraction", 0.2),
+                                   val_size=getattr(dataset, "val_size", None)).model_dump(mode="json")
         config["data_dir"] = os.path.abspath(config["data_dir"])
         config["path"] = {k: os.path.abspath(v) if v is not None else None for k, v in config["path"].items()}
         model = SingleRunContext.safe_model_config(vars(task_llm).get("_moose_model_config")) if task_llm is not None else None

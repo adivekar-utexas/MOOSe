@@ -23,13 +23,11 @@ from .data_structures import (
 from .llm_utils import apply_prompt_suffix
 from .prompt_template import PromptTemplate
 
-# Export validator for use when creating LLM pools
+# Export validator for use when creating LLM pools. Algorithm-specific gradient
+# computers (OPRO, GPO, TextGrad) live in prompt_moose.algorithm.
 __all__ = [
     "GradientComputer",
     "StandardGradientComputer",
-    "OPROGradientComputer",
-    "GPOGradientComputer",
-    "TextGradGradientComputer",
     "validate_gradient_response",
 ]
 

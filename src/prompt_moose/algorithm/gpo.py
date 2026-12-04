@@ -1171,14 +1171,14 @@ class GPOSingleRunContext(SingleRunContext):
 # CLI config generator (CLI_DESIGN.md sec. 4.2.2)
 # ---------------------------------------------------------------------------
 
+from ..cli.common import RuntimeArgs
 from ..config_generator import (  # noqa: E402  (colocated config generator)
     COMMON_CONFIG_PARAMS,
     AlgorithmConfigGenerator,
-    GeneratedConfig,
     ConfigParam,
+    GeneratedConfig,
     RunContext,
 )
-from ..cli.common import RuntimeArgs
 
 
 class GpoConfigGenerator(AlgorithmConfigGenerator):

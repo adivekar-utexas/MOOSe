@@ -5,7 +5,6 @@ from importlib import import_module
 from importlib.metadata import version
 from typing import List, Optional, Sequence
 
-
 #: Full command name -> (module, description). ``init`` commands take a subcommand.
 COMMANDS = {
     "init dataset": ("init_dataset", "Generate a dataset and task-loss YAML template."),

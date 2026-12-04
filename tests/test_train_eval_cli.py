@@ -365,7 +365,7 @@ def test_eval_size_overrides_saved_test_size(tmp_path, monkeypatch, capsys, size
     assert ("exceeds the 8 test rows" in capsys.readouterr().err) is warns
 
 
-def _pareto_run(tmp_path, monkeypatch, scores):
+def _pareto_run(tmp_path, monkeypatch, scores, *, test_scores=None):
     import pandas as pd
     import prompt_moose.context_manager as module
 
@@ -380,7 +380,8 @@ def _pareto_run(tmp_path, monkeypatch, scores):
     context = Mock()
 
     def evaluate_prompt(ident, metrics, **kwargs):
-        split = kwargs.get("split", "test")
+        split = kwargs["split"]
+        split_scores = test_scores if split == "test" and test_scores is not None else scores
         suffix = "" if split == "test" else f"_split_{split}"
         path = tmp_path / "evals" / f"eval_prompt_id_{ident}{suffix}.parquet"
         path.parent.mkdir(exist_ok=True)
@@ -388,7 +389,7 @@ def _pareto_run(tmp_path, monkeypatch, scores):
         return {"prompt_id": ident, "path": str(path), "metrics": {
             task: {name: {"value": value[name], "direction": "maximize" if name == "accuracy" else "minimize"}
                    for name in metrics}
-            for task, value in scores[ident].items()}}
+            for task, value in split_scores[ident].items()}}
     context.evaluate_prompt.side_effect = evaluate_prompt
     monkeypatch.setattr(module, "SingleRunContext", Mock(of=Mock(return_value=context)))
     return context, write_yaml(tmp_path / "algo.yaml", {"run": {"output_dir": str(tmp_path)}})
@@ -452,6 +453,40 @@ def test_eval_pareto_samples_groups_and_caches_evaluations(tmp_path, monkeypatch
     calls = context.evaluate_prompt.call_args_list
     assert sum(call.kwargs["split"] == "val" for call in calls) == 4
     assert 1 <= sum(call.kwargs["split"] == "test" for call in calls) <= 2
+
+
+def test_eval_pareto_recomputes_when_sample_contents_change(
+    *, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    scores = {"a00001": {"first": {"accuracy": 0.5}}}
+    context, algo_path = _pareto_run(tmp_path, monkeypatch, scores)
+    argv = ["eval", algo_path, "--eval.pareto.pareto-sample-size", "1"]
+    assert main(argv) == 0
+    dataset = context.evaluate_prompt.call_args.kwargs["dataset"]
+    dataset.val.return_value.loc[0, "text"] = "changed without changing the index"
+    context.evaluate_prompt.reset_mock()
+
+    assert main(argv) == 0
+
+    assert [call.kwargs["split"] for call in context.evaluate_prompt.call_args_list] == ["val"]
+
+
+def test_eval_pareto_does_not_report_partial_group_hypervolume(
+    *, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    scores = {ident: {"first": {"accuracy": 0.5}} for ident in ("a00001", "a00002")}
+    test_scores = {"a00001": {"first": {"accuracy": 1.0}}, "a00002": {"first": {"accuracy": None}}}
+    context, algo_path = _pareto_run(tmp_path, monkeypatch, scores, test_scores=test_scores)
+
+    assert main(["eval", algo_path, "--eval.pareto.pareto-sample-size", "2"]) == 0
+
+    summary_path: Path = tmp_path / "evals/pareto/pareto_sample_size_2_samples_10000.json"
+    summary = json.loads(summary_path.read_text())
+    assert summary["hv"] == pytest.approx(0.5)
+    assert summary["test_hv"] is None
+    assert [call.kwargs["split"] for call in context.evaluate_prompt.call_args_list] == [
+        "val", "val", "test", "test",
+    ]
 
 
 def test_eval_explicit_prompt_ids_disable_pareto(tmp_path, monkeypatch, capsys):

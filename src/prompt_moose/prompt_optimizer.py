@@ -29,13 +29,11 @@ from .llm_utils import apply_prompt_suffix
 from .prompt_template import PromptTemplate
 from .prompt_trajectory import PromptTrajectory
 
-# Export validator for use when creating LLM pools
+# Export validator for use when creating LLM pools. Algorithm-specific
+# optimizers (OPRO, GPO, TextGrad) live in prompt_moose.algorithm.
 __all__ = [
     "PromptOptimizer",
     "LLMBasedOptimizer",
-    "OPROOptimizer",
-    "GPOOptimizer",
-    "TextGradOptimizer",
     "validate_optimizer_response",
 ]
 
@@ -319,9 +317,14 @@ Current prompt template:
         gradient_groups: List[List[str]] = [
             [grad.gradient_text for grad in grad_list] for grad_list in gradients.values()
         ]
+        gradient_prompts: List[List[str]] = [
+            [grad.gradient_prompt for grad in grad_list] for grad_list in gradients.values()
+        ]
         if (len(gradient_groups) > 1 and len(gradient_groups[0]) > 0
-                and all(group == gradient_groups[0] for group in gradient_groups)):
-            # combine_all_tasks assigns the same combined gradient to every task.
+                and all(group == gradient_groups[0] for group in gradient_groups)
+                and all(prompt == gradient_prompts[0] for prompt in gradient_prompts)):
+            # combine_all_tasks assigns one combined gradient to every task; identical
+            # text from independent per-task calls carries distinct gradient prompts.
             prompt += "\nFor all tasks (combined gradient):\n"
             for text in gradient_groups[0]:
                 prompt += f"- {text}\n"
