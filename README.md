@@ -545,7 +545,7 @@ Each LLM has its own worker pool with configurable:
 2. Add comprehensive tests for new components
 3. Update documentation when adding features
 4. Use proper type hints throughout
-5. Ensure all tests pass before submitting
+5. Run `pytest --tb=short -rf tests/` and fix any regression you introduce
 
 ## License
 
