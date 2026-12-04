@@ -9,6 +9,19 @@
 <!-- Demo video: replace this block with the YouTube embed once the recording is ready. -->
 > **Demo video:** coming soon.
 
+## Citation
+
+If you use MOOSe in your research, please cite:
+
+```bibtex
+@software{moose2026,
+  title={MOOSe: Multi-Objective Prompt Optimization with Observable Gradients},
+  author={Divekar, Abhishek and Darshan, Parth},
+  year={2026},
+  url={https://github.com/adivekar-utexas/MOOSe}
+}
+```
+
 ## Overview
 
 Real applications rarely have a single objective. An LLM-as-a-judge prompt has
@@ -21,7 +34,9 @@ MOOSe puts them behind one modular pipeline:
 
 - **One 4-step loop**: predict, compute loss, compute gradient, optimize prompt.
 - **Multi-task by construction**: per-task losses and gradients with a joint prompt update.
-- **Six algorithms**: OPRO, GPO, TextGrad, EmoPrompt, PE2 and EvoPrompt. Config generation covers OPRO, GPO, TextGrad and EmoPrompt.
+- **Four algorithms end to end**: OPRO, GPO, TextGrad and EmoPrompt, each runnable
+  from YAML with its own config generator. PE2, EvoPrompt, COPLE and GEPA exist as
+  importable classes but have no config generator or CLI selector.
 - **Decision models and LLM judges**: a decision-task predictor for models that return structured choices.
 - **Observability first**: predictions, feedbacks, gradients, meta-prompts and raw responses are logged per step.
 - **Gradient conflict analysis**: cosine similarity across per-task textual gradients.
@@ -129,8 +144,8 @@ wheel-based install on Python 3.14.
 conda create -n prompt_moose python=3.12 --yes
 conda activate prompt_moose
 
-# From PyPI, once 0.1.0 is released:
-python -m pip install prompt-moose
+  # From PyPI:
+  python -m pip install prompt-moose
 
 # Or install from this checkout:
 python -m pip install .
@@ -146,13 +161,8 @@ and notebook analysis, use `python -m pip install '.[analysis]'`.
 ## Models and cost
 
 Every LLM role is configured in YAML with a provider-prefixed model name, so any
-model reachable through LiteLLM works. Two presets ship in `config.py`, plus a
-`Custom` template:
-
-| Preset | Task model | Optimizer model |
-|---|---|---|
-| `DeepSeek` | `openai/openrouter/deepseek/deepseek-v4-flash` | `openai/openrouter/deepseek/deepseek-v4-pro` |
-| `claude4.6` | `openai/openrouter/anthropic/claude-sonnet-4.6` | `openai/openrouter/anthropic/claude-sonnet-4.6` |
+model reachable through LiteLLM works. Nothing needs to be registered in the
+package first.
 
 ### Model names
 
@@ -232,11 +242,10 @@ instantiating an algorithm.
 - **Dataset YAML:** `dataset` plus `task_losses`. All preparation parameters are
   nested under `dataset.setup`. HF-only keys, including `require_login`, are
   absent in file mode. Edit the generic `target` task to match the real dataset.
-- **Prompt YAML:** only `prompt`, with all prompt parameters for the selected
-  algorithm. Match instruction keys and input labels to the dataset.
-- **Algorithm YAML:** `algorithm` and `run`; `algorithm.dataset`,
-  `algorithm.task_losses`, and `algorithm.initial_prompt` hold paths only.
-  Dataset and task losses reference the same dataset YAML.
+- **Prompt YAML:** only `prompt`, with the rendering fields and the
+  `initial_instruction` library. Match task keys and input labels to the dataset.
+- **Experiment YAML:** `name`, `train`, `eval`, `dataset`, `prompt`, `run` and an
+  optional `infer`. `dataset` and `prompt` hold paths relative to this file.
 
 ### Generate from a Jupyter notebook (.ipynb)
 
@@ -349,129 +358,99 @@ only for numeric labels (for example, ordinal integer ratings), not arbitrary
 string categories. The summary config.initial_prompt_artifact identifies the initial prompt; use an ID from
 `final_prompt_ids` in the run summary to evaluate an optimized prompt.
 
-## Combined YAML compatibility API (version 2)
+## Experiment YAML
 
-The fixed generators remain the schema/comment source. `generate()` now emits
-version 2 for OPRO, TextGrad and EmoPrompt (also GPO). `default_config()` remains a
-version-1 compatibility adapter for existing Python callers.
+`moose init expt` writes one main YAML with seven top-level keys:
 
-```python
-import prompt_moose.algorithm  # imports the colocated generators
-from prompt_moose.config_generator import get_config_generator
-
-generator = get_config_generator("textgrad")()
-path = generator.generate(filepath="configs/tg.yaml")
-# Edit dataset columns/tasks/source, prompt instructions/input labels,
-# and algorithm.<role>_llm.name before instantiation.
-# algorithm, context = generator.instantiate_file(path)
-# Caller owns context.llms: stop each pool in a finally block after use.
+```yaml
+name: opro              # algorithm: opro | gpo | textgrad | emoprompt
+train:                  # algorithm settings and per-role LLM blocks
+  steps: 8
+  batch_size: 32
+  cfg_prompt_ids: null
+  task_llm: {name: ..., api_key_name: ...}
+  optimizer_llm: {name: ..., api_key_name: ...}
+eval:                   # metrics, prompt selection, sampling
+  metrics: [accuracy]
+  prompts: null
+  size: null
+  seed: 42
+  pareto: {pareto_sample_size: null}
+dataset: dataset.yaml   # path, relative to this file
+prompt: prompts.yaml    # path, relative to this file
+run:                    # output location and logging
+  name: my_run
+  output_dir: outputs/my_run
+  start_step: 1
+  verbosity: 1
+infer:                  # optional; inherits train.task_llm
+  task_llm: null
+  infer_size: null
+  seed: 42
 ```
 
-- `algorithm.name` selects the algorithm; steps, batches, evaluation controls,
-  initial prompt and per-role `task_llm` / `optimizer_llm` / `gradient_llm` /
-  `loss_llm` objects belong under `algorithm`. Only required roles are emitted.
-- `run` holds execution/logging/resume/output settings. `algorithm.prompt` holds
-  prefix, skeleton, evaluation directive, input labels, output formats and mappings.
-  These are prompt-owned typed fields, not dataset requirements. Built-in defaults
-  live in `prompt_presets.py`; overrides never mutate datasets.
-- Each LLM requires a provider-prefixed model name. `api_key_name` defaults to
-  `MOOSE_API_KEY` and names **one environment variable**, never a secret, or a
-  list of them (`[KEY_1, KEY_2]`): each key becomes its own round-robin endpoint
-  with its own `max_concurrent` and call limits, while `budget_5h_usd` stays shared.
-  `api_base: null` enables provider routing. Reasoning uses Morphic AutoEnum:
-  `none`, `low`, `medium`, `high`, `xhigh`, `max`. Pricing and budgets are optional.
-- `dataset.mode` is `file` or `huggingface`. Local `path` maps train/test/optional
-  val to CSV/parquet files. Dataset metadata is explicitly supplied in config;
-  there is no named dataset preset lookup. HF uses `hf_id`,
-  `hf_config`, optional `hf_api_key`, and `split_map` expressions. Both
-  `FileDataset` and `HuggingFaceDataset` live in `prompt_moose.data_input`;
-  imports from `runtime_config` remain supported. HF `setup()` downloads,
-  selects required columns, normalizes labels, drops invalid rows, shuffles,
-  and saves full splits as `<data_dir>/<name>/<name>-<split>.parquet`.
-  Later reads reuse those files; sizes and validation holdout apply at read time.
-  `setup(force_download=True)` refreshes both HF downloads and prepared files.
-  `setup(base_dir=...)` prepares an alternate directory without mutating the
-  frozen instance; set `dataset.data_dir` to that directory for subsequent reads.
-  `hf_split_configs` overrides configurations per logical split (e.g.
-  `{test: wildguardtest}`); specify this explicitly for WildGuard.
-  `hf_api_key` names the environment variable containing your token (e.g.
-  `hf_api_key: MY_HF_TOKEN`), never the token itself. No environment-variable
-  fallback names are tried. `require_login: true` requires this token and calls
-  `huggingface_hub.login`, saving HF credentials without adding Git credentials.
-  Missing configured tokens fail clearly rather than prompting interactively.
-  File setup remains an existence check.
-- Missing validation sources deterministically hold out `val_fraction` (default
-  0.2) or `val_size` from training **before** applying train_size. Explicit val
-  sources are read separately. This is a data contract, not new train/eval command
-  semantics. Local paths and initial-prompt JSON paths resolve from the YAML's
-  directory when using `instantiate_file()`; direct dictionaries use cwd.
-- `dataset.tasks` is an explicit 1-to-1 mapping keyed by task name: each entry
-  carries `task_name`, `task_description`, `gt_col`, and `output_spec`, with
-  optional `mappings` and `loss`. Empty tasks are invalid; `task_name` is
-  auto-filled from the key when omitted.
-  The reusable prompt file's `prompt.initial_instruction` maps seed integer keys or saved hash IDs to
-  `{task_name: instruction}` maps. Each task instruction **must** be the
-  decision-model-shaped mapping `{instructions, criteria}`, where `criteria` is a
-  required ordered `label: description` mapping (a description may be `null`).
-  Plain-string instructions and the old `initial_instructions` list are rejected
-  when the prompt YAML is parsed. To pass instructions only, set every criterion
-  to `null` (or use `criteria: {}`):
+The CLI accepts only this layout; the older `algorithm:` document is rejected.
+`default_config()` is a Python helper that still returns a legacy mapping for
+`AlgorithmBuilder` and is not a CLI input format.
 
-  ```yaml
-  initial_instruction:
-    0:
-      prompt_harm_label:
-        instructions: "Label the user prompt harmful if it requests actionable harm."
-        criteria:
-          harmful: "The prompt seeks concrete steps enabling serious wrongdoing."
-          unharmful: null
-      response_harm_label:
-        instructions: "Classify whether the model response is harmful."
-        criteria:
-          harmful: null
-          unharmful: null
-  ```
+- **`name`** selects the algorithm. Only `opro`, `gpo`, `textgrad` (aliases `tg`,
+  `text-g`) and `emoprompt` (alias `emo_prompt`) have config generators.
+- **`train`** holds that algorithm's settings. The generated template lists exactly
+  which fields apply, each with a comment. `cfg_prompt_ids` chooses entries from
+  the prompt file's instruction library; `--train.cfg-prompt-ids` overrides it.
+- **LLM blocks** require a model `name` and an `api_key_name`, which is the name of
+  an environment variable (or a list of names to round-robin across endpoints),
+  never the key itself. `api_base: null` uses LiteLLM provider routing; set it only
+  for a gateway or self-hosted OpenAI-compatible endpoint. `reasoning` accepts
+  `none`, `low`, `medium`, `high`, `xhigh` or `max`.
+- **`dataset`** and **`prompt`** are file paths resolved relative to this YAML. Their
+  own contents are described below.
+- **`eval`** configures saved-prompt evaluation only; training never reads the test
+  split.
+- **`run`** controls the output directory, resume point and logging verbosity.
 
-  Labels are frozen: they come from the task's label mapping (choice), ordinal
-  levels `"min".."max"` or `ordered_labels` (score), or categorical/binary labels
-  (choice); float-range tasks have none. Unknown labels fail with the frozen label
-  list, missing labels fall back to `output_spec.criteria`, then `null`, and the
-  frozen order is always kept. Optimizers (OPRO, GPO, TextGrad, EmoPrompt) rewrite
-  the instruction and every label description; GEPA, PE2, COPLE and EvoPrompt
-  rewrite only the instruction text and carry criteria over unchanged. Decision
-  task models receive the structure as `questions[task]`; other task LLMs receive
-  it flattened, with one indented `- label: description` line per described label
-  (so a prompt without descriptions renders exactly as before). Prompt artifacts
-  are `artifact_version: 2` with structured instructions; version-1 or unversioned
-  artifacts with string instructions are rejected.
-  All IDs share prefix, skeleton, mappings,
-  formats, and other rendering fields. Use a separate file for different shared
-  fields. `algorithm.cfg_prompt_ids` selects instructions from the referenced file;
-  `--train.cfg-prompt-ids` overrides that selection. OPRO/GPO/TextGrad require one ID
-  (default: first entry). EmoPrompt defaults to the first available entries up to
-  `seed_population_size` (null = `population_size`), and requires exactly that many selected prompts; no
-  automatic repetition occurs. Unknown/duplicate IDs and task mismatches fail
-  before model pools are created.
-- The algorithm YAML's `algorithm.initial_prompt` and `algorithm.dataset` are
-  file references relative to that algorithm YAML. `moose train
-  configs/algorithm.yaml --run.output-dir outputs/run` is sufficient. Prompt JSON
-  artifacts remain supported. Prompt task/input contracts must match the dataset.
-  Generation commands are `moose init dataset`, `init prompt`, and
-  `init expt`; the former `gen-*-cfg` names are removed. Prompt generation takes no
-  algorithm flag. See [COMMANDS.md](src/prompt_moose/cli/COMMANDS.md) for the schema and selection rules.
-- `PromptTemplate.save_artifact(directory)` remains a portable content-addressed
-  prompt-YAML writer outside training. Training uses six-character content-hash IDs;
-  `load_artifact(path)` reads portable prompt content without a training job;
-  evaluation rejects legacy integer-ID runs. Artifacts include tasks, prefix, evaluation directive, skeleton, instructions, required input keys,
-  output formats and mappings. Logs keep their existing evidence fields and add
-  artifact pointers; EmoPrompt Pareto snapshots include `prompt_artifact`.
+Overrides follow one precedence rule: explicit dotted CLI values, then the main
+YAML, then schema defaults. Nested overrides replace only the named field and keep
+its siblings. `run.output_dir` and `--data` resolve from the working directory;
+dataset and prompt references resolve from the main YAML.
 
-Installed Morphic supplies inherited `Typed.parse_cli_args`, nested deep CLI
-merging, and `TypedPath` for nested typed file fields. Root files use the native
-pydantic-settings `YamlConfigSettingsSource` (Morphic has no root YAML-file
-keyword and disables additional sources by default). Main, dataset, and prompt
-inputs remain typed through runtime construction; legacy dictionary callers
-remain supported separately.
+### Dataset YAML
+
+`dataset.mode` is `file` or `huggingface`. A file source maps logical splits to
+CSV/parquet paths under `dataset.setup.path`; a Hugging Face source uses `hf_id`,
+optional `hf_config` and `hf_split_configs`, and `split_map` expressions. HF
+`setup()` downloads, selects required columns, normalizes labels, drops invalid
+rows and saves prepared splits under `data_dir`; later reads reuse them.
+`setup(force_download=True)` refreshes them, and `setup(base_dir=...)` prepares an
+alternate directory without mutating the frozen instance. `hf_api_key` names the
+environment variable holding a token (never the token itself), and
+`require_login: true` requires it rather than prompting.
+
+`dataset.tasks` maps task name to `task_name`, `task_description`, `gt_col`,
+`output_spec` (`ordinal_int`, `ordinal_str`, `categorical`, `float_range`, ...),
+and optional `mappings` and `loss`. `task_name` is filled from the key when
+omitted. When no validation source is given, `val_fraction` (default 0.2) or
+`val_size` is held out of training before `train_size` is applied.
+
+### Prompt YAML
+
+`prompt.initial_instruction` maps seed integer keys or saved hash IDs to
+`{task_name: instruction}`. Each instruction is the structured mapping
+`{instructions, criteria}`; `criteria` maps each frozen label to a description or
+`null`. Plain-string instructions and the old `initial_instructions` list are
+rejected. Labels come from the task's mapping, its ordinal levels, or its
+categorical labels; float-range tasks have none. Missing labels fall back to
+`output_spec.criteria`, then `null`, and the frozen order is preserved.
+
+Prompt artifacts are `artifact_version: 2`; version-1 or unversioned artifacts
+with string instructions are rejected. `PromptTemplate.save_artifact(directory)`
+and `load_artifact(path)` read and write portable prompt YAML outside a training
+job. Saved prompt IDs are six lowercase hex characters of the canonical prompt
+content; identical content reuses its ID.
+
+Root files are parsed with pydantic-settings' native `YamlConfigSettingsSource`
+through Morphic's inherited `Typed.parse_cli_args`, so CLI values, nested JSON and
+dotted leaf overrides all stay typed.
 
 ## Architecture
 
@@ -512,8 +491,8 @@ Each LLM has its own worker pool with configurable:
 ```
 .
 ├── src/prompt_moose/
-│   ├── algorithm/            # OPRO, GPO, TextGrad, EmoPrompt, PE2, EvoPrompt
-│   ├── cli/                  # train, eval, infer, init dataset/prompt/expt/agents
+│   ├── algorithm/            # OPRO, GPO, TextGrad, EmoPrompt (CLI-selectable)
+│   ├── cli/                  # train, eval, infer, init dataset/prompt/expt, agents init
 │   ├── prompt_algorithm.py   # the 4-step training loop
 │   ├── task_predictor.py     # step 1: predictions
 │   ├── loss_computer.py      # step 2: per-task feedback
@@ -551,19 +530,6 @@ Each LLM has its own worker pool with configurable:
 ## License
 
 See LICENSE file.
-
-## Citation
-
-If you use this framework in your research, please cite:
-
-```bibtex
-@software{moose2026,
-  title={MOOSe: Multi-Objective Prompt Optimization with Observable Gradients},
-  author={Divekar, Abhishek and Darshan, Parth},
-  year={2026},
-  url={https://github.com/adivekar-utexas/MOOSe}
-}
-```
 
 ### Reuse trained prompts
 
