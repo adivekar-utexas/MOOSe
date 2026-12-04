@@ -1,8 +1,9 @@
 """Initialize configuration, train prompts, evaluate or predict with saved prompts."""
 import argparse
 import sys
-
 from importlib import import_module
+from importlib.metadata import version
+from typing import List, Optional, Sequence
 
 
 #: Full command name -> (module, description). ``init`` commands take a subcommand.
@@ -10,6 +11,7 @@ COMMANDS = {
     "init dataset": ("init_dataset", "Generate a dataset and task-loss YAML template."),
     "init prompt": ("init_prompt", "Generate an initial-prompt YAML template."),
     "init expt": ("init_expt", "Generate an experiment (algorithm, run, eval, infer) YAML template."),
+    "init agents": ("init_agents", "Install project-local agent instructions and the MOOSe skill."),
     "train": ("train", "Optimize prompts using dataset and algorithm YAML files."),
     "eval": ("eval", "Evaluate saved prompts sequentially on the same sampled test data."),
     "infer": ("infer", "Predict on CSV/parquet inputs using one saved prompt, without metrics."),
@@ -17,13 +19,14 @@ COMMANDS = {
 INIT_SUBCOMMANDS = {name.split(" ", 1)[1]: name for name in COMMANDS if name.startswith("init ")}
 
 
-def _init_parser():
-    parser = argparse.ArgumentParser(
-        prog="moose init", description="Generate configuration YAML templates (offline).",
+def _init_parser() -> argparse.ArgumentParser:
+    parser: argparse.ArgumentParser = argparse.ArgumentParser(
+        prog="moose init", description="Generate configuration templates or agent instructions (offline).",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""Examples:
   moose init dataset --file --path dataset.yaml
   moose init prompt --path prompts.yaml
+  moose init agents --path ./my-project
   moose init expt --opro --path main.yaml --dataset-path dataset.yaml --initial-prompt-path prompts.yaml
 
 Required: one subcommand. Use moose init <subcommand> --help for its options.
@@ -35,23 +38,25 @@ Required: one subcommand. Use moose init <subcommand> --help for its options.
     return parser
 
 
-def main(argv=None):
-    argv = list(sys.argv[1:] if argv is None else argv)
-    if argv and argv[0] in COMMANDS:
-        module, _ = COMMANDS[argv[0]]
-        return import_module(f".{module}", __name__).main(argv[1:])
-    if argv and argv[0] == "init":
-        if len(argv) > 1 and argv[1] in INIT_SUBCOMMANDS:
-            module, _ = COMMANDS[INIT_SUBCOMMANDS[argv[1]]]
-            return import_module(f".{module}", __name__).main(argv[2:])
-        _init_parser().parse_args(argv[1:])
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    """Dispatch command-line arguments and return the command's exit status."""
+    arguments: List[str] = list(sys.argv[1:] if argv is None else argv)
+    if len(arguments) > 0 and arguments[0] in COMMANDS:
+        module, _ = COMMANDS[arguments[0]]
+        return import_module(f".{module}", __name__).main(arguments[1:])
+    if len(arguments) > 0 and arguments[0] == "init":
+        if len(arguments) > 1 and arguments[1] in INIT_SUBCOMMANDS:
+            module, _ = COMMANDS[INIT_SUBCOMMANDS[arguments[1]]]
+            return import_module(f".{module}", __name__).main(arguments[2:])
+        _init_parser().parse_args(arguments[1:])
         return 0
-    parser = argparse.ArgumentParser(
+    parser: argparse.ArgumentParser = argparse.ArgumentParser(
         prog="moose", description="Initialize configs, optimize prompts, evaluate or predict with saved prompts.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""Usage variants:
   moose <command> --help           Detailed command options and examples
-  moose init <subcommand> --help   Template options (dataset, prompt, expt)
+  moose init <subcommand> --help   Template and agent setup options
+  moose --version                 Installed distribution version
   moose train main.yaml --help     Algorithm-specific nested options (offline)
 
 Examples:
@@ -66,11 +71,13 @@ files. See command help for required arguments, path rules and override examples
 Help never creates model pools or downloads datasets.
 """,
     )
-    commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("init", help="Generate dataset, prompt or experiment YAML templates (subcommands: "
-                                     + ", ".join(INIT_SUBCOMMANDS) + ").")
+    if arguments == ["--version"]:
+        print(f"moose {version('prompt-moose')}")
+        return 0
+    commands: argparse._SubParsersAction = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("init", help=f"Generate configuration or agent files ({', '.join(INIT_SUBCOMMANDS)}).")
     for name, (_, description) in COMMANDS.items():
         if not name.startswith("init "):
             commands.add_parser(name, help=description)
-    parser.parse_args(argv)
+    parser.parse_args(arguments)
     return 0

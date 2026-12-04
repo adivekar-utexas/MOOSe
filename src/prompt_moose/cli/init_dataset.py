@@ -4,7 +4,7 @@ import sys
 from pydantic import Field, model_validator
 from pydantic_settings import CliImplicitFlag, SettingsConfigDict
 
-from .common import CommandArgs, run_command
+from ._command import CommandArgs, run_command
 
 
 class DatasetConfigArgs(CommandArgs):
@@ -38,4 +38,4 @@ def main(argv=None):
     arguments = list(sys.argv[1:] if argv is None else argv)
     if arguments[:2] == ["init", "dataset"]:
         arguments = arguments[2:]
-    return run_command(DatasetConfigArgs, generate, arguments)
+    return run_command(schema=DatasetConfigArgs, handler=generate, argv=arguments)

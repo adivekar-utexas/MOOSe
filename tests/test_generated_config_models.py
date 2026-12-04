@@ -97,4 +97,4 @@ def test_generator_config_annotations_exclude_mapping_fallbacks():
     for node in ast.walk(module):
         if isinstance(node, ast.arg) and node.arg == "config":
             assert node.annotation is not None
-            assert ast.unparse(node.annotation) == "Union[GeneratedConfig, RuntimeArgs]"
+            assert ast.unparse(node.annotation) == "Union[GeneratedConfig, common.RuntimeArgs]"

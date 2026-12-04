@@ -40,7 +40,7 @@ from pydantic import Field, StrictInt, StrictStr, create_model
 
 from .config import LLM_CONFIGS
 from .data_structures import Task
-from .cli.common import RuntimeArgs
+from .cli import common
 from .runtime_config import InferenceArgs
 
 
@@ -1144,12 +1144,12 @@ class AlgorithmConfigGenerator(Typed, Registry):
             name=cls.algo_name.title() + "DefaultConfig"))
 
     @classmethod
-    def _finalize_defaults(cls, config: Union[GeneratedConfig, RuntimeArgs]) -> GeneratedConfig:
+    def _finalize_defaults(cls, config: Union[GeneratedConfig, common.RuntimeArgs]) -> GeneratedConfig:
         """Post-processing hook for the generated defaults.
 
         The base implementation is a no-op; subclasses may override.
         """
-        if isinstance(config, RuntimeArgs):
+        if isinstance(config, common.RuntimeArgs):
             raise TypeError("Default finalization requires GeneratedConfig")
         return config
 
@@ -1339,11 +1339,11 @@ class AlgorithmConfigGenerator(Typed, Registry):
 
     @classmethod
     def apply_overrides(
-        cls, config: Union[GeneratedConfig, RuntimeArgs],
+        cls, config: Union[GeneratedConfig, common.RuntimeArgs],
         overrides: Optional[Dict[str, Any]] = None,
     ) -> GeneratedConfig:
         """Return a new validated tree with schema-coerced overrides."""
-        if isinstance(config, RuntimeArgs):
+        if isinstance(config, common.RuntimeArgs):
             raise TypeError("Use native CLI overrides for RuntimeArgs")
         raw_values = config.model_dump()
         schema = cls.schema_keys()
@@ -1355,9 +1355,9 @@ class AlgorithmConfigGenerator(Typed, Registry):
         return cls.from_values(raw_values)
 
     @classmethod
-    def validate(cls, config: Union[GeneratedConfig, RuntimeArgs]) -> GeneratedConfig | RuntimeArgs:
+    def validate(cls, config: Union[GeneratedConfig, common.RuntimeArgs]) -> GeneratedConfig | common.RuntimeArgs:
         """Validate a typed config, returning the normalized tree."""
-        if isinstance(config, RuntimeArgs):
+        if isinstance(config, common.RuntimeArgs):
             cls().validate_typed(config)
             return config
         raw_values = config.model_dump()
@@ -1389,9 +1389,9 @@ class AlgorithmConfigGenerator(Typed, Registry):
         cls._validate_cross(cls.from_values(raw_values))
 
     @classmethod
-    def _validate_cross(cls, config: Union[GeneratedConfig, RuntimeArgs]) -> None:
+    def _validate_cross(cls, config: Union[GeneratedConfig, common.RuntimeArgs]) -> None:
         """Require connection settings when the family block is supplied."""
-        if isinstance(config, RuntimeArgs):
+        if isinstance(config, common.RuntimeArgs):
             return
         family_config = getattr(config.llm, "family_config", None)
         if not family_config:
@@ -1436,7 +1436,7 @@ class AlgorithmConfigGenerator(Typed, Registry):
                 f"{datetime.now().strftime('%Y%m%d_%H%M%S')}"
             )
 
-        config: Union[GeneratedConfig, RuntimeArgs] = self.apply_runtime_overrides(
+        config: Union[GeneratedConfig, common.RuntimeArgs] = self.apply_runtime_overrides(
             self.runtime_config(run_name=run_name, dataset_name=dataset_name), overrides)
         raw_values = config.model_dump()
 
@@ -1639,7 +1639,7 @@ class AlgorithmConfigGenerator(Typed, Registry):
             return generate_dataset_config(filepath=filepath, mode=mode, overwrite=overwrite, echo=echo)
         if section == "prompt":
             return generate_prompt_config(filepath, overwrite=overwrite, echo=echo)
-        config: Union[GeneratedConfig, RuntimeArgs] = self.algo_config(dataset_path=dataset_path, initial_prompt_path=initial_prompt_path)
+        config: Union[GeneratedConfig, common.RuntimeArgs] = self.algo_config(dataset_path=dataset_path, initial_prompt_path=initial_prompt_path)
         raw_values = config.model_dump(mode="json")
         schema = {p.key: p for p in self.runtime_params()}
         comments = {
@@ -1804,9 +1804,9 @@ class AlgorithmConfigGenerator(Typed, Registry):
 
     @classmethod
     def apply_runtime_overrides(
-        cls, config: Union[GeneratedConfig, RuntimeArgs], overrides=None,
+        cls, config: Union[GeneratedConfig, common.RuntimeArgs], overrides=None,
     ) -> GeneratedConfig:
-        if isinstance(config, RuntimeArgs):
+        if isinstance(config, common.RuntimeArgs):
             raise TypeError("Use native CLI overrides for RuntimeArgs")
         raw_values = config.model_dump()
         schema = {p.key: p for p in cls.runtime_params()}
@@ -1819,8 +1819,8 @@ class AlgorithmConfigGenerator(Typed, Registry):
         return cls.from_values(raw_values)
 
     @classmethod
-    def validate_runtime(cls, config: Union[GeneratedConfig, RuntimeArgs]) -> GeneratedConfig | RuntimeArgs:
-        if isinstance(config, RuntimeArgs):
+    def validate_runtime(cls, config: Union[GeneratedConfig, common.RuntimeArgs]) -> GeneratedConfig | common.RuntimeArgs:
+        if isinstance(config, common.RuntimeArgs):
             cls().validate_typed(config)
             return config
         raw_values = config.model_dump()
@@ -1877,7 +1877,7 @@ class AlgorithmConfigGenerator(Typed, Registry):
             raw_values = yaml.safe_load(stream)
         return cls.validate(cls.from_values(raw_values))
 
-    def validate_typed(self, runtime: RuntimeArgs) -> None:
+    def validate_typed(self, runtime: common.RuntimeArgs) -> None:
         """Validate typed inputs without assembling a legacy configuration tree."""
         command = runtime.config
         if command.name not in (self.algo_name, *self.aliases):
@@ -1897,7 +1897,7 @@ class AlgorithmConfigGenerator(Typed, Registry):
                 self._validate_native(param, value)
         self._typed_instructions(runtime)
 
-    def _typed_instructions(self, runtime: RuntimeArgs):
+    def _typed_instructions(self, runtime: common.RuntimeArgs):
         if runtime.prompt is None:
             return None
         prompt = runtime.prompt.prompt
@@ -1918,7 +1918,7 @@ class AlgorithmConfigGenerator(Typed, Registry):
         object.__setattr__(runtime.config.train, "cfg_prompt_ids", list(selected))
         return [library[key] for key in selected]
 
-    def instantiate_typed(self, runtime: RuntimeArgs, *, llms=None):
+    def instantiate_typed(self, runtime: common.RuntimeArgs, *, llms=None):
         from .algo_builder import AlgorithmBuilder
         from .prompt_template import PromptTemplate
         self.validate_typed(runtime)
@@ -1966,9 +1966,9 @@ class AlgorithmConfigGenerator(Typed, Registry):
     def instantiate_file(self, path, *, llms=None):
         return self.instantiate(self.load_config(path), llms=llms, base_dir=os.path.dirname(os.path.abspath(path)))
 
-    def instantiate(self, config: Union[GeneratedConfig, RuntimeArgs], *, llms=None, base_dir=None):
+    def instantiate(self, config: Union[GeneratedConfig, common.RuntimeArgs], *, llms=None, base_dir=None):
         """Materialize an algorithm and context, without registry setup or API calls when pools are supplied."""
-        if isinstance(config, RuntimeArgs):
+        if isinstance(config, common.RuntimeArgs):
             return self.instantiate_typed(config, llms=llms)
         from .runtime_config import DatasetConfig, LLMConfig
         from .algo_builder import AlgorithmBuilder
@@ -2064,8 +2064,8 @@ class AlgorithmConfigGenerator(Typed, Registry):
     # ------------------------------------------------------------------
 
     @staticmethod
-    def training_settings(config: Union[GeneratedConfig, RuntimeArgs]) -> Typed:
-        if isinstance(config, RuntimeArgs):
+    def training_settings(config: Union[GeneratedConfig, common.RuntimeArgs]) -> Typed:
+        if isinstance(config, common.RuntimeArgs):
             return config.config.train
         return config.algorithm
 
@@ -2074,11 +2074,11 @@ class AlgorithmConfigGenerator(Typed, Registry):
         return getattr(settings, name)
 
     def _training_kwargs(
-        self, config: Union[GeneratedConfig, RuntimeArgs], ctx: RunConfigContext
+        self, config: Union[GeneratedConfig, common.RuntimeArgs], ctx: RunConfigContext
     ) -> TrainingKwargs:
         """Return validated fields shared by every algorithm constructor."""
-        train = config.config.train if isinstance(config, RuntimeArgs) else config.run
-        run = config.config.run if isinstance(config, RuntimeArgs) else config.run
+        train = config.config.train if isinstance(config, common.RuntimeArgs) else config.run
+        run = config.config.run if isinstance(config, common.RuntimeArgs) else config.run
         fields = ("steps", "batch_size", "loss_batch_size", "gradient_batch_size",
                   "num_task_demonstrations", "num_candidates", "val_size")
         return TrainingKwargs(**{"tasks": ctx.tasks,
@@ -2086,7 +2086,7 @@ class AlgorithmConfigGenerator(Typed, Registry):
             "name": run.name, "verbosity": run.verbosity, "substep_delay": run.substep_delay})
 
     def _temperature_kwargs(
-        self, config: Union[GeneratedConfig, RuntimeArgs], roles: Sequence[str]
+        self, config: Union[GeneratedConfig, common.RuntimeArgs], roles: Sequence[str]
     ) -> TemperatureKwargs:
         """Validated per-role ``*_llm_temperature`` constructor fields from
         ``llm.temperatures``."""
@@ -2107,16 +2107,16 @@ class AlgorithmConfigGenerator(Typed, Registry):
         model: Type[TemperatureKwargs] = create_model(
             "SelectedTemperatureKwargs", __base__=TemperatureKwargs, **omitted
         )
-        if isinstance(config, RuntimeArgs):
+        if isinstance(config, common.RuntimeArgs):
             return model(**{fields[role]: getattr(config.config.train, role + "_llm").temperature
                             for role in roles})
         return model(**{fields[role]: getattr(config.llm.temperatures, role) for role in roles})
 
     def _resolve_task_losses(
-        self, config: Union[GeneratedConfig, RuntimeArgs], ctx: RunConfigContext
+        self, config: Union[GeneratedConfig, common.RuntimeArgs], ctx: RunConfigContext
     ) -> TaskLosses:
         """Resolve selected task losses, failing loudly when defaults are missing."""
-        if isinstance(config, RuntimeArgs):
+        if isinstance(config, common.RuntimeArgs):
             losses: Dict[str, str] = config.dataset.task_losses
         else:
             losses = config.task_losses
@@ -2135,7 +2135,7 @@ class AlgorithmConfigGenerator(Typed, Registry):
 
     @abstractmethod
     def build_algorithm(
-        self, config: Union[GeneratedConfig, RuntimeArgs], ctx: RunConfigContext
+        self, config: Union[GeneratedConfig, common.RuntimeArgs], ctx: RunConfigContext
     ) -> Any:
         """Construct the algorithm instance from a validated config tree.
 

@@ -1,7 +1,7 @@
 """Typed CLI schemas with native Morphic parsing and YAML settings sources."""
 from pathlib import Path
 import sys
-from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Optional, Type
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Type
 
 from . import COMMANDS
 from ._help import show_help, wants_help
@@ -49,12 +49,6 @@ def load_mapping(path):
     if not isinstance(value, dict):
         raise ValueError(f"{path}: config root must be a mapping")
     return value
-
-
-class CommandArgs(Typed):
-    model_config = SettingsConfigDict(cli_enforce_required=True, cli_exit_on_error=True,
-                                      cli_kebab_case=True)
-    command: ClassVar[str] = ""
 
 
 class TrainArgs(Typed):
@@ -130,7 +124,7 @@ class ConfigArgs(Typed):
     dataset: str = Field(description="Dataset YAML reference, relative to the main YAML.")
     prompt: str = Field(description="Prompt YAML reference, relative to the main YAML.")
     run: RunArgs = Field(default_factory=RunArgs, description="Execution and output settings; optional overrides.")
-    eval: EvalArgs = Field(default_factory=EvalArgs, description="Saved-prompt evaluation selection, metrics and sampling.")
+    eval: EvalArgs = Field(default_factory=EvalArgs, description="Saved-prompt evaluation selection, metrics and sampling.")
     infer: InferenceArgs = Field(default_factory=InferenceArgs, description="Inference model and input sampling settings.")
 
     @model_validator(mode="before")
@@ -323,19 +317,3 @@ def load_command_args(argv=None, *, command: str = "train"):
         )
     file = ConfigFileArgs.parse_cli_args(arguments)
     return load_config_args(file.config_path, file.overrides)
-
-
-def run_command(schema, handler, argv=None, *, help_schema: Optional[Type[Typed]] = None):
-    arguments: List[str] = list(sys.argv[1:] if argv is None else argv)
-    if wants_help(arguments):
-        show_help(
-            schema=schema if help_schema is None else help_schema,
-            command=schema.command, description=COMMANDS[schema.command][1],
-            usage=f"moose {schema.command} [options]\n       moose {schema.command} --help",
-        )
-    try:
-        handler(schema.parse_cli_args(arguments))
-    except (OSError, ValueError, KeyError) as exc:
-        print(f"moose {schema.command}: error: {exc}", file=sys.stderr)
-        raise SystemExit(2) from exc
-    return 0

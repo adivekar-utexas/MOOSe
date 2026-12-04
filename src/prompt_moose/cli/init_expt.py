@@ -1,7 +1,7 @@
 """Generate an experiment (algorithm, run, eval and inference) YAML template."""
 from pydantic_settings import SettingsConfigDict
 
-from .common import run_command
+from ._command import run_command
 from ._generation import AlgorithmConfigArgs
 
 
@@ -22,4 +22,4 @@ def generate(args: AlgoConfigArgs):
 
 
 def main(argv=None):
-    return run_command(AlgoConfigArgs, generate, argv)
+    return run_command(schema=AlgoConfigArgs, handler=generate, argv=argv)

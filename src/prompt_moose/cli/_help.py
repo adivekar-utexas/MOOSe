@@ -13,11 +13,11 @@ GUIDES: Dict[str, str] = {
   use moose train CONFIG --help for the selected algorithm's complete fields.
 
 Resume (--resume or -resume, optional flag):
-  Without it, a run.output_dir that already holds run_summary.json is refused
+  Without it, a run.output_dir that already holds a run summary is refused
   with DirectoryContainsPreviousResultException. With it, an interrupted run
   restarts at its first unfinished (failed) step from the prompt and algorithm
   state logged by the last completed step; a completed run is skipped (exit 0)
-  and a directory without run_summary.json starts fresh. Supported by OPRO,
+  and a directory without a run summary starts fresh. Supported by OPRO,
   GPO, TextGrad and EmoPrompt; run.start_step is ignored when resuming.
 
 Force decisions (--force-decisions, optional flag; temporary):
@@ -84,6 +84,15 @@ Examples:
   moose infer --path main.yaml --id a00000 --data inputs.csv
   moose infer --path main.yaml --id a00000 --infer.infer-size 0.5
   moose infer --path main.yaml --id a00000 --infer.task-llm.max-tokens 2048""",
+    "init agents": """Arguments:
+  No arguments are required. --path defaults to the current directory and must exist.
+  Writes AGENTS.md and .agents/skills/prompt-moose/ with the bundled command reference.
+  Identical files are left alone. --overwrite refreshes only MOOSe-generated files.
+  This command is offline; it does not launch an agent or require credentials.
+
+Examples:
+  moose init agents
+  moose init agents --path ./my-project --overwrite""",
     "init dataset": """Arguments:
   Exactly one of --hf / --file and --path are required.
   --overwrite is optional (false). Complete generated paths, tasks and losses.

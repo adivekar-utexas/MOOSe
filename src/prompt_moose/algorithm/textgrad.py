@@ -1829,10 +1829,10 @@ from ..config_generator import (  # noqa: E402  (colocated config generator)
     COMMON_CONFIG_PARAMS,
     AlgorithmConfigGenerator,
     GeneratedConfig,
-    RuntimeArgs,
     ConfigParam,
     RunContext,
 )
+from ..cli.common import RuntimeArgs
 
 
 class TextGradConfigGenerator(AlgorithmConfigGenerator):
