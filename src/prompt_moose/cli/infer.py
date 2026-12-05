@@ -9,7 +9,7 @@ from typing import Dict, List, Optional, Set, Union
 import pandas as pd
 from morphic import Typed, validate
 from pydantic import Field, create_model, field_validator, model_validator
-from pydantic_settings import CliUnknownArgs, SettingsConfigDict
+from pydantic_settings import CliPositionalArg, CliUnknownArgs, SettingsConfigDict
 from slowburn import SlowBurnLLM
 
 from prompt_moose.context_manager import SingleRunContext
@@ -37,7 +37,9 @@ from .common import (
 
 class InferCommandArgs(CommandArgs):
     command = "infer"
-    path: str = Field(description="Algorithm YAML containing train.task_llm and run.output_dir.")
+    config_path: CliPositionalArg[str] = Field(
+        description="Main experiment YAML containing train.task_llm and run.output_dir.",
+    )
     id: str = Field(description="Saved six-character prompt ID.")
     data: Optional[str] = Field(None, description="Input CSV/parquet; overrides dataset infer/test paths.")
     infer: InferenceArgs = Field(default_factory=InferenceArgs)
@@ -123,7 +125,7 @@ def infer(args: InferCommandArgs, overrides: Optional[List[str]] = None, force_d
     Raises:
         ValueError: Input, prompt, prediction or output contracts are invalid.
     """
-    config_path: Path = Path(args.path).resolve()
+    config_path: Path = Path(args.config_path).resolve()
     config: _InferenceConfig = cli_aliases(yaml_schema(_InferenceConfig, config_path)).parse_cli_args(overrides or [])
     settings: InferenceArgs = config.infer
     dataset_path: Path = (config_path.parent / config.dataset).resolve()
@@ -219,14 +221,14 @@ def infer(args: InferCommandArgs, overrides: Optional[List[str]] = None, force_d
 class _InferInvocation(CommandArgs):
     command = "infer"
     model_config = SettingsConfigDict(cli_ignore_unknown_args=True)
-    path: str
+    config_path: CliPositionalArg[str]
     id: str
     data: Optional[str] = None
     overrides: CliUnknownArgs
 
 
 def _run_inference(args: _InferInvocation, *, force_decisions: bool = False) -> None:
-    infer(InferCommandArgs(path=args.path, id=args.id, data=args.data), args.overrides,
+    infer(InferCommandArgs(config_path=args.config_path, id=args.id, data=args.data), args.overrides,
           force_decisions=force_decisions)
 
 
@@ -239,4 +241,6 @@ def main(argv: Optional[List[str]] = None) -> int:
         handler=lambda args: _run_inference(args, force_decisions=force_decisions),
         argv=arguments,
         help_schema=cli_aliases(create_model("InferHelpArgs", __base__=InferCommandArgs)),
+        usage="moose infer CONFIG [--id ID] [--FIELD VALUE ...]\n"
+              "       moose infer CONFIG --help",
     )

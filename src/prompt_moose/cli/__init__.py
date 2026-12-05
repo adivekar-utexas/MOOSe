@@ -87,7 +87,7 @@ Examples:
   moose agents init
   moose train main.yaml --train.steps 6
   moose eval main.yaml --eval.prompts best_macro
-  moose infer --path main.yaml --id a00000 --data inputs.csv
+  moose infer main.yaml --id a00000 --data inputs.csv
 
 Required: one command. Optional: -h / --help; no configuration is needed for help.
 Train/eval: explicit dotted CLI values > YAML > schema defaults, without editing

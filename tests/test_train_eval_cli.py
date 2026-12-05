@@ -713,7 +713,7 @@ def test_actual_cli_train_then_eval_with_fake_pools(tmp_path, monkeypatch):
     assert "`source_configs`" in guide
     assert "moose eval <main.yaml> --run.output-dir .\n" in guide
     assert "best_macro.yaml" in guide and "best_prompt" not in guide
-    assert "moose infer --path <main.yaml> --id <id> --run.output-dir ." in guide
+    assert "moose infer <main.yaml> --id <id> --run.output-dir ." in guide
     assert "export-prompt" not in guide
     final_id = summary["final_prompt_ids"][0]
     best = yaml.safe_load((run / "best_macro.yaml").read_text(encoding="utf-8"))["prompt"]

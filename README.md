@@ -56,14 +56,16 @@ name in YAML rather than a code change.
 
 ## CLI at a glance
 
-`train` and `eval` take the main YAML as their first positional argument. The
-main file holds `name`, `train`, `eval`, `dataset`, `prompt` and `run`; the old
-`algorithm:` layout and flat train/eval flags are not accepted. See
-[COMMANDS.md](src/prompt_moose/cli/COMMANDS.md) for the complete reference.
+`train`, `eval` and `infer` all take the main YAML as a positional argument. The
+file holds `name`, `train`, `eval`, `dataset`, `prompt` and `run`, plus an optional
+`infer` block; the old `algorithm:` layout and flat train/eval flags are not
+accepted. See [COMMANDS.md](src/prompt_moose/cli/COMMANDS.md) for the complete
+reference.
 
 ```powershell
-moose train expt\configs\algo_params_2.yaml --train.steps 5
-moose eval expt\configs\algo_params_2.yaml --eval.prompts '["a5defc","best_macro"]' --eval.metrics '["accuracy","mae"]'
+moose train expt\configs\main.yaml --train.steps 5
+moose eval expt\configs\main.yaml --eval.prompts '["a5defc","best_macro"]' --eval.metrics '["accuracy","mae"]'
+moose infer expt\configs\main.yaml --id a5defc --data inputs.parquet
 ```
 
 ## Training and explicit evaluation

@@ -23,6 +23,7 @@ def run_command(
     handler: Callable[[_CommandArgs], object],
     argv: Optional[Sequence[str]],
     help_schema: Optional[Type[Typed]] = None,
+    usage: Optional[str] = None,
 ) -> int:
     """Run a typed CLI handler; report filesystem or argument errors on stderr."""
     arguments: List[str] = list(sys.argv[1:] if argv is None else argv)
@@ -30,7 +31,8 @@ def run_command(
         show_help(
             schema=schema if help_schema is None else help_schema,
             command=schema.command, description=COMMANDS[schema.command][1],
-            usage=f"moose {schema.command} [options]\n       moose {schema.command} --help",
+            usage=(usage if usage is not None
+                   else f"moose {schema.command} [options]\n       moose {schema.command} --help"),
         )
     try:
         handler(schema.parse_cli_args(arguments))
