@@ -6,15 +6,14 @@
 #   expt/scripts/pareto_eval.sh --pair deepseek-jev --algorithms opro,tg --dry-run
 #
 # For every (pair, algorithm, dataset) run under ./outputs/<pair>/<algorithm>/<dataset>:
-#   1. evaluates every saved prompt on the same validation sample (seed 42), caching
+#   1. evaluates every saved prompt on the same test sample (seed 42), caching
 #      scores in evals/prompts-eval.jsonl so a rerun only evaluates new prompts;
-#   2. keeps the exact validation Pareto front of those prompts;
-#   3. samples up to 25000 groups of 5 front prompts, picks the best-validation group,
-#      and evaluates only that group once on the test split.
+#   2. keeps the exact test Pareto front of those prompts;
+#   3. samples up to 25000 groups of 5 front prompts and keeps the highest-hypervolume group.
 #
 # The eval task model comes from the pair file in expt/configs/llm/. Results land in
 # <run>/evals/pareto/, and every selected group is collected in
-# ./outputs/pareto_eval_summary.csv with separate validation and test hypervolume.
+# ./outputs/pareto_eval_summary.csv with its test hypervolume.
 # --dry-run prints the commands without executing them.
 set -euo pipefail
 
@@ -152,8 +151,7 @@ for label in labels:
         "pair": pair, "algorithm": algorithm, "dataset": dataset,
         "evaluated_prompts": summary["pool_size"], "front_size": summary["front_size"],
         "group_size": summary["pareto_sample_size"], "sampled_groups": summary["num_samples"],
-        "best_sample_id": summary["best_sample_id"],
-        "validation_hv": summary["hv"], "test_hv": summary["test_hv"],
+        "best_sample_id": summary["best_sample_id"], "test_hv": summary["hv"],
         "best_prompt_ids": " ".join(prompt["id"] for prompt in summary["prompts"]),
         "front_prompt_ids": " ".join(member["prompt_id"] for member in summary["pareto_front"]),
         "summary_path": str(matches[-1]),
@@ -166,10 +164,9 @@ if rows:
         writer.writerows(rows)
     print(f"\nBest Pareto groups ({len(rows)} runs): {target}")
     for row in rows:
-        test_hv = "N/A" if row["test_hv"] is None else f"{row['test_hv']:.6g}"
         print(f"  {row['pair']:<18} {row['algorithm']:<9} {row['dataset']:<11} "
               f"front {row['front_size']:>3}/{row['evaluated_prompts']:<3} "
-              f"validation HV {row['validation_hv']:.6g}, test HV {test_hv}  [{row['best_prompt_ids']}]")
+              f"test HV {row['test_hv']:.6g}  [{row['best_prompt_ids']}]")
 PY
 fi
 

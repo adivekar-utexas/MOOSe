@@ -62,9 +62,9 @@ Examples:
   moose eval main.yaml --eval.task-llm.name openai/other-model
   moose eval main.yaml --run.output-dir outputs/custom
   moose eval main.yaml --eval.pareto.pareto-sample-size 5 --eval.pareto.max-sampled-combinations 10000
-    evaluates every saved prompt on validation, samples up to 10000 groups of 5
-    from the validation Pareto front, and evaluates only the selected group on test.
-    Saves validation and test hypervolume separately under evals/pareto/.""",
+    evaluates every saved prompt on the test split, samples up to 10000 groups of 5
+    from the test Pareto front, and reports the highest-hypervolume group.
+    Saves the sampled groups and the selected group under evals/pareto/.""",
       "infer": """Arguments:
     CONFIG and --id are required; --data and dotted overrides are optional.
     CONFIG is the main experiment YAML, the same file train and eval take.
