@@ -31,6 +31,11 @@ from typing import Callable, ClassVar, Dict, List, Literal, Optional
 from morphic import Registry, Typed, validate
 from pydantic import model_validator
 
+#: How a typed decision model asks one criterion: one yes/no statement
+#: (``noul``), an ordered level scale (``score``), or a closed set of labelled
+#: options (``choice``). ``None`` means the task has no decision question.
+DecisionQuestionType = Literal["choice", "score", "noul"]
+
 
 class TaskOutputSpec(Typed, Registry, ABC):
     """Base class for task output format specifications.
@@ -49,6 +54,9 @@ class TaskOutputSpec(Typed, Registry, ABC):
 
     format_fn: Optional[Callable] = None
     output_noun_override: Optional[str] = None
+    #: Overrides the question type derived from this spec and the label mapping.
+    #: ``noul`` asks one yes/no statement per criterion and requires two labels.
+    question_type: Optional[DecisionQuestionType] = None
 
     @property
     def format_str(self) -> str:
@@ -113,6 +121,7 @@ class TaskOutputSpec(Typed, Registry, ABC):
         format_fn: Optional[Callable] = None,
         output_noun: Optional[str] = None,
         criteria: Optional[List[str]] = None,
+        question_type: Optional[DecisionQuestionType] = None,
     ) -> "OrdinalIntOutputSpec":
         """Ordinal integer scale (e.g. 1-5 rating).
 
@@ -123,6 +132,8 @@ class TaskOutputSpec(Typed, Registry, ABC):
             output_noun: Optional override for output_noun (default: "score").
             criteria: Optional description per level, lowest first
                 (length must equal ``max_val - min_val + 1``).
+            question_type: Optional question-type override (``noul`` asks one
+                yes/no statement and needs exactly two levels).
         """
         return OrdinalIntOutputSpec(
             min_val=min_val,
@@ -130,6 +141,7 @@ class TaskOutputSpec(Typed, Registry, ABC):
             format_fn=format_fn,
             output_noun_override=output_noun,
             criteria=criteria,
+            question_type=question_type,
         )
 
     @classmethod
@@ -140,6 +152,7 @@ class TaskOutputSpec(Typed, Registry, ABC):
         format_fn: Optional[Callable] = None,
         output_noun: Optional[str] = None,
         criteria: Optional[List[str]] = None,
+        question_type: Optional[DecisionQuestionType] = None,
     ) -> "OrdinalStrOutputSpec":
         """Ordinal string scale (e.g. "Low", "Medium", "High").
 
@@ -148,12 +161,14 @@ class TaskOutputSpec(Typed, Registry, ABC):
             format_fn: Optional ``(spec) -> str`` to override description_str.
             output_noun: Optional override for output_noun (default: "rating").
             criteria: Optional description per label, in ``ordered_labels`` order.
+            question_type: Optional question-type override.
         """
         return OrdinalStrOutputSpec(
             ordered_labels=ordered_labels,
             format_fn=format_fn,
             output_noun_override=output_noun,
             criteria=criteria,
+            question_type=question_type,
         )
 
     @classmethod
@@ -164,6 +179,7 @@ class TaskOutputSpec(Typed, Registry, ABC):
         format_fn: Optional[Callable] = None,
         output_noun: Optional[str] = None,
         criteria: Optional[Dict[str, str]] = None,
+        question_type: Optional[DecisionQuestionType] = None,
     ) -> "CategoricalOutputSpec":
         """Unordered categorical labels (e.g. "Cat", "Dog", "Rabbit").
 
@@ -172,12 +188,15 @@ class TaskOutputSpec(Typed, Registry, ABC):
             format_fn: Optional ``(spec) -> str`` to override description_str.
             output_noun: Optional override for output_noun (default: "label").
             criteria: Optional ``{label: description}`` for some or all labels.
+            question_type: Optional question-type override (``noul`` needs
+                exactly two labels).
         """
         return CategoricalOutputSpec(
             labels=labels,
             format_fn=format_fn,
             output_noun_override=output_noun,
             criteria=criteria,
+            question_type=question_type,
         )
 
     @classmethod
@@ -188,6 +207,7 @@ class TaskOutputSpec(Typed, Registry, ABC):
         false_label: str,
         format_fn: Optional[Callable] = None,
         output_noun: Optional[str] = None,
+        question_type: Optional[DecisionQuestionType] = None,
     ) -> "BinaryOutputSpec":
         """Binary classification (e.g. "Y"/"N", "harmful"/"unharmful").
 
@@ -196,12 +216,15 @@ class TaskOutputSpec(Typed, Registry, ABC):
             false_label: The negative/false label string.
             format_fn: Optional ``(spec) -> str`` to override description_str.
             output_noun: Optional override for output_noun (default: "label").
+            question_type: Optional question-type override; ``noul`` is the
+                natural encoding for a binary criterion.
         """
         return BinaryOutputSpec(
             true_label=true_label,
             false_label=false_label,
             format_fn=format_fn,
             output_noun_override=output_noun,
+            question_type=question_type,
         )
 
     @classmethod
@@ -212,6 +235,7 @@ class TaskOutputSpec(Typed, Registry, ABC):
         max_val: float,
         format_fn: Optional[Callable] = None,
         output_noun: Optional[str] = None,
+        question_type: Optional[DecisionQuestionType] = None,
     ) -> "FloatRangeOutputSpec":
         """Continuous float range (e.g. -1.0 to 1.0).
 
@@ -220,12 +244,15 @@ class TaskOutputSpec(Typed, Registry, ABC):
             max_val: Maximum valid value (inclusive).
             format_fn: Optional ``(spec) -> str`` to override description_str.
             output_noun: Optional override for output_noun (default: "value").
+            question_type: Optional question-type override. A continuous range
+                has no labels, so ``noul`` is rejected downstream.
         """
         return FloatRangeOutputSpec(
             min_val=min_val,
             max_val=max_val,
             format_fn=format_fn,
             output_noun_override=output_noun,
+            question_type=question_type,
         )
 
 
@@ -401,8 +428,6 @@ class FloatRangeOutputSpec(TaskOutputSpec):
 # Frozen criteria labels (decision-model question shape)
 # ---------------------------------------------------------------------------
 
-DecisionQuestionType = Literal["choice", "score"]
-
 
 class TaskCriteriaLabels(Typed):
     """The frozen, ordered criteria labels of one task and its decision question type.
@@ -422,7 +447,10 @@ def task_criteria_labels(*, spec: TaskOutputSpec, mapping: Optional[Dict[str, in
     """Derive the frozen criteria labels of a task from its output spec and label mapping.
 
     A non-empty label mapping (e.g. WildGuard ``harmful: 0``) makes the task
-    a ``choice`` over the mapping keys; otherwise the spec type decides.
+    a ``choice`` over the mapping keys; otherwise the spec type decides. The
+    spec's ``question_type`` overrides that derivation, which is how a binary
+    criterion is asked as a ``noul`` yes/no statement instead of a two-option
+    choice. The labels are unaffected by the override.
 
     Args:
         spec: The task's output spec.
@@ -430,27 +458,40 @@ def task_criteria_labels(*, spec: TaskOutputSpec, mapping: Optional[Dict[str, in
 
     Returns:
         The question type and the ordered labels.
+
+    Raises:
+        ValueError: When the spec type is unsupported, or when ``noul`` is
+            requested for a task that does not have exactly two labels.
     """
+    labels: List[str]
+    derived: Optional[DecisionQuestionType]
     if mapping is not None and len(mapping) > 0:
-        return TaskCriteriaLabels(question_type="choice", labels=list(mapping.keys()))
-    if isinstance(spec, OrdinalIntOutputSpec):
-        return TaskCriteriaLabels(
-            question_type="score", labels=[str(v) for v in range(spec.min_val, spec.max_val + 1)],
-        )
+        labels, derived = list(mapping.keys()), "choice"
+    elif isinstance(spec, OrdinalIntOutputSpec):
+        labels, derived = [str(v) for v in range(spec.min_val, spec.max_val + 1)], "score"
     elif isinstance(spec, OrdinalStrOutputSpec):
-        return TaskCriteriaLabels(question_type="score", labels=list(spec.ordered_labels))
+        labels, derived = list(spec.ordered_labels), "score"
     elif isinstance(spec, CategoricalOutputSpec):
-        return TaskCriteriaLabels(question_type="choice", labels=list(spec.labels))
+        labels, derived = list(spec.labels), "choice"
     elif isinstance(spec, BinaryOutputSpec):
-        return TaskCriteriaLabels(question_type="choice", labels=[spec.true_label, spec.false_label])
+        labels, derived = [spec.true_label, spec.false_label], "choice"
     elif isinstance(spec, FloatRangeOutputSpec):
-        return TaskCriteriaLabels(question_type=None, labels=[])
+        labels, derived = [], None
     else:
         raise ValueError(
             f"Unsupported output spec {type(spec).__name__} for criteria labels. Supported: "
             f"OrdinalIntOutputSpec, OrdinalStrOutputSpec, CategoricalOutputSpec, BinaryOutputSpec, "
             f"FloatRangeOutputSpec."
         )
+    question_type: Optional[DecisionQuestionType] = (
+        spec.question_type if spec.question_type is not None else derived
+    )
+    if question_type == "noul" and len(labels) != 2:
+        raise ValueError(
+            f"A noul question needs exactly two labels, but this task's labels are {labels}. "
+            f"Use a score or choice question, or declare a two-label spec."
+        )
+    return TaskCriteriaLabels(question_type=question_type, labels=labels)
 
 
 @validate

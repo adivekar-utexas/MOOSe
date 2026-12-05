@@ -14,6 +14,7 @@ from litellm.types.decisions import (
     OpenAIChoiceAnswer,
     OpenAIDecisionAnswer,
     OpenAIDecisionResponse,
+    OpenAIPredicateAnswer,
     OpenAIRefusalAnswer,
     OpenAIScoreAnswer,
 )
@@ -417,6 +418,8 @@ class DecisionTaskPredictor(TaskPredictor):
     instructions are the prompt's ``prefix`` and ``evaluation_directive`` plus
     the per-task ``instruction`` (the text the optimizer edits), and each frozen
     label becomes a choice or score level carrying its criterion description.
+    A binary task whose spec declares ``question_type: noul`` becomes one
+    yes/no statement instead, decoded by thresholding its probability at 0.5.
     The prompt's ``skeleton`` and JSON output format are excluded because the
     typed question replaces them.
 
@@ -593,7 +596,10 @@ class DecisionTaskPredictor(TaskPredictor):
         is used as-is, so an optimizer-set ``None`` stays ``None``; otherwise
         descriptions resolve prompt-first, then from the spec's criteria.
         Each label becomes a choice ``{value, description}`` or a score level
-        ``{label, description}``; a ``None`` description is omitted.
+        ``{label, description}``; a ``None`` description is omitted. A task
+        whose spec declares ``question_type: noul`` becomes one yes/no
+        statement, with the two labels' descriptions under ``criteria.true``
+        and ``criteria.false``.
         """
         if isinstance(spec, FloatRangeOutputSpec):
             raise ValueError(
@@ -606,6 +612,30 @@ class DecisionTaskPredictor(TaskPredictor):
         else:
             descriptions = resolve_task_criteria(
                 task_name=task_name, spec=spec, mapping=mapping, prompt_criteria=prompt_criteria,
+            )
+        if frozen.question_type == "noul":
+            # One yes/no statement per criterion. The answer is the probability
+            # that the first frozen label applies, thresholded in _decode_answer.
+            code: Dict[str, Union[int, str]] = (
+                dict(mapping) if mapping is not None else {label: label for label in frozen.labels}
+            )
+            noul_criteria: Dict[str, str] = {
+                key: description
+                for key, description in (
+                    ("true", descriptions[frozen.labels[0]]),
+                    ("false", descriptions[frozen.labels[1]]),
+                )
+                if description is not None
+            }
+            return _DecisionQuestionPlan(
+                task_name=task_name,
+                question={
+                    "type": "noul",
+                    "name": task_name,
+                    "instructions": instructions,
+                    **({"criteria": noul_criteria} if len(noul_criteria) > 0 else {}),
+                },
+                answer_values={"true": code[frozen.labels[0]], "false": code[frozen.labels[1]]},
             )
         if frozen.question_type == "choice":
             # Label mappings (e.g. WildGuard harmful:0 / unharmful:1) keep label
@@ -687,6 +717,10 @@ class DecisionTaskPredictor(TaskPredictor):
                     f"Task {plan.task_name!r}: expected a string choice, received {answer.choice!r}."
                 )
             key: str = answer.choice
+        elif question_type == "noul":
+            if not isinstance(answer, OpenAIPredicateAnswer):
+                raise ValueError(f"Task {plan.task_name!r}: expected a predicate answer, received {answer!r}.")
+            key = "true" if answer.probability >= 0.5 else "false"
         elif question_type == "score":
             if not isinstance(answer, OpenAIScoreAnswer):
                 raise ValueError(f"Task {plan.task_name!r}: expected a score answer, received {answer!r}.")
