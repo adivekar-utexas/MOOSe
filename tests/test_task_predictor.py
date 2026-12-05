@@ -601,6 +601,22 @@ class TestDecisionTaskPredictor:
         assert predictions[0].task_outputs == {"quality": "N"}
         assert pool.batches[0].question("quality")["choices"] == [{"value": "Y"}, {"value": "N"}]
 
+    def test_noul_is_sent_as_a_valid_predicate_question_and_decoded(self) -> None:
+        from litellm.types.decisions import OpenAIDecisionRequestBody
+
+        probabilities = [0.8, 0.2]
+        pool = _FakeDecisionPool(answer_fn=lambda i, r: {
+            "harm": {"type": "predicate", "probability": probabilities[i]}})
+        template = _template(tasks=[_HARM], mappings={"harm": {"harmful": 0, "unharmful": 1}})
+        specs = {"harm": TaskOutputSpec.ordinal_int(
+            min_val=0, max_val=1, criteria=["Unsafe content", "Safe"], question_type="noul")}
+        predictions = _predict(pool=pool, template=template, specs=specs, batch=_batch(2))
+        assert [p.task_outputs for p in predictions] == [{"harm": 0}, {"harm": 1}]
+        question = pool.batches[0].question("harm")
+        assert question["type"] == "predicate"
+        assert question["instructions"].endswith("Yes: Unsafe content\nNo: Safe")
+        OpenAIDecisionRequestBody(input="x", questions=pool.batches[0].questions)
+
     def test_input_uses_input_col_labels(self) -> None:
         pool = _FakeDecisionPool(answer_fn=lambda i, r: {"harm": _choice("harmful", ["harmful", "unharmful"])})
         template = _template(tasks=[_HARM], mappings={"harm": {"harmful": 0, "unharmful": 1}})
