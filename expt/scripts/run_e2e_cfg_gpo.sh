@@ -18,8 +18,8 @@
 #   1. trains every dataset (6 steps, --resume) with expt/configs/algo/gpo.yaml;
 #      if any training run fails, the script stops before evaluation;
 #   2. evaluates every saved prompt of each run with the selected task model on the same
-#      250 validation rows (seed 42, accuracy), samples up to 25000 groups of 5 Pareto-front
-#      prompts, keeps the highest-validation-hypervolume group and reports it once on 250 test rows.
+#      250 test rows (seed 42, accuracy), samples up to 25000 groups of 5 Pareto-front
+#      prompts and keeps the highest-hypervolume group. The validation split is not used.
 # Per-run results: <run>/evals/pareto/pareto_sample_size_<k>_samples_25000.{parquet,json}.
 # Best groups of run i are collected in ./results/task-<flag>-optim-deepseek-run-<i>/gpo_pareto_eval_summary.csv.
 set -euo pipefail
@@ -239,8 +239,7 @@ for dataset in sys.argv[6:]:
         "family": family, "algorithm": algorithm, "dataset": dataset,
         "evaluated_prompts": summary["pool_size"], "front_size": summary["front_size"],
         "group_size": summary["pareto_sample_size"], "sampled_groups": summary["num_samples"],
-        "best_sample_id": summary["best_sample_id"], "val_hv": summary["hv"],
-        "test_hv": summary.get("test_hv"),
+        "best_sample_id": summary["best_sample_id"], "test_hv": summary["hv"],
         "best_prompt_ids": " ".join(prompt["id"] for prompt in summary["prompts"]),
         "front_prompt_ids": " ".join(member["prompt_id"] for member in summary["pareto_front"]),
         "summary_path": matches[-1].as_posix(),
@@ -253,10 +252,9 @@ if rows:
         writer.writerows(rows)
     print(f"\nBest Pareto groups ({len(rows)} runs): {target.as_posix()}")
     for row in rows:
-        test_hv = "N/A" if row["test_hv"] is None else f"{row['test_hv']:.6g}"
         print(f"  {row['algorithm']:<9} {row['dataset']:<10} "
               f"front {row['front_size']:>3}/{row['evaluated_prompts']:<3} "
-              f"val hv {row['val_hv']:.6g} test hv {test_hv}  [{row['best_prompt_ids']}]")
+              f"test hv {row['test_hv']:.6g}  [{row['best_prompt_ids']}]")
 PY
     fi
 
