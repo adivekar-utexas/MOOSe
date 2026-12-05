@@ -139,7 +139,7 @@ dataset:
   # Train size.
   train_size: null
   # Test size.
-  test_size: null
+  test_size: 250
   # Val size.
   val_size: null
   # Val fraction.

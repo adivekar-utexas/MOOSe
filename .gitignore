@@ -10,6 +10,7 @@ __pycache__/*
 expt/outputs/*
 expt/outputs_old/*
 outputs/
+results/
 tests/e2e_outputs/*
 JEV_INTEGRATION.md
 Transcripts/
