@@ -167,7 +167,8 @@ def test_legacy_artifact_content_and_context_rejected(saved):
 def test_fixed_selector_cli_flags(selector):
     from prompt_moose.cli._generation import AlgorithmConfigArgs
     from prompt_moose.config_generator import get_config_generator
-    args = AlgorithmConfigArgs.parse_cli_args(["--" + selector, "--path", "unused.yaml"])
+    # CLI selectors are kebab-case: emo_prompt is selected with --emo-prompt.
+    args = AlgorithmConfigArgs.parse_cli_args(["--" + selector.replace("_", "-"), "--path", "unused.yaml"])
     assert args.selected_algorithms() == [selector]
     assert isinstance(args.generator(), get_config_generator(selector))
 
