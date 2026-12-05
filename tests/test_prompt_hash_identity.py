@@ -1,6 +1,7 @@
 """Content identity, collision handling and strict persisted reference contracts."""
 import hashlib
 import json
+import sys
 from datetime import datetime
 from pathlib import Path
 from unittest.mock import Mock
@@ -13,6 +14,9 @@ from prompt_moose.prompt_artifacts import (canonical_prompt_content, prompt_arti
 from prompt_moose.cli._prompt_selection import parse_prompt_ids, resolve_prompt_ids
 from prompt_moose.prompt_template import PromptTemplate
 from tests.test_saved_prompt_evaluation import fixture_data
+
+# The migration helper lives in expt/scripts and is not an installed module.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "expt" / "scripts"))
 
 
 @pytest.fixture
