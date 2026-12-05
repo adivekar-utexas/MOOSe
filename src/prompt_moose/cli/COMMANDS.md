@@ -270,26 +270,23 @@ A keyboard interrupt (Ctrl+C) may leave no `error_step`. Resume still reads
 restoring that completed step's prompt/state. If no step completed, it restarts
 at step 1. Prompts generated during an unfinished step are not used as checkpoints.
 
-The OpenAI family runner (`expt/run_openai_family.sh`) runs only BRIGHTER and
-HelpSteer2 with OPRO, GPO and TextGrad. Completed runs are skipped and unfinished
-runs are resumed. WildGuard is excluded. There are no TextGrad delays or automatic
-seed-changing retries; the shared dataset configurations are used unchanged.
+Family runner (`expt/scripts/run_family.sh`) runs one algorithm x dataset matrix
+for one model pair. Pairs are defined in `expt/configs/llm/<pair>.env`, which
+name the task and optimizer models, their `api_base`, and the environment
+variables that must be exported. Completed runs are skipped and unfinished runs
+resumed with `--resume`.
 
-EmoPrompt-only runners (BRIGHTER and HelpSteer2, no WildGuard):
+```bash
+expt/scripts/run_family.sh --pair deepseek-drex --dry-run
+expt/scripts/run_family.sh --pair deepseek-jev --algorithms opro,tg
+expt/scripts/run_family.sh --pair deepseek-deepseek --datasets aafaq,wildguard --steps 6
+```
 
-- `bash expt/run_deepseek_family.sh` uses `emoprompt_params_deepseek.yaml`
-  (DeepSeek task and optimizer, `AG0`) and writes under
-  `./outputs/deepseek-decisions/emoprompt/<dataset>/`.
-- `bash expt/run_decisions_family.sh` uses `emoprompt_params_decisions.yaml`
-  (task: `openrouter/~typesafe/jev-latest` with `OPENROUTER_API_KEY`;
-  optimizer: `openai/deepseek-v4.1-flash-max` with `AG0` at
-  `http://localhost:20128/v1`) and writes under
-  `./outputs/decisions/emoprompt/<dataset>/`.
-
-Both use `num_candidates: 3`, `population_size: 5`, six
-optimization steps, and `--resume` to resume unfinished runs or skip completed
-ones. Neither runner sleeps between runs. Set `MOOSE_BIN` to override the
-training executable.
+Defaults are all four algorithms (`opro,gpo,tg,emoprompt`) and three datasets
+(`aafaq,wildguard,brighter`). Output goes to `outputs/<pair>/<algorithm>/<dataset>`.
+`--dry-run` prints each command without executing it or checking credentials.
+Unrecognized flags are passed through to `moose train`. Set `MOOSE_BIN` to
+override the training executable.
 
 Without overrides, configured YAML values and defaults for omitted fields are
 retained. Training fields depend on the selected algorithm. Dataset/prompt

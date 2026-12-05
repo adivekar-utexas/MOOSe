@@ -351,7 +351,7 @@ class TestTaskPredictorE2E:
             create_task_llm,
             get_initial_prompt,
         )
-        from dataset import SummEval
+        from tests.fixtures.summeval_dataset import SummEval
 
         llm = create_task_llm(llm="llama3.1")
 

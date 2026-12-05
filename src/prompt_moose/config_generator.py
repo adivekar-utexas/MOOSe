@@ -517,8 +517,7 @@ def _build_common_params() -> List[ConfigParam]:
                 key="llm.family_config",
                 type="dict",
                 default={},
-                comment="Inline family config (like gpt_family_configs in "
-                "expt/run_demo.py).  Takes precedence over `family` and is "
+                comment="Inline family config mapping.  Takes precedence over `family` and is "
                 "passed straight through to AlgorithmBuilder("
                 "llm_family_config=...); delete this block to use `family`.",
             ),
@@ -987,7 +986,7 @@ class RunConfigContext:
             instance the runner created.
         llms: Role-keyed LLM pools from ``builder.build_llms(...)``
             (keys ``task_model``/``optimizer_model``/``gradient_model``/
-            ``loss_model``, as in ``expt/run_demo.py``).
+            ``loss_model``).
         tasks: Selected :class:`~prompt_moose.data_structures.Task` list.
         dataset: The resolved dataset instance (already ``setup()`` by the
             runner).

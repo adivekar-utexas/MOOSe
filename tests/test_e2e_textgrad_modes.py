@@ -296,7 +296,7 @@ class TestTextGradModes:
 
     @pytest.fixture(scope="class")
     def summeval_dataset(self):
-        from dataset import SummEval
+        from tests.fixtures.summeval_dataset import SummEval
 
         return SummEval(data_dir="expt")
 

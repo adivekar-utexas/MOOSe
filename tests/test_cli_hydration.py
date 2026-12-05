@@ -101,7 +101,7 @@ def test_repository_example_loads_without_model_pools(monkeypatch):
     def reject(self):
         raise AssertionError("parsing must not build model pools")
     monkeypatch.setattr(LLMConfig, "build", reject)
-    path = str(__import__("pathlib").Path(__file__).parents[1] / "expt" / "configs" / "algo_params_2.yaml")
+    path = str(__import__("pathlib").Path(__file__).parents[1] / "expt" / "configs" / "algo" / "opro.yaml")
     args = parsed(path, ["--train.steps", "3"])
     assert args.config.train.steps == 3
 
