@@ -7,6 +7,10 @@ import pandas as pd
 import pytest
 import yaml
 
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "expt" / "scripts"))
 import eval_carried_forward as script
 
 # (gt, pred) per prompt for one binary task; macro F1: aaaaaa=1.0, bbbbbb=0.4, cccccc=1/3.

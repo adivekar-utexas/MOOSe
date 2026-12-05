@@ -25,9 +25,6 @@ def _find_repo_root(start_path: str) -> str:
     return os.path.abspath(os.path.join(start_path, ".."))
 
 REPO_ROOT = _find_repo_root(os.path.dirname(__file__))
-# EXPT_DIR is the directory holding the per-dataset prepared data folders
-# (expt/WildGuard/ etc.).
-EXPT_DIR = os.path.abspath(os.path.join(REPO_ROOT, "expt"))
 load_dotenv(os.path.join(REPO_ROOT, "_env"))
 load_dotenv(os.path.join(REPO_ROOT, ".env"))
 
