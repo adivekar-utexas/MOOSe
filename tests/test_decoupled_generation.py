@@ -78,7 +78,8 @@ def test_all_algorithms_generate_separate_sections(tmp_path, alias):
     prompt = tmp_path / 'prompt.yaml'
     algo = tmp_path / 'algo.yaml'
     main(['init', 'prompt', '--path', str(prompt)])
-    main(['init', 'expt', '--' + alias, '--path', str(algo),
+    # CLI selectors are kebab-case: emo_prompt is selected with --emo-prompt.
+    main(['init', 'expt', '--' + alias.replace('_', '-'), '--path', str(algo),
           '--dataset-path', 'dataset.yaml', '--initial-prompt-path', 'prompt.yaml'])
     p = yaml.safe_load(prompt.read_text())
     a = yaml.safe_load(algo.read_text())
