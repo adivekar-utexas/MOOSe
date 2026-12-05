@@ -129,7 +129,7 @@ dataset:
     data_dir: "../../data"
     seed: 42
   train_size: null
-  test_size: null
+  test_size: 250
   val_size: null
   val_fraction: 0.2
 
