@@ -52,13 +52,13 @@ Give the same prompt to Codex or OpenCode from that directory. The agent can cre
 Generate the three files offline. Here `--path` is the **output** file to create.
 
 ```bash
-moose init dataset --hf --path configs/data/dataset.yaml
-moose init prompt --path configs/prompts/prompts.yaml
-moose init expt --textgrad --path configs/main.yaml \
-  --dataset-path data/dataset.yaml --initial-prompt-path prompts/prompts.yaml
+moose init dataset --hf --path expt/configs/data/dataset.yaml
+moose init prompt --path expt/configs/rubric/prompts.yaml
+moose init expt --textgrad --path expt/configs/algo/main.yaml \
+  --dataset-path ../data/dataset.yaml --initial-prompt-path ../rubric/prompts.yaml
 ```
 
-**Dataset (`configs/data/dataset.yaml`).** Use the [complete HelpSteer2 dataset YAML](configs/data/help2steer_dataset.yaml) in place of the generated template. It declares `prompt` and `response` as inputs and all five ratings as ordinal integers from 0 to 4. Its source block reads:
+**Dataset (`expt/configs/data/dataset.yaml`).** Use the [complete HelpSteer2 dataset YAML](expt/configs/data/help2steer_dataset.yaml) in place of the generated template. It declares `prompt` and `response` as inputs and all five ratings as ordinal integers from 0 to 4. Its source block reads:
 
 ```yaml
 # Excerpt from dataset.yaml
@@ -74,7 +74,7 @@ dataset:
 
 MOOSe holds out part of the Hub training split for prompt selection. The Hub `validation` split serves as the separate test set here.
 
-**Prompt (`configs/prompts/prompts.yaml`).** Use the [complete HelpSteer2 rubric](configs/prompts/help2steer_prompts.yaml). Each seed contains an instruction and optional label descriptions for every task. Here is the helpfulness entry:
+**Prompt (`expt/configs/rubric/prompts.yaml`).** Use the [complete HelpSteer2 rubric](expt/configs/rubric/help2steer_prompts.yaml). Each seed contains an instruction and optional label descriptions for every task. Here is the helpfulness entry:
 
 ```yaml
 # Excerpt from prompts.yaml
@@ -89,7 +89,7 @@ prompt:
           "4": Provides excellent help and fully addresses the relevant needs.
 ```
 
-**Experiment (`configs/main.yaml`).** Replace the generated main file with the example below. The `dataset` and `prompt` paths are relative to `main.yaml`, so other experiments can reuse either file. `run.output_dir` is relative to where you run `moose`.
+**Experiment (`expt/configs/algo/main.yaml`).** Replace the generated main file with the example below. The `dataset` and `prompt` paths are relative to `main.yaml`, so other experiments can reuse either file. `run.output_dir` is relative to where you run `moose`.
 
 ```yaml
 name: textgrad
@@ -111,16 +111,16 @@ run: {output_dir: outputs/helpsteer2}
 ```
 
 ```bash
-moose train configs/main.yaml
-moose eval configs/main.yaml --eval.prompts best_macro
-moose infer configs/main.yaml --id a5defc --data inputs.parquet
+moose train expt/configs/algo/main.yaml
+moose eval expt/configs/algo/main.yaml --eval.prompts best_macro
+moose infer expt/configs/algo/main.yaml --id a5defc --data inputs.parquet
 ```
 
 `train` writes the run summary, prompt library, and step logs. `eval` measures the selected prompt on labeled test rows. For `infer`, replace `a5defc` with the six-character ID in `run_summary.json` and provide a CSV or Parquet file with `prompt` and `response`; no labels are needed.
 
-To reuse the selected TextGrad rubric, set `prompt: ../outputs/helpsteer2/best_macro.yaml` in a new experiment YAML under `configs/`. Set a new `run.output_dir` before training again.
+To reuse the selected TextGrad rubric, set `prompt: ../outputs/helpsteer2/best_macro.yaml` in a new experiment YAML under `expt/configs/algo/`. Set a new `run.output_dir` before training again.
 
-**Paper experiments.** The [experiment settings](configs/algo/), [dataset definitions](configs/data/), and [starting rubrics](configs/prompts/) are already separate. The [experiment runners](expt/) show how to pair them; start with the [TextGrad decision-model runner](expt/run_e2e_drex_textgrad.sh). Check model IDs and credentials before running those configurations. For flags and artifact details, see the [command reference](src/prompt_moose/cli/COMMANDS.md).
+**Paper experiments.** The [experiment settings](expt/configs/algo/), [dataset definitions](expt/configs/data/), and [starting rubrics](expt/configs/rubric/) are already separate. The [experiment runners](expt/scripts/) show how to pair them; start with the [family runner](expt/scripts/run_family.sh). Check model IDs and credentials before running those configurations. For flags and artifact details, see the [command reference](src/prompt_moose/cli/COMMANDS.md).
 
 ## Algorithm Catalog
 

@@ -64,7 +64,7 @@ include = [
 ]
 
 [tool.pytest.ini_options]
-pythonpath = ["src", "expt"]
+pythonpath = ["src"]
 testpaths = ["tests"]
 markers = [
     "integration: marks tests requiring real API calls (may cost $)",

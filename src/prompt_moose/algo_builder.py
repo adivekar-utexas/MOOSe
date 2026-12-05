@@ -444,9 +444,6 @@ def _get_seed_population(
     seeds = seed_prompt_preset(dataset_name)
     if seeds is not None:
         return seeds
-    if dataset_name == "SummEval":
-        from dataset.summeval import _SUMMEVAL_SEED_PROMPT
-        return _SUMMEVAL_SEED_PROMPT
     raise NotImplementedError(
         f"No default seed prompts are defined for dataset {dataset_name!r}. "
         "Pass population explicitly."
