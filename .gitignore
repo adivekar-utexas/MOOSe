@@ -34,9 +34,10 @@ CLI_DESIGN.md
 .DS_Store
 **/.DS_Store
 expt/AAFAQ/AAFAQ.csv
-expt/SummEval/cleaned_df.csv
-expt/WildGuard/wildguard_train.parquet
-expt/WildGuard/wildguard_test.parquet
+expt/data/AAFAQ/AAFAQ.csv
+expt/data/SummEval/cleaned_df.csv
+expt/data/WildGuard/wildguard_train.parquet
+expt/data/WildGuard/wildguard_test.parquet
 tests/demo_legend_approaches.py
 tests/demo_legend_v2.py
 tests/demo_legend_v3.py
