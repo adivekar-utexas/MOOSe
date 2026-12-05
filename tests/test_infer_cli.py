@@ -46,7 +46,7 @@ def inference_run(tmp_path, monkeypatch):
 
 def test_infer_no_ground_truth_preserves_schema_and_overrides(inference_run):
     config, run, ident, source, pools, models = inference_run
-    assert main(["infer", "--path", str(config), "--id", ident,
+    assert main(["infer", str(config), "--id", ident,
                  "--infer.task-llm.name", "other", "--infer.task-llm.temperature", "0.8"]) == 0
     files = list((run / "infer").glob("*.parquet"))
     assert len(files) == 1
@@ -87,7 +87,7 @@ def test_infer_force_decisions_uses_decision_predictor(inference_run, monkeypatc
         pools.append(pool)
         return pool
     monkeypatch.setattr(LLMConfig, "build", build)
-    assert main(["infer", "--path", str(config), "--id", ident,
+    assert main(["infer", str(config), "--id", ident,
                  "--infer.task-llm.name", "openrouter/vendor/unlisted-decider", "--force-decisions"]) == 0
     assert len(pools[0].inputs) == 3 and pools[0].questions[0][0]["type"] == "choice"
     output = pd.read_parquet(next((run / "infer").glob("*.parquet")))
@@ -100,7 +100,7 @@ def test_infer_without_label_mapping_keeps_numeric_predictions(inference_run):
     saved = read_saved_prompt(artifact)
     saved["task_output_mappings"] = {}
     write_saved_prompt(artifact, saved)
-    assert main(["infer", "--path", str(config), "--id", ident]) == 0
+    assert main(["infer", str(config), "--id", ident]) == 0
     output = pd.read_parquet(next((run / "infer").glob("*.parquet")))
     assert output.pred_rating.tolist() == [1, 1, 1]
 
@@ -109,7 +109,7 @@ def test_file_precedence(inference_run, tmp_path):
     config, run, ident, source, _, _ = inference_run
     explicit = tmp_path / "explicit.parquet"
     pd.DataFrame({"text": ["explicit"], "untouched": [True]}).to_parquet(explicit)
-    assert main(["infer", "--path", str(config), "--id", ident, "--data", str(explicit)]) == 0
+    assert main(["infer", str(config), "--id", ident, "--data", str(explicit)]) == 0
     output = pd.read_parquet(next((run / "infer").glob("*.parquet")))
     assert output.text.tolist() == ["explicit"]
     root = tmp_path
@@ -152,7 +152,7 @@ def test_prediction_failure_is_loud_and_pool_stopped(inference_run, monkeypatch)
     config, run, ident, _, pools, _ = inference_run
     monkeypatch.setattr(Pool, "call_llm_batch", lambda self, **kwargs: type("Future", (), {"result": lambda self, **kwargs: ['{}'] * 3})())
     with pytest.raises(SystemExit):
-        main(["infer", "--path", str(config), "--id", ident])
+        main(["infer", str(config), "--id", ident])
     assert pools[0].stopped
     assert not (run / "infer").exists()
 
@@ -160,7 +160,7 @@ def test_original_prompt_column_is_preserved(inference_run):
     config, run, ident, source, _, _ = inference_run
     original = pd.DataFrame({"text": ["input"], "prompt": ["original user prompt"]})
     original.to_csv(source, index=False)
-    assert main(["infer", "--path", str(config), "--id", ident]) == 0
+    assert main(["infer", str(config), "--id", ident]) == 0
     output = pd.read_parquet(next((run / "infer").glob("*.parquet")))
     pd.testing.assert_frame_equal(output[original.columns], original)
     assert "input" in output["llm prompt"].iloc[0]
@@ -174,7 +174,7 @@ def test_output_column_collision_preserves_input(inference_run, column):
     original = pd.DataFrame({"text": ["input"], column: ["original"]})
     original.to_csv(source, index=False)
     with pytest.raises(SystemExit):
-        main(["infer", "--path", str(config), "--id", ident])
+        main(["infer", str(config), "--id", ident])
     assert len(pools) == 0
     pd.testing.assert_frame_equal(pd.read_csv(source), original)
     assert not (run / "infer").exists()
@@ -183,7 +183,7 @@ def test_output_column_collision_preserves_input(inference_run, column):
 def test_metadata_excludes_environment_secrets(inference_run, monkeypatch):
     config, run, ident, _, _, _ = inference_run
     monkeypatch.setenv("MOOSE_API_KEY", "secret-not-for-artifacts")
-    assert main(["infer", "--path", str(config), "--id", ident]) == 0
+    assert main(["infer", str(config), "--id", ident]) == 0
     metadata = next((run / "infer").glob("*.json")).read_text()
     assert "secret-not-for-artifacts" not in metadata
     assert "MOOSE_API_KEY" in metadata
@@ -192,7 +192,7 @@ def test_metadata_excludes_environment_secrets(inference_run, monkeypatch):
 def test_rejects_credential_url_before_model_creation(inference_run):
     config, run, ident, _, pools, _ = inference_run
     with pytest.raises(SystemExit):
-        main(["infer", "--path", str(config), "--id", ident,
+        main(["infer", str(config), "--id", ident,
               "--infer.task-llm.api-base", "https://user:secret@example.com"])
     assert len(pools) == 0
     assert not (run / "infer").exists()
@@ -207,7 +207,7 @@ def test_decision_model_inference_uses_decision_predictor(inference_run, monkeyp
         pools.append(pool)
         return pool
     monkeypatch.setattr(LLMConfig, "build", build)
-    assert main(["infer", "--path", str(config), "--id", ident]) == 0
+    assert main(["infer", str(config), "--id", ident]) == 0
     output = pd.read_parquet(next((run / "infer").glob("*.parquet")))
     assert output.pred_rating.tolist() == ["no", "no", "no"]
     responses = [json.loads(response) for response in output.raw_response]

@@ -603,12 +603,13 @@ and can be used directly as training input.
 Run predictions independently of training and evaluation:
 
 ```powershell
-moose infer --path configs\algo\gpo_params.yaml --id abc123 --data inputs.parquet --infer.task-llm.name openai/model --infer.task-llm.temperature 0.2
+moose infer configs\main.yaml --id abc123 --data inputs.parquet --infer.task-llm.name openai/model --infer.task-llm.temperature 0.2
 ```
 
 `--id` is one saved six-character prompt ID in the configured `run.output_dir`.
-Inference uses only one task LLM; omitted fields inherit `train.task_llm`, with
-partial overrides in the algorithm YAML's `infer.task_llm` or dotted CLI flags.
+The positional CONFIG is the same main experiment YAML that `train` and `eval`
+take. Inference uses only one task LLM; omitted fields inherit `train.task_llm`,
+with partial overrides in the main YAML's `infer.task_llm` or dotted CLI flags.
 No optimizer pools, ground-truth columns, losses, or metrics are required.
 The dataset YAML still declares task metadata; input files need only its input
 columns. The original `prompt` YAML is not read.

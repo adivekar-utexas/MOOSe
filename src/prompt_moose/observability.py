@@ -684,8 +684,8 @@ class ObservabilityManager(Typed):
             "moose eval <main.yaml> --run.output-dir . --eval.prompts '[\"<best_macro|final_front>\",\"<id>\"]' --eval.metrics '[\"accuracy\",\"f1\"]'",
             "",
             "# Predict with one saved prompt (no ground truths or metrics).",
-            "moose infer --path <main.yaml> --id <id> --run.output-dir .",
-            "moose infer --path <main.yaml> --id <id> --run.output-dir . --data <inputs.csv|inputs.parquet>",
+              "moose infer <main.yaml> --id <id> --run.output-dir .",
+              "moose infer <main.yaml> --id <id> --run.output-dir . --data <inputs.csv|inputs.parquet>",
         ])
         help_block: str = "\n".join(
             ["moose --help"]

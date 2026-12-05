@@ -38,7 +38,7 @@ def _scaffold() -> Dict[Path, bytes]:
         "Do:\n"
         "- Inspect the assigned dataset's columns and label ranges.\n"
         "- Create and edit the three configuration YAML files in this project.\n"
-        "- Run `moose train`, `moose eval` and `moose infer`.\n"
+        "- Run `moose train CONFIG`, `moose eval CONFIG` and `moose infer CONFIG --id <prompt-id>`.\n"
         "- Read the run output the CLI writes.\n\n"
         "Do not:\n"
         "- Read, grep or browse the `prompt_moose` package source. The CLI help and\n"
@@ -121,7 +121,7 @@ def _scaffold() -> Dict[Path, bytes]:
         "   and output locations.\n"
         "5. Use `moose eval CONFIG --eval.prompts ...` with a prompt selected without\n"
         "   test scores. Pareto mode selects on validation and reports on test.\n"
-        "   Use `moose infer` for unlabeled inputs.\n\n"
+        "   Use `moose infer CONFIG --id <prompt-id>` for unlabeled inputs.\n\n"
         "See the [full command reference](references/COMMANDS.md) for examples. Use the\n"
         "installed CLI's `--help` for exact flags. Never read or print API keys.\n"
     )

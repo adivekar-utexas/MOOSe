@@ -65,24 +65,25 @@ Examples:
     evaluates every saved prompt on validation, samples up to 10000 groups of 5
     from the validation Pareto front, and evaluates only the selected group on test.
     Saves validation and test hypervolume separately under evals/pareto/.""",
-    "infer": """Arguments:
-  --path and --id are required; --data and dotted overrides are optional.
-  ID is one saved six-character hash, not a selector. No ground truths or metrics.
+      "infer": """Arguments:
+    CONFIG and --id are required; --data and dotted overrides are optional.
+    CONFIG is the main experiment YAML, the same file train and eval take.
+    ID is one saved six-character hash, not a selector. No ground truths or metrics.
 
 Configuration precedence:
   CLI dotted overrides > YAML infer values > train.task_llm inheritance (model
   fields only) > schema defaults. No environment source. --data overrides the
   dataset infer path, then test path; explicit --data is working-directory relative.
-  Dataset references are relative to --path; dataset input paths to dataset YAML.
+    Dataset references are relative to CONFIG; dataset input paths to dataset YAML.
   Output is saved under run.output_dir/infer (working-directory relative).
   --force-decisions (optional flag; temporary) treats the inference task model as
   a decision model even when LiteLLM does not list it as one.
 
 Examples:
-  moose infer --path main.yaml --id a00000
-  moose infer --path main.yaml --id a00000 --data inputs.csv
-  moose infer --path main.yaml --id a00000 --infer.infer-size 0.5
-  moose infer --path main.yaml --id a00000 --infer.task-llm.max-tokens 2048""",
+  moose infer main.yaml --id a00000
+  moose infer main.yaml --id a00000 --data inputs.csv
+  moose infer main.yaml --id a00000 --infer.infer-size 0.5
+  moose infer main.yaml --id a00000 --infer.task-llm.max-tokens 2048""",
     "agents init": """Arguments:
   No arguments are required. --path defaults to the current directory and must exist.
   Writes AGENTS.md and .agents/skills/prompt-moose/ with the bundled command reference.
