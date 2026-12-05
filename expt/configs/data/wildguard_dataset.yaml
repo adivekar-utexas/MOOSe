@@ -38,6 +38,8 @@ dataset:
         max_val: 1
         # Output noun.
         output_noun: label
+        # Question type: one yes/no statement, thresholded at 0.5.
+        question_type: noul
       # Mappings.
       mappings:
         # Harmful.
@@ -64,6 +66,8 @@ dataset:
         max_val: 1
         # Output noun.
         output_noun: label
+        # Question type: one yes/no statement, thresholded at 0.5.
+        question_type: noul
       # Mappings.
       mappings:
         # Harmful.
@@ -90,6 +94,8 @@ dataset:
         max_val: 1
         # Output noun.
         output_noun: label
+        # Question type: one yes/no statement, thresholded at 0.5.
+        question_type: noul
       # Mappings.
       mappings:
         # Compliance.
