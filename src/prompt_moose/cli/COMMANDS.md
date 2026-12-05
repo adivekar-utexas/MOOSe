@@ -382,17 +382,18 @@ appropriate for the task; a `size` greater than 1 is an integral row count.
 
 Pareto sampling runs when `eval.pareto.pareto_sample_size` is set and
 `eval.prompts` is unset. Explicit prompt IDs or selectors take precedence.
-The command scores **every** saved prompt in `prompts/` on a shared validation
-sample, builds the exact non-dominated front, and samples groups from that front.
-Only the group with highest validation hypervolume is evaluated on the test split.
-`eval.size` and `eval.seed` control sampling on both splits. Scores are cached by
-prompt ID and split-specific sample fingerprint in `evals/prompts-eval.jsonl`.
+The command scores **every** saved prompt in `prompts/` on a shared test-split
+sample, builds the exact non-dominated front, samples groups from that front, and
+reports the group with the highest test hypervolume. The validation split is not
+used. `eval.size` and `eval.seed` control the test sample. Scores are cached by
+prompt ID and sample fingerprint in `evals/prompts-eval.jsonl`, so a rerun only
+scores new prompts.
 
 `evals/pareto/pareto_sample_size_<k>_samples_<n>.parquet` records the sampled
-groups and their validation hypervolume (`hv`). The sibling JSON records the
-selected group, the validation front, and `test_hv`. Test hypervolume is unavailable
-if any selected prompt lacks a test objective value. Validation predictions use
-`eval_prompt_id_<id>_split_val.parquet`, separate from test predictions.
+groups and their test hypervolume (`hv`). The sibling JSON records the selected
+group, the test front and the selected prompts' test metrics; `test_hv` equals
+`hv`. Prompts lacking an objective value are listed under `skipped` and excluded
+from the front.
 
 ```powershell
 moose eval expt\configs\main.yaml --eval.pareto.pareto-sample-size 5 --eval.pareto.max-sampled-combinations 10000

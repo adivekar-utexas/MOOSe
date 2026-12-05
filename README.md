@@ -136,7 +136,7 @@ Each task declares its label column and output type, such as binary, categorical
 ## Design Principles
 
 - **Keep the rubric portable.** Reuse the same dataset and starting rubric across experiments, or take a saved rubric into another run without an export step.
-- **Separate selection from reporting.** Use validation data to compare prompts; reserve test data for reporting. Pareto group evaluation follows the same separation.
+- **Separate selection from reporting.** Use validation data to compare prompts during training; reserve test data for reporting. Pareto group evaluation scores every saved prompt on the test split only.
 - **Keep the evidence.** Run artifacts show what the judge predicted, what feedback the optimizer saw, and how the rubric changed.
 - **Use the same workflow with or without an agent.** Agents call the same CLI and produce the same artifacts you get from running it directly.
 
