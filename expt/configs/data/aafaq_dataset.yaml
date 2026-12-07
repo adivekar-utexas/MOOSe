@@ -4,8 +4,8 @@
 # Labels below match that file after trimming surrounding whitespace.
 # Includes the 11 dimensions advertised upstream, not ComplexityLevel or Answer.
 # Local CSV splits contain only QuestionText and the 11 targets (no answer leakage).
-# Preparation: shuffle with pandas sample(frac=0.8, random_state=42) for train;
-# use the remaining rows for test; trim target strings before writing UTF-8 CSV.
+# Preparation (expt/prepare_aafaq.py): trim strings, drop duplicate questions after
+# Arabic normalization (keep first), write List as 0/1, shuffle (seed 42), split 80/20.
 # Splits built from expt/AAFAQ/AAFAQ.csv into expt/data/AAFAQ/AAFAQ-{train,test}.csv
 # (paths below are relative to this YAML; data_dir/name/ gives the same folder).
 # The runtime holds out 20% of the training split for validation.
@@ -48,7 +48,6 @@ dataset:
       task_name: List
       task_description: Determine whether the question expects a list or enumeration; output 1 if it does, else 0.
       gt_col: List
-      # pandas reads the CSV's TRUE/FALSE as bool (equal to 1/0 in metrics); label mappings reject bools.
       output_spec:
         type: ordinal_int
         min_val: 0

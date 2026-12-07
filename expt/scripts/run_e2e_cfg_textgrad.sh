@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
 # Usage: bash expt/scripts/run_e2e_cfg_textgrad.sh --<jev|drex|deepseek> --run <num_runs>
+#        bash expt/scripts/run_e2e_cfg_textgrad.sh --<jev|drex|deepseek> --id <run_id>
 #   --jev       task model openrouter/~typesafe/jev-latest (OpenRouter, OPENROUTER_API_KEY)
 #   --drex      task model openrouter/nace-ai/drex-v2.0 (OpenRouter, OPENROUTER_API_KEY); train and
 #               eval also pass --force-decisions because LiteLLM does not list drex as a decision model
 #   --deepseek  task model openai/deepseek-v4.1-flash-non-reasoning (AG0, http://localhost:20128/v1)
 #   --run       number of repeated runs N (>= 1); runs 1..N execute one after another
+#   --id        a single run with this id (>= 1), e.g. --id 3 runs only task-<flag>-optim-deepseek-run-3;
+#               pass exactly one of --run or --id
 # The optimizer is always DeepSeek (AG0), as set in expt/configs/algo/tg.yaml.
 # Uses .venv/bin/moose, then PATH; set MOOSE_BIN to override the executable.
 #
-# Run i (1..N) writes to ./results/task-<flag>-optim-deepseek-run-<i>/textgrad/<dataset>.
+# Run i (1..N, or the --id value) writes to ./results/task-<flag>-optim-deepseek-run-<i>/textgrad/<dataset>.
 # If ./results/task-<flag>-optim-deepseek-run-<i> already exists, that run is resumed
 # (completed datasets are skipped, interrupted ones restart at their failed step);
 # otherwise the directory is created and the run starts fresh. A failed run does not
@@ -35,12 +38,13 @@ pareto_sample_size=5
 max_sampled_combinations=25000
 
 usage() {
-    printf 'Usage: bash %s --<jev|drex|deepseek> --run <run_id>\n' "$0" >&2
+    printf 'Usage: bash %s --<jev|drex|deepseek> (--run <num_runs> | --id <run_id>)\n' "$0" >&2
     exit 2
 }
 
 task=
 num_runs=
+single_id=
 while (( $# > 0 )); do
     case "$1" in
         --jev|--drex|--deepseek)
@@ -54,6 +58,11 @@ while (( $# > 0 )); do
             num_runs="$2"
             shift ;;
         --run=*) num_runs="${1#--run=}" ;;
+        --id)
+            (( $# >= 2 )) || usage
+            single_id="$2"
+            shift ;;
+        --id=*) single_id="${1#--id=}" ;;
         -h|--help) usage ;;
         *) printf 'Unknown argument: %s\n' "$1" >&2; usage ;;
     esac
@@ -63,9 +72,22 @@ if [[ -z "$task" ]]; then
     printf 'Missing task flag: --jev, --drex or --deepseek.\n' >&2
     usage
 fi
-if [[ ! "$num_runs" =~ ^[0-9]+$ ]] || (( 10#$num_runs < 1 )); then
-    printf 'Missing or invalid --run value (expected an integer >= 1): %s\n' "${num_runs:-<none>}" >&2
+if [[ -n "$num_runs" && -n "$single_id" ]] || [[ -z "$num_runs" && -z "$single_id" ]]; then
+    printf 'Pass exactly one of --run <num_runs> or --id <run_id>.\n' >&2
     usage
+fi
+if [[ -n "$single_id" ]]; then
+    if [[ ! "$single_id" =~ ^[0-9]+$ ]] || (( 10#$single_id < 1 )); then
+        printf 'Invalid --id value (expected an integer >= 1): %s\n' "$single_id" >&2
+        usage
+    fi
+    run_ids=("$((10#$single_id))")
+else
+    if [[ ! "$num_runs" =~ ^[0-9]+$ ]] || (( 10#$num_runs < 1 )); then
+        printf 'Invalid --run value (expected an integer >= 1): %s\n' "$num_runs" >&2
+        usage
+    fi
+    run_ids=($(seq 1 "$((10#$num_runs))"))
 fi
 
 # Task model per flag; the optimizer (and any other roles) keep the DeepSeek settings in the config.
@@ -266,9 +288,9 @@ PY
 }
 
 failed_runs=()
-for (( run_id = 1; run_id <= 10#$num_runs; run_id++ )); do
-    printf '\n##### [%s] run %d of %d (%s) #####\n' \
-        "$(date '+%Y-%m-%d %H:%M:%S')" "$run_id" "$((10#$num_runs))" "task-${task}-optim-deepseek-run-${run_id}"
+for run_id in "${run_ids[@]}"; do
+    printf '\n##### [%s] run id %d (%s) #####\n' \
+        "$(date '+%Y-%m-%d %H:%M:%S')" "$run_id" "task-${task}-optim-deepseek-run-${run_id}"
     if ! run_once "$run_id"; then
         printf 'Run %d failed.\n' "$run_id" >&2
         failed_runs+=("$run_id")
@@ -278,4 +300,4 @@ if (( ${#failed_runs[@]} > 0 )); then
     printf 'Failed runs (task-%s-optim-deepseek-run-<id>): %s\n' "$task" "${failed_runs[*]}" >&2
     exit 1
 fi
-printf 'All %d %s runs of task-%s-optim-deepseek completed.\n' "$((10#$num_runs))" "$algorithm" "$task"
+printf 'All %s runs of task-%s-optim-deepseek completed (run ids: %s).\n' "$algorithm" "$task" "${run_ids[*]}"

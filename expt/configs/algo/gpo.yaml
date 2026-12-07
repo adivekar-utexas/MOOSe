@@ -23,7 +23,7 @@ infer:
 # Train.
 train:
   # Number of optimization steps after the step-0 baseline evaluation.
-  steps: 8
+  steps: 6
   # Training samples drawn per step for loss/fitness computation.
   batch_size: 32
   # Samples per loss computation; null = batch_size. TextGrad forces 1 (per-instance SGD).
@@ -35,7 +35,7 @@ train:
   # Number of task demonstrations shown to the task model per prompt.
   num_task_demonstrations: 3
   # Number of candidate prompts generated/considered per step.
-  num_candidates: 8
+  num_candidates: 4
   # Number of gradient feedback trajectories to collect per step.
   k: 7
   # Number of initial steps to run without gradient feedback upgrades.
