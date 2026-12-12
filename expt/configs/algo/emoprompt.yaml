@@ -14,7 +14,7 @@ name: emoprompt
 # Algorithm-specific training settings; override leaves with --train.<field>.
 train:
   # Number of optimization steps after step-0 initial prompt registration.
-  steps: 8
+  steps: 6
   # Training samples drawn per step for loss/fitness computation.
   batch_size: 32
   # Samples per loss computation; null = batch_size. TextGrad forces 1 (per-instance SGD).
@@ -35,7 +35,7 @@ train:
   seed_population_size: 3
   # Seed for parent sampling and mutation-prompt choice; the same seed reproduces the same
   # population trajectory.
-  seed: 0
+  seed: 42
   # Hypervolume reference point, one value per task in task order (normalized, higher-is-better); null = zeros.
   reference_point: null
   # Per-task fitness metric overrides {task_name: metric_name}; wins over task_losses and the dataset default.
