@@ -9,7 +9,7 @@
 
 MOOSe tunes the questions and label definitions that a judge uses to score responses. Give it labeled examples and an initial rubric, and it searches for a prompt that better matches your labels across multiple criteria. You can run the same workflow with a coding agent or directly from the command line.
 
-![MOOSe architecture from the system-demo paper: four numbered workflow steps (Configure with `moose init`, Optimize with `moose train`, Select with `moose eval`, Deploy with `moose infer`), the artifacts each step reads and writes (config YAML, saved rubrics, optimized rubric, predictions), and the model calls behind them, which go through a parallel LM gateway.](figures/architecture.png)
+![MOOSe architecture from the system-demo paper: four numbered workflow steps (Configure with `moose init`, Optimize with `moose train`, Select with `moose eval`, Deploy with `moose infer`), the artifacts each step reads and writes (config YAML, saved rubrics, optimized rubric), and the model calls behind them, which go through a parallel LM gateway to a task model that is either a typed decision model or a generative LLM. Each criterion returns a label distribution with a confidence rather than a single label, and Deploy writes one verdict per criterion.](figures/architecture.png)
 
 ### Cite MOOSe
 
