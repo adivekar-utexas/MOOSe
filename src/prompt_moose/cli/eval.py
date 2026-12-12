@@ -4,7 +4,7 @@ import json
 import os
 import sys
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 
 from pandas.util import hash_pandas_object
 
@@ -166,8 +166,14 @@ def _evaluate_split(*, context, cache_path, cache, prompt_ids, needed, split, fr
 
 
 def _evaluate_pareto(args, *, context, run_dir, settings, dataset, test_data, metrics):
-    """Score every saved prompt on the test split and report the highest-hypervolume group."""
-    from prompt_moose.pareto_sampling import sample_pareto_groups
+    """Select the reported group on validation, then report it once on the test split."""
+    import numpy as np
+
+    from prompt_moose.pareto_sampling import (
+        hypervolume,
+        objective_vector,
+        sample_pareto_groups,
+    )
     from prompt_moose.prompt_artifacts import list_prompt_ids
 
     pareto = args.eval.pareto
@@ -177,13 +183,25 @@ def _evaluate_pareto(args, *, context, run_dir, settings, dataset, test_data, me
     if len(prompt_ids) == 0:
         raise ValueError("Run has no saved prompts for Pareto sampling")
 
+    val_data = dataset.val()
+    if len(val_data) == 0:
+        raise ValueError(
+            "Pareto selection needs a validation split, but dataset.val() is empty. "
+            "The run's saved evaluation_settings.dataset has val_fraction="
+            f"{(settings.get('dataset') or {}).get('val_fraction')!r} and val_size="
+            f"{(settings.get('dataset') or {}).get('val_size')!r}. Set a positive val_fraction or val_size "
+            "in that saved dataset block (run_summary.json), or provide a val source, so the reported group "
+            "is chosen without looking at the test split."
+        )
+    val_data = _sample_rows(val_data, size=args.eval.size, seed=args.eval.seed)
+
     evals_dir = Path(run_dir) / "evals"
     cache_path = evals_dir / CACHE_NAME
     cache = _load_cache(cache_path)
 
-    selection, fingerprint = _evaluate_split(
+    selection, selection_fingerprint = _evaluate_split(
         context=context, cache_path=cache_path, cache=cache, prompt_ids=prompt_ids, needed=needed,
-        split="test", frame=test_data, dataset=dataset, args=args, settings=settings,
+        split="val", frame=val_data, dataset=dataset, args=args, settings=settings,
     )
     _print_evaluation_table(selection, needed)
     frame, info = sample_pareto_groups(
@@ -204,18 +222,31 @@ def _evaluate_pareto(args, *, context, run_dir, settings, dataset, test_data, me
     best = frame.loc[frame["hv"].idxmax()]
     if len(frame) > 1 and float(frame["hv"].max()) == 0.0:
         print(
-            "moose eval: every sampled group has zero hypervolume, so the reported group is "
+            "moose eval: every sampled group has zero validation hypervolume, so the reported group is "
             "the first sampled one. A prompt that scores the worst attainable value on an objective "
             "contributes no volume; set eval.pareto.reference_point below that value to separate them.",
             file=sys.stderr,
         )
     selected_ids: List[str] = [p["id"] for p in best["prompt_ids"]["prompts"]]
-    reported = [result for result in selection if result["prompt_id"] in set(selected_ids)]
-    # test_hv repeats hv: the group is both chosen and reported on the test split.
+
+    reported, report_fingerprint = _evaluate_split(
+        context=context, cache_path=cache_path, cache=cache, prompt_ids=selected_ids, needed=needed,
+        split="test", frame=test_data, dataset=dataset, args=args, settings=settings,
+    )
+    reference = np.asarray(info["reference_point"], dtype=float)
+    tasks: List[str] = list(selection[0]["metrics"])
+    test_points = [
+        vector for vector in (objective_vector(r["metrics"], tasks, objectives) for r in reported)
+        if vector is not None
+    ]
+    test_hv: Optional[float] = (
+        hypervolume(np.asarray(test_points, dtype=float), reference)
+        if len(test_points) == len(selected_ids) else None
+    )
     summary = {
-        "selection_split": "test", "report_split": "test",
-        "selection_fingerprint": fingerprint, "report_fingerprint": fingerprint,
-        "best_sample_id": int(best["sample_id"]), "hv": float(best["hv"]), "test_hv": float(best["hv"]),
+        "selection_split": "val", "report_split": "test",
+        "selection_fingerprint": selection_fingerprint, "report_fingerprint": report_fingerprint,
+        "best_sample_id": int(best["sample_id"]), "hv": float(best["hv"]), "test_hv": test_hv,
         "prompts": best["prompt_ids"]["prompts"],
         "test_prompts": [
             {"id": r["prompt_id"],
@@ -224,7 +255,7 @@ def _evaluate_pareto(args, *, context, run_dir, settings, dataset, test_data, me
             for r in reported
         ],
         "num_samples": len(frame),
-        "test_rows": len(test_data),
+        "validation_rows": len(val_data), "test_rows": len(test_data),
         "max_sampled_combinations": pareto.max_sampled_combinations,
         "requested_pareto_sample_size": pareto.pareto_sample_size, "metrics": objectives,
         "eval_cache": str(cache_path.resolve()), "samples_path": str(samples_path.resolve()),
@@ -239,7 +270,7 @@ def _evaluate_pareto(args, *, context, run_dir, settings, dataset, test_data, me
     print(f"Pareto front ID (sample_id): {summary['best_sample_id']} "
           f"of {len(frame)} sampled groups (size {info['pareto_sample_size']}, "
           f"Pareto front {info['front_size']} of {info['pool_size']} evaluated prompts)")
-    print(f"Test hypervolume: {summary['hv']:.6g} ({len(test_data)} rows)")
+    print(f"Validation hypervolume (selection): {summary['hv']:.6g}")
     print(f"Objectives: {', '.join(info['objectives'])}; reference point: {info['reference_point']}")
     headers = ["ID", *info["objectives"], "EvalPath"]
     rows = [[p["id"], *(f"{v:.6g}" for v in info["prompt_objectives"][p["id"]]), p["eval-path"]]
@@ -251,6 +282,13 @@ def _evaluate_pareto(args, *, context, run_dir, settings, dataset, test_data, me
         print(" | ".join(text.ljust(width) for text, width in zip(row, widths)))
     print(f"Samples: {samples_path}")
     print(f"Summary: {summary_path}")
+    print()
+    print(f"Selected group on the test split ({len(test_data)} rows, {len(reported)} prompts):")
+    _print_evaluation_table(reported, needed)
+    if test_hv is None:
+        print("Test hypervolume: N/A (a selected prompt lacks an objective value)")
+    else:
+        print(f"Test hypervolume: {test_hv:.6g}")
     return 0
 
 
