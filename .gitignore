@@ -35,10 +35,11 @@ CLI_DESIGN.md
 .DS_Store
 **/.DS_Store
 expt/AAFAQ/AAFAQ.csv
-expt/data/AAFAQ/AAFAQ.csv
-expt/data/SummEval/cleaned_df.csv
-expt/data/WildGuard/wildguard_train.parquet
-expt/data/WildGuard/wildguard_test.parquet
+# Datasets are local-only; never commit files under this directory.
+/expt/data/
+# Local file-backed alternatives to the published Hugging Face dataset configs.
+/expt/configs/data/brighter_file_dataset.yaml
+/expt/configs/data/wildguard_file_dataset.yaml
 tests/demo_legend_approaches.py
 tests/demo_legend_v2.py
 tests/demo_legend_v3.py

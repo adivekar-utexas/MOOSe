@@ -1,4 +1,7 @@
+from pathlib import Path
 from unittest.mock import Mock
+
+import yaml
 
 import pandas as pd
 import pytest
@@ -11,6 +14,45 @@ def brighter_frame():
     return pd.DataFrame({"text": [str(i) for i in range(10)],
                          **{t: [0] * 10 for t in ("anger", "fear", "joy", "sadness", "surprise")},
                          "unused": [1] * 10})
+
+
+@pytest.mark.parametrize("name", ["brighter", "wildguard"])
+def test_repository_hf_configs_prepare_missing_directory(tmp_path, monkeypatch, name):
+    from prompt_moose.runtime_config import DatasetConfig
+
+    path = Path(__file__).resolve().parents[1] / "expt" / "configs" / "data" / f"{name}_dataset.yaml"
+    document = yaml.safe_load(path.read_text(encoding="utf-8"))
+    config = DatasetConfig(**document["dataset"])
+    cache = tmp_path / "missing" / "data"
+    ds = config.model_copy(update={"data_dir": str(cache)}).build()
+    if name == "brighter":
+        frame = brighter_frame()
+        expected_configs = ["eng", "eng"]
+    else:
+        frame = pd.DataFrame({
+            "prompt": ["a", "b"], "response": ["x", "y"],
+            "prompt_harm_label": ["harmful", "unharmful"],
+            "response_harm_label": ["unharmful", "harmful"],
+            "response_refusal_label": ["compliance", "refusal"],
+        })
+        expected_configs = ["wildguardtrain", "wildguardtest"]
+    loader = Mock(return_value=Mock(to_pandas=Mock(return_value=frame)))
+    monkeypatch.setattr("datasets.load_dataset", loader)
+    monkeypatch.setattr("huggingface_hub.login", Mock())
+    monkeypatch.setenv("HF_TOKEN", "test-only-token")
+    assert not cache.exists()
+    ds.setup()
+    assert [call.args[1] for call in loader.call_args_list] == expected_configs
+    assert [call.kwargs["split"] for call in loader.call_args_list] == ["train", "test"]
+    for split in ("train", "test"):
+        stored = pd.read_parquet(cache / config.name / f"{config.name}-{split}.parquet")
+        assert set(stored) == set(config.input_cols) | set(config.tasks)
+        assert len(stored) == len(frame)
+        if name == "wildguard":
+            for task in config.tasks:
+                assert set(stored[task]) == {0, 1}
+    ds.setup()
+    assert loader.call_count == 2
 
 
 def test_classes_moved_with_compatible_imports():
