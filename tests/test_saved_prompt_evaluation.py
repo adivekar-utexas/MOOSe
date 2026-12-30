@@ -99,10 +99,10 @@ def test_training_never_reads_test_and_preserves_selection(tmp_path, monkeypatch
     assert pool.calls == 3  # current prompt + two selection candidates
     assert len(algo.trajectory.get_topk()) >= 1
     assert result["final_prompt"].prefix == "Static"
-    # Training only logs train validation-slice predictions, never held-out evaluation.
+    # Training only logs validation-set predictions, never held-out evaluation.
     assert not list(run.glob("eval_*")) and not list(run.glob("evals/*.parquet"))
     assert [p.name for p in run.glob("evals/*")] == ["val"]
-    assert [p.name for p in run.glob("evals/val/*")] == ["train"]
+    assert all(p.name.startswith("val_prompt_") for p in run.glob("evals/val/*"))
     summary = json.loads((run / "run_summary.json").read_text())
     assert summary["final_prompt_ids"]
     assert summary["steps_summary"][0]["has_evaluation"] is False

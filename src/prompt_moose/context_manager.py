@@ -7,20 +7,17 @@ from urllib.parse import urlsplit
 import pandas as pd
 from morphic import Registry, Typed, normalize
 
-#: Validation evidence of a run: ``evals/val/<split>/<split>_val_prompt_<id>.parquet``; ``train``
-#: holds the training loop's prompt-ranking predictions on the validation set.
+#: Training-time predictions of each saved prompt on the run's validation set (the
+#: prompt-ranking rows): ``evals/val/val_prompt_<id>.parquet``.
 VAL_EVIDENCE_DIR = os.path.join("evals", "val")
-VAL_EVIDENCE_SPLITS = ("train",)
 
 
-def val_evidence_path(run_dir: str, prompt_id: str, *, split: str) -> str:
-    """Path of one prompt's predictions on a validation slice (``train``: prompt ranking)."""
+def val_evidence_path(run_dir: str, prompt_id: str) -> str:
+    """Path of one prompt's training-time predictions on the validation set."""
     from .prompt_artifacts import validate_prompt_id
 
     validate_prompt_id(prompt_id)
-    if split not in VAL_EVIDENCE_SPLITS:
-        raise ValueError(f"Validation split must be one of {list(VAL_EVIDENCE_SPLITS)}, got {split!r}")
-    return os.path.join(run_dir, VAL_EVIDENCE_DIR, split, f"{split}_val_prompt_{prompt_id}.parquet")
+    return os.path.join(run_dir, VAL_EVIDENCE_DIR, f"val_prompt_{prompt_id}.parquet")
 
 
 def prediction_evidence(*, prompt_id: str, split: str, samples, predictions, prompt) -> pd.DataFrame:
@@ -38,6 +35,30 @@ def prediction_evidence(*, prompt_id: str, split: str, samples, predictions, pro
                      **{f"pred_{t.task_name}": pred.task_outputs.get(t.task_name) if pred else None
                         for t in prompt.tasks}})
     return pd.DataFrame(rows)
+
+
+def score_evidence(frame: pd.DataFrame, *, tasks, metrics, dataset, verbosity: int = 0) -> Dict[str, Dict[str, Any]]:
+    """Metric values per task from an evidence frame's ``gt_<task>`` / ``pred_<task>`` columns.
+
+    Rows without a prediction are excluded; a task with no valid pair scores None.
+    """
+    from .metrics import Metric
+
+    scores: Dict[str, Dict[str, Any]] = {}
+    for task in tasks:
+        pairs = frame[[f"gt_{task.task_name}", f"pred_{task.task_name}"]].dropna()
+        scores[task.task_name] = {}
+        spec = dataset.task_output_specs.get(task.task_name)
+        for name in metrics:
+            cls = Metric.get_subclass(name)
+            value = cls.compute(y_true=pairs.iloc[:, 0].tolist(), y_pred=pairs.iloc[:, 1].tolist(),
+                                num_classes=spec.num_classes if spec else 0) if len(pairs) else None
+            scores[task.task_name][name] = {"value": value, "direction": cls.optimization_direction,
+                                           "valid_pairs": len(pairs)}
+            if verbosity:
+                display = cls(value=value).display_score if value is not None else "N/A"
+                print(f"{task.task_name}: {name}={display} ({cls.optimization_direction})")
+    return scores
 
 
 class SingleRunContext(Typed, Registry):
@@ -314,7 +335,8 @@ class SingleRunContext(Typed, Registry):
             raise ValueError("batch_size must be positive")
         if isinstance(metrics, str) or not metrics:
             raise ValueError("metrics must be a nonempty sequence of metric names")
-        metric_classes = [(name, Metric.get_subclass(name)) for name in metrics]
+        for name in metrics:
+            Metric.get_subclass(name)
         with open(os.path.join(run_dir, "run_summary.json"), encoding="utf-8") as stream:
             settings = json.load(stream)["config"]["evaluation_settings"]
         prompt = PromptTemplate.load_artifact(str(prompt_artifact_path(run_dir, prompt_id)))
@@ -355,24 +377,12 @@ class SingleRunContext(Typed, Registry):
                 task_llm.stop()
         frame = prediction_evidence(prompt_id=prompt_id, split=split, samples=samples,
                                     predictions=predictions, prompt=prompt)
-        scores = {}
-        for task in prompt.tasks:
-            pairs = frame[[f"gt_{task.task_name}", f"pred_{task.task_name}"]].dropna()
-            scores[task.task_name] = {}
-            spec = dataset.task_output_specs.get(task.task_name)
-            for name, cls in metric_classes:
-                value = cls.compute(y_true=pairs.iloc[:, 0].tolist(), y_pred=pairs.iloc[:, 1].tolist(),
-                                    num_classes=spec.num_classes if spec else 0) if len(pairs) else None
-                scores[task.task_name][name] = {"value": value, "direction": cls.optimization_direction,
-                                               "valid_pairs": len(pairs)}
-                frame[f"{task.task_name}_{name}"] = value
-                if verbosity and print_metrics:
-                    display = cls(value=value).display_score if value is not None else "N/A"
-                    print(f"{task.task_name}: {name}={display} ({cls.optimization_direction})")
-        # Test evidence keeps its historical name; other splits get their own file so
-        # validation selection and test reporting never overwrite each other.
-        split_suffix: str = "" if split == "test" else f"_split_{split}"
-        path = os.path.join(run_dir, "evals", f"eval_prompt_id_{prompt_id}{split_suffix}.parquet")
+        scores = score_evidence(frame, tasks=prompt.tasks, metrics=metrics, dataset=dataset,
+                                verbosity=verbosity if print_metrics else 0)
+        for task, by_metric in scores.items():
+            for name, score in by_metric.items():
+                frame[f"{task}_{name}"] = score["value"]
+        path = self.eval_prompt_path(prompt_id, split=split)
         os.makedirs(os.path.dirname(path), exist_ok=True)
         frame.to_parquet(path, engine="pyarrow", index=False)
         return {"prompt_id": prompt_id, "split": split, "metrics": scores,

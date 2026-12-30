@@ -8,8 +8,9 @@
 # Runs are the run_family.sh outputs: with pair = <task-llm>-<optimizer-llm>
 # (--optimizer-llm defaults to deepseek-v4.1-flash-max), for every (pair,
 # algorithm, dataset) run under ./outputs/<pair>/<algorithm>/<dataset>:
-#   1. evaluates every saved prompt on the same validation sample (seed 42), caching
-#      scores in evals/prompts-eval.jsonl so a rerun only evaluates new prompts;
+#   1. scores every saved prompt on the run's validation set, reusing training's logged
+#      predictions when the task model is unchanged, and caching scores in
+#      evals/prompts-eval.jsonl so a rerun only evaluates new prompts;
 #   2. keeps the exact validation Pareto front of those prompts;
 #   3. samples up to 25000 groups of 5 front prompts, picks the best-validation group,
 #      and evaluates only that group once on the test split.
@@ -21,7 +22,7 @@
 set -euo pipefail
 
 usage() {
-    sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '2,21p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 task_llm=""

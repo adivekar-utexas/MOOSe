@@ -274,18 +274,18 @@ def test_resume_without_previous_run_starts_fresh(tmp_path):
 
 
 @pytest.mark.parametrize("name", ["opro", "gpo", "textgrad", "emoprompt"])
-def test_train_val_predictions_are_logged_per_saved_prompt(tmp_path, name):
+def test_val_predictions_are_logged_per_saved_prompt(tmp_path, name):
     from prompt_moose.prompt_artifacts import list_prompt_ids
 
     algo = _build(name, _OptimizerLLM(), steps=2)
     _train(algo, tmp_path)
-    directory = tmp_path / "evals" / "val" / "train"
-    files = sorted(directory.glob("train_val_prompt_*.parquet"))
+    directory = tmp_path / "evals" / "val"
+    files = sorted(directory.glob("val_prompt_*.parquet"))
     assert len(files) > 0
     saved = set(list_prompt_ids(str(tmp_path)))
     val_ids = [s.sample_id for s in algo._validation_batch.samples]
     for path in files:
-        prompt_id = path.stem.removeprefix("train_val_prompt_")
+        prompt_id = path.stem.removeprefix("val_prompt_")
         assert prompt_id in saved
         frame = pd.read_parquet(path)
         assert frame["sample_id"].tolist() == val_ids

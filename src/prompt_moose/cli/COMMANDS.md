@@ -384,16 +384,22 @@ appropriate for the task; a `size` greater than 1 is an integral row count.
 
 Pareto sampling runs when `eval.pareto.pareto_sample_size` is set and
 `eval.prompts` is unset. Explicit prompt IDs or selectors take precedence.
-The command scores **every** saved prompt in `prompts/` on a shared validation
-sample, builds the exact non-dominated front, and samples groups from that front.
+The command scores **every** saved prompt in `prompts/` on the run's validation
+set, builds the exact non-dominated front, and samples groups from that front.
 Only the group with highest validation hypervolume is evaluated on the test split.
-`eval.size` and `eval.seed` control sampling on both splits. Scores are cached by
+There is one validation set: the first `val_size` rows of the validation split
+that training ranked prompts on (`run_summary.json` `validation_set`). Training
+logs each saved prompt's predictions on it to `evals/val/val_prompt_<id>.parquet`.
+When the evaluation task model is the training one (no `eval.task_llm`, or the
+same model name), selection scores those logged predictions instead of calling
+the model; otherwise, or if the logged rows differ, the prompt is re-predicted.
+`eval.size` and `eval.seed` sample only the test split. Scores are cached by
 prompt ID and split-specific sample fingerprint in `evals/prompts-eval.jsonl`.
 
 `evals/pareto/pareto_sample_size_<k>_samples_<n>.parquet` records the sampled
 groups and their validation hypervolume (`hv`). The sibling JSON records the
 selected group, the validation front, and `test_hv`. Test hypervolume is unavailable
-if any selected prompt lacks a test objective value. Validation predictions use
+if any selected prompt lacks a test objective value. Scored validation predictions use
 `eval_prompt_id_<id>_split_val.parquet`, separate from test predictions.
 
 ```powershell

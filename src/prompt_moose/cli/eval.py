@@ -99,9 +99,11 @@ def _sample_rows(frame, *, size, seed):
 def _evaluation_fingerprint(settings, args, data, *, split):
     """Identity of the shared evaluation sample; cached scores are reused only on a match."""
     task_model = _model_config(args) or settings.get("task_model")
+    # Validation is the run's fixed set; eval.size and eval.seed only sample the test split.
+    sampled = split == "test"
     identity = {"dataset": settings.get("dataset"), "task_model": task_model,
                 "task_predictor": settings.get("task_predictor"), "split": split,
-                "size": args.eval.size, "seed": args.eval.seed,
+                "size": args.eval.size if sampled else None, "seed": args.eval.seed if sampled else None,
                 "columns": list(data.columns), "dtypes": [str(dtype) for dtype in data.dtypes],
                 "rows": hash_pandas_object(data, index=True).tolist()}
     text = json.dumps(identity, sort_keys=True, default=str)
@@ -139,17 +141,74 @@ def _cache_entry(cache_path, result, *, fingerprint, split, args, num_samples):
     with cache_path.open("a", encoding="utf-8") as stream:
         stream.write(json.dumps({
             **result, "fingerprint": fingerprint, "stamp": _file_stamp(result["path"]),
-            "split": split, "size": args.eval.size, "seed": args.eval.seed,
-            "num_samples": num_samples,
+            "split": split, "size": args.eval.size if split == "test" else None,
+            "seed": args.eval.seed if split == "test" else None, "num_samples": num_samples,
         }, default=str) + "\n")
 
 
-def _evaluate_split(*, context, cache_path, cache, prompt_ids, needed, split, frame, dataset, args, settings):
-    """Evaluate *prompt_ids* on one split, reusing cached evidence and updating the cache."""
+def _row_keys(frame, columns):
+    return [json.dumps([str(row[c]) for c in columns]) for _, row in frame.iterrows()]
+
+
+def _reuse_training_predictions(*, run_dir, prompt_id, frame, dataset, metrics, args, settings):
+    """Score a prompt from the predictions training logged on the validation set.
+
+    Reused only when the evaluation task model is the training one (no ``eval.task_llm``
+    or the same model name) and the logged rows are exactly *frame*. The scored copy is
+    written as ``evals/eval_prompt_id_<id>_split_val.parquet``. Returns None otherwise.
+    """
+    import pandas as pd
+
+    from prompt_moose.context_manager import score_evidence, val_evidence_path
+
+    model = _model_config(args)
+    trained = settings.get("task_model") or {}
+    if model is not None and model.get("name") != trained.get("name"):
+        return None
+    source = Path(val_evidence_path(run_dir, prompt_id))
+    if not source.is_file():
+        return None
+    evidence = pd.read_parquet(source)
+    tasks = dataset.tasks
+    gt_columns = [f"gt_{t.task_name}" for t in tasks]
+    if len(evidence) != len(frame) or any(c not in evidence for c in gt_columns):
+        return None
+    inputs = pd.DataFrame([dict(value) for value in evidence["inputs"]])
+    if any(c not in inputs for c in dataset.input_cols):
+        return None
+    columns = [*dataset.input_cols, *[t.gt_col for t in tasks]]
+    observed = pd.concat([inputs[dataset.input_cols],
+                          evidence[gt_columns].set_axis([t.gt_col for t in tasks], axis=1)], axis=1)
+    if _row_keys(observed, columns) != _row_keys(frame.reset_index(drop=True), columns):
+        return None
+    scores = score_evidence(evidence, tasks=tasks, metrics=metrics, dataset=dataset)
+    for task, by_metric in scores.items():
+        for name, score in by_metric.items():
+            evidence[f"{task}_{name}"] = score["value"]
+    path = Path(run_dir) / "evals" / f"eval_prompt_id_{prompt_id}_split_val.parquet"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    evidence.to_parquet(path, engine="pyarrow", index=False)
+    return {"prompt_id": prompt_id, "metrics": scores, "path": str(path)}
+
+
+def _evaluate_split(*, context, cache_path, cache, prompt_ids, needed, split, frame, dataset, args, settings,
+                    reuse=None):
+    """Evaluate *prompt_ids* on one split, reusing cached evidence and updating the cache.
+
+    ``reuse(prompt_id)`` may supply a result from existing predictions before the model is called.
+    """
     fingerprint = _evaluation_fingerprint(settings, args, frame, split=split)
     results = []
     for prompt_id in prompt_ids:
         result = _cached_result(cache.get((prompt_id, fingerprint)), needed)
+        if result is None and reuse is not None:
+            result = reuse(prompt_id)
+            if result is not None:
+                _cache_entry(cache_path, result, fingerprint=fingerprint, split=split, args=args,
+                             num_samples=len(frame))
+                cache[(prompt_id, fingerprint)] = {
+                    **result, "fingerprint": fingerprint, "stamp": _file_stamp(result["path"]),
+                }
         if result is None:
             result = context.evaluate_prompt(
                 prompt_id, needed, split=split, dataset=dataset, model_config=_model_config(args),
@@ -165,7 +224,7 @@ def _evaluate_split(*, context, cache_path, cache, prompt_ids, needed, split, fr
     return results, fingerprint
 
 
-def _evaluate_pareto(args, *, context, run_dir, settings, dataset, test_data, metrics):
+def _evaluate_pareto(args, *, context, run_dir, settings, dataset, test_data, metrics, val_size=None):
     """Select the reported group on validation, then report it once on the test split."""
     import numpy as np
 
@@ -193,16 +252,29 @@ def _evaluate_pareto(args, *, context, run_dir, settings, dataset, test_data, me
             "in that saved dataset block (run_summary.json), or provide a val source, so the reported group "
             "is chosen without looking at the test split."
         )
-    val_data = _sample_rows(val_data, size=args.eval.size, seed=args.eval.seed)
+    # The run's single validation set: the first val_size rows training ranked prompts on.
+    if val_size is not None:
+        val_data = val_data.head(int(val_size))
 
     evals_dir = Path(run_dir) / "evals"
     cache_path = evals_dir / CACHE_NAME
     cache = _load_cache(cache_path)
 
+    reused: List[str] = []
+
+    def reuse(prompt_id):
+        result = _reuse_training_predictions(run_dir=run_dir, prompt_id=prompt_id, frame=val_data,
+                                             dataset=dataset, metrics=needed, args=args, settings=settings)
+        if result is not None:
+            reused.append(prompt_id)
+        return result
     selection, selection_fingerprint = _evaluate_split(
         context=context, cache_path=cache_path, cache=cache, prompt_ids=prompt_ids, needed=needed,
-        split="val", frame=val_data, dataset=dataset, args=args, settings=settings,
+        split="val", frame=val_data, dataset=dataset, args=args, settings=settings, reuse=reuse,
     )
+    if reused:
+        print(f"moose eval: reused training-time validation predictions for {len(reused)} of "
+              f"{len(prompt_ids)} prompts (same task model).", file=sys.stderr)
     _print_evaluation_table(selection, needed)
     frame, info = sample_pareto_groups(
         [{"prompt_id": r["prompt_id"], "eval_path": str(Path(r["path"]).resolve()), "metrics": r["metrics"]}
@@ -298,7 +370,9 @@ def evaluate(args):
     metrics = args.eval.metrics
     run_dir = args.run.output_dir
     with (Path(run_dir) / "run_summary.json").open(encoding="utf-8") as stream:
-        config = json.load(stream).get("config") or {}
+        run_summary = json.load(stream)
+    config = run_summary.get("config") or {}
+    val_size = (run_summary.get("validation_set") or {}).get("val_size", config.get("val_size"))
     algo_name = config.get("algo_name") or config.get("algorithm")
     if not isinstance(algo_name, str) or not algo_name:
         raise ValueError("Run summary must specify an algorithm name for evaluation")
@@ -341,7 +415,7 @@ def evaluate(args):
     context = SingleRunContext.of(algo_name, run_dir=run_dir)
     if pareto_mode:
         return _evaluate_pareto(args, context=context, run_dir=run_dir, settings=settings,
-                                dataset=dataset, test_data=data, metrics=metrics)
+                                dataset=dataset, test_data=data, metrics=metrics, val_size=val_size)
     results = []
     if FINAL_FRONT in selected and isinstance(context, EmoPromptSingleRunContext):
         result = context.evaluate_final_front(

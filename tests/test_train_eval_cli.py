@@ -448,11 +448,90 @@ def test_eval_pareto_samples_groups_and_caches_evaluations(tmp_path, monkeypatch
     assert frame["sample_id"].tolist() == [1, 2]
     context.evaluate_prompt.reset_mock()
     assert main([*argv[:-2], "--eval.seed", "7", "--run.verbosity", "0"]) == 0
-    # A new seed resamples both splits: every prompt is re-scored on validation and
-    # the selected group is re-scored on test.
+    # A new seed resamples only the test split: validation is the run's fixed set and
+    # stays cached, while the selected group is re-scored on test.
     calls = context.evaluate_prompt.call_args_list
-    assert sum(call.kwargs["split"] == "val" for call in calls) == 4
-    assert 1 <= sum(call.kwargs["split"] == "test" for call in calls) <= 2
+    assert all(call.kwargs["split"] == "test" for call in calls)
+    assert 1 <= len(calls) <= 2
+
+
+def _log_training_val(run, prompt_id, rows, preds):
+    """Training-time validation evidence, as ObservabilityManager writes it."""
+    import pandas as pd
+
+    from prompt_moose.context_manager import val_evidence_path
+
+    path = Path(val_evidence_path(str(run), prompt_id))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pd.DataFrame([{"prompt_id": prompt_id, "split": "val", "sample_id": f"val_sample{i}", "prompt": "p",
+                   "inputs": {"text": text}, "raw_response": "r", "parser_error": None,
+                   "gt_first": label, "pred_first": pred}
+                  for i, ((text, label), pred) in enumerate(zip(rows, preds))]).to_parquet(path, index=False)
+
+
+def _reuse_run(tmp_path, monkeypatch, *, val_size=2):
+    import pandas as pd
+    import prompt_moose.context_manager as module
+    from prompt_moose.data_structures import Task
+    from prompt_moose.task_output_spec import TaskOutputSpec
+
+    ids = ["a00001", "a00002"]
+    stub_artifacts(tmp_path, ids)
+    (tmp_path / "run_summary.json").write_text(json.dumps({
+        "config": {"algo_name": "OPRO", "val_size": val_size, "evaluation_settings": {
+            "dataset": {"name": "offline"}, "task_model": {"name": "trained-model"}}},
+        "validation_set": {"val_size": val_size},
+    }))
+    dataset = Mock()
+    dataset.test.return_value = pd.DataFrame({"text": list("abcd"), "label": [0, 1, 0, 1]})
+    dataset.val.return_value = pd.DataFrame({"text": list("wxyz"), "label": [1, 0, 1, 0]})
+    dataset.input_cols = ["text"]
+    dataset.tasks = [Task(task_name="first", task_description="d", gt_col="label")]
+    dataset.task_output_specs = {"first": TaskOutputSpec.ordinal_int(min_val=0, max_val=1)}
+    monkeypatch.setattr(DatasetConfig, "build", Mock(return_value=dataset))
+    rows = [("w", 1), ("x", 0)]
+    _log_training_val(tmp_path, "a00001", rows, [1, 0])
+    _log_training_val(tmp_path, "a00002", rows, [1, 1])
+    context = Mock()
+
+    def evaluate_prompt(ident, metrics, **kwargs):
+        path = tmp_path / "evals" / f"eval_prompt_id_{ident}_{kwargs['split']}.parquet"
+        path.write_bytes(b"evidence")
+        return {"prompt_id": ident, "path": str(path),
+                "metrics": {"first": {name: {"value": 0.5, "direction": "maximize"} for name in metrics}}}
+    context.evaluate_prompt.side_effect = evaluate_prompt
+    monkeypatch.setattr(module, "SingleRunContext", Mock(of=Mock(return_value=context)))
+    return context, write_yaml(tmp_path / "algo.yaml", {"run": {"output_dir": str(tmp_path)}})
+
+
+@pytest.mark.parametrize("model_flags", [[], ["--eval.task-llm.name", "trained-model"]])
+def test_eval_pareto_reuses_training_validation_predictions_for_same_model(
+        tmp_path, monkeypatch, capsys, model_flags):
+    context, algo_path = _reuse_run(tmp_path, monkeypatch)
+    assert main(["eval", algo_path, "--eval.pareto.pareto-sample-size", "2", *model_flags]) == 0
+    # Selection is scored from the logged predictions; only the reported group calls the model.
+    assert {call.kwargs["split"] for call in context.evaluate_prompt.call_args_list} == {"test"}
+    # a00002 is dominated, so the group size is clamped to the one-prompt front.
+    summary = json.loads((tmp_path / "evals/pareto/pareto_sample_size_1_samples_10000.json").read_text())
+    assert summary["validation_rows"] == 2
+    accuracy = {p["prompt_id"]: p["objectives"][0] for p in summary["pareto_front"]}
+    assert accuracy == {"a00001": 1.0}
+    assert "reused training-time validation predictions for 2 of 2" in capsys.readouterr().err
+
+
+def test_eval_pareto_reevaluates_validation_with_a_different_model(tmp_path, monkeypatch):
+    context, algo_path = _reuse_run(tmp_path, monkeypatch)
+    assert main(["eval", algo_path, "--eval.pareto.pareto-sample-size", "2",
+                 "--eval.task-llm.name", "other-model"]) == 0
+    val_calls = [call for call in context.evaluate_prompt.call_args_list if call.kwargs["split"] == "val"]
+    assert len(val_calls) == 2
+    assert all(len(call.kwargs["evaluation_data"]) == 2 for call in val_calls)
+
+
+def test_eval_pareto_reevaluates_when_logged_rows_differ(tmp_path, monkeypatch):
+    context, algo_path = _reuse_run(tmp_path, monkeypatch, val_size=3)
+    assert main(["eval", algo_path, "--eval.pareto.pareto-sample-size", "2"]) == 0
+    assert sum(call.kwargs["split"] == "val" for call in context.evaluate_prompt.call_args_list) == 2
 
 
 def test_eval_pareto_recomputes_when_sample_contents_change(
@@ -662,6 +741,8 @@ def test_invalid_arguments(arguments):
 
 
 def test_actual_cli_train_then_eval_with_fake_pools(tmp_path, monkeypatch):
+    import pandas as pd
+
     from prompt_moose import SingleRunContext, temp_config
     from prompt_moose.runtime_config import LLMConfig
     from tests.test_saved_prompt_evaluation import Pool, fixture_data
@@ -733,6 +814,21 @@ def test_actual_cli_train_then_eval_with_fake_pools(tmp_path, monkeypatch):
     assert frame["inputs"].tolist() == final_frame["inputs"].tolist()
     assert set(frame["inputs"].apply(lambda value: value["text"])) <= {"heldout", "heldout2"}
     assert frame["rating_accuracy"].tolist() == [1]
+
+    # Pareto selection on the run's validation set reuses the training-time predictions
+    # logged for every saved prompt: only the reported group is predicted again.
+    logged = sorted(p.name for p in (run / "evals" / "val").glob("val_prompt_*.parquet"))
+    assert logged
+    built_before = len(pools)
+    assert main(["eval", algo_path, "--eval.pareto.pareto-sample-size", "2", "--run.verbosity", "0"]) == 0
+    pareto = json.loads(next((run / "evals" / "pareto").glob("*.json")).read_text())
+    assert pareto["validation_rows"] == summary["validation_set"]["val_size"]
+    for prompt_id in (p.removeprefix("val_prompt_").removesuffix(".parquet") for p in logged):
+        scored = context.load_eval_prompt_data(prompt_id, split="val")
+        assert scored["sample_id"].tolist() == pd.read_parquet(
+            run / "evals" / "val" / f"val_prompt_{prompt_id}.parquet")["sample_id"].tolist()
+    # One task pool per test-reported prompt; none for validation selection.
+    assert len(pools) - built_before == len(pareto["prompts"])
 
 
 

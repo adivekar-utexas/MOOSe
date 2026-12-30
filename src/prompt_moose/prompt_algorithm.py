@@ -1195,14 +1195,14 @@ class PromptAlgorithm(Typed, Registry, ABC):
     def _record_validation_predictions(
         self, *, prompt: PromptTemplate, batch: Batch, predictions: List[PredictionResult],
     ) -> None:
-        """Log predictions made on the fixed validation set (train validation slice).
+        """Log predictions made on the fixed validation set.
 
-        Written to ``evals/val/train/train_val_prompt_<id>.parquet`` once the
+        Written to ``evals/val/val_prompt_<id>.parquet`` once the
         prompt is saved; predictions on other batches are ignored.
         """
         if self._observer is None or batch is not self._validation_batch:
             return
-        self._observer.record_train_val_predictions(
+        self._observer.record_val_predictions(
             prompt=prompt, samples=batch.samples, predictions=predictions,
         )
 
