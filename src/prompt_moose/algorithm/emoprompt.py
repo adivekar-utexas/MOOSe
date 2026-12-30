@@ -1671,6 +1671,7 @@ class EmoPrompt(PromptAlgorithm):
             batch, prompt, self.task_llm, verbosity=verbosity,
             **self._predictor_kwargs(prompt=prompt), **context,
         )
+        self._record_validation_predictions(prompt=prompt, batch=batch, predictions=predictions)
         # One fitness value per task over every row of the batch (the
         # validation set may be larger than loss_batch_size).
         feedbacks = loss_comp.compute(
@@ -2050,6 +2051,7 @@ class EmoPrompt(PromptAlgorithm):
         observer: ObservabilityManager = ObservabilityManager(
             output_dir=output_dir, verbosity=self.verbosity,
         )
+        self._observer = observer
         run_config["evaluation_settings"] = self._evaluation_settings(dataset)
         observer.log_config(run_config, resume=self._resume_record(resume_point))
         if resume_point is None or resume_point.initial_prompt_artifact is None:

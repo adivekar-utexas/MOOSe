@@ -7,6 +7,38 @@ from urllib.parse import urlsplit
 import pandas as pd
 from morphic import Registry, Typed, normalize
 
+#: Validation evidence of a run: ``evals/val/<split>/<split>_val_prompt_<id>.parquet``; ``train``
+#: holds the training loop's prompt-ranking predictions on the validation set.
+VAL_EVIDENCE_DIR = os.path.join("evals", "val")
+VAL_EVIDENCE_SPLITS = ("train",)
+
+
+def val_evidence_path(run_dir: str, prompt_id: str, *, split: str) -> str:
+    """Path of one prompt's predictions on a validation slice (``train``: prompt ranking)."""
+    from .prompt_artifacts import validate_prompt_id
+
+    validate_prompt_id(prompt_id)
+    if split not in VAL_EVIDENCE_SPLITS:
+        raise ValueError(f"Validation split must be one of {list(VAL_EVIDENCE_SPLITS)}, got {split!r}")
+    return os.path.join(run_dir, VAL_EVIDENCE_DIR, split, f"{split}_val_prompt_{prompt_id}.parquet")
+
+
+def prediction_evidence(*, prompt_id: str, split: str, samples, predictions, prompt) -> pd.DataFrame:
+    """One row per sample: inputs, rendered prompt, raw LLM response, parser error, ground truths
+    (``gt_<task>``) and parsed predictions (``pred_<task>``); no metric columns."""
+    by_id = {p.sample_id: p for p in predictions}
+    rows = []
+    for sample in samples:
+        pred = by_id.get(sample.sample_id)
+        rows.append({"prompt_id": prompt_id, "split": split, "sample_id": sample.sample_id,
+                     "prompt": pred.prompt if pred else prompt.render_task_prompt(sample=sample),
+                     "inputs": sample.inputs, "raw_response": pred.raw_response if pred else None,
+                     "parser_error": pred.parser_error if pred else "Missing prediction",
+                     **{f"gt_{k}": v for k, v in sample.ground_truths.items()},
+                     **{f"pred_{t.task_name}": pred.task_outputs.get(t.task_name) if pred else None
+                        for t in prompt.tasks}})
+    return pd.DataFrame(rows)
+
 
 class SingleRunContext(Typed, Registry):
     """
@@ -321,17 +353,8 @@ class SingleRunContext(Typed, Registry):
         finally:
             if owned:
                 task_llm.stop()
-        by_id = {p.sample_id: p for p in predictions}
-        rows = []
-        for sample in samples:
-            pred = by_id.get(sample.sample_id)
-            rows.append({"prompt_id": prompt_id, "split": split, "sample_id": sample.sample_id,
-                         "prompt": pred.prompt if pred else prompt.render_task_prompt(sample=sample),
-                         "inputs": sample.inputs, "raw_response": pred.raw_response if pred else None,
-                         "parser_error": pred.parser_error if pred else "Missing prediction",
-                         **{f"gt_{k}": v for k, v in sample.ground_truths.items()},
-                         **{f"pred_{t.task_name}": pred.task_outputs.get(t.task_name) if pred else None for t in prompt.tasks}})
-        frame = pd.DataFrame(rows)
+        frame = prediction_evidence(prompt_id=prompt_id, split=split, samples=samples,
+                                    predictions=predictions, prompt=prompt)
         scores = {}
         for task in prompt.tasks:
             pairs = frame[[f"gt_{task.task_name}", f"pred_{task.task_name}"]].dropna()

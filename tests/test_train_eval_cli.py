@@ -702,7 +702,7 @@ def test_actual_cli_train_then_eval_with_fake_pools(tmp_path, monkeypatch):
     with temp_config(substep_delay=0, batch_invocation_timeout=10):
         assert main(["train", algo_path, "--run.output-dir", str(run)]) == 0
     assert all(pool.stopped for pool in pools)
-    assert not list(run.glob("eval*"))
+    assert not list(run.glob("eval_*")) and not list(run.glob("evals/*.parquet"))
     summary = json.loads((run / "run_summary.json").read_text())
     sources = {"main": str(Path(algo_path).resolve()), "dataset": str(Path(dataset_path).resolve()),
                "prompt": str(prompt_path.resolve())}

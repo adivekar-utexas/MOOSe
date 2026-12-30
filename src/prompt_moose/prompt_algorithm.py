@@ -175,6 +175,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
     _validation_batch: Optional[Batch] = PrivateAttr(default=None)
     _validation_cache: Dict[str, Dict[Task, List[NumericFeedback]]] = PrivateAttr(default_factory=dict)
     _output_dir: Optional[str] = PrivateAttr(default=None)
+    _observer: Optional[ObservabilityManager] = PrivateAttr(default=None)
 
     #: Whether ``train(resume=True)`` can restart this algorithm mid-run.
     supports_resume: ClassVar[bool] = False
@@ -275,6 +276,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
         observer: ObservabilityManager = ObservabilityManager(
             output_dir=output_dir, verbosity=self.verbosity
         )
+        self._observer = observer
         run_config["evaluation_settings"] = self._evaluation_settings(dataset)
         observer.log_config(run_config, resume=self._resume_record(resume_point))
         if resume_point is None or resume_point.initial_prompt_artifact is None:
@@ -1190,6 +1192,20 @@ class PromptAlgorithm(Typed, Registry, ABC):
             )
         return self._validation_cache[key]
 
+    def _record_validation_predictions(
+        self, *, prompt: PromptTemplate, batch: Batch, predictions: List[PredictionResult],
+    ) -> None:
+        """Log predictions made on the fixed validation set (train validation slice).
+
+        Written to ``evals/val/train/train_val_prompt_<id>.parquet`` once the
+        prompt is saved; predictions on other batches are ignored.
+        """
+        if self._observer is None or batch is not self._validation_batch:
+            return
+        self._observer.record_train_val_predictions(
+            prompt=prompt, samples=batch.samples, predictions=predictions,
+        )
+
     def _validation_numeric_scores(self, *, prompt: PromptTemplate, step: int) -> Dict[str, List[NumericFeedback]]:
         """:meth:`_validation_scores` keyed by task name (trajectory element format)."""
         return {task.task_name: fbs for task, fbs in self._validation_scores(prompt=prompt, step=step).items()}
@@ -1300,6 +1316,7 @@ class PromptAlgorithm(Typed, Registry, ABC):
             **self._predictor_kwargs(prompt=candidate),
             **algorithm_context,
         )
+        self._record_validation_predictions(prompt=candidate, batch=batch, predictions=predictions)
 
         force_numeric_context: Dict[str, Any] = dict(algorithm_context)
         if "loss_functions" not in force_numeric_context:

@@ -395,6 +395,9 @@ class TextGrad(PromptAlgorithm):
             **self._predictor_kwargs(prompt=prompt),
             **context_kwargs,
         )
+        self._record_validation_predictions(
+            prompt=prompt, batch=self._validation_batch, predictions=predictions,
+        )
 
         metric_cls: Optional[Type[Metric]] = self._validation_metric_cls
         task_scores: List[float] = []

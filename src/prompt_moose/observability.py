@@ -135,6 +135,8 @@ class ObservabilityManager(Typed):
 
     _current_step_data: Dict[str, Any] = PrivateAttr(default_factory=dict)
     _total_steps_logged: int = PrivateAttr(default=0)
+    #: Prompt content -> (validation samples, predictions) awaiting the prompt's ID.
+    _train_val_predictions: Dict[str, Tuple[Any, Any]] = PrivateAttr(default_factory=dict)
 
     @classmethod
     def pre_initialize(cls, data: dict) -> None:
@@ -208,7 +210,42 @@ class ObservabilityManager(Typed):
                     ids.append(ident)
             with open(self.summary_path, "w", encoding="utf-8") as stream:
                 json.dump(summary, stream, indent=2)
+        pending = self._train_val_predictions.get(signature)
+        if pending is not None:
+            self._write_train_val_evidence(prompt=prompt, prompt_id=ident, samples=pending[0],
+                                           predictions=pending[1])
         return os.path.relpath(path, self.output_dir)
+
+    def record_train_val_predictions(self, *, prompt, samples, predictions) -> None:
+        """Keep a prompt's predictions on the train validation slice (prompt ranking).
+
+        They are written to ``evals/val/train/train_val_prompt_<id>.parquet`` once the
+        prompt is saved; prompts that are never saved write nothing.
+        """
+        from .prompt_artifacts import canonical_prompt_content, prompt_artifact_path, read_saved_prompt
+        from .prompt_template import PromptTemplate
+
+        signature = canonical_prompt_content(prompt)
+        self._train_val_predictions[signature] = (samples, predictions)
+        directory = os.path.join(self.output_dir, "prompts")
+        for path in glob.glob(os.path.join(directory, "prompt_*_id_*.yaml")):
+            saved = read_saved_prompt(path)
+            if canonical_prompt_content(PromptTemplate.from_artifact(saved)) == signature:
+                prompt_artifact_path(self.output_dir, saved["prompt_id"])
+                self._write_train_val_evidence(prompt=prompt, prompt_id=saved["prompt_id"],
+                                               samples=samples, predictions=predictions)
+                return
+
+    def _write_train_val_evidence(self, *, prompt, prompt_id: str, samples, predictions) -> None:
+        from .context_manager import prediction_evidence, val_evidence_path
+
+        path = val_evidence_path(self.output_dir, prompt_id, split="train")
+        if os.path.isfile(path):
+            return
+        frame = prediction_evidence(prompt_id=prompt_id, split="train_val", samples=samples,
+                                    predictions=predictions, prompt=prompt)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        frame.to_parquet(path, engine="pyarrow", index=False)
 
     # ------------------------------------------------------------------
     # Backward-compatible property so tests using .current_step_data work
