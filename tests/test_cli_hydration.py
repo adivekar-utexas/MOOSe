@@ -67,6 +67,35 @@ def test_api_key_name_list_from_yaml(tmp_path, config_path):
     assert args.config.train.optimizer_llm.api_key_name == config["train"]["optimizer_llm"]["api_key_name"]
 
 
+def _write_llm(path, **fields):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(yaml.safe_dump({"llm": {"api_key_name": "LLM_KEY", **fields}}))
+
+
+def test_llm_references_resolve_relative_to_main_yaml(tmp_path, config_path):
+    _write_llm(tmp_path / "llm" / "task.yaml", name="file-task", max_tokens=77)
+    _write_llm(tmp_path / "llm" / "other.yaml", name="file-other", temperature=0.3)
+    config = yaml.safe_load(open(config_path, encoding="utf-8"))
+    config["train"]["task_llm"] = "llm/task.yaml"
+    config["eval"]["task_llm"] = {"max_tokens": 5}
+    (tmp_path / "main.yaml").write_text(yaml.safe_dump(config))
+    args = parsed(str(tmp_path / "main.yaml"), []).config
+    assert (args.train.task_llm.name, args.train.task_llm.max_tokens) == ("file-task", 77)
+    assert (args.eval.task_llm.name, args.eval.task_llm.max_tokens) == ("file-task", 5)
+    args = parsed(str(tmp_path / "main.yaml"), [
+        "--train.optimizer-llm", "llm/other.yaml", "--train.optimizer-llm.max-tokens", "9",
+        "--eval.task-llm=llm/other.yaml"]).config
+    assert (args.train.optimizer_llm.name, args.train.optimizer_llm.temperature) == ("file-other", 0.3)
+    assert args.train.optimizer_llm.max_tokens == 9
+    assert args.eval.task_llm.name == "file-other"
+
+
+def test_llm_reference_requires_single_llm_mapping(tmp_path, config_path):
+    (tmp_path / "bad.yaml").write_text(yaml.safe_dump({"name": "flat"}))
+    with pytest.raises(ValueError, match="only an `llm` mapping"):
+        parsed(config_path, ["--train.task-llm", "bad.yaml"])
+
+
 def test_eval_defaults_and_native_lists(config_path):
     args = parsed(config_path, ["--eval.prompts", '["0","best_macro"]'])
     assert args.config.eval.prompts == ["0", "best_macro"]
@@ -104,6 +133,8 @@ def test_repository_example_loads_without_model_pools(monkeypatch):
     path = str(__import__("pathlib").Path(__file__).parents[1] / "expt" / "configs" / "algo" / "opro.yaml")
     args = parsed(path, ["--train.steps", "3"])
     assert args.config.train.steps == 3
+    assert args.config.train.task_llm.name == "openrouter/nace-ai/drex-v2.0"
+    assert args.config.train.optimizer_llm.reasoning.value == "max"
 
 
 @pytest.mark.parametrize("name", sorted({g.algo_name for g in ALGORITHM_GENERATORS.values()}))

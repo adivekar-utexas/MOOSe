@@ -1,24 +1,28 @@
 #!/usr/bin/env bash
-# Run one algorithm x dataset matrix for one model pair.
+# Run one algorithm x dataset matrix for one task/optimizer LLM pair.
 #
 # Usage:
-#   expt/scripts/run_family.sh --pair deepseek-drex
-#   expt/scripts/run_family.sh --pair deepseek-jev --algorithms opro,tg
-#   expt/scripts/run_family.sh --pair deepseek-drex --datasets aafaq,wildguard --dry-run
+#   expt/scripts/run_family.sh --task-llm drex
+#   expt/scripts/run_family.sh --task-llm jev --algorithms opro,tg
+#   expt/scripts/run_family.sh --task-llm drex --datasets aafaq,wildguard --dry-run
+#   expt/scripts/run_family.sh --task-llm deepseek-v4.1-flash-none --optimizer-llm deepseek-v4.1-flash-max
 #
-# Model pairs live in expt/configs/llm/<pair>.env. Each file names the task and
-# optimizer models, their api_base and key environment variable, plus the
-# environment variables that must be exported before a real run.
+# LLMs are YAML files in expt/configs/llm/<name>.yaml. --task-llm replaces
+# train.task_llm; --optimizer-llm (default deepseek-v4.1-flash-max) replaces
+# train.optimizer_llm. Other roles keep the files referenced by the algorithm
+# config. The API-key environment variables named by both files must be set.
+# Output goes to outputs/<task-llm>-<optimizer-llm>/<algorithm>/<dataset>.
 #
 # --dry-run prints every command and exits without calling moose or checking
 # credentials, so it is safe to run anywhere.
 set -euo pipefail
 
 usage() {
-    sed -n '2,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '2,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
-pair=""
+task_llm=""
+optimizer_llm="deepseek-v4.1-flash-max"
 algorithms="opro,gpo,tg,emoprompt"
 datasets="aafaq,wildguard,brighter"
 steps=""
@@ -27,7 +31,8 @@ extra_flags=()
 
 while (( $# > 0 )); do
     case "$1" in
-        --pair)       pair="${2:?--pair needs a value}"; shift 2 ;;
+        --task-llm)      task_llm="${2:?--task-llm needs a value}"; shift 2 ;;
+        --optimizer-llm) optimizer_llm="${2:?--optimizer-llm needs a value}"; shift 2 ;;
         --algorithms) algorithms="${2:?--algorithms needs a value}"; shift 2 ;;
         --datasets)   datasets="${2:?--datasets needs a value}"; shift 2 ;;
         --steps)      steps="${2:?--steps needs a value}"; shift 2 ;;
@@ -39,43 +44,40 @@ done
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
-if [[ -z "$pair" ]]; then
-    printf 'Missing --pair. Available pairs:\n' >&2
-    for f in "$script_dir/../configs/llm/"*.env; do
-        printf '  %s\n' "$(basename -- "$f" .env)" >&2
+llm_dir="$script_dir/../configs/llm"
+if [[ -z "$task_llm" ]]; then
+    printf 'Missing --task-llm. Available LLMs:\n' >&2
+    for f in "$llm_dir/"*.yaml; do
+        printf '  %s\n' "$(basename -- "$f" .yaml)" >&2
     done
     exit 2
 fi
+required_envs=()
+for llm in "$task_llm" "$optimizer_llm"; do
+    if [[ ! -f "$llm_dir/$llm.yaml" ]]; then
+        printf 'Unknown LLM %s; no such file: %s\n' "$llm" "$llm_dir/$llm.yaml" >&2
+        exit 2
+    fi
+    required_envs+=("$(sed -n 's/^  api_key_name: *\([A-Za-z0-9_]*\).*/\1/p' "$llm_dir/$llm.yaml")")
+done
+pair="$task_llm-$optimizer_llm"
 
 root="$(cd -- "$script_dir/../.." && pwd)"
-pair_file="$script_dir/../configs/llm/$pair.env"
-if [[ ! -f "$pair_file" ]]; then
-    printf 'Unknown pair %s; no such file: %s\n' "$pair" "$pair_file" >&2
-    exit 2
-fi
-# shellcheck source=/dev/null
-source "$pair_file"
 
 moose="${MOOSE_BIN:-}"
 if [[ -z "$moose" ]]; then
     if [[ -x "$root/.venv/bin/moose" ]]; then moose="$root/.venv/bin/moose"; else moose=moose; fi
 fi
 
-# The algorithm YAML lives in expt/configs/algo, so dataset and rubric
+# The algorithm YAML lives in expt/configs/algo, so dataset, rubric and LLM
 # references are relative to that directory.
 model_flags=(
-    --train.task-llm.name "$TASK_MODEL"
-    --train.task-llm.api-base "$TASK_API_BASE"
-    --train.task-llm.api-key-name "$TASK_KEY_ENV"
-    --train.optimizer-llm.name "$OPT_MODEL"
-    --train.optimizer-llm.api-base "$OPT_API_BASE"
-    --train.optimizer-llm.api-key-name "$OPT_KEY_ENV"
+    --train.task-llm "../llm/$task_llm.yaml"
+    --train.optimizer-llm "../llm/$optimizer_llm.yaml"
 )
-[[ -n "${TASK_TEMPERATURE:-}" ]] && model_flags+=(--train.task-llm.temperature "$TASK_TEMPERATURE")
-[[ -n "${OPT_TEMPERATURE:-}"  ]] && model_flags+=(--train.optimizer-llm.temperature "$OPT_TEMPERATURE")
 
 if (( dry_run == 0 )); then
-    for name in "${REQUIRED_ENVS[@]}"; do
+    for name in "${required_envs[@]}"; do
         if [[ -z "${!name:-}" ]]; then
             printf 'Environment variable %s is not set (required by pair %s).\n' "$name" "$pair" >&2
             exit 1

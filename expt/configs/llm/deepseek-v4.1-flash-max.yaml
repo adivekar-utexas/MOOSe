@@ -1,0 +1,28 @@
+# LLM settings referenced from the algorithm YAMLs (e.g. `task_llm: ../llm/deepseek-v4.1-flash-max.yaml`)
+# or from the CLI (e.g. `--train.task-llm ../llm/deepseek-v4.1-flash-max.yaml`, relative to the main YAML).
+# Dotted CLI flags such as --train.task-llm.max-tokens still patch individual fields.
+# api_key_name names an environment variable; never store a key value here.
+# DeepSeek V4.1 Flash via OpenRouter with maximum reasoning; used for the
+# optimizer, gradient and loss roles.
+llm:
+  # LiteLLM provider-prefixed model name.
+  name: openrouter/deepseek/deepseek-v4.1-flash
+  # Environment variable holding the API key.
+  api_key_name: OMNIROUTE_API_KEY
+  # Null uses LiteLLM's default OpenRouter routing.
+  api_base: null
+  # Reasoning effort: none, low, medium, high, xhigh or max.
+  reasoning: max
+  temperature: 0.7
+  timeout: 900
+  # Large enough to cover the reasoning tokens as well as the answer.
+  max_tokens: 64000
+  max_concurrent: 10
+  num_retries: 10
+  # Rate/budget limits; null disables a limit.
+  max_calls_5h: 3000
+  max_calls_1w: 8000
+  budget_5h_usd: 3.0
+  # Pricing registered with LiteLLM for cost tracking.
+  input_cost_per_token: 4.35e-07
+  output_cost_per_token: 8.7e-07

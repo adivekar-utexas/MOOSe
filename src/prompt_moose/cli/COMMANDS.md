@@ -271,19 +271,21 @@ restoring that completed step's prompt/state. If no step completed, it restarts
 at step 1. Prompts generated during an unfinished step are not used as checkpoints.
 
 Family runner (`expt/scripts/run_family.sh`) runs one algorithm x dataset matrix
-for one model pair. Pairs are defined in `expt/configs/llm/<pair>.env`, which
-name the task and optimizer models, their `api_base`, and the environment
-variables that must be exported. Completed runs are skipped and unfinished runs
-resumed with `--resume`.
+for one task/optimizer LLM pair. LLMs are YAML files in `expt/configs/llm/<name>.yaml`
+(see "LLM references" below): `--task-llm` selects the task model and
+`--optimizer-llm` (default `deepseek-v4.1-flash-max`) the optimizer. The API-key
+environment variables named by both files must be exported. Completed runs are
+skipped and unfinished runs resumed with `--resume`.
 
 ```bash
-expt/scripts/run_family.sh --pair deepseek-drex --dry-run
-expt/scripts/run_family.sh --pair deepseek-jev --algorithms opro,tg
-expt/scripts/run_family.sh --pair deepseek-deepseek --datasets aafaq,wildguard --steps 6
+expt/scripts/run_family.sh --task-llm drex --dry-run
+expt/scripts/run_family.sh --task-llm jev --algorithms opro,tg
+expt/scripts/run_family.sh --task-llm deepseek-v4.1-flash-none --datasets aafaq,wildguard --steps 6
 ```
 
 Defaults are all four algorithms (`opro,gpo,tg,emoprompt`) and three datasets
-(`aafaq,wildguard,brighter`). Output goes to `outputs/<pair>/<algorithm>/<dataset>`.
+(`aafaq,wildguard,brighter`). Output goes to
+`outputs/<task-llm>-<optimizer-llm>/<algorithm>/<dataset>`.
 `--dry-run` prints each command without executing it or checking credentials.
 Unrecognized flags are passed through to `moose train`. Set `MOOSE_BIN` to
 override the training executable.
@@ -513,6 +515,36 @@ The gateway form without an `api_base` raises `ModelNotMappedError`; the direct
 form against a gateway raises "is not a valid model ID". A reasoning model also
 returns empty content when `max_tokens` is too small to cover its reasoning, so
 check `finish_reason` before assuming a model is broken.
+
+### LLM references
+
+Any `train`, `eval` or `infer` `*_llm` value may be a path to an LLM YAML
+instead of an inline mapping. Like `dataset` and `prompt`, it resolves relative
+to the main YAML, both in the file and on the command line. An LLM YAML holds a
+single `llm` mapping with the `LLMConfig` fields:
+
+```yaml
+# expt/configs/llm/deepseek-v4.1-flash-max.yaml
+llm:
+  name: openrouter/deepseek/deepseek-v4.1-flash
+  api_key_name: OMNIROUTE_API_KEY
+  api_base: null
+  reasoning: max
+  temperature: 0.7
+  max_tokens: 64000
+```
+
+```yaml
+# expt/configs/algo/opro.yaml
+train:
+  task_llm: ../llm/drex.yaml
+  optimizer_llm: ../llm/deepseek-v4.1-flash-max.yaml
+```
+
+```bash
+# Swap the task model file, then patch one of its fields.
+moose train expt/configs/algo/opro.yaml --train.task-llm ../llm/jev.yaml --train.task-llm.max-tokens 4096
+```
 
 ### Overrides and list syntax
 

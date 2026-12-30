@@ -1,35 +1,39 @@
 #!/usr/bin/env bash
-# Pareto-evaluate every saved prompt of one model pair's runs.
+# Pareto-evaluate every saved prompt of one task/optimizer LLM pair's runs.
 #
 # Usage:
-#   expt/scripts/pareto_eval.sh --pair deepseek-drex
-#   expt/scripts/pareto_eval.sh --pair deepseek-jev --algorithms opro,tg --dry-run
+#   expt/scripts/pareto_eval.sh --task-llm drex
+#   expt/scripts/pareto_eval.sh --task-llm jev --algorithms opro,tg --dry-run
 #
-# For every (pair, algorithm, dataset) run under ./outputs/<pair>/<algorithm>/<dataset>:
+# Runs are the run_family.sh outputs: with pair = <task-llm>-<optimizer-llm>
+# (--optimizer-llm defaults to deepseek-v4.1-flash-max), for every (pair,
+# algorithm, dataset) run under ./outputs/<pair>/<algorithm>/<dataset>:
 #   1. evaluates every saved prompt on the same validation sample (seed 42), caching
 #      scores in evals/prompts-eval.jsonl so a rerun only evaluates new prompts;
 #   2. keeps the exact validation Pareto front of those prompts;
 #   3. samples up to 25000 groups of 5 front prompts, picks the best-validation group,
 #      and evaluates only that group once on the test split.
 #
-# The eval task model comes from the pair file in expt/configs/llm/. Results land in
+# The eval task model is expt/configs/llm/<task-llm>.yaml. Results land in
 # <run>/evals/pareto/, and every selected group is collected in
 # ./outputs/pareto_eval_summary.csv with separate validation and test hypervolume.
 # --dry-run prints the commands without executing them.
 set -euo pipefail
 
 usage() {
-    sed -n '2,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
-pair=""
+task_llm=""
+optimizer_llm="deepseek-v4.1-flash-max"
 algorithms="opro,gpo,tg,emoprompt"
 datasets="aafaq,brighter,help2steer,wildguard"
 dry_run=0
 
 while (( $# > 0 )); do
     case "$1" in
-        --pair)       pair="${2:?--pair needs a value}"; shift 2 ;;
+        --task-llm)      task_llm="${2:?--task-llm needs a value}"; shift 2 ;;
+        --optimizer-llm) optimizer_llm="${2:?--optimizer-llm needs a value}"; shift 2 ;;
         --algorithms) algorithms="${2:?--algorithms needs a value}"; shift 2 ;;
         --datasets)   datasets="${2:?--datasets needs a value}"; shift 2 ;;
         --dry-run)    dry_run=1; shift ;;
@@ -40,18 +44,19 @@ done
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 root="$(cd -- "$script_dir/../.." && pwd)"
-if [[ -z "$pair" ]]; then
-    printf 'Missing --pair. Available pairs:\n' >&2
-    for f in "$script_dir/../configs/llm/"*.env; do printf '  %s\n' "$(basename -- "$f" .env)" >&2; done
+llm_dir="$script_dir/../configs/llm"
+if [[ -z "$task_llm" ]]; then
+    printf 'Missing --task-llm. Available LLMs:\n' >&2
+    for f in "$llm_dir/"*.yaml; do printf '  %s\n' "$(basename -- "$f" .yaml)" >&2; done
     exit 2
 fi
-pair_file="$script_dir/../configs/llm/$pair.env"
-if [[ ! -f "$pair_file" ]]; then
-    printf 'Unknown pair %s; no such file: %s\n' "$pair" "$pair_file" >&2
+task_llm_file="$llm_dir/$task_llm.yaml"
+if [[ ! -f "$task_llm_file" ]]; then
+    printf 'Unknown LLM %s; no such file: %s\n' "$task_llm" "$task_llm_file" >&2
     exit 2
 fi
-# shellcheck source=/dev/null
-source "$pair_file"
+task_key="$(sed -n 's/^  api_key_name: *\([A-Za-z0-9_]*\).*/\1/p' "$task_llm_file")"
+pair="$task_llm-$optimizer_llm"
 
 cd -- "$root"
 export PYTHONUTF8=1
@@ -63,25 +68,18 @@ fi
 if [[ -x "$root/.venv/bin/python" ]]; then python="$root/.venv/bin/python"; else python=python; fi
 
 if (( dry_run == 0 )); then
-    for name in "${REQUIRED_ENVS[@]}"; do
-        if [[ -z "${!name:-}" ]]; then
-            printf 'Environment variable %s is not set (required by pair %s).\n' "$name" "$pair" >&2
-            exit 1
-        fi
-    done
+    if [[ -z "${!task_key:-}" ]]; then
+        printf 'Environment variable %s is not set (required by %s).\n' "$task_key" "$task_llm_file" >&2
+        exit 1
+    fi
     if ! command -v -- "$moose" >/dev/null 2>&1; then
         printf 'Missing executable: %s (set MOOSE_BIN to override).\n' "$moose" >&2
         exit 1
     fi
 fi
 
-eval_flags=(
-    --eval.task-llm.name "$TASK_MODEL"
-    --eval.task-llm.api-base "$TASK_API_BASE"
-    --eval.task-llm.api-key-name "$TASK_KEY_ENV"
-)
-[[ -n "${TASK_TEMPERATURE:-}" ]] && eval_flags+=(--eval.task-llm.temperature "$TASK_TEMPERATURE")
-[[ -n "${TASK_REASONING:-}"   ]] && eval_flags+=(--eval.task-llm.reasoning "$TASK_REASONING")
+# LLM references are relative to the algorithm YAML in expt/configs/algo.
+eval_flags=(--eval.task-llm "../llm/$task_llm.yaml")
 
 IFS=',' read -r -a algo_list <<< "$algorithms"
 IFS=',' read -r -a dataset_list <<< "$datasets"

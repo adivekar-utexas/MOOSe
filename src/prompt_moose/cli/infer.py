@@ -30,6 +30,7 @@ from .common import (
     RunArgs,
     cli_aliases,
     force_task_decisions,
+    resolve_llm_flags,
     split_force_decisions_flag,
     yaml_schema,
 )
@@ -126,7 +127,8 @@ def infer(args: InferCommandArgs, overrides: Optional[List[str]] = None, force_d
         ValueError: Input, prompt, prediction or output contracts are invalid.
     """
     config_path: Path = Path(args.config_path).resolve()
-    config: _InferenceConfig = cli_aliases(yaml_schema(_InferenceConfig, config_path)).parse_cli_args(overrides or [])
+    config: _InferenceConfig = cli_aliases(yaml_schema(_InferenceConfig, config_path)).parse_cli_args(
+        resolve_llm_flags(overrides or [], root=config_path.parent))
     settings: InferenceArgs = config.infer
     dataset_path: Path = (config_path.parent / config.dataset).resolve()
     dataset: DatasetConfig = yaml_schema(_InferenceDataset, dataset_path).parse_cli_args([]).dataset

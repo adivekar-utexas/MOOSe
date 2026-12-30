@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # Usage: bash expt/scripts/run_e2e_cfg_emoprompt.sh --<jev|drex|deepseek> --run <num_runs>
 #        bash expt/scripts/run_e2e_cfg_emoprompt.sh --<jev|drex|deepseek> --id <run_id>
-#   --jev       task model openrouter/~typesafe/jev-latest (OpenRouter, OPENROUTER_API_KEY)
-#   --drex      task model openrouter/nace-ai/drex-v2.0 (OpenRouter, OPENROUTER_API_KEY); train and
-#               eval also pass --force-decisions because LiteLLM does not list drex as a decision model
-#   --deepseek  task model openai/deepseek-v4.1-flash-non-reasoning (AG0, http://localhost:20128/v1)
+#   --jev       task LLM expt/configs/llm/jev.yaml (openrouter/~typesafe/jev-latest, OPENROUTER_API_KEY)
+#   --drex      task LLM expt/configs/llm/drex.yaml (openrouter/nace-ai/drex-v2.0, OPENROUTER_API_KEY); train
+#               and eval also pass --force-decisions because LiteLLM does not list drex as a decision model
+#   --deepseek  task LLM expt/configs/llm/deepseek-v4.1-flash-none.yaml (openrouter/deepseek/deepseek-v4.1-flash,
+#               reasoning none, OMNIROUTE_API_KEY)
 #   --run       number of repeated runs N (>= 1); runs 1..N execute one after another
 #   --id        a single run with this id (>= 1), e.g. --id 3 runs only task-<flag>-optim-deepseek-run-3;
 #               pass exactly one of --run or --id
-# The optimizer is always DeepSeek (AG0), as set in expt/configs/algo/emoprompt.yaml.
+# The optimizer is always DeepSeek (expt/configs/llm/deepseek-v4.1-flash-max.yaml, OMNIROUTE_API_KEY),
+# as referenced by expt/configs/algo/emoprompt.yaml.
 # Uses .venv/bin/moose, then PATH; set MOOSE_BIN to override the executable.
 #
 # Run i (1..N, or the --id value) writes to ./results/task-<flag>-optim-deepseek-run-<i>/emoprompt/<dataset>.
@@ -90,44 +92,18 @@ else
     run_ids=($(seq 1 "$((10#$num_runs))"))
 fi
 
-# Task model per flag; the optimizer (and any other roles) keep the DeepSeek settings in the config.
+# Task LLM file per flag (expt/configs/llm/); the optimizer (and any other roles) keep the
+# DeepSeek LLM file referenced by the algorithm config.
 decision_args=()
 case "$task" in
-    jev)
-        task_name=openrouter/~typesafe/jev-latest
-        task_key=OPENROUTER_API_KEY
-        task_base=https://openrouter.ai/api/v1
-        task_costs=(1.4e-07 2.8e-07) ;;
-    drex)
-        task_name=openrouter/nace-ai/drex-v2.0
-        task_key=OPENROUTER_API_KEY
-        task_base=null
-        task_costs=(6.0e-08 0.0)
-        decision_args=(--force-decisions) ;;
-    deepseek)
-        task_name=openai/deepseek-v4.1-flash-non-reasoning
-        task_key=AG0
-        task_base=http://localhost:20128/v1
-        task_costs=(4.35e-07 8.7e-07) ;;
+    jev)      task_llm=jev.yaml ;;
+    drex)     task_llm=drex.yaml; decision_args=(--force-decisions) ;;
+    deepseek) task_llm=deepseek-v4.1-flash-none.yaml ;;
 esac
-train_task_llm=(
-    --train.task-llm.name "$task_name"
-    --train.task-llm.api-key-name "$task_key"
-    --train.task-llm.api-base "$task_base"
-    --train.task-llm.reasoning none
-    --train.task-llm.input-cost-per-token "${task_costs[0]}"
-    --train.task-llm.output-cost-per-token "${task_costs[1]}"
-)
-eval_task_llm=(
-    --eval.task-llm.name "$task_name"
-    --eval.task-llm.api-key-name "$task_key"
-    --eval.task-llm.api-base "$task_base"
-    --eval.task-llm.reasoning none
-)
-key_envs=("$task_key")
-if [[ "$task_key" != AG0 ]]; then
-    key_envs+=(AG0)
-fi
+optimizer_llm=deepseek-v4.1-flash-max.yaml
+# LLM references resolve relative to the algorithm config in expt/configs/algo.
+train_task_llm=(--train.task-llm "../llm/$task_llm")
+eval_task_llm=(--eval.task-llm "../llm/$task_llm")
 
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd -- "$root"
@@ -151,6 +127,11 @@ if [[ -x "$root/.venv/bin/python" ]]; then
 else
     python=python3
 fi
+# API-key environment variables named by the task and optimizer LLM files.
+key_envs=()
+for llm_file in "$task_llm" "$optimizer_llm"; do
+    key_envs+=("$(sed -n 's/^  api_key_name: *\([A-Za-z0-9_]*\).*/\1/p' "$root/expt/configs/llm/$llm_file")")
+done
 for name in "${key_envs[@]}"; do
     if [[ -z "${!name:-}" ]]; then
         printf 'Environment variable %s is not set.\n' "$name" >&2

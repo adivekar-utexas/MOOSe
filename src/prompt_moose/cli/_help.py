@@ -28,9 +28,11 @@ Configuration precedence:
   replace only the selected field, preserving siblings. No environment source.
   Dataset/prompt references resolve relative to CONFIG; run.output_dir is relative
   to the working directory. Help reads only the algorithm selector, not references.
+  Any *_llm value may be an LLM YAML (a single `llm` mapping) relative to CONFIG.
 
 Examples:
   moose train main.yaml
+  moose train main.yaml --train.task-llm ../llm/jev.yaml
   moose train main.yaml --train.steps 6
     --train.steps 6 replaces YAML train.steps, running 6 optimization steps
     (with the default run.start_step of 1).

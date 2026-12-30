@@ -1,4 +1,6 @@
 """Typed CLI schemas with native Morphic parsing and YAML settings sources."""
+import json
+import re
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Type
@@ -53,6 +55,56 @@ def load_mapping(path):
     if not isinstance(value, dict):
         raise ValueError(f"{path}: config root must be a mapping")
     return value
+
+
+#: Main-YAML sections whose ``*_llm`` fields may reference an LLM YAML instead of an inline mapping.
+LLM_REFERENCE_SECTIONS = ("train", "eval", "infer")
+_LLM_FLAG = re.compile(r"--(?:train|eval|infer)\.[a-z0-9_-]+[-_]llm")
+
+
+def load_llm_reference(reference: str, *, root: Path) -> Dict[str, Any]:
+    """Settings of the LLM YAML ``reference`` (relative to ``root``): its single ``llm`` mapping."""
+    path = (root / reference).resolve()
+    document = load_mapping(path)
+    settings = document.get("llm")
+    if set(document) != {"llm"} or not isinstance(settings, dict):
+        raise ValueError(f"{path}: an LLM config must contain only an `llm` mapping")
+    return settings
+
+
+def resolve_llm_references(values: Dict[str, Any], *, root: Path) -> Dict[str, Any]:
+    """Replace string ``train/eval/infer.*_llm`` values with their referenced LLM settings."""
+    for section in LLM_REFERENCE_SECTIONS:
+        settings = values.get(section)
+        if not isinstance(settings, dict):
+            continue
+        for key, value in settings.items():
+            if key.endswith("_llm") and isinstance(value, str):
+                settings[key] = load_llm_reference(value, root=root)
+    return values
+
+
+def resolve_llm_flags(argv: List[str], *, root: Path) -> List[str]:
+    """Replace ``--<section>.<role>-llm FILE.yaml`` overrides with the file's settings as inline JSON.
+
+    References resolve relative to ``root`` (the main YAML's directory), like ``--dataset``.
+    Later dotted leaf flags (e.g. ``--train.task-llm.max-tokens``) still patch the loaded settings.
+    """
+    resolved: List[str] = []
+    index = 0
+    while index < len(argv):
+        flag, separator, value = argv[index].partition("=")
+        if _LLM_FLAG.fullmatch(flag) and (separator or index + 1 < len(argv)):
+            if not separator:
+                index += 1
+                value = argv[index]
+            if Path(value).suffix.lower() in (".yaml", ".yml"):
+                value = json.dumps(load_llm_reference(value, root=root))
+            resolved.extend([flag, value])
+        else:
+            resolved.append(argv[index])
+        index += 1
+    return resolved
 
 
 class TrainArgs(Typed):
@@ -197,13 +249,20 @@ def yaml_schema(schema, path):
 
     Morphic only enables init settings by default; it has no root YAML-file
     keyword. TypedPath is for nested Typed fields, not string path references.
+    String ``train/eval/infer.*_llm`` values are LLM YAML references, resolved
+    relative to ``path`` and replaced by their settings before validation.
     """
     path = require_yaml_path(path)
+
+    class LLMReferenceYamlSource(YamlConfigSettingsSource):
+        def _read_files(self, files, deep_merge=False):
+            return resolve_llm_references(super()._read_files(files, deep_merge), root=Path(path).resolve().parent)
+
     class FileSettings(schema):
         @classmethod
         def settings_customise_sources(cls, settings_cls, init_settings, env_settings,
                                       dotenv_settings, file_secret_settings):
-            return init_settings, YamlConfigSettingsSource(settings_cls, yaml_file=path)
+            return init_settings, LLMReferenceYamlSource(settings_cls, yaml_file=path)
     return FileSettings
 
 
@@ -280,7 +339,7 @@ def load_config_args(config_path, argv=None):
     selector = yaml_schema(Selector, path).parse_cli_args([])
     generator = config_generator.get_config_generator(selector.name)()
     schema = _config_schema(generator)
-    config = cli_aliases(yaml_schema(schema, path)).parse_cli_args(argv or [])
+    config = cli_aliases(yaml_schema(schema, path)).parse_cli_args(resolve_llm_flags(argv or [], root=path.parent))
     if config.name not in (generator.algo_name, *generator.aliases):
         raise ValueError("name does not match the selected algorithm")
     data_path = (path.parent / config.dataset).resolve()
