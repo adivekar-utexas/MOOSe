@@ -284,8 +284,10 @@ expt/scripts/run_family.sh --task-llm deepseek-v4.1-flash-none --datasets aafaq,
 ```
 
 Defaults are all four algorithms (`opro,gpo,tg,emoprompt`) and three datasets
-(`aafaq,wildguard,brighter`). Output goes to
-`outputs/<task-llm>-<optimizer-llm>/<algorithm>/<dataset>`.
+(`aafaq,wildguard,brighter`). The temporary small-experiment defaults are
+`batch_size=4`, `val_size=8`, and `eval.size=16`; they can be overridden with
+`--batch-size`, `--val-size`, and `--eval-size`. Output goes to
+`results/<task-llm>-<optimizer-llm>/<algorithm>/<dataset>`.
 `--dry-run` prints each command without executing it or checking credentials.
 Unrecognized flags are passed through to `moose train`. Set `MOOSE_BIN` to
 override the training executable.

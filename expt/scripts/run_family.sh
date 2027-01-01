@@ -6,12 +6,14 @@
 #   expt/scripts/run_family.sh --task-llm jev --algorithms opro,tg
 #   expt/scripts/run_family.sh --task-llm drex --datasets aafaq,wildguard --dry-run
 #   expt/scripts/run_family.sh --task-llm deepseek-v4.1-flash-none --optimizer-llm deepseek-v4.1-flash-max
+#   expt/scripts/run_family.sh --task-llm drex --algorithms opro --datasets aafaq --batch-size 4 --val-size 8 --eval-size 16 --dry-run
 #
 # LLMs are YAML files in expt/configs/llm/<name>.yaml. --task-llm replaces
 # train.task_llm; --optimizer-llm (default deepseek-v4.1-flash-max) replaces
 # train.optimizer_llm. Other roles keep the files referenced by the algorithm
 # config. The API-key environment variables named by both files must be set.
-# Output goes to outputs/<task-llm>-<optimizer-llm>/<algorithm>/<dataset>.
+# The small experiment defaults to batch size 4, validation size 8, and eval size
+# 16. Output goes to results/<task-llm>-<optimizer-llm>/<algorithm>/<dataset>.
 #
 # --dry-run prints every command and exits without calling moose or checking
 # credentials, so it is safe to run anywhere.
@@ -25,7 +27,10 @@ task_llm=""
 optimizer_llm="deepseek-v4.1-flash-max"
 algorithms="opro,gpo,tg,emoprompt"
 datasets="aafaq,wildguard,brighter"
-steps=""
+steps="3"
+batch_size=4
+val_size=8
+eval_size=16
 dry_run=0
 extra_flags=()
 
@@ -36,6 +41,9 @@ while (( $# > 0 )); do
         --algorithms) algorithms="${2:?--algorithms needs a value}"; shift 2 ;;
         --datasets)   datasets="${2:?--datasets needs a value}"; shift 2 ;;
         --steps)      steps="${2:?--steps needs a value}"; shift 2 ;;
+        --batch-size) batch_size="${2:?--batch-size needs a value}"; shift 2 ;;
+        --val-size)   val_size="${2:?--val-size needs a value}"; shift 2 ;;
+        --eval-size)  eval_size="${2:?--eval-size needs a value}"; shift 2 ;;
         --dry-run)    dry_run=1; shift ;;
         -h|--help)    usage; exit 0 ;;
         *)            extra_flags+=("$1"); shift ;;
@@ -75,6 +83,7 @@ model_flags=(
     --train.task-llm "../llm/$task_llm.yaml"
     --train.optimizer-llm "../llm/$optimizer_llm.yaml"
 )
+eval_model_flags=(--eval.task-llm "../llm/$task_llm.yaml")
 
 if (( dry_run == 0 )); then
     for name in "${required_envs[@]}"; do
@@ -100,25 +109,43 @@ for algorithm in "${algo_list[@]}"; do
         exit 2
     fi
     for dataset in "${dataset_list[@]}"; do
-        output_dir="outputs/$pair/$algorithm/$dataset"
-        command=(
+        output_dir="./results/$pair/$algorithm/$dataset"
+        train_command=(
             "$moose" train "$config"
             --dataset "../data/${dataset}_dataset.yaml"
             --prompt "../rubric/${dataset}_prompts.yaml"
             --run.output-dir "$output_dir"
             "${model_flags[@]}"
+            --train.batch-size "$batch_size"
+            --train.val-size "$val_size"
         )
-        [[ -n "$steps" ]] && command+=(--train.steps "$steps")
-        (( ${#extra_flags[@]} > 0 )) && command+=("${extra_flags[@]}")
+        [[ -n "$steps" ]] && train_command+=(--train.steps "$steps")
+        (( ${#extra_flags[@]} > 0 )) && train_command+=("${extra_flags[@]}")
+
+        eval_command=(
+            "$moose" eval "$config"
+            --dataset "../data/${dataset}_dataset.yaml"
+            --prompt "../rubric/${dataset}_prompts.yaml"
+            --run.output-dir "$output_dir"
+            "${eval_model_flags[@]}"
+            --eval.metrics '["accuracy"]'
+            --eval.size "$eval_size"
+        )
 
         if (( dry_run == 1 )); then
-            printf 'cd %q && %s\n' "$root" "${command[*]}"
+            printf 'cd %q && %s\n' "$root" "${train_command[*]}"
+            printf 'cd %q && %s\n' "$root" "${eval_command[*]}"
             continue
         fi
         printf '=== [%s] %s | %s | %s -> %s ===\n' \
             "$(date '+%Y-%m-%d %H:%M:%S')" "$pair" "$algorithm" "$dataset" "$output_dir"
-        if ! ( cd "$root" && "${command[@]}" --resume ); then
-            printf '%s / %s failed\n' "$algorithm" "$dataset" >&2
+        if ! ( cd "$root" && "${train_command[@]}" --resume ); then
+            printf 'train %s / %s failed\n' "$algorithm" "$dataset" >&2
+            failures+=("$algorithm/$dataset")
+            continue
+        fi
+        if ! ( cd "$root" && "${eval_command[@]}" ); then
+            printf 'eval %s / %s failed\n' "$algorithm" "$dataset" >&2
             failures+=("$algorithm/$dataset")
         fi
     done
@@ -126,7 +153,7 @@ done
 
 if (( dry_run == 1 )); then
     printf '\nDry run: %d command(s) for pair %s. Nothing was executed.\n' \
-        "$(( ${#algo_list[@]} * ${#dataset_list[@]} ))" "$pair"
+        "$(( ${#algo_list[@]} * ${#dataset_list[@]} * 2 ))" "$pair"
     exit 0
 fi
 if (( ${#failures[@]} > 0 )); then
