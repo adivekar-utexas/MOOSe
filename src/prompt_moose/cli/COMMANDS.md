@@ -533,7 +533,7 @@ single `llm` mapping with the `LLMConfig` fields:
 # expt/configs/llm/deepseek-v4.1-flash-max.yaml
 llm:
   name: openrouter/deepseek/deepseek-v4.1-flash
-  api_key_name: OMNIROUTE_API_KEY
+  api_key_name: OPENROUTER_API_KEY
   api_base: null
   reasoning: max
   temperature: 0.7

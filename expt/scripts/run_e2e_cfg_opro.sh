@@ -5,11 +5,11 @@
 #   --drex      task LLM expt/configs/llm/drex.yaml (openrouter/nace-ai/drex-v2.0, OPENROUTER_API_KEY); train
 #               and eval also pass --force-decisions because LiteLLM does not list drex as a decision model
 #   --deepseek  task LLM expt/configs/llm/deepseek-v4.1-flash-none.yaml (openrouter/deepseek/deepseek-v4.1-flash,
-#               reasoning none, OMNIROUTE_API_KEY)
+#               reasoning none, OPENROUTER_API_KEY)
 #   --run       number of repeated runs N (>= 1); runs 1..N execute one after another
 #   --id        a single run with this id (>= 1), e.g. --id 3 runs only task-<flag>-optim-deepseek-run-3;
 #               pass exactly one of --run or --id
-# The optimizer is always DeepSeek (expt/configs/llm/deepseek-v4.1-flash-max.yaml, OMNIROUTE_API_KEY),
+# The optimizer is always DeepSeek (expt/configs/llm/deepseek-v4.1-flash-max.yaml, OPENROUTER_API_KEY),
 # as referenced by expt/configs/algo/opro.yaml.
 # Uses .venv/bin/moose, then PATH; set MOOSE_BIN to override the executable.
 #
