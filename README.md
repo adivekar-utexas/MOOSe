@@ -3,7 +3,7 @@
 **Multi-Objective Tuning of Decision Model Questions and Label Definitions for Rubric-Based Judging**
 
 [![PyPI](https://img.shields.io/pypi/v/prompt-moose.svg)](https://pypi.org/project/prompt-moose/)
-<a href="https://huggingface.co/datasets/adivekar/MOOSe"><picture><source media="(prefers-color-scheme: dark)" srcset="https://huggingface.co/datasets/huggingface/badges/resolve/main/dataset-on-hf-sm-dark.svg"><source media="(prefers-color-scheme: light)" srcset="https://huggingface.co/datasets/huggingface/badges/resolve/main/dataset-on-hf-sm.svg"><img alt="Dataset on Hugging Face" src="https://huggingface.co/datasets/huggingface/badges/resolve/main/dataset-on-hf-sm.svg"></picture></a>
+[![Hugging Face Dataset](https://img.shields.io/badge/Dataset-adivekar%2FMOOSe-ffd21e?logo=huggingface&logoColor=000)](https://huggingface.co/datasets/adivekar/MOOSe)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 ## Overview
@@ -11,17 +11,6 @@
 MOOSe tunes the questions and label definitions that a judge uses to score responses. Give it labeled examples and an initial rubric, and it searches for a prompt that better matches your labels across multiple criteria. You can run the same workflow with a coding agent or directly from the command line.
 
 ![MOOSe architecture from the system-demo paper: four numbered workflow steps (Configure with `moose init`, Optimize with `moose train`, Select with `moose eval`, Deploy with `moose infer`), the artifacts each step reads and writes (config YAML, saved rubrics, optimized rubric), and the model calls behind them, which go through a parallel LM gateway to a task model that is either a typed decision model or a generative LLM. Each criterion returns a label distribution with a confidence rather than a single label, and Deploy writes one verdict per criterion.](figures/architecture.png)
-
-### Cite MOOSe
-
-```bibtex
-@software{moose2026,
-  title={MOOSe: Multi-Objective Tuning of Decision Model Questions and Label Definitions for Rubric-Based Judging},
-  author={Divekar, Abhishek and Darshan, Parth},
-  year={2026},
-  url={https://github.com/adivekar-utexas/MOOSe}
-}
-```
 
 ## Installation
 
@@ -121,7 +110,11 @@ moose infer expt/configs/algo/main.yaml --id a5defc --data inputs.parquet
 
 To reuse the selected TextGrad rubric, set `prompt: ../outputs/helpsteer2/best_macro.yaml` in a new experiment YAML under `expt/configs/algo/`. Set a new `run.output_dir` before training again.
 
-**Experimental runs and evolved rubrics.** Published on Hugging Face (built with [expt/build_hf_dataset.py](expt/build_hf_dataset.py)):
+**Paper experiments.** The [experiment settings](expt/configs/algo/), [dataset definitions](expt/configs/data/), and [starting rubrics](expt/configs/rubric/) are already separate. The [experiment runners](expt/scripts/) show how to pair them; start with the [family runner](expt/scripts/run_family.sh). Check model IDs and credentials before running those configurations. For flags and artifact details, see the [command reference](src/prompt_moose/cli/COMMANDS.md).
+
+## Experimental Data
+
+All experimental runs and evolved rubrics are published as an ungated Parquet dataset on Hugging Face at [`adivekar/MOOSe`](https://huggingface.co/datasets/adivekar/MOOSe) (8 subsets, 13 splits, 1.90M rows, 166.9 MB):
 
 <a href="https://huggingface.co/datasets/adivekar/MOOSe">
   <picture>
@@ -131,7 +124,13 @@ To reuse the selected TextGrad rubric, set `prompt: ../outputs/helpsteer2/best_m
   </picture>
 </a>
 
-**Paper experiments.** The [experiment settings](expt/configs/algo/), [dataset definitions](expt/configs/data/), and [starting rubrics](expt/configs/rubric/) are already separate. The [experiment runners](expt/scripts/) show how to pair them; start with the [family runner](expt/scripts/run_family.sh). Check model IDs and credentials before running those configurations. For flags and artifact details, see the [command reference](src/prompt_moose/cli/COMMANDS.md).
+The release includes 144 optimization runs (3 task models × 4 algorithms × 4 benchmarks × 3 seeds), all 3,469 evolved rubrics (portable MOOSe v2 YAML), unified `train`/`validation`/`test` task-model invocations with per-task class probabilities, optimizer LLM traces, TextGrad backward-pass traces, EmoPrompt fronts, Pareto hypervolume samples, and a SHA-256 `samples_index`.
+
+Raw third-party benchmark inputs are not redistributed in this repository or on Hugging Face. To rejoin the released artifacts with the official upstream datasets byte-for-byte, use the standalone script shipped inside the dataset repo:
+
+- **Reconstruction script:** [`reconstruct.py` on Hugging Face](https://huggingface.co/datasets/adivekar/MOOSe/blob/main/reconstruct.py) (re-hydration instructions, upstream split mappings, and the full redaction map are documented in the [Hugging Face Dataset Card](https://huggingface.co/datasets/adivekar/MOOSe))
+- **AAFAQ preparation script:** [`expt/prepare_aafaq.py`](expt/prepare_aafaq.py)
+- **Dataset builder script:** [`expt/build_hf_dataset.py`](expt/build_hf_dataset.py)
 
 ## Algorithm Catalog
 
@@ -160,3 +159,14 @@ Open an [issue](https://github.com/adivekar-utexas/MOOSe/issues) with a minimal 
 MOOSe is free forever under the [MIT License](LICENSE). Hosted model providers may charge for API calls.
 
 If you use MOOSe in your research, please [cite it](#cite-moose).
+
+## Cite MOOSe
+
+```bibtex
+@software{moose2026,
+  title={MOOSe: Multi-Objective Tuning of Decision Model Questions and Label Definitions for Rubric-Based Judging},
+  author={Divekar, Abhishek and Darshan, Parth},
+  year={2026},
+  url={https://github.com/adivekar-utexas/MOOSe}
+}
+```
