@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="156" viewBox="0 0 600 156" role="img" aria-labelledby="title desc">
+  <title id="title">Hugging Face Dataset: adivekar/MOOSe</title>
+  <desc>144 MOOSe optimization runs, 3,469 evolved rubrics (v2 YAML), unified train/validation/test invocations, optimizer traces, and standalone reconstruct.py. Parquet, 8 subsets, 13 splits, 166.9 MB, MIT license.</desc>
+
+  <defs>
+    <clipPath id="cardClip">
+      <rect x="0.5" y="0.5" width="599" height="155" rx="7.5"/>
+    </clipPath>
+  </defs>
+
+  <!-- Card frame (GitHub light palette) -->
+  <rect x="0.5" y="0.5" width="599" height="155" rx="8" fill="#ffffff" stroke="#d0d7de" stroke-width="1"/>
+
+  <!-- Subtle top accent bar (Hugging Face amber) -->
+  <rect x="0" y="0" width="600" height="4" fill="#ffd21e" clip-path="url(#cardClip)"/>
+
+  <!-- Database icon -->
+  <g transform="translate(20, 26)" fill="none" stroke="#656d76" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <ellipse cx="8" cy="3.5" rx="6.5" ry="2.5"/>
+    <path d="M1.5,3.5 V12.5 C1.5,13.88 4.41,15 8,15 C11.59,15 14.5,13.88 14.5,12.5 V3.5"/>
+    <path d="M1.5,8 C1.5,9.38 4.41,10.5 8,10.5 C11.59,10.5 14.5,9.38 14.5,8"/>
+  </g>
+
+  <!-- Repo title -->
+  <text x="44" y="39" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Liberation Sans', Helvetica, Arial, sans-serif" font-size="16" font-weight="600" fill="#0969da">adivekar/MOOSe</text>
+
+  <!-- Status pills -->
+  <rect x="180" y="24" width="52" height="20" rx="10" fill="#ffffff" stroke="#d0d7de" stroke-width="1"/>
+  <text x="206" y="38" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Liberation Sans', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="500" fill="#656d76">Public</text>
+
+  <rect x="238" y="24" width="64" height="20" rx="10" fill="#ffffff" stroke="#d0d7de" stroke-width="1"/>
+  <text x="270" y="38" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Liberation Sans', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="500" fill="#656d76">Ungated</text>
+
+  <!-- Right-side CTA pill -->
+  <rect x="442" y="22" width="138" height="24" rx="6" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1"/>
+  <text x="511" y="38" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Liberation Sans', Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#24292f">Open on Hugging Face</text>
+
+  <!-- Description (2 clean lines) -->
+  <text x="20" y="72" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Liberation Sans', Helvetica, Arial, sans-serif" font-size="13.5" fill="#1f2328">
+    144 optimization runs, 3,469 evolved rubrics (MOOSe v2 YAML), unified
+  </text>
+  <text x="20" y="92" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Liberation Sans', Helvetica, Arial, sans-serif" font-size="13.5" fill="#1f2328">
+    train / validation / test invocations, optimizer traces, and reconstruct.py.
+  </text>
+
+  <!-- Divider -->
+  <line x1="20" y1="112" x2="580" y2="112" stroke="#eaeef2" stroke-width="1"/>
+
+  <!-- Bottom metadata bar -->
+  <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Liberation Sans', Helvetica, Arial, sans-serif" font-size="12" fill="#656d76">
+    <!-- Parquet dot -->
+    <circle cx="26" cy="133" r="5" fill="#e39c14"/>
+    <text x="37" y="137" fill="#1f2328" font-weight="500">Parquet</text>
+
+    <!-- Subsets & splits -->
+    <text x="104" y="137">8 subsets · 13 splits</text>
+
+    <!-- Size -->
+    <text x="236" y="137">166.9 MB</text>
+
+    <!-- Rows -->
+    <text x="312" y="137">1.90M rows</text>
+
+    <!-- License -->
+    <text x="398" y="137">MIT</text>
+
+    <!-- Host -->
+    <text x="580" y="137" text-anchor="end" fill="#656d76">huggingface.co/datasets</text>
+  </g>
+</svg>

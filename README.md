@@ -3,7 +3,7 @@
 **Multi-Objective Tuning of Decision Model Questions and Label Definitions for Rubric-Based Judging**
 
 [![PyPI](https://img.shields.io/pypi/v/prompt-moose.svg)](https://pypi.org/project/prompt-moose/)
-[![Hugging Face Dataset](https://img.shields.io/badge/%F0%9F%A4%97%20Dataset-adivekar%2FMOOSe-blue)](https://huggingface.co/datasets/adivekar/MOOSe)
+<a href="https://huggingface.co/datasets/adivekar/MOOSe"><picture><source media="(prefers-color-scheme: dark)" srcset="https://huggingface.co/datasets/huggingface/badges/resolve/main/dataset-on-hf-sm-dark.svg"><source media="(prefers-color-scheme: light)" srcset="https://huggingface.co/datasets/huggingface/badges/resolve/main/dataset-on-hf-sm.svg"><img alt="Dataset on Hugging Face" src="https://huggingface.co/datasets/huggingface/badges/resolve/main/dataset-on-hf-sm.svg"></picture></a>
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 ## Overview
@@ -121,7 +121,15 @@ moose infer expt/configs/algo/main.yaml --id a5defc --data inputs.parquet
 
 To reuse the selected TextGrad rubric, set `prompt: ../outputs/helpsteer2/best_macro.yaml` in a new experiment YAML under `expt/configs/algo/`. Set a new `run.output_dir` before training again.
 
-**Experimental runs and evolved rubrics.** All 144 experimental runs, evolved rubrics (MOOSe v2 YAML), task-model invocations (`train`, `validation`, `test`), optimizer traces, Pareto fronts, and the standalone byte-exact reconstruction script are published on Hugging Face at [adivekar/MOOSe](https://huggingface.co/datasets/adivekar/MOOSe) (built with [expt/build_hf_dataset.py](expt/build_hf_dataset.py)).
+**Experimental runs and evolved rubrics.** Published on Hugging Face (built with [expt/build_hf_dataset.py](expt/build_hf_dataset.py)):
+
+<a href="https://huggingface.co/datasets/adivekar/MOOSe">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="figures/hf-dataset-card-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="figures/hf-dataset-card.svg">
+    <img alt="Hugging Face Dataset: adivekar/MOOSe — 144 optimization runs, 3,469 evolved rubrics (MOOSe v2 YAML), unified train/validation/test invocations, optimizer traces, and reconstruct.py (Parquet, 8 subsets, 13 splits, 166.9 MB, 1.90M rows, MIT)" src="figures/hf-dataset-card.svg" width="600">
+  </picture>
+</a>
 
 **Paper experiments.** The [experiment settings](expt/configs/algo/), [dataset definitions](expt/configs/data/), and [starting rubrics](expt/configs/rubric/) are already separate. The [experiment runners](expt/scripts/) show how to pair them; start with the [family runner](expt/scripts/run_family.sh). Check model IDs and credentials before running those configurations. For flags and artifact details, see the [command reference](src/prompt_moose/cli/COMMANDS.md).
 
