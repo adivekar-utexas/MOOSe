@@ -3,6 +3,7 @@
 **Multi-Objective Tuning of Decision Model Questions and Label Definitions for Rubric-Based Judging**
 
 [![PyPI](https://img.shields.io/pypi/v/prompt-moose.svg)](https://pypi.org/project/prompt-moose/)
+[![Hugging Face Dataset](https://img.shields.io/badge/%F0%9F%A4%97%20Dataset-adivekar%2FMOOSe-blue)](https://huggingface.co/datasets/adivekar/MOOSe)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 ## Overview
@@ -119,6 +120,8 @@ moose infer expt/configs/algo/main.yaml --id a5defc --data inputs.parquet
 `train` writes the run summary, prompt library, and step logs. `eval` measures the selected prompt on labeled test rows. For `infer`, replace `a5defc` with the six-character ID in `run_summary.json` and provide a CSV or Parquet file with `prompt` and `response`; no labels are needed.
 
 To reuse the selected TextGrad rubric, set `prompt: ../outputs/helpsteer2/best_macro.yaml` in a new experiment YAML under `expt/configs/algo/`. Set a new `run.output_dir` before training again.
+
+**Experimental runs and evolved rubrics.** All 144 experimental runs, evolved rubrics (MOOSe v2 YAML), task-model invocations (`train`, `validation`, `test`), optimizer traces, Pareto fronts, and the standalone byte-exact reconstruction script are published on Hugging Face at [adivekar/MOOSe](https://huggingface.co/datasets/adivekar/MOOSe) (built with [expt/build_hf_dataset.py](expt/build_hf_dataset.py)).
 
 **Paper experiments.** The [experiment settings](expt/configs/algo/), [dataset definitions](expt/configs/data/), and [starting rubrics](expt/configs/rubric/) are already separate. The [experiment runners](expt/scripts/) show how to pair them; start with the [family runner](expt/scripts/run_family.sh). Check model IDs and credentials before running those configurations. For flags and artifact details, see the [command reference](src/prompt_moose/cli/COMMANDS.md).
 
