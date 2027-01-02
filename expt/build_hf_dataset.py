@@ -568,7 +568,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Restore redacted fields in {repo_id}.")
     parser.add_argument("--dataset-dir", default="{repo_id}", help="Local dir or HF repo ID")
     parser.add_argument("--out-dir", type=Path, required=True, help="Output directory for restored Parquets")
-    parser.add_argument("--splits", nargs="+", default=["train", "validation", "test"], help="Invocations splits")
+    parser.add_argument("--splits", nargs="+", default=["test", "validation", "train"], help="Invocations splits")
     parser.add_argument("--aafaq-train", type=Path, default=None)
     parser.add_argument("--aafaq-test", type=Path, default=None)
     parser.add_argument("--wildguard-train", type=Path, default=None)
@@ -699,12 +699,12 @@ configs:
         path: data/prompts/*.parquet
   - config_name: invocations
     data_files:
-      - split: train
-        path: data/invocations/train-*.parquet
-      - split: validation
-        path: data/invocations/validation-*.parquet
       - split: test
         path: data/invocations/test-*.parquet
+      - split: validation
+        path: data/invocations/validation-*.parquet
+      - split: train
+        path: data/invocations/train-*.parquet
   - config_name: optimization_steps
     data_files:
       - split: train
@@ -725,12 +725,12 @@ configs:
     data_files:
       - split: test
         path: data/samples_index/test-*.parquet
+      - split: validation
+        path: data/samples_index/validation-*.parquet
       - split: train_batch
         path: data/samples_index/train_batch-*.parquet
-      - split: emoprompt_val
-        path: data/samples_index/emoprompt_val-*.parquet
-      - split: opro_demo
-        path: data/samples_index/opro_demo-*.parquet
+      - split: demonstrations
+        path: data/samples_index/demonstrations-*.parquet
 ---
 
 # MOOSe Experimental Runs & Evolved Rubrics
@@ -759,14 +759,14 @@ All 144 runs live together inside every table, keyed by `run_id` (e.g., `task-de
 
 | Subset (`config_name`) | Split(s) | Rows | Description |
 | --- | --- | ---: | --- |
-| `runs` *(default)* | `train` | {stats['runs']:,} | Sanitized run configs, seeds, initial/final prompt IDs, `best_macro_test_accuracy` (`null` for `emoprompt`, which selects a Pareto front), and Pareto front summary (`pareto_test_hv`, `pareto_best_prompt_ids`, `pareto_summary_json`) |
-| `prompts` | `train` | {stats['prompts']:,} | All evolved rubrics: verbatim `prompt_yaml` (MOOSe v2), `compiled_prompt`, `decision_questions_json`, selection flags, and held-out test metrics |
-| `invocations` | `train` / `validation` / `test` | {stats['invocations_train']:,} / {stats['invocations_validation']:,} / {stats['invocations_test']:,} | All task-model calls across all 144 runs in one uniform 16-column schema (`ground_truths_json`, `predictions_json`, `parser_error`, `raw_response` with per-task probabilities & confidences, `inputs_sha256`). `validation` holds EmoPrompt's 756 unique members × 100 validation rows (per-row validation predictions were not persisted for TextGrad/OPRO/GPO; their aggregate validation scores live in `optimization_steps`). `test` is sharded into 4 Parquet files. |
+| `runs` *(default)* | `train` | {stats['runs']:,} | Sanitized run configs, seeds, initial/final prompt IDs (`initial_prompt_id` stores the first saved step-0 prompt ID; for `emoprompt`, all 3 step-0 initial population seeds are flagged `prompts.is_initial = true`), `best_macro_test_accuracy` (`null` for `emoprompt`, which selects a Pareto front), and Pareto front summary (`pareto_test_hv`, `pareto_best_prompt_ids`, `pareto_summary_json`) |
+| `prompts` | `train` | {stats['prompts']:,} | All evolved rubrics: verbatim `prompt_yaml` (MOOSe v2), `compiled_prompt`, `decision_questions_json`, selection flags (`is_initial = true` for all 216 step-0 seeds, including all 108 EmoPrompt initial population seeds), and held-out test metrics. EmoPrompt's 1,396 prompts comprise 756 population members (all in `emoprompt_fronts`) plus 647 intermediate crossover prompts (7 overlap), all evaluated on `test`. |
+| `invocations` | `test` / `validation` / `train` | {stats['invocations_test']:,} / {stats['invocations_validation']:,} / {stats['invocations_train']:,} | All task-model calls across all 144 runs in one uniform 16-column schema (`ground_truths_json`, `predictions_json`, `parser_error`, `raw_response` with per-task probabilities & confidences, `inputs_sha256`). `test` covers all 4 algorithms (144 runs, sharded into 4 Parquet files). `validation` holds EmoPrompt's 756 unique population members × 100 validation rows (36 runs; TextGrad/OPRO/GPO logged aggregate validation scores in `optimization_steps`). `train` holds 32-sample training-batch calls for TextGrad/OPRO/GPO (108 runs; EmoPrompt evaluates on the validation set rather than the 32-sample train batch). |
 | `optimization_steps` | `train` | {stats['optimization_steps']:,} | Every step's optimizer LLM chat (`meta_prompt` → `meta_prompt_response`) across all 4 algorithms (648 TextGrad/OPRO/GPO step rows + 648 EmoPrompt child rows). Includes `step_details_json`, `algorithm_context_json`, and `algorithm_state_json`. |
 | `textgrad_traces` | `train` | {stats['textgrad_traces']:,} | Deduplicated per-sample TextGrad backward-pass traces (36 runs × 6 steps × 32 samples): `task_scores_json`, verbatim `feedback_prompt` → `feedback_text`, and placeholder-redacted `gradient_prompt` → `gradient_text`. |
 | `emoprompt_fronts` | `train` | {stats['emoprompt_fronts']:,} | Step 0–6 NSGA-II Pareto fronts, crowding distances, survival flags, and final front aggregation policy |
 | `pareto_samples` | `train` | {stats['pareto_samples']:,} | All sampled Pareto prompt combinations (up to 25,000/run) and hypervolumes |
-| `samples_index` | `test`, `train_batch`, `emoprompt_val`, `opro_demo` | {stats['samples_index']:,} | Cryptographic SHA-256 index (`inputs_sha256`, `sample_id`, `step`, `ground_truths_json`) linking every evaluated sample back to its upstream benchmark |
+| `samples_index` | `test`, `validation`, `train_batch`, `demonstrations` | {stats['samples_index']:,} | Cryptographic SHA-256 index (`inputs_sha256`, `sample_id`, `step`, `ground_truths_json`) linking every evaluated sample back to its upstream benchmark across all 144 runs (`test` [1,000], shared `validation` [400, identical `val_fingerprint` across all 4 algorithms], shared `train_batch` [768], and `demonstrations` [72, shared across OPRO and GPO]) |
 
 ---
 
@@ -817,7 +817,7 @@ inputs_sha256 = hashlib.sha256(
 
 ### Upstream Sources & Split Mapping
 
-| Dataset | Upstream Source | Input Columns | Upstream Split for `samples_index[test]` | Upstream Split for `train_batch` / `emoprompt_val` / `opro_demo` |
+| Dataset | Upstream Source | Input Columns | Upstream Split for `samples_index[test]` | Upstream Split for `validation` / `train_batch` / `demonstrations` |
 | --- | --- | --- | --- | --- |
 | `help2steer` | [`nvidia/HelpSteer2`](https://huggingface.co/datasets/nvidia/HelpSteer2) (`default`) | `["prompt", "response"]` | `split="validation"` | `split="train"` |
 | `brighter` | [`brighter-dataset/BRIGHTER-emotion-intensities`](https://huggingface.co/datasets/brighter-dataset/BRIGHTER-emotion-intensities) (`eng`) | `["text"]` | `split="test"` *(upstream uses `train`/`dev`/`test`)* | `split="train"` |
@@ -914,9 +914,9 @@ def build_dataset(results_dir: Path, output_dir: Path, repo_id: str) -> Dict[str
     # Deduplicated sample index keyed by (dataset, step, sample_id)
     samples_by_split: Dict[str, Dict[Tuple[str, Optional[int], str], Dict[str, Any]]] = {
         "test": {},
+        "validation": {},
         "train_batch": {},
-        "emoprompt_val": {},
-        "opro_demo": {},
+        "demonstrations": {},
     }
 
     families = sorted(
@@ -1165,7 +1165,7 @@ def build_dataset(results_dir: Path, output_dir: Path, repo_id: str) -> Dict[str
                             "artifact_filename": pyp.name,
                             "generation_step": int(art["generation_step"]),
                             "created_at": str(art["created_at"]),
-                            "is_initial": pid == initial_pid,
+                            "is_initial": int(art["generation_step"]) == 0,
                             "is_final": bool(art.get("is_final", False)),
                             "is_best_macro": pid in best_macro_pids,
                             "is_emoprompt_final_front": pid in final_front_pids,
@@ -1372,11 +1372,11 @@ def build_dataset(results_dir: Path, output_dir: Path, repo_id: str) -> Dict[str
                                 d_step_m = OPRO_DEMO_STEP_RE.match(d_sid)
                                 d_step = int(d_step_m.group(1)) if d_step_m else step_num
                                 record_sample_hash(
-                                    samples_by_split["opro_demo"],
+                                    samples_by_split["demonstrations"],
                                     (ds, d_step, d_sid),
                                     {
                                         "dataset": ds,
-                                        "split": "opro_demo",
+                                        "split": "demonstrations",
                                         "step": d_step,
                                         "sample_id": d_sid,
                                         "inputs_sha256": d_hash,
@@ -1646,11 +1646,11 @@ def build_dataset(results_dir: Path, output_dir: Path, repo_id: str) -> Dict[str
                                     digest = hash_inputs(dict(tr["inputs"]))
                                     gt_json = canonical_json(tr["ground_truths"])
                                     record_sample_hash(
-                                        samples_by_split["emoprompt_val"],
+                                        samples_by_split["validation"],
                                         (ds, None, sid),
                                         {
                                             "dataset": ds,
-                                            "split": "emoprompt_val",
+                                            "split": "validation",
                                             "step": None,
                                             "sample_id": sid,
                                             "inputs_sha256": digest,
@@ -1946,7 +1946,7 @@ def build_dataset(results_dir: Path, output_dir: Path, repo_id: str) -> Dict[str
             ("ground_truths_json", pa.string()),
         ]
     )
-    for split_name in ("test", "train_batch", "emoprompt_val", "opro_demo"):
+    for split_name in ("test", "validation", "train_batch", "demonstrations"):
         rows_sorted = [
             samples_by_split[split_name][k]
             for k in sorted(
@@ -2008,6 +2008,18 @@ def verify_dataset(results_dir: Path, output_dir: Path) -> None:
     fm = yaml.load(readme_text.split("---", 2)[1], Loader=YAML_LOADER)
     configs = [c["config_name"] for c in fm["configs"]]
     assert len(configs) == 8, f"Expected 8 subsets, got {len(configs)}: {configs}"
+    cfg_splits = {
+        c["config_name"]: [df["split"] for df in c["data_files"]] for c in fm["configs"]
+    }
+    assert cfg_splits["invocations"] == ["test", "validation", "train"], (
+        f"Expected invocations splits ['test', 'validation', 'train'], got {cfg_splits['invocations']}"
+    )
+    assert cfg_splits["samples_index"] == [
+        "test",
+        "validation",
+        "train_batch",
+        "demonstrations",
+    ], f"Unexpected samples_index splits: {cfg_splits['samples_index']}"
     print(f"1. Loading all {len(configs)} subsets via datasets.load_dataset() ...")
     for cfg in configs:
         ds_dict = load_dataset(str(output_dir), cfg)
@@ -2084,6 +2096,9 @@ def verify_dataset(results_dir: Path, output_dir: Path) -> None:
         for pname, pat_str in forbidden_regexes:
             if re.search(pat_str, doc_text):
                 leak_hits.append(f"FORBIDDEN({pname}) in {doc_name}")
+        for old_split in ("emoprompt_val", "opro_demo"):
+            if old_split in doc_text:
+                leak_hits.append(f"STALE_SPLIT_NAME({old_split}) in {doc_name}")
 
     # Structural redaction checks across 100% of rows in textgrad_traces and optimization_steps
     unredacted_lm_re = re.compile(
@@ -2182,9 +2197,9 @@ def verify_dataset(results_dir: Path, output_dir: Path) -> None:
         (output_dir / "data" / "emoprompt_fronts" / "train-00000-of-00001.parquet", None),
         (output_dir / "data" / "pareto_samples" / "train-00000-of-00001.parquet", None),
         (output_dir / "data" / "samples_index" / "test-00000-of-00001.parquet", None),
+        (output_dir / "data" / "samples_index" / "validation-00000-of-00001.parquet", None),
         (output_dir / "data" / "samples_index" / "train_batch-00000-of-00001.parquet", None),
-        (output_dir / "data" / "samples_index" / "emoprompt_val-00000-of-00001.parquet", None),
-        (output_dir / "data" / "samples_index" / "opro_demo-00000-of-00001.parquet", None),
+        (output_dir / "data" / "samples_index" / "demonstrations-00000-of-00001.parquet", None),
         (
             output_dir / "data" / "optimization_steps" / "train-00000-of-00001.parquet",
             ["algorithm_context_json", "step_details_json"],
@@ -2257,6 +2272,56 @@ def verify_dataset(results_dir: Path, output_dir: Path) -> None:
     assert max_diff < 1e-12, f"Metric parity mismatch: max_diff={max_diff}"
     print(f"   PASS  Checked {checked_pairs:,d} (run, prompt, task) accuracies; max abs diff = {max_diff:.2e}")
 
+    # 4b. Referential integrity, SHA-256 index coverage, and prompts.is_initial counts
+    assert (prompts_df["is_initial"] == (prompts_df["generation_step"] == 0)).all(), (
+        "prompts.is_initial does not match generation_step == 0"
+    )
+    init_by_algo = prompts_df.groupby("algorithm")["is_initial"].sum().to_dict()
+    expected_init = {"emoprompt": 108, "gpo": 36, "opro": 36, "textgrad": 36}
+    assert init_by_algo == expected_init, (
+        f"Unexpected prompts.is_initial counts: {init_by_algo} != {expected_init}"
+    )
+    prompt_keys = set(zip(prompts_df["run_id"], prompts_df["prompt_id"]))
+    for inv_sp, idx_sp in [("test", "test"), ("validation", "validation"), ("train", "train_batch")]:
+        inv_sub = pd.concat(
+            [
+                pd.read_parquet(p, columns=["run_id", "prompt_id", "dataset", "inputs_sha256"])
+                for p in sorted((output_dir / "data" / "invocations").glob(f"{inv_sp}-*.parquet"))
+            ],
+            ignore_index=True,
+        )
+        missing_p = set(zip(inv_sub["run_id"], inv_sub["prompt_id"])) - prompt_keys
+        assert not missing_p, f"Missing prompts in invocations[{inv_sp}]: {len(missing_p)}"
+        idx_sub = pd.read_parquet(
+            output_dir / "data" / "samples_index" / f"{idx_sp}-00000-of-00001.parquet",
+            columns=["dataset", "inputs_sha256"],
+        )
+        missing_h = set(zip(inv_sub["dataset"], inv_sub["inputs_sha256"])) - set(
+            zip(idx_sub["dataset"], idx_sub["inputs_sha256"])
+        )
+        assert not missing_h, f"Missing hashes in invocations[{inv_sp}] vs samples_index[{idx_sp}]: {len(missing_h)}"
+    opt_ref = pd.read_parquet(
+        output_dir / "data" / "optimization_steps" / "train-00000-of-00001.parquet",
+        columns=["run_id", "old_prompt_id", "new_prompt_id", "candidate_prompt_ids"],
+    )
+    for col in ("old_prompt_id", "new_prompt_id"):
+        sub_o = opt_ref[opt_ref[col].notna()]
+        assert not (set(zip(sub_o["run_id"], sub_o[col])) - prompt_keys), f"Missing {col} in prompts"
+    for rid, cids in zip(opt_ref["run_id"], opt_ref["candidate_prompt_ids"]):
+        for cid in cids:
+            assert (rid, cid) in prompt_keys, f"Missing candidate_prompt_id {(rid, cid)}"
+    tg_ref = pd.read_parquet(
+        output_dir / "data" / "textgrad_traces" / "train-00000-of-00001.parquet",
+        columns=["run_id", "prompt_id"],
+    )
+    assert not (set(zip(tg_ref["run_id"], tg_ref["prompt_id"])) - prompt_keys)
+    ef_ref = pd.read_parquet(
+        output_dir / "data" / "emoprompt_fronts" / "train-00000-of-00001.parquet",
+        columns=["run_id", "prompt_id"],
+    )
+    assert not (set(zip(ef_ref["run_id"], ef_ref["prompt_id"])) - prompt_keys)
+    print(f"   PASS  Referential integrity, SHA-256 coverage, and is_initial={init_by_algo} verified")
+
     # 5. Byte-exact round-trip verification of shipped reconstruct.py against raw results/
     print("\n5. Verifying byte-exact round-trip of shipped reconstruct.py against raw results/ ...")
     rec = _load_shipped_reconstruct(output_dir)
@@ -2294,6 +2359,55 @@ def verify_dataset(results_dir: Path, output_dir: Path) -> None:
                 eval_exact += 1
                 eval_total += 1
     print(f"   PASS  invocations[test] prompt round-trip: {eval_exact}/{eval_total} byte-exact (12/12 model×dataset)")
+
+    # 5a-2. invocations[train] prompt round-trip (3 models x 3 algos x 4 datasets x 5 rows = 180 rows)
+    train_exact = 0
+    train_total = 0
+    for model in ("deepseek", "drex", "jev"):
+        for algo in ("textgrad", "opro", "gpo"):
+            for ds in ("aafaq", "brighter", "help2steer", "wildguard"):
+                rid = f"task-{model}-optim-deepseek-run-1/{algo}/{ds}"
+                sf = results_dir / rid / "run_logs" / "step_0001.parquet"
+                sdf = pd.read_parquet(sf, columns=["batch", "predictions", "old_prompt_artifact"])
+                batch = {str(s["sample_id"]): s["inputs"] for s in json.loads(sdf["batch"].iloc[0])["samples"]}
+                preds = json.loads(sdf["predictions"].iloc[0])["predictions"]
+                pid = prompt_id_from_artifact(sdf["old_prompt_artifact"].iloc[0])
+                labels, compiled, dq_json = prompt_lookup[(rid, pid)]
+                col_order = DATASET_INPUT_COLS[ds]
+                for pr in preds[:5]:
+                    inp = batch[str(pr["sample_id"])]
+                    rebuilt = (
+                        rec.render_standard_task_prompt(compiled, labels, inp, col_order)
+                        if model == "deepseek"
+                        else rec.render_decision_task_prompt(dq_json, labels, inp, col_order)
+                    )
+                    assert rebuilt == pr["prompt"], f"Train prompt mismatch on {rid} {pr['sample_id']}"
+                    train_exact += 1
+                    train_total += 1
+    print(f"   PASS  invocations[train] prompt round-trip: {train_exact}/{train_total} byte-exact")
+
+    # 5a-3. invocations[validation] prompt round-trip (3 models x 4 datasets x 5 rows = 60 rows)
+    val_exact = 0
+    val_total = 0
+    for model in ("deepseek", "drex", "jev"):
+        for ds in ("aafaq", "brighter", "help2steer", "wildguard"):
+            rid = f"task-{model}-optim-deepseek-run-1/emoprompt/{ds}"
+            pff = results_dir / rid / "pareto_fronts" / "pareto_front_0.parquet"
+            pdf = pd.read_parquet(pff, columns=["prompt_artifact", "train_records"])
+            pid = prompt_id_from_artifact(pdf["prompt_artifact"].iloc[0])
+            labels, compiled, dq_json = prompt_lookup[(rid, pid)]
+            col_order = DATASET_INPUT_COLS[ds]
+            for tr in pdf["train_records"].iloc[0][:5]:
+                inp = dict(tr["inputs"])
+                rebuilt = (
+                    rec.render_standard_task_prompt(compiled, labels, inp, col_order)
+                    if model == "deepseek"
+                    else rec.render_decision_task_prompt(dq_json, labels, inp, col_order)
+                )
+                assert rebuilt == tr["prompt"], f"Val prompt mismatch on {rid} {tr['sample_id']}"
+                val_exact += 1
+                val_total += 1
+    print(f"   PASS  invocations[validation] prompt round-trip: {val_exact}/{val_total} byte-exact")
 
     # 5b. textgrad_traces.gradient_prompt + optimization_steps.meta_prompt (ALL 216 TG + ALL 432 OPRO/GPO)
     tg_df = pd.read_parquet(
@@ -2422,6 +2536,7 @@ def push_to_hub(output_dir: Path, repo_id: str, private: bool = False) -> None:
         repo_type="dataset",
         folder_path=str(output_dir),
         ignore_patterns=["**/__pycache__/**", "*.pyc", ".ipynb_checkpoints/**"],
+        delete_patterns=["data/**"],
         commit_message="Upload 8-subset MOOSe Parquet dataset and standalone reconstruct.py",
     )
     print(f"\nUploaded dataset to https://huggingface.co/datasets/{repo_id}")
